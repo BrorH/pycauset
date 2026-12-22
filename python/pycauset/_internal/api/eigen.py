@@ -77,9 +77,10 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
-        reading `a` as `a.astype(dtype)` does: lazily, without a stored copy where the solver
-        reads `a` by products (the top-k solver), as a working copy where it factors `a` (the
-        dense solve, which copies `a` in any case).
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
+        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
+        this flag; a `tol` of your own, or the whole spectrum, gives none.
 
     Returns
     -------
@@ -158,14 +159,15 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
-        reading `a` as `a.astype(dtype)` does: lazily, without a stored copy where the solver
-        reads `a` by products (the top-k solver), as a working copy where it factors `a` (the
-        dense solve, which copies `a` in any case).
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
+        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
+        this flag; a `tol` of your own, or the whole spectrum, gives none.
 
     Returns
     -------
     DenseVector
-        Real, ascending (float32 or float64). With `k`: float64, by descending magnitude, a
+        Real, ascending (float32 or float64). With `k`: the same dtype, by descending magnitude, a
         different order (`w[-1]` is then the smallest in magnitude of the k; see `eigh`).
 
     Raises
@@ -290,13 +292,16 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
-        reading `a` as `a.astype(dtype)` does.
+        reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input
+        (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this
+        flag; a `tol` of your own gives none.
 
     Returns
     -------
     DenseVector
-        Length k, by descending magnitude (ties by real part, then imaginary part): float64 for
-        symmetric `a`, complex_float64 otherwise. Antisymmetric `a`: purely imaginary values
+        Length k, by descending magnitude (ties by real part, then imaginary part): real for
+        symmetric `a`, complex otherwise; single precision (float32, complex64) for
+        single-precision `a`, else double. Antisymmetric `a`: purely imaginary values
         (real parts exactly 0), each pair +i mu before -i mu.
 
     Raises
@@ -394,9 +399,10 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
-        reading `a` as `a.astype(dtype)` does: lazily, without a stored copy where the solver
-        reads `a` by products (the top-k solver), as a working copy where it factors `a` (the
-        dense solve, which copies `a` in any case).
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
+        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
+        this flag; a `tol` of your own, or the whole spectrum, gives none.
 
     Returns
     -------
@@ -404,7 +410,7 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
         `(w, v)`: `w` the eigenvalues, always complex (complex64 or complex128; NumPy: real when
         they all are), in LAPACK's order, `v` a
         complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by
-        descending magnitude, `v` n x k (complex128).
+        descending magnitude, `v` n x k (complex64 for single-precision input, else complex128).
 
     Raises
     ------
@@ -475,16 +481,17 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
-        reading `a` as `a.astype(dtype)` does: lazily, without a stored copy where the solver
-        reads `a` by products (the top-k solver), as a working copy where it factors `a` (the
-        dense solve, which copies `a` in any case).
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
+        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
+        this flag; a `tol` of your own, or the whole spectrum, gives none.
 
     Returns
     -------
     DenseVector
         Always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order
         (a triangular, diagonal or identity
-        matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by
+        matrix: the diagonal's order; NumPy promises no order either). With `k`: the same dtype, by
         descending magnitude.
 
     Raises

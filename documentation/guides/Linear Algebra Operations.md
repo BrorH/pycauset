@@ -581,9 +581,17 @@ in one of two ways:
 - `dtype="float64"` on the eigenvalue functions (`eigh`, `eigvalsh`, `eig`, `eigvals`,
   `eigvals_arnoldi`), which solves in that dtype and reads `A` as `astype` does.
 
-The iterative eigenvalue functions (with `k`) say so once per call site with a
-`PyCausetWarning` when they are given single-precision input, because double precision costs
-them little (about 1.7x the time).
+The iterative eigenvalue functions (with `k`, and `eigvals_arnoldi`) say so once per call site
+with a `PyCausetWarning` when they are given single-precision input and no `tol`, because
+double precision costs them little (about 1.7x the time). The warning names the flag:
+
+```text
+PyCausetWarning: eigvalsh: a float32 matrix is solved in single precision (about 6 digits in the
+eigenvalues, 3 in the eigenvectors); dtype="float64" works in double precision (more time: about
+1.7x at n = 1,500)
+```
+
+A `tol` of your own, or the whole spectrum (no `k`), gives no warning.
 
 Their default tolerance `tol` is one rule:
 

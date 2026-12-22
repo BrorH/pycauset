@@ -2224,6 +2224,20 @@ def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
     with pytest.warns(pc.PyCausetWarning, match='dtype="float64"'):
         single = np.asarray(pc.eigvalsh(pc.matrix(x32), k=3))
     np.testing.assert_allclose(single, ref, rtol=1e-5)
+    # The answer in the work's precision, as the full solve's: float32 / complex64 values and
+    # vectors from single-precision work (also dtype="float32" of float64 input), else double.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetWarning)
+        assert pc.eigvalsh(pc.matrix(x32), k=3).dtype == "float32"
+        W, V = pc.eigh(pc.matrix(x32), k=3)
+        assert (W.dtype, V.dtype) == ("float32", "float32")
+        W, V = pc.eig(pc.matrix(x), k=3, dtype="float32")
+        assert (W.dtype, V.dtype) == ("complex_float32", "complex_float32")  # eig: always complex
+        assert pc.eigvals_arnoldi(pc.matrix(x32), 3).dtype == "float32"
+        skew = pc.matrix(np.triu(x32, 1) - np.triu(x32, 1).T)
+        assert pc.eigvals(skew, k=4).dtype == "complex_float32"
+        np.testing.assert_allclose(np.asarray(pc.eigh(pc.matrix(x32), k=3)[0]), ref, rtol=1e-5)
+    assert pc.eigvalsh(pc.matrix(x32), k=3, dtype="float64").dtype == "float64"
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         double = np.asarray(pc.eigvalsh(pc.matrix(x32), k=3, dtype="float64"))
@@ -2237,10 +2251,10 @@ def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
         pc.eigh(pc.matrix(x), k=2, dtype="int32")
 
 
-def test_top_k_dtype_reads_the_cast_a_panel_at_a_time_where_it_does_not_fit():
+def test_top_k_dtype_computes_the_cast_once_also_past_the_room():
     # dtype="float64" of a float32 matrix is astype's lazy cast: the structure check asks the
-    # operand, and the block product makes the cast's rows a panel at a time (make_rows) when its
-    # copy does not fit the memory (here a 1 MB limit), else writes it out once. Same values.
+    # operand, and the block product computes the cast once (its storage's own plan: a file past
+    # the memory limit, here 1 MB) and reads it as stored. The same values as the eager cast.
     rng = np.random.default_rng(2)
     x = rng.standard_normal((400, 400)).astype(np.float32)
     x = x + x.T
@@ -2256,5 +2270,5 @@ def test_top_k_dtype_reads_the_cast_a_panel_at_a_time_where_it_does_not_fit():
             log = native._debug_kernel_log_stop()
     finally:
         pc.set_memory_limit(old)
-    assert "cpu.block.pending_rows" in log and "convert.map" not in log
+    assert "cpu.block.gemm" in log and "cpu.block.pending_rows" not in log
     np.testing.assert_array_equal(got, want)
