@@ -116,20 +116,126 @@ int64_t folded_int_factor(const MatrixBase& a) {
     return 1;
 }
 
+// ---------------------------------------------------------------- selections in the planner's pieces
+
+// Selections read by pieces or tiles in any order (catalog 602): the output indices of `p` in order
+// of position (stable), and the chunks of them read together (their starts, then the end): entries
+// spanning less than `span` positions, a gap wider than `gap` ending one too.
+std::vector<uint64_t> by_position(Positions p) {
+    std::vector<uint64_t> o(p.size());
+    for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
+    if (const int s = run_step(p); s < 0) std::reverse(o.begin(), o.end());
+    else if (s == 0) std::stable_sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return p[x] < p[y]; });
+    return o;
+}
+std::vector<uint64_t> chunks(Positions p, const std::vector<uint64_t>& o, uint64_t span, uint64_t gap) {
+    std::vector<uint64_t> at{0};
+    for (uint64_t e = 1; e < o.size(); ++e)
+        if (p[o[e]] - p[o[at.back()]] >= span || p[o[e]] - p[o[e - 1]] > gap) at.push_back(e);
+    at.push_back(o.size());
+    return at;
+}
+
+// The selection readers' one walk of the planner's pieces (rows_into, points_pieces): entries in
+// order, entry q at row pos(q) (ascending), read in bands of rows spanning at most h rows (each
+// stored page read about once a band: piece_band_rows), a band ending at a gap wider than `gap`
+// rows too (~0: none); band(i0, i1, at) with row i's entries [at[i - i0], at[i - i0 + 1]).
+template <typename Pos, typename Band>
+void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const Band& band) {
+    const auto first_from = [&](uint64_t q, uint64_t e, uint64_t i) {  // the first of [q, e) at a row from i
+        while (q < e) {
+            const uint64_t mid = q + (e - q) / 2;
+            if (pos(mid) < i) q = mid + 1;
+            else e = mid;
+        }
+        return q;
+    };
+    std::vector<uint64_t> at;
+    for (uint64_t q0 = 0; q0 < count;) {
+        const uint64_t i0 = pos(q0);
+        uint64_t q1 = first_from(q0, count, i0 + h);
+        if (gap != ~uint64_t{0})
+            for (uint64_t q = q0 + 1; q < q1; ++q)
+                if (pos(q) - pos(q - 1) > gap) {
+                    q1 = q;
+                    break;
+                }
+        const uint64_t i1 = pos(q1 - 1) + 1;
+        at.resize(i1 - i0 + 1);
+        ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_from(q0, q1, i0 + r); });
+        at[i1 - i0] = q1;
+        band(i0, i1, at);
+        q0 = q1;
+    }
+}
+
+// Region g of a dense or symmetric layout's stored values (no view), its pieces in parallel:
+// f(i, x0, x1, v) as read_pieces.
+template <typename T, typename F>
+void stored_pieces(const access::Layout& L, const access::Region& g, const F& f) {
+    const std::vector<access::Piece> pieces = access::plan(L, g);
+    ParallelFor(0, pieces.size(), [&](size_t t) {
+        const core::PoolScratch<T> scratch(access::scratch_values(L, g, pieces[t]));
+        access::read<T>(L, g, pieces[t], scratch.get(),
+                        [&](uint64_t i, uint64_t x0, uint64_t x1, const T* v, bool) { f(i, x0, x1, v); });
+    });
+}
+
+// Selected rows x columns (any order, repeats) read in the access planner's pieces into dst
+// (rows.size() x cols.size(), row-major), each value rounded to T once. Rows and columns are taken
+// sorted: rows in bands spanning at most `band` rows (each stored page read about once a band), a
+// band also ending at a gap wider than a page of values in a file (rows sharing the pages of a
+// stored column strip: one strip read for them all) or a cache line of them in memory (a sparse
+// selection reads no more than its rows alone); columns in spans ending at a gap wider than a tile.
+// read_region(i0, i1, j0, j1, f) calls f(i, x0, x1, v) for every logical row of the region's pieces,
+// from any thread, v[j - x0] the value of (i, j); each is scattered to its places.
+template <typename T, typename R, typename ReadRegion>
+void selection_by_pieces(Positions rows, Positions cols, uint64_t band, bool file, T* dst, const ReadRegion& read_region) {
+    const uint64_t nc = cols.size();
+    const uint64_t gap = std::max<uint64_t>(1, (file ? 4096 : 64) / sizeof(R));
+    const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
+    const std::vector<uint64_t> cc = chunks(cols, co, ~uint64_t{0}, access::kTile);
+    std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
+    for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cols[co[c]];
+    const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
+    row_bands(ro.size(), pos, band, gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+        for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
+            const uint64_t* const cb = cpos.data() + cc[y];
+            const uint64_t* const ce = cpos.data() + cc[y + 1];
+            read_region(i0, i1, *cb, ce[-1] + 1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
+                const uint64_t* const c0 = std::lower_bound(cb, ce, x0);
+                for (uint64_t q = at[i - i0]; q < at[i - i0 + 1]; ++q) {
+                    T* d = dst + ro[q] * nc;
+                    for (const uint64_t* c = c0; c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
+                }
+            });
+        }
+    });
+}
+
 // ---------------------------------------------------------------- dense grids
+
+// A new nr x nc dense copy of a's values keeping its view (factor, conjugation), as every gathered
+// matrix: uninitialised (every element is written by the caller), bits zeroed (set a bit at a time).
+template <typename T>
+std::unique_ptr<DenseMatrix<T>> grid_out(const DenseMatrix<T>& a, uint64_t nr, uint64_t nc) {
+    std::unique_ptr<DenseMatrix<T>> out;
+    {
+        std::optional<UninitializedStorage> u;
+        if constexpr (!rules::Rules<T>::is_bool) u.emplace();
+        out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
+    }
+    out->set_scalar(a.get_scalar());
+    out->set_conjugated(a.is_conjugated());
+    return out;
+}
 
 // get(i, j) reads storage (row_offset + i, col_offset + j), swapped when transposed: base points
 // at (row_offset, col_offset), `bc` storage columns a row.
 template <typename T>
 std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, LoopRunner run) {
     const uint64_t nr = rows.size(), nc = cols.size();
-    std::unique_ptr<DenseMatrix<T>> out;
-    {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
-    }
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
+    auto out = grid_out(a, nr, nc);
     if (nr == 0 || nc == 0) return out;
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
@@ -153,9 +259,10 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
                 }
             });
         });
-    } else {
+    } else if (!a.is_file_backed()) {
         // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], in 32 x 32 tiles (the
-        // writes down a tile's columns stay in cache), the tiles in parallel.
+        // writes down a tile's columns stay in cache), the tiles in parallel. (In memory 2-10x
+        // faster than the planner's pieces below: no scratch, no sorting.)
         constexpr uint64_t kTile = 32;
         const uint64_t tr = (nr + kTile - 1) / kTile, tc = (nc + kTile - 1) / kTile;
         run_loop(run, nr * nc, [&] {
@@ -171,6 +278,19 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
                 }
             });
         });
+    } else {
+        // A file: the planner's mirror pieces, raw (the view stays on the copy), rows and columns
+        // taken sorted, as the symmetric family's gathers (catalog 601 / 602). The tiles read a value
+        // of 32 stored rows' pages per tile: A.T[p] past the memory read each page 16 times through
+        // the read gate (window 1/8, n = 1448), the pieces once.
+        debug_trace::set_last("gather_dense.pieces");
+        const access::Layout L = access::layout_of(a);
+        run_loop(run, nr * nc, [&] {
+            selection_by_pieces<T, T>(rows, cols, access::band_rows(L, sizeof(T)), true, dst,
+                                      [&](uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, const auto& f) {
+                                          stored_pieces<T>(L, {i0, i1, j0, j1}, f);
+                                      });
+        });
     }
     return out;
 }
@@ -181,14 +301,11 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
 std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows, Positions cols, LoopRunner run) {
     const uint64_t nr = rows.size(), nc = cols.size();
     if (a.is_subview()) throw std::logic_error("gather_dense: a bit matrix window");
+    auto out = grid_out(a, nr, nc);
     if (is_plain(a) && nr > 0 && is_run(cols)) {
-        auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
         values::bit_words(a, rows, cols[0], nc, *out);  // whole words shifted into place
         return out;
     }
-    auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
     if (nr == 0 || nc == 0) return out;
     const auto pin = a.shared_mapper();
     const uint64_t* sw = a.data();
@@ -251,6 +368,14 @@ std::unique_ptr<DenseVector<T>> points_out(const DenseMatrix<T>& a, uint64_t cou
         out->set_conjugated(a.is_conjugated());
     }
     return out;
+}
+// Folds points_out's integer factor k into the count gathered values (a pass of its own: one rule).
+template <typename T>
+void fold_factor(T* dst, uint64_t count, int64_t k) {
+    if (k == 1) return;
+    ParallelBlocks(count, 1, [&](size_t q0, size_t q1) {
+        for (size_t q = q0; q < q1; ++q) dst[q] = scalar::wrap_scale(dst[q], k);
+    });
 }
 
 template <typename T>
@@ -330,12 +455,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                     });
                 });
             }
-            if (k != 1) {
-                ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
-                    T* __restrict d = dst;
-                    for (size_t q = k0; q < k1; ++q) d[q] = scalar::wrap_scale(d[q], k);
-                });
-            }
+            fold_factor(dst, count, k);
         });
         return out;
     }
@@ -369,9 +489,8 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
                                      for (size_t q = k0; q < k1; ++q) d[q] = base[first + static_cast<int64_t>(q) * delta];
                                  });
             }
-            if (k != 1)
-                for (size_t q = q0; q < q1; ++q) d[q] = scalar::wrap_scale(d[q], k);
         });
+        fold_factor(dst, count, k);
     });
     return out;
 }
@@ -415,57 +534,6 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 
 // ---------------------------------------------------------------- any class, by rows
 
-// Selections read by pieces or tiles in any order (catalog 602): the output indices of `p` in order
-// of position (stable), and the chunks of them read together (their starts, then the end): entries
-// spanning less than `span` positions, a gap wider than `gap` ending one too.
-std::vector<uint64_t> by_position(Positions p) {
-    std::vector<uint64_t> o(p.size());
-    for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
-    if (const int s = run_step(p); s < 0) std::reverse(o.begin(), o.end());
-    else if (s == 0) std::stable_sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return p[x] < p[y]; });
-    return o;
-}
-std::vector<uint64_t> chunks(Positions p, const std::vector<uint64_t>& o, uint64_t span, uint64_t gap) {
-    std::vector<uint64_t> at{0};
-    for (uint64_t e = 1; e < o.size(); ++e)
-        if (p[o[e]] - p[o[at.back()]] >= span || p[o[e]] - p[o[e - 1]] > gap) at.push_back(e);
-    at.push_back(o.size());
-    return at;
-}
-
-// The selection readers' one walk of the planner's pieces (rows_into, points_pieces): entries in
-// order, entry q at row pos(q) (ascending), read in bands of rows spanning at most h rows (each
-// stored page read about once a band: piece_band_rows), a band ending at a gap wider than `gap`
-// rows too (~0: none); band(i0, i1, at) with row i's entries [at[i - i0], at[i - i0 + 1]).
-template <typename Pos, typename Band>
-void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const Band& band) {
-    const auto first_from = [&](uint64_t q, uint64_t e, uint64_t i) {  // the first of [q, e) at a row from i
-        while (q < e) {
-            const uint64_t mid = q + (e - q) / 2;
-            if (pos(mid) < i) q = mid + 1;
-            else e = mid;
-        }
-        return q;
-    };
-    std::vector<uint64_t> at;
-    for (uint64_t q0 = 0; q0 < count;) {
-        const uint64_t i0 = pos(q0);
-        uint64_t q1 = first_from(q0, count, i0 + h);
-        if (gap != ~uint64_t{0})
-            for (uint64_t q = q0 + 1; q < q1; ++q)
-                if (pos(q) - pos(q - 1) > gap) {
-                    q1 = q;
-                    break;
-                }
-        const uint64_t i1 = pos(q1 - 1) + 1;
-        at.resize(i1 - i0 + 1);
-        ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_from(q0, q1, i0 + r); });
-        at[i1 - i0] = q1;
-        band(i0, i1, at);
-        q0 = q1;
-    }
-}
-
 // Up to this many consecutive selected rows are read as one tile (a symmetric row's mirrored
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
@@ -479,13 +547,8 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
     // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
-    // matrix): in the access planner's pieces (read_pieces), not rows a value of every stored row
-    // at a time. Selected rows and columns, in any order, are taken sorted: rows in bands spanning
-    // at most piece_band_rows (each stored page read about once a band), columns in spans. A band
-    // also ends at a gap wider than a page of values in a file (rows sharing the pages of a stored
-    // column strip: one strip read for them all) or a cache line of them in memory (a sparse
-    // selection reads no more than its rows alone), a span at a gap wider than a tile. Each piece's
-    // values are scattered to their places. Catalog 601: flip(S) of a 4.2 GB symmetric float32 file
+    // matrix): in the access planner's pieces (read_pieces, selection_by_pieces), not rows a value
+    // of every stored row at a time. Catalog 601: flip(S) of a 4.2 GB symmetric float32 file
     // past the memory read 481 GB in 600 s and had not finished; catalog 602: a random row order of
     // it, every row alone, the same. 512-square tiles read the storage 3-8 times through the read
     // gate (runs of 512 values: their pages read again by the next band's tiles). Consecutive rows
@@ -493,25 +556,10 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     // 3x faster there), by pieces from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
     if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
         debug_trace::set_last("gather_rows.pieces");
-        const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
-        const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
-        const std::vector<uint64_t> cc = chunks(cols, co, ~uint64_t{0}, access::kTile);
-        std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
-        for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
-        const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
-        row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T)), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
-            for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
-                const uint64_t* const cb = cpos.data() + cc[y];
-                const uint64_t* const ce = cpos.data() + cc[y + 1];
-                for_each_piece_row<R>(a, i0, i1, *cb, ce[-1] + 1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
-                    const uint64_t* const c0 = std::lower_bound(cb, ce, x0);
-                    for (uint64_t q = at[i - i0]; q < at[i - i0 + 1]; ++q) {
-                        T* d = dst + ro[q] * nc;
-                        for (const uint64_t* c = c0; c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
-                    }
-                });
-            }
-        });
+        selection_by_pieces<T, R>(rows, cols, piece_band_rows<R>(a, sizeof(T)), a.is_file_backed(), dst,
+                                  [&](uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, const auto& f) {
+                                      for_each_piece_row<R>(a, i0, i1, j0, j1, f);
+                                  });
         return;
     }
     const bool contiguous = is_run(cols);
@@ -1261,8 +1309,8 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
         const uint64_t bc = a.base_cols();
         const T* base = a.data() + a.row_offset() * bc + a.col_offset();
         T* const dst = out->data();
-        if (k == 1) fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = base[i * bc + j]; });
-        else fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = scalar::wrap_scale(base[i * bc + j], k); });
+        fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = base[i * bc + j]; });
+        fold_factor(dst, count, k);
         return out;
     }
 }

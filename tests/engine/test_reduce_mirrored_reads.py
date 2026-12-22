@@ -213,3 +213,31 @@ def test_a_file_reads_the_stored_rows_at_every_size(kind, op, axis, view):
         np.testing.assert_allclose(got, want, rtol=1e-12)
     else:
         np.testing.assert_array_equal(got, want)
+
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int8, np.complex128])
+def test_a_transposed_dense_file_is_gathered_in_the_planners_pieces(dtype):
+    # A.T[p] of a dense file (any row order, columns in any order too) was read in 32 x 32 tiles,
+    # a value of 32 stored rows' pages per tile: past the memory each page 16 times through the
+    # read gate (n = 1448, window 1/8). A file is read in the planner's mirror pieces, rows and
+    # columns taken sorted (once); in memory the tiles stay (2-10x faster there). The view stays on
+    # the copy either way.
+    n = 1300
+    rng = np.random.default_rng(8)
+    a = rng.integers(-9, 9, (n, 900)).astype(dtype)
+    previous = nat._set_thread_placement(1)
+    try:
+        m = pc.matrix(a).T
+    finally:
+        nat._set_thread_placement(previous)
+    ref = a.T
+    p, r = rng.permutation(900), rng.integers(0, 900, 2000)
+    q = np.array([899, 0, 450, 450, 3])
+    for get, want in [(lambda: m[p], ref[p]), (lambda: (m * 2)[p], (ref * 2)[p]), (lambda: m[:, p[:700]], ref[:, p[:700]]),
+                      (lambda: m[r, 3:900], ref[r, 3:900]), (lambda: m[q][:, q], ref[q][:, q]),
+                      (lambda: m[::-1, ::-3], ref[::-1, ::-3])]:
+        got = get()
+        np.testing.assert_array_equal(np.asarray(got), want)
+    m[p]
+    assert nat._debug_last_kernel_trace() == "gather_dense.pieces"
