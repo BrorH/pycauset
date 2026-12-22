@@ -178,9 +178,11 @@ A pickle holds the storage as it is stored, the size of the saved file: a diagon
 pickles its diagonal, a causal matrix its bits, and the lazy Pauli-Jordan operator
 `c.pauli_jordan()` its causal matrix's bits. With pickle protocol 5 the storage is passed out of
 band, without a copy. On Linux, workers started with `fork` see the parent's matrices as NumPy's
-do: a write in the worker changes the worker's matrix only, whether the matrix is in RAM or in a
-file. A file-backed matrix is copied at the worker's first write into it (placed as a new matrix
-is: in RAM if it fits), so the first write costs one pass over the matrix; reads copy nothing.
+do: each process's writes are its own, whether the matrix is in RAM or in a file. A write in the
+worker changes the worker's matrix only, and the parent's writes after the fork do not reach the
+workers, which keep the values they had at the fork. A file-backed matrix is copied at the first
+write into it after a fork, in the worker or in the parent (placed as a new matrix is: in RAM if
+it fits), so that write costs one pass over the matrix, once per fork; reads copy nothing.
 
 ## Seeing what a call did
 

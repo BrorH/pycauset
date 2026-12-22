@@ -51,9 +51,9 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
         return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
-    // A forked child's destination over its parent's file: a new storage (the destination takes
-    // it), never the parent's file (MemoryMapper::inherited).
-    if (storage && storage->inherited()) return nullptr;
+    // A destination over a file shared across a fork: a new storage, never the file the other
+    // process maps (MemoryMapper::shared_with_fork).
+    if (storage && storage->shared_with_fork()) return nullptr;
     // A bool result in packed words (dense, a triangle) is written a word (64 elements) at a time.
     // The zip family's word routes that read every operand word for word in the result's layout
     // (C |= D of two causal matrices, Z &= W of two dense ones) read a word before writing it; its

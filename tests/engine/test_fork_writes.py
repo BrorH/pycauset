@@ -1,7 +1,7 @@
-"""A forked worker's write into its parent's file-backed matrix: the worker writes its own copy,
-the parent's matrix keeps its values (as for a matrix in RAM: NumPy's fork semantics). A file's
-mapping is shared across a fork, so without the write gate's copy the parent's values changed
-(docs test, storage.md 1). Reads in the worker copy nothing."""
+"""A file-backed matrix across a fork: each process's writes are its own, as for a matrix in RAM
+(NumPy's fork semantics). A file's mapping is shared across a fork, so without the write gate's
+copy a worker's write changed the parent's matrix, and the parent's write after the fork showed
+in the worker (catalog 639). Reads copy nothing."""
 import os
 import sys
 
@@ -85,6 +85,44 @@ def test_reads_in_the_worker_copy_nothing(filed):
         return [s, n, M.backing_file == before]
 
     assert _in_child(child) == [2.0, 2.0, True]
-    # The parent's own writes after the fork still go to its file (no copy).
-    M[4, 4] = 1.0
-    assert M.backing_file == before and float(pc.sum(M)) == 3.0
+    assert M.backing_file == before  # nothing copied in the parent either
+
+
+@pytest.mark.parametrize("write", ["setitem", "iadd", "out", "fill"])
+def test_the_parents_write_after_the_fork_leaves_the_workers_matrix(filed, write):
+    """The worker keeps the values it had at the fork while the parent writes (a Pool whose
+    parent updates a matrix its workers read); the parent copies once, at its first write."""
+    M = filed
+    go_r, go_w = os.pipe()
+    res_r, res_w = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover (the child)
+        os.close(go_w)
+        os.close(res_r)
+        os.read(go_r, 1)  # the parent has written
+        os.write(res_w, repr([float(M[0, 0]), float(pc.sum(M))]).encode())
+        os._exit(0)
+    os.close(go_r)
+    os.close(res_w)
+    before = M.backing_file
+    if write == "setitem":
+        M[0, 0] = 9.0
+    elif write == "iadd":
+        M.__iadd__(9.0)
+    elif write == "out":
+        pc.add(M, 9.0, out=M)
+    else:
+        M.fill(9.0)
+    copied = M.backing_file
+    M[1, 1] = 9.0  # one copy per fork: the next write stays in the copy
+    assert M.backing_file == copied != before
+    os.write(go_w, b"x")
+    os.close(go_w)
+    data = b""
+    while chunk := os.read(res_r, 65536):
+        data += chunk
+    os.close(res_r)
+    os.waitpid(pid, 0)
+    out = {"child": eval(data.decode())}  # noqa: S307 (our own child's repr)
+    assert out["child"] == [0.0, 0.0]
+    assert float(M[0, 0]) == 9.0

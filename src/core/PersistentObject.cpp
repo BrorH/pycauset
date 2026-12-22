@@ -73,10 +73,10 @@ void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
     // releases (POSIX: MAP_NORESERVE, charged a page at a time as written; Windows charges the
     // whole view to the commit limit when it becomes writable): MemoryMapper::admit_private_write. (Charged the whole file at its first
     // write, one element written into a 17 GB file past the memory copied all of it: 559.)
-    // A forked child's write into its parent's file-backed storage copies it first, as a
-    // storage another object shares does: the parent's matrix keeps its values (as it does
-    // for a matrix in RAM, NumPy's fork semantics), the child writes its own copy.
-    if (mapper_.use_count() > 1 || mapper_->inherited() || !mapper_->admit_private_write(runs)) copy_storage_now();
+    // A write into a file-backed storage shared across a fork copies it first, as a storage
+    // another object shares does: in the child (the parent's matrix keeps its values) and in
+    // the parent after a fork (the child keeps the values it had), as for a matrix in RAM.
+    if (mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change).
