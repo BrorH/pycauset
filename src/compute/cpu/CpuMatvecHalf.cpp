@@ -360,7 +360,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             starts.push_back(cols);
             if (copied)
                 io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(In), typed.is_file_backed()), {std::move(starts)},
-                               io::Passes::again).for_each([&](const io::Piece& q) {
+                               io::Passes::again).for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
                 const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
                 ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {

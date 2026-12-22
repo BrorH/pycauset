@@ -27,7 +27,7 @@ void expect_walk(const access::Layout& L, const std::vector<uint64_t>& starts, u
     }
     for (const io::Passes passes : {io::Passes::once, io::Passes::again}) {
         Seen got;
-        io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::Piece& q) {
+        io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::RowPiece& q) {
             got.emplace_back(q.index, q.r0, q.r1, q.data);
         });
         EXPECT_EQ(got, want);
@@ -81,7 +81,7 @@ TEST(StoredRows, AnEmptyWalkCallsNothing) {
     const access::Layout L = dense(buf, 8, 1, 8, 8, true);
     for (const std::vector<uint64_t>& starts : {std::vector<uint64_t>{0}, std::vector<uint64_t>{8}}) {
         int calls = 0;
-        io::StoredRows(L, io::Pieces{starts}, io::Passes::again).for_each([&](const io::Piece&) { ++calls; });
+        io::StoredRows(L, io::Pieces{starts}, io::Passes::again).for_each([&](const io::RowPiece&) { ++calls; });
         EXPECT_EQ(calls, 0);
     }
     // (No start at all, or starts that fall or pass the stored rows, are the caller's bug.)
