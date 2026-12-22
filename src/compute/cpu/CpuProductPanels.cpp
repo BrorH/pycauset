@@ -22,6 +22,7 @@
 #include "CpuKernelsCommon.hpp"  // (packed_product)
 
 #include <algorithm>
+#include <limits>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
@@ -38,7 +39,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, R* out, uint64_t kc) {
     const uint64_t row_cap = std::max<uint64_t>(1, kPanelBytes / sizeof(F) / std::max<uint64_t>(n, 1));
     kc = std::clamp<uint64_t>(std::min(kc, row_cap), 1, k);
     const uint64_t mh = std::clamp<uint64_t>(std::min(row_cap, kPanelBytes / sizeof(F) / kc), 1, m);
-    const bool whole_rows = a.get_structure() != Structure::DENSE && kc < k;
+    const bool whole_rows = !ooc::reads_window(a) && kc < k;
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n), arows(whole_rows ? mh * k : 1);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
@@ -93,18 +94,28 @@ bool packed_columns(const MatrixBase& a, const MatrixBase& b, T* out) {
 }  // namespace
 
 // Kernel contract: a and b any classes and views whose values are integers (integer or bool
-// dtypes), |a| <= A and |b| <= B with ab = A B (the value bounds); result a DenseMatrix<R> of an
+// dtypes), |a| <= A and |b| <= B (the value bounds, exact integers); result a DenseMatrix<R> of an
 // integer dtype, a.rows() x b.cols(), plain, that holds every partial sum (k A B within R).
 // False (nothing written) when ab leaves no exact panel of a useful size: k-panels of at least
 // 256 terms (or all k) in float or double. Then the caller's exact kernels decide.
-bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab) {
+bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B) {
     const uint64_t k = a.cols();
     if (k == 0 || b.rows() != k || result.rows() != a.rows() || result.cols() != b.cols() || result.is_subview() ||
         result.is_transposed() || result.get_structure() != Structure::DENSE)
         return false;
-    const double single = ab > 0 ? std::floor(16777216.0 / ab) : 1e300;
-    const double dbl = ab > 0 ? std::floor(9007199254740992.0 / ab) : 1e300;
-    const double need = std::min<double>(static_cast<double>(k), 256.0);
+    // A panel of kc terms is exact in float (double) when kc A B <= 2^24 (2^53): every product and
+    // partial sum is an integer the format holds, and so is every operand value (|a| <= A <= A B
+    // for a nonzero B). In integers: A B formed in double rounded 2^53 + 1 down to 2^53, which
+    // passed ([[321]] @ [[(2^53 + 1) / 321]] gave 2^53), and an operand past 2^53 is not exact in
+    // double at all. A zero bound: every product is 0, any panel is exact.
+    constexpr int128 kTwo24 = int128(1) << 24, kTwo53 = int128(1) << 53;
+    if (A > kTwo53 && B != 0) return false;
+    if (B > kTwo53 && A != 0) return false;
+    const int128 ab = A * B;  // (each at most 2^53 here, or the other 0: no overflow)
+    const uint64_t big = std::numeric_limits<uint64_t>::max();
+    const uint64_t single = ab > 0 ? static_cast<uint64_t>(kTwo24 / ab) : big;
+    const uint64_t dbl = ab > 0 ? static_cast<uint64_t>(kTwo53 / ab) : big;
+    const uint64_t need = std::min<uint64_t>(k, 256);
     const bool f32 = single >= need, f64 = !f32 && dbl >= need;
     if (!f32 && !f64) return false;
     bool done = false;
@@ -114,7 +125,7 @@ bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBas
             auto& c = cls::expect<DenseMatrix<R>>(result);
             R* out = c.data();
             ParallelFor(0, c.rows(), [&](size_t i) { std::fill(out + i * c.cols(), out + (i + 1) * c.cols(), R(0)); });
-            const uint64_t kc = static_cast<uint64_t>(std::min<double>(f32 ? single : dbl, static_cast<double>(k)));
+            const uint64_t kc = std::min<uint64_t>(f32 ? single : dbl, k);
             if (f32) panels<float>(a, b, out, kc);
             else panels<double>(a, b, out, kc);
             c.set_scalar(1.0);

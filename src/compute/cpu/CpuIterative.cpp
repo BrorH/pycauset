@@ -166,18 +166,16 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
 }  // namespace
 
 
-namespace {
-
-// The order of top-k results: |value| descending; values whose magnitudes agree to 1e-12 of the
-// largest are ties (a +- pair of a symmetric matrix agrees only to rounding: -5.0000000000002
-// came before +5), ordered by the larger real part, then the larger imaginary part. The indices
-// of `vals` in that order (as skew_order: sorted by magnitude, then each run of ties re-sorted).
-std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals) {
+// The one order of top-k values (CpuKernelsCommon.hpp): |value| descending; values whose
+// magnitudes agree to kTopkTie of the largest are ties (a +- pair of a symmetric matrix agrees
+// only to rounding: -5.0000000000002 came before +5), ordered by the larger real part, then the
+// larger imaginary part (+i first for i mu). The indices of `vals` in that order.
+std::vector<size_t> cpu_detail::topk_order(const std::vector<std::complex<double>>& vals) {
     const size_t n = vals.size();
     std::vector<size_t> idx(n);
     for (size_t i = 0; i < n; ++i) idx[i] = i;
     std::stable_sort(idx.begin(), idx.end(), [&](size_t p, size_t q) { return std::abs(vals[p]) > std::abs(vals[q]); });
-    const double tie = n ? 1e-12 * std::abs(vals[idx[0]]) : 0.0;
+    const double tie = n ? kTopkTie * std::abs(vals[idx[0]]) : 0.0;
     for (size_t i = 0; i < n;) {
         size_t j = i + 1;
         while (j < n && std::abs(vals[idx[i]]) - std::abs(vals[idx[j]]) <= tie) ++j;
@@ -190,6 +188,9 @@ std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals) {
     }
     return idx;
 }
+
+namespace {
+
 
 // The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
 // n x k eigenvector matrix (float64 or complex128, row-major, new storage).
@@ -536,25 +537,13 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     return mu;
 }
 
-// The order of the eigenvalues i*mu, shared by eigvals_skew and eig_skew: descending |mu|;
-// values whose |mu| agree to 1e-12 of the largest are one pair (or cluster) and go +i first.
-// (The two functions used different orders, and the pair loop skipped pairs it did not swap.)
-std::vector<size_t> skew_order(const std::vector<double>& mu) {
-    const size_t n = mu.size();
-    std::vector<size_t> idx(n);
-    for (size_t i = 0; i < n; ++i) idx[i] = i;
-    std::stable_sort(idx.begin(), idx.end(), [&](size_t x, size_t y) { return std::abs(mu[x]) > std::abs(mu[y]); });
-    double scale = 0.0;
-    for (double m : mu) scale = std::max(scale, std::abs(m));
-    const double tol = 1e-12 * scale;
-    for (size_t i = 0; i < n;) {
-        size_t j = i + 1;
-        while (j < n && std::abs(mu[idx[i]]) - std::abs(mu[idx[j]]) <= tol) ++j;
-        std::stable_sort(idx.begin() + i, idx.begin() + j, [&](size_t x, size_t y) { return mu[x] > mu[y]; });
-        i = j;
-    }
-    return idx;
+// The eigenvalues i mu as values, for the shared order (topk_order: +i first within a tie).
+std::vector<std::complex<double>> as_imaginary(const std::vector<double>& mu) {
+    std::vector<std::complex<double>> v(mu.size());
+    for (size_t i = 0; i < mu.size(); ++i) v[i] = {0.0, mu[i]};
+    return v;
 }
+
 
 }  // namespace
 
@@ -572,7 +561,7 @@ void cpu::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
     const int kk = std::min(k, static_cast<int>(n));
     std::vector<std::complex<double>> h;
     const std::vector<double> mu = skew_hermitian_solve(a, h, false, "eigvals_skew");
-    const std::vector<size_t> order = skew_order(mu);
+    const std::vector<size_t> order = topk_order(as_imaginary(mu));
     for (int t = 0; t < kk; ++t) out_c->set(t, std::complex<double>(0.0, mu[order[t]]));
 }
 
@@ -595,7 +584,7 @@ void cpu::eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eig
 
     std::vector<std::complex<double>> h;
     const std::vector<double> mu = skew_hermitian_solve(a, h, true, "eig_skew");
-    const std::vector<size_t> order = skew_order(mu);
+    const std::vector<size_t> order = topk_order(as_imaginary(mu));
     for (int t = 0; t < kk; ++t) {
         const size_t src = order[t];
         out_w->set(t, std::complex<double>(0.0, mu[src]));

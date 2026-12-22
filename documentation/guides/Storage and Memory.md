@@ -33,7 +33,13 @@ matrix goes to a file (the files go to the folder given to
 False
 ```
 
-The file-backed matrix gives the same results, bit for bit, as one in RAM.
+The file-backed matrix gives the same results as one in RAM. Exact operations (products, sums
+and comparisons of integers and bools, and causal-set questions) give the same bits. The
+floating-point solvers on a matrix too large for RAM (solving, factorizations, eigenvalues and
+singular values) work through it in slabs, a different order of the same arithmetic, so their
+results can differ from the in-RAM ones in the last digits, within the rounding of the
+computation; the iterative eigensolvers (`k=`) agree within their tolerance
+([[guides/Linear Algebra Operations.md|Linear Algebra Operations]], "Size: what needs RAM").
 
 On a machine shared with other work,
 [`pc.set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md) caps the memory PyCauset
@@ -118,7 +124,8 @@ in a crash, the space is released too.
 
 A new file reserves its disk space when it is made. When the disk has too little room, the call
 raises `MemoryError` at once, naming the bytes it needs and the bytes free, and leaves no file
-behind.
+behind. PyCauset keeps 5% of the disk (at most 10 GiB) free for the rest of the machine, so a file
+is refused once it would eat into that.
 
 ## Keeping the machine usable
 

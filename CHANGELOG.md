@@ -70,6 +70,11 @@ Built on the `r2` branch (Release 2).
 ### Fixed
 - `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
   float); it is an integer there, as NumPy's loop.
+- out= and in place gave wrong values or changed an operand: `M ^= True` on a bool matrix, `logical_and/or/xor` with out=,
+  `np.not_equal(X, C, out=C)` with a float triangle X, a refused `x -= D` that still wrote into the scaled view x,
+  and an operand's cast taking the out= (`subtract(S, np.uint64(3), out=)`). An operand's preparation (its cast,
+  its truth values) never takes the call's destination now (`convert_operand`), and a packed bool result is
+  written word for word only from bit operands in its own layout.
 - The signed minimum divided by -1: `remainder`, `fmod`, `%` and `divmod` of int32 / int64 killed
   the process (SIGFPE, the hardware division traps); they give NumPy's 0 (floor division: `-x`, or
   OverflowError past int64).
