@@ -236,3 +236,14 @@ def test_uint64_with_signed_past_uint64_raises_not_wraps(signed):
     ok = np.array([2**63, 5], np.uint64)  # products that fit uint64 stay exact
     r = pc.outer(pc.vector(np.array([1, 0], signed)), pc.vector(ok))
     np.testing.assert_array_equal(np.asarray(r), np.array([[2**63, 5], [0, 0]], np.uint64))
+
+
+@pytest.mark.parametrize("ta", [False, True])
+@pytest.mark.parametrize("tb", [False, True])
+def test_inner_of_two_vectors_either_transposed_is_numpys_scalar(ta, tb):
+    # NumPy's v.T is v: inner of two 1-D arrays is a scalar however they are written (atlas, PR 389).
+    a, b = np.array([1 + 1j, 2.0, 3.0]), np.array([4.0, 5j, 6.0])
+    v, w = pc.vector(a), pc.vector(b)
+    got = pc.inner(v.T if ta else v, w.T if tb else w)
+    assert np.ndim(got) == 0 and got == np.inner(a, b)
+    assert pc.inner(v.conj().T, w) == np.inner(np.conj(a), b)

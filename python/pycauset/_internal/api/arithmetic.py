@@ -997,6 +997,12 @@ def inner(a: Any, b: Any) -> Any:
     """
     if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
         return a * b
+    a, b = _ops._import_operand(a), _ops._import_operand(b)
+    if isinstance(a, _native.VectorBase) and isinstance(b, _native.VectorBase):
+        # Two vectors, either transposed: NumPy's 1-D inner product, a scalar (NumPy's v.T is v).
+        a, b = (a.T if a.is_transposed() else a), (b.T if b.is_transposed() else b)
+        if len(a) == len(b):
+            return a.dot(b)
     (x, nx), (y, ny) = _operand_2d(a), _operand_2d(b)
     if _last_len(x, nx) != _last_len(y, ny):
         raise ValueError(f"inner: shapes {_shape(x, nx)} and {_shape(y, ny)} not aligned: "
