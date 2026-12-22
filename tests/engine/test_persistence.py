@@ -164,7 +164,13 @@ def test_save_npy_past_the_budget_writes_the_values_straight_into_the_payload(tm
             assert got.dtype == ref.dtype
             np.testing.assert_array_equal(got, ref)
             assert taken.pop() is True
-    pc.save_npy(T, tmp_path / "x.npy")  # in the budget: the export's panels
+    # In the budget: the export's panels. (In RAM whatever the room: other processes' memory moves
+    # the room, and the budget's answer with it.)
+    previous = _native._set_thread_placement(-2)
+    try:
+        pc.save_npy(T, tmp_path / "x.npy")
+    finally:
+        _native._set_thread_placement(previous)
     assert taken.pop() is False
 
 
