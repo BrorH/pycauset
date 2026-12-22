@@ -35,8 +35,11 @@ std::vector<uint64_t> partitions_of(const std::vector<uint64_t>& sizes) {
 }
 
 uint64_t part_of(const std::vector<uint64_t>& p, uint64_t i) {
-    // The last boundary <= i: past empty blocks to the one holding i.
-    return static_cast<uint64_t>(std::upper_bound(p.begin(), p.end(), i) - p.begin()) - 1;
+    // The last boundary <= i: past empty blocks to the one holding i. At the end of the axis (an
+    // empty window's position: i == p.back()), the last block: the boundary after it was one past
+    // the grid's blocks, and an empty window of an empty grid read that leaf (a segfault).
+    const uint64_t b = static_cast<uint64_t>(std::upper_bound(p.begin(), p.end(), i) - p.begin()) - 1;
+    return std::min<uint64_t>(b, p.size() - 2);
 }
 
 }  // namespace
