@@ -68,6 +68,8 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
+  float); it is an integer there, as NumPy's loop.
 - The signed minimum divided by -1: `remainder`, `fmod`, `%` and `divmod` of int32 / int64 killed
   the process (SIGFPE, the hardware division traps); they give NumPy's 0 (floor division: `-x`, or
   OverflowError past int64).

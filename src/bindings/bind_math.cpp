@@ -93,7 +93,7 @@ void bind_math_ops(py::module_& m) {
             if (!to_scalar_arg(o, s))
                 throw py::type_error("unsupported operand of type " + std::string(py::str(o.get_type().attr("__name__"))) +
                                      " for " + name);
-            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other, s).release());
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other, s, *f).release());
         };
         if (!a && !b) throw py::type_error(name + ": needs a matrix or vector operand");
         if (!a) a = scalar(x, *b);
