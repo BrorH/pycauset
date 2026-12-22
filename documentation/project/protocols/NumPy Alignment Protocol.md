@@ -62,9 +62,8 @@ When applicable, match NumPy’s parameter naming and behavior:
 ### A) Shapes follow NumPy
 
 - Matrices are 2D with `shape == (rows, cols)`.
-- Vectors are 1D with `shape == (n,)`; a transposed vector is a row, `v.T.shape == (1, n)`
-  (NumPy's `v.T` of a 1-D array stays `(n,)`: a deliberate difference, so that `v.T @ w` and
-  `v @ v.T` mean the inner and outer product).
+- Vectors are 1D with `shape == (n,)` and no orientation: `v.T` is `v`, as NumPy's (a row is a
+  `(1, n)` matrix, `v.reshape(1, -1)`; the outer product `pc.outer(v, w)`).
 
 Constructor vs allocation rule:
 

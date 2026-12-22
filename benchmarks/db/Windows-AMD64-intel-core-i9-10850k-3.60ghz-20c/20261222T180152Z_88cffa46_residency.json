@@ -1,0 +1,244 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "88cffa4679ade3f60a5336e66b253b76e59981c7",
+  "time": "2026-12-22T17:56:10Z",
+  "author_time": "2026-12-22T17:56:10Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-44guts' of https://github.com/BrorH/pycauset into claude/project-thread-kdj8wr"
+ },
+ "benchmarks": [
+  {
+   "group": "disk_raw",
+   "name": "raw:read(cache)",
+   "fullname": "residency::disk_raw::raw:read(cache)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 8560640,
+    "peak_bytes": 53514240,
+    "written_bytes": 0,
+    "read_bytes": 51200004768,
+    "device_written_bytes": 14082048,
+    "device_read_bytes": 51542905344,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "observed": "2216 MB/s (51200004768 bytes)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 22.038376000000426,
+    "max": 22.038376000000426,
+    "mean": 22.038376000000426,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22.038376000000426,
+    "iqr": 0.0,
+    "q1": 22.038376000000426,
+    "q3": 22.038376000000426,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22.038376000000426,
+    "hd15iqr": 22.038376000000426,
+    "ops": 0.04537539426679991,
+    "total": 22.038376000000426,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "disk_raw",
+   "name": "raw:read(direct)",
+   "fullname": "residency::disk_raw::raw:read(direct)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 8560640,
+    "peak_bytes": 53362688,
+    "written_bytes": 0,
+    "read_bytes": 51200004768,
+    "device_written_bytes": 7368704,
+    "device_read_bytes": 51206198272,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "observed": "2796 MB/s (51200004768 bytes)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.464484600001015,
+    "max": 17.464484600001015,
+    "mean": 17.464484600001015,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.464484600001015,
+    "iqr": 0.0,
+    "q1": 17.464484600001015,
+    "q3": 17.464484600001015,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.464484600001015,
+    "hd15iqr": 17.464484600001015,
+    "ops": 0.05725906162727195,
+    "total": 17.464484600001015,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "disk_raw",
+   "name": "raw:write(cache+fsync)",
+   "fullname": "residency::disk_raw::raw:write(cache+fsync)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 16945152,
+    "peak_bytes": 62033920,
+    "written_bytes": 8589934592,
+    "read_bytes": 0,
+    "device_written_bytes": 8598097920,
+    "device_read_bytes": 39642112,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "observed": "681 MB/s (8589934592 bytes)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.042446600000403,
+    "max": 12.042446600000403,
+    "mean": 12.042446600000403,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.042446600000403,
+    "iqr": 0.0,
+    "q1": 12.042446600000403,
+    "q3": 12.042446600000403,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.042446600000403,
+    "hd15iqr": 12.042446600000403,
+    "ops": 0.08303960426114462,
+    "total": 12.042446600000403,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "disk_raw",
+   "name": "raw:write(direct)",
+   "fullname": "residency::disk_raw::raw:write(direct)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 16961536,
+    "peak_bytes": 61583360,
+    "written_bytes": 8589934592,
+    "read_bytes": 0,
+    "device_written_bytes": 8619483136,
+    "device_read_bytes": 21821440,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "observed": "698 MB/s (8589934592 bytes)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.755970099999104,
+    "max": 11.755970099999104,
+    "mean": 11.755970099999104,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.755970099999104,
+    "iqr": 0.0,
+    "q1": 11.755970099999104,
+    "q3": 11.755970099999104,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.755970099999104,
+    "hd15iqr": 11.755970099999104,
+    "ops": 0.08506316292860223,
+    "total": 11.755970099999104,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T18:01:52.041671+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "disk_raw",
+  "--n",
+  "80000",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_linwin\\python",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_linwin\\python",
+  "measured_commit": "9203afb6434c2ef09dcc98cb6de0ac5b2243bcab",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 26345623552,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 80000,
+  "past_ram_file_bytes": 51200004768,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a100k.pycauset"
+  ],
+  "env": {
+   "PYCAUSET_GUARD_PID": "28368"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 150.919
+}

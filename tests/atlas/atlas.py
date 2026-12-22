@@ -217,6 +217,9 @@ VIEWS: dict[str, tuple[Callable, Callable, bool]] = {
     "window1": (lambda m: m[1:W + 1, 1:W + 1], lambda a: a[1:W + 1, 1:W + 1], False),
     "window_shift": (lambda m: m[0:W, 2:W + 2], lambda a: a[0:W, 2:W + 2], False),
     "vwindow": (lambda m: m[1:W + 1], lambda a: a[1:W + 1], None),  # vectors only
+    # Rows and columns both starting past 4: a packed kernel rebases a window's panels to its
+    # first stored row min(r0, c0) / 4 * 4, which the windows above leave at 0 (mutation M8).
+    "window_deep": (lambda m: m[5:W - 1, 6:W], lambda a: a[5:W - 1, 6:W], False),
     "lazy_sum": (lambda m: m + m, None, True),
     # Two flags at once: conjugation and a complex factor (conj(raw * s) vs conj(raw) * s was
     # wrong in one reader, F-086). Real dtypes become complex here.
@@ -242,6 +245,10 @@ LINALG_VIEWS = {
 
 def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
     """NumPy values of the view; scaled/lazy views take the dtype PyCauset gives them."""
+    if a.dtype == bool and pc_dtype in DTYPES and pc_dtype != "bool":
+        # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round). 0 / 1 fit
+        # every dtype: a plain astype (_cast's wraparound is per element, minutes at n = 4096).
+        a = a.astype(np.complex64 if pc_dtype == "complex_float16" else np_dtype(pc_dtype))
     if VIEWS[view][1] is not None:
         return VIEWS[view][1](a)
     wide = np.complex128 if kind(pc_dtype) == "c" else (np.float64 if kind(pc_dtype) == "f" else object)
@@ -551,20 +558,12 @@ def _square_class(name: str):
 
 def _shape_ops() -> list[Op]:
     """Shapes and joins (shapes.py): exact copies of the view's values, in its dtype."""
-    def as_held(a):  # a transposed vector is the 1 x n matrix to NumPy (NumPy's a.T of 1-D is 1-D)
-        x = OPERAND[0]
-        return a.reshape(1, -1) if a.ndim == 1 and isinstance(x, pc.VectorBase) and x.is_transposed() else a
-
     def op(name, run, ref, vector=True, cls=None):
-        return Op(name, "shape", run, lambda a, b: ref(as_held(a), b), vector=vector, compare="cast",
-                  dtype=lambda xdt: xdt, cls=cls)
-
-    def one_d(x):  # NumPy's ndim of the operand as PyCauset holds it (a transposed vector is 1 x n)
-        return isinstance(x, pc.VectorBase) and not x.is_transposed()
+        return Op(name, "shape", run, ref, vector=vector, compare="cast", dtype=lambda xdt: xdt, cls=cls)
 
     tri = _square_class("TriangularMatrix")
-    same = lambda x, a: "DenseVector" if isinstance(x, pc.VectorBase) else "DenseMatrix"  # noqa: E731 (orientation kept)
-    grid = lambda x, a: "DenseVector" if one_d(x) else "BlockMatrix"  # noqa: E731
+    same = lambda x, a: "DenseVector" if isinstance(x, pc.VectorBase) else "DenseMatrix"  # noqa: E731
+    grid = lambda x, a: "DenseVector" if isinstance(x, pc.VectorBase) else "BlockMatrix"  # noqa: E731
     return [
         op("reshape", lambda x, y: pc.reshape(x, (2, -1)), lambda a, b: np.reshape(a, (2, -1)),
            cls=lambda x, a: "DenseMatrix"),
@@ -684,7 +683,7 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         if cell.result_dtype != "int64":
             cell.error = f"dtype {cell.result_dtype}, the values' int64"
             return False
-        got = _held_shape(got, exact)
+        got = np.asarray(got)
         return got.shape == exact.shape and bool(np.array_equal(got, exact))
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -698,7 +697,7 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
                     return v
                 return v.astype(np.complex128 if v.dtype.kind == "c" else np.float64)
             wide = np.asarray(op.ref(widen(own), widen(own2)))
-    got = _held_shape(got, ref)
+    got = np.asarray(got)
     if got.shape != ref.shape:
         cell.error = f"shape {got.shape}, NumPy {ref.shape}"
         return False
@@ -956,7 +955,7 @@ def _scan_defined(name: str, a, got, ref, result: str):
         top = float(np.finfo(part).max) / (2 * max(1.0, float(np.nanmax(np.abs(x))) if x.size else 1.0))
         out = ~np.isfinite(wide) | (np.abs(wide.real) > top) | (np.abs(wide.imag) > top)
     out = np.logical_or.accumulate(out.reshape(-1) if axis is None else out, axis=0 if axis is None else axis)
-    got, ref = _held_shape(got, ref), np.asarray(ref)
+    got, ref = np.asarray(got), np.asarray(ref)
     if out.size != ref.size or not out.any() or got.shape != ref.shape:
         return got, ref
     out = out.reshape(ref.shape)
@@ -1069,8 +1068,8 @@ OPS: list[Op] = [
     Op("nanmean", "reduction", lambda x, y: pc.nanmean(x), lambda a, b: np.nanmean(a), vector=True),
     *_axis_ops(),
     *_scan_ops(),
-    # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
-    Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
+    # Two vectors: the inner product (their T view is the vector itself, as NumPy's).
+    Op("dot", "reduction", lambda x, y: pc.dot(x, y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
     # products
     Op("matmul", "product", lambda x, y: x @ y, lambda a, b: a @ b, 2, o_n2=False, exact_dtype=True, resolver="matmul"),
@@ -1203,20 +1202,6 @@ VEC_REF: dict = {}
 DT: list = [""]
 VIEW: list = [""]  # the cell's view (read by _math_class)
 OPERAND: list = [None, None]  # the cell's operands (read by _ulp_check)
-# The cell's first operand is a transposed vector: PyCauset holds `v.T` as 1 x n, NumPy's `v.T` is
-# `v` (Differences from NumPy.md). The one shape a result may differ by, and only here (_held_shape).
-TRANSPOSED_VECTOR: list = [False]
-
-
-def _held_shape(got, ref) -> np.ndarray:
-    """`got` as an array, compared by its own shape: a result that NumPy has as (n,) and PyCauset
-    as (1, n) or (n, 1) is wrong, not reshaped. The one exception is a transposed vector's (1, n)
-    for NumPy's (n,), which is PyCauset's documented `v.T` (TRANSPOSED_VECTOR)."""
-    got = np.asarray(got)
-    ref_shape = np.shape(ref)
-    if TRANSPOSED_VECTOR[0] and got.shape == (1,) + tuple(ref_shape) and len(ref_shape) == 1:
-        return got.reshape(ref_shape)
-    return got
 OPERAND_DT: list = ["", ""]
 RHS: list = [None]
 RHS_REF: list = [None]
@@ -1228,19 +1213,11 @@ def _mask_of(x):
 
 
 def _index_equal(got, ref) -> bool:
-    """Index results exactly: int64, NumPy's positions in NumPy's order. A transposed vector is a
-    (1, n) row in PyCauset (NumPy's .T of a 1-D array is itself): its row axis is all zeros."""
+    """Index results exactly: int64, NumPy's positions in NumPy's order."""
     got = got if isinstance(got, tuple) else (got,)
     ref = ref if isinstance(ref, tuple) else (ref,)
     got = tuple(np.asarray(g) for g in got)
     ref = tuple(np.asarray(r) for r in ref)
-    if len(got) == 2 and len(ref) == 1 and not got[0].any():  # nonzero of a (1, n) row
-        got = got[1:]
-    if len(got) == 1 and len(ref) == 1 and got[0].ndim == 2 and ref[0].ndim == 2 and got[0].shape[1] == 2 \
-            and ref[0].shape[1] == 1:  # argwhere of a (1, n) row
-        if got[0][:, 0].any():
-            return False
-        got = (got[0][:, 1:],)
     return len(got) == len(ref) and all(
         g.dtype == np.int64 and g.shape == r.shape and np.array_equal(g, r) for g, r in zip(got, ref))
 
@@ -1329,7 +1306,7 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     if not is_int(dtype) and dtype in DTYPES and (kind(dtype) == "c" or not np.iscomplexobj(ref)):
         with np.errstate(over="ignore", invalid="ignore"):
             ref = ref.astype(np_dtype(dtype))  # the result dtype's range: past it is inf, as there
-    got = _held_shape(got, ref)
+    got = np.asarray(got)
     if got.shape != ref.shape:
         return False
     if is_int(dtype) and not linalg:
@@ -1385,7 +1362,7 @@ def _arith_inputs(arrays, dtype: str, linalg: bool):
 
 def _match_spectra(got, ref, dtype: str) -> bool:
     """Same multiset of (complex) values up to tolerance, by greedy nearest matching."""
-    got = _held_shape(got, ref)
+    got = np.asarray(got)
     if got.shape != np.shape(ref):
         return False
     g = list(got.astype(np.complex128).ravel())
@@ -1494,7 +1471,6 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     DT[0] = xdt
     VIEW[0] = cell.view
     OPERAND[0], OPERAND[1] = x, y
-    TRANSPOSED_VECTOR[0] = any(isinstance(o, pc.VectorBase) and o.is_transposed() for o in (x, y))
     OPERAND_DT[0], OPERAND_DT[1] = xdt, ydt
     vref = _values(xdt if xdt in DTYPES else "float64", (a.shape[-1],), seed + 7)
     try:
@@ -1537,12 +1513,12 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     np_err = None
     with np.errstate(all="ignore"):
         try:
-            nat = op.ref(*( [a] if op.arity == 1 else [a, b]))
+            nat = op.ref(a, b)  # (b is None for one operand: every ref takes (a, b))
             if isinstance(nat, tuple):
                 nat = nat[1] if op.compare == "slogdet" else nat[0]
             cell.numpy_dtype = str(np.asarray(nat).dtype) if nat is not None else ""
         except Exception as e:
-            np_err = e
+            np_err = e.with_traceback(None)  # (its traceback held the cell's operands)
 
     if err is not None:
         cell.error = f"{type(err).__name__}: {str(err)[:200]}"
@@ -1597,8 +1573,9 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
-    if op.name in ("power", "pow_matrix") and cell.error.startswith("OverflowError"):
-        return True  # an integer power past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
+    if (op.name.split("_axis")[0] in ("power", "pow_matrix", "prod", "cumprod", "nancumprod")
+            and cell.error.startswith("OverflowError")):
+        return True  # an integer power or product past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
 
@@ -1643,7 +1620,7 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         got = got[0] if isinstance(got, tuple) else got
     if op.compare == "cast":  # NumPy's cast of the view's own values, exactly
         ref = np.asarray(op.ref(a, None))
-        got = _held_shape(got, ref)
+        got = np.asarray(got)
         if got.shape != ref.shape:
             return False
         if not _X86 and is_int(arith) and arith != "bool":
