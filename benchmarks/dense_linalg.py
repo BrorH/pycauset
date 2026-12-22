@@ -6,7 +6,8 @@ repeats, each call on a fresh matrix so the derived-value cache answers nothing)
 
 Each benchmark records PyCauset's time (`<op>`) and NumPy's (`<op> numpy`) at the same n; the
 ratio is in `extra_info.ratio` (PyCauset over NumPy: below 1 is faster). svd is of a 1.5n x n
-matrix, reduced (full_matrices=False); eigh of a random symmetric one.
+matrix, reduced (full_matrices=False); eigh of a random symmetric one; inv_sym the inverse of a
+random symmetric matrix held as the symmetric class (the class kept: ?sytri).
 """
 from __future__ import annotations
 
@@ -29,6 +30,10 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.eigh(m)), (lambda: np.linalg.eigh(a))
     if op == "svd":
         return (lambda m: pc.svd(m, full_matrices=False)), (lambda: np.linalg.svd(a, full_matrices=False))
+    if op == "inv":
+        return (lambda m: pc.inv(m)), (lambda: np.linalg.inv(a))
+    if op == "inv_sym":  # the symmetric class (?sytri), against NumPy's general inverse
+        return (lambda m: pc.inv(m)), (lambda: np.linalg.inv(a))
     raise SystemExit(f"unknown op {op}")
 
 
@@ -47,11 +52,11 @@ def main():
         r = args.repeat or (15 if n < 512 else 7 if n <= 2048 else 4)
         for op in args.ops:
             a = rng.standard_normal((n + n // 2, n) if op == "svd" else (n, n))
-            if op == "eigh":
+            if op in ("eigh", "inv_sym"):
                 a = a + a.T
             rhs = rng.standard_normal((n, 1))
             fp, fn = _calls(op, a, rhs)
-            mats = [pc.matrix(a) for _ in range(r)]
+            mats = [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)]
             tp, tn = [], []
             for m in mats:
                 t0 = time.perf_counter()
