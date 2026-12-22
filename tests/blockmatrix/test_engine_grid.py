@@ -182,6 +182,18 @@ def test_an_integer_grid_product_adds_in_place():
     np.testing.assert_array_equal(np.asarray(G @ G), a.astype(np.int64) @ a)
 
 
+@pytest.mark.parametrize("dtype", ["int64", "float32", "float64", "complex128", "bool"])
+def test_a_mask_selecting_few_elements_of_a_grid_reads_them_from_the_leaves(dtype):
+    # A few selected elements of a large grid go element by element; a grid is no typed class,
+    # so that path raised "no block matrix of dtype ..." (the expression fuzz, F4).
+    a = np.random.default_rng(1).uniform(-1, 1, (85, 85))
+    x = a > 0 if dtype == "bool" else (a * 10).astype(dtype)
+    g = BlockMatrix([[pc.matrix(x[:28])], [pc.matrix(x[28:])]])
+    few = np.arange(85 * 85).reshape(85, 85) % 997 == 0
+    np.testing.assert_array_equal(np.asarray(g[pc.matrix(few)]), x[few])
+    np.testing.assert_array_equal(np.asarray(g[few]), x[few])
+
+
 def _leaf_of(structure, dtype):
     rng = np.random.default_rng(3)
     a = rng.integers(-4, 5, (3, 3)).astype(dtype)

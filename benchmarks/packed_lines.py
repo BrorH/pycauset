@@ -10,7 +10,7 @@ turns for `--rounds` rounds; a benchmark's samples are every timed call of every
 a round, after one warm call), its `min` the figure to compare (the machine's noise is one-sided).
 Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for a random float64 b
 (seed 0), B = matrix(b < 0.5) (bool, bit storage). Names: op, operand, axis (`argA1`:
-argmax(A, axis=1)); `addA` A + 1, `DTcopy` D.T.copy()
+argmax(A, axis=1); no axis: the whole matrix, `argA` argmax(A)); `addA` A + 1, `DTcopy` D.T.copy()
 (results materialized: pc.materialize).
 """
 
@@ -35,7 +35,10 @@ OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.
        "prodA0": "pc.prod(A, axis=0)", "addA": "pc.materialize(A + 1)", "sqrtA": "pc.materialize(pc.sqrt(A))",
        "DTcopy": "pc.materialize(D.T.copy())", "DTadd": "pc.materialize(D.T + 1)", "DpDT": "pc.materialize(D + D.T)",
        "maxS1": "pc.max(S, axis=1)", "argS1": "pc.argmax(S, axis=1)", "argDT1": "pc.argmax(D.T, axis=1)",
-       "argD0": "pc.argmax(D, axis=0)", "minD0": "pc.min(D, axis=0)", "BTcopy": "pc.materialize(B.T.copy())"}
+       "argD0": "pc.argmax(D, axis=0)", "minD0": "pc.min(D, axis=0)", "maxD0": "pc.max(D, axis=0)",
+       "cntD0": "pc.count_nonzero(D, axis=0)", "cntS1": "pc.count_nonzero(S, axis=1)",
+       "argA": "pc.argmax(A)", "argminA": "pc.argmin(A)", "varA": "pc.var(A)", "prodA": "pc.prod(A)",
+       "BTcopy": "pc.materialize(B.T.copy())"}
 CHILD = r'''
 import json, sys, time
 import numpy as np, pycauset as pc

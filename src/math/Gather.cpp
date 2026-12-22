@@ -629,12 +629,18 @@ struct DenseBitRows {
     uint64_t first(uint64_t) const { return 0; }
     uint64_t words(uint64_t) const { return nw; }
 };
+// A bit triangle's stored rows (its Layout: packed rows of bits, `elem` 0).
+access::Layout bit_rows_of(const TriangularMatrix<bool>& t) {
+    return access::packed_layout(t, 0, t.data(), t.require_mapper()->get_data_size(), false);
+}
 struct TriangleBitRows {
-    const TriangularMatrix<bool>& t;
-    const char* base;
-    const uint64_t* row(uint64_t r) const { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(r)); }
-    uint64_t first(uint64_t r) const { return t.first_col(r); }
-    uint64_t words(uint64_t r) const { return (t.row_bits(r) + 63) / 64; }
+    access::Layout L;
+    const uint64_t* row(uint64_t r) const { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); }
+    uint64_t first(uint64_t r) const { return L.first(r); }
+    uint64_t words(uint64_t r) const {
+        const access::Layout::Row x = L.stored_row(r);
+        return x.first < x.last ? (x.last - x.first + 63) / 64 : 0;
+    }
 };
 
 // Rows `rows`, columns [c0, c0 + width) of bit storage (`transposed`: its stored rows are the
@@ -704,11 +710,12 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, uint64_t 
 bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, bool elements, uint64_t* words,
                          uint64_t stride) {
     const uint64_t n = m.rows(), nr = rows.size(), nc = cols.size();
-    const auto* base = static_cast<const uint8_t*>(m.require_mapper()->get_data());
+    const access::Layout L = access::layout_of(m);  // (bytes: stored (i, j) at L.at(i, j), j >= i)
+    const auto own = [&](uint64_t i) { return reinterpret_cast<const uint8_t*>(L.at(i, i)); };
     if (nr == n && nc == n && rows[0] == 0 && cols[0] == 0 && is_run(rows) && is_run(cols)) {
         debug_trace::set_last("bit_words.symmetric");
         ParallelFor(0, n, [&](size_t i) {
-            const auto* r = base + m.get_row_offset(i);  // columns i .., one 0 / 1 byte each
+            const auto* r = own(i);  // columns i .., one 0 / 1 byte each
             uint64_t* w = words + i * stride;
             const uint64_t len = n - i;
             uint64_t k = 0;
@@ -742,7 +749,7 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
         debug_trace::set_last("bit_words.symmetric_tiles");
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
         const std::vector<uint64_t> rc = chunks(rows, ro, access::kTile, m.is_file_backed() ? 4096 : 64), cc = chunks(cols, co, access::kTile, access::kTile);
-        const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(base + m.get_row_offset(i)); };
+        const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(own(i)); };
         const uint64_t* cp = cols.data();
         ParallelFor(0, rc.size() - 1, [&](size_t t) {
             const uint64_t r0 = rc[t], r1 = rc[t + 1], i0 = rows[ro[r0]], h = rows[ro[r1 - 1]] - i0 + 1;
@@ -802,14 +809,14 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
     ParallelBlocks(nr, nc, [&](size_t r0, size_t r1) {
         for (size_t r = r0; r < r1; ++r) {
             const uint64_t i = rows[r];
-            const uint8_t* own = base + m.get_row_offset(i);  // columns j >= i
+            const uint8_t* mine = own(i);  // columns j >= i
             uint64_t* w = words + r * stride;
             for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
                 const uint64_t c1 = std::min(nc, c0 + 64);
                 uint64_t v = 0;
                 for (uint64_t c = c0; c < c1; ++c) {
                     const uint64_t j = cp[c];
-                    const uint8_t x = j >= i ? own[j - i] : base[m.get_row_offset(j) + (i - j)];
+                    const uint8_t x = j >= i ? mine[j - i] : *reinterpret_cast<const uint8_t*>(L.at(j, i));
                     v |= static_cast<uint64_t>(x != 0) << (c - c0);
                 }
                 w[c0 >> 6] = v;
@@ -831,7 +838,7 @@ bool typed_bit_words(const DenseMatrix<bool>& m, Positions rows, Positions cols,
 }
 bool typed_bit_words(const TriangularMatrix<bool>& m, Positions rows, Positions cols, bool, uint64_t* words,
                      uint64_t stride) {
-    return is_run(cols) && stored_bit_words(TriangleBitRows{m, reinterpret_cast<const char*>(m.data())}, m.is_transposed(),
+    return is_run(cols) && stored_bit_words(TriangleBitRows{bit_rows_of(m)}, m.is_transposed(),
                                             rows, cols[0], cols.size(), words, stride);
 }
 bool typed_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, bool elements, uint64_t* words,
@@ -1045,7 +1052,7 @@ public:
                 return;
             }
             if (const auto* t = cls::bit_triangle(a)) {
-                tri_ = t, base_ = reinterpret_cast<const char*>(t->data());
+                tri_ = bit_rows_of(*t), has_tri_ = true;
                 trace_ = "index.bit_triangle";
                 return;
             }
@@ -1106,7 +1113,10 @@ public:
         uint64_t first, bits;
     };
     Row row(uint64_t i) const {
-        if (tri_) return {reinterpret_cast<const uint64_t*>(base_ + tri_->get_row_offset(i)), tri_->first_col(i), tri_->row_bits(i)};
+        if (has_tri_) {
+            const access::Layout::Row x = tri_.stored_row(i);
+            return {reinterpret_cast<const uint64_t*>(x.ptr), x.first, x.first < x.last ? x.last - x.first : 0};
+        }
         if (fill_) return {words_ + (i - ready0_) * stride_, 0, cols_};
         return {words_ + i * stride_, 0, cols_};
     }
@@ -1129,8 +1139,8 @@ private:
     uint64_t rows_, cols_, nw_, band_ = 0;
     const uint64_t* words_ = nullptr;
     uint64_t stride_ = 0;
-    const TriangularMatrix<bool>* tri_ = nullptr;
-    const char* base_ = nullptr;
+    access::Layout tri_;  // (a bit triangle's stored rows)
+    bool has_tri_ = false;
     std::unique_ptr<DenseMatrix<bool>> bits_tile_;
     std::optional<core::PoolScratch<uint64_t>> tile_;
     std::function<void(uint64_t, uint64_t)> fill_;
@@ -1859,8 +1869,11 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     const uint64_t esize = visit_dtype(dt, [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
     MemoryMapper& om = *out->require_mapper();
     const uint64_t total = om.get_data_size();
-    auto end_of = [&](uint64_t i) { return i + 1 < len ? dst->get_row_offset(i + 1) : total; };
-    const char* sb = static_cast<const char*>(m.require_mapper()->get_data());
+    // (Both packed: stored row offsets from their Layouts, the result's as offsets only.)
+    const MemoryMapper& sm = *m.require_mapper();
+    const access::Layout from = access::packed_layout(*src, esize, sm.get_data(), sm.get_data_size(), false);
+    const access::Layout to = access::packed_layout(*dst, esize, nullptr, total, false);
+    auto end_of = [&](uint64_t i) { return to.offset(i + 1); };
     debug_trace::set_last("gather.packed_principal_window");
     // Parts of about equal bytes (rows shrink), each row's span written whole (its padding zeros).
     const uint64_t parts = std::min<uint64_t>(len, 256);
@@ -1873,7 +1886,7 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     if (cut.back() != len) cut.push_back(len);
     core::RangeWriter sink(om, true);
     const bool file = m.is_file_backed();
-    auto from_of = [&](uint64_t i) { return sb + src->get_row_offset(a + i); };
+    auto from_of = [&](uint64_t i) { return from.stored_row(a + i).ptr; };
     auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         if (file) {  // the part's runs in one request
@@ -1886,7 +1899,7 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             core::read_soon_runs(at.data(), by.data(), at.size());
         }
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
-            const uint64_t o0 = dst->get_row_offset(i), span = end_of(i) - o0;
+            const uint64_t o0 = to.offset(i), span = end_of(i) - o0;
             if (!span) continue;
             const uint64_t bytes = bytes_of(i);
             const char* from = from_of(i);
