@@ -169,3 +169,42 @@ def test_matvec_of_a_file_takes_row_panels(dtype, view, no_ram, rng):
     got = to_np(M @ pc.vector(x))
     tol = 1e-12 if dtype == "float64" else 1e-5
     assert np.max(np.abs(got - want)) <= tol * np.max(np.abs(want))
+
+
+@pytest.mark.parametrize("n", [64, 1030])
+def test_an_opened_file_written_past_the_memory_keeps_the_saved_file(n, tmp_path, rng):
+    # A loaded file is mapped copy-on-write: its writes go to private pages, never to the saved
+    # file, also past the memory and across the write-behind's passes. (Mapped shared there, the
+    # writes reached the saved file and no other test saw it: mutation M11, slot 7's campaign.)
+    from tests.atlas import atlas as A
+
+    a = rng.random((n, n))
+    path = tmp_path / "m.pycauset"
+    pc.save(pc.matrix(a), path)
+    want = a.copy()
+    with A.past_memory():
+        m = pc.load(path)
+        for k in range(3):
+            m[k * 7: k * 7 + n // 4, :] = 5.0 + k
+            want[k * 7: k * 7 + n // 4, :] = 5.0 + k
+            native._write_behind_flush_now()
+        m += 1.0
+        want += 1.0
+        native._write_behind_flush_now()
+        np.testing.assert_array_equal(to_np(m), want)
+    np.testing.assert_array_equal(to_np(pc.load(path)), a)
+
+
+def test_in_place_operations_past_the_memory():
+    # test_inplace's checks with every object in a file, the budget's room 0 and the explicit
+    # writes forced on (atlas.past_memory): the atlas's past-memory column has no op= cells.
+    from tests.atlas import atlas as A
+    from tests.atlas import past_memory as P
+    from tests.engine import test_inplace as T
+
+    with P.sized(64), A.past_memory():
+        for s in T.MAT_STRUCTURES:
+            T.test_inplace_is_the_operator_written_into_the_matrix(s)
+        for d in ["float64", "float32", "int64", "int16", "complex_float64"]:
+            for s in ["dense", "triangular", "symmetric", "diagonal"]:
+                T.test_inplace_writes_into_the_matrix_storage(d, s)

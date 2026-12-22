@@ -1465,6 +1465,8 @@ def _operand(structure, dtype, view, seed, linalg):
         v = VIEWS[view][0](m)
         vdt = _pc_dtype_of(v)
         x = view_reference(view, a, vdt)
+        if x.dtype == bool and vdt in DTYPES and vdt != "bool":
+            x = _cast(x, vdt)  # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round)
         # Linear algebra on a numerically singular input has no well-defined answer (det,
         # slogdet, inv are rounding noise there): draw again. Random 0/1 matrices often are.
         if not linalg or x.ndim != 2 or np.linalg.cond(x.astype(np.complex128)) < 1e8:
@@ -1532,12 +1534,12 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     np_err = None
     with np.errstate(all="ignore"):
         try:
-            nat = op.ref(*( [a] if op.arity == 1 else [a, b]))
+            nat = op.ref(a, b)  # (b is None for one operand: every ref takes (a, b))
             if isinstance(nat, tuple):
                 nat = nat[1] if op.compare == "slogdet" else nat[0]
             cell.numpy_dtype = str(np.asarray(nat).dtype) if nat is not None else ""
         except Exception as e:
-            np_err = e
+            np_err = e.with_traceback(None)  # (its traceback held the cell's operands)
 
     if err is not None:
         cell.error = f"{type(err).__name__}: {str(err)[:200]}"
@@ -1592,8 +1594,8 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
-    if op.name in ("power", "pow_matrix") and cell.error.startswith("OverflowError"):
-        return True  # an integer power past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
+    if op.name in ("power", "pow_matrix", "prod", "cumprod", "nancumprod") and cell.error.startswith("OverflowError"):
+        return True  # an integer power or product past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
 
