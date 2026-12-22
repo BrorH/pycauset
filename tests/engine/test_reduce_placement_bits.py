@@ -52,6 +52,34 @@ def test_a_line_reduction_is_the_same_in_ram_and_in_a_file(operands, kind, op, a
     np.testing.assert_array_equal(r.view(np.uint8), d.view(np.uint8))  # (bit for bit; nan too)
 
 
+@pytest.fixture(scope="module")
+def packed():
+    # An integer operand's var / std are double sums (grouped as the route goes); a complex factor
+    # other than +-1 multiplies, so k * mirror(x) and mirror(k * x) differ in a zero's sign.
+    rng = np.random.default_rng(4)
+    i = rng.integers(-40, 40, (900, 900)).astype(np.int16)
+    z = rng.standard_normal((700, 700)) + 1j * rng.standard_normal((700, 700))
+    z[rng.random((700, 700)) < 0.3] = 0
+    return {"int16 symmetric": _pair(lambda: pc.symmetric((i + i.T).astype(np.int16))),
+            "int16 antisymmetric": _pair(lambda: pc.antisymmetric((i - i.T).astype(np.int16))),
+            "complex antisymmetric": _pair(lambda: pc.antisymmetric(z - z.T)),
+            "complex hermitian": _pair(lambda: pc.hermitian(z + z.conj().T))}
+
+
+PACKED_CASES = ([(k, o) for k in ("int16 symmetric", "int16 antisymmetric") for o in ("var", "std")] +
+                [(k, o) for k in ("complex antisymmetric", "complex hermitian") for o in ("max", "min", "ptp")])
+
+
+@pytest.mark.parametrize("kind,op", PACKED_CASES)
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_packed_line_reduction_is_the_same_in_ram_and_in_a_file(packed, kind, op, axis):
+    ram, file = packed[kind]
+    f = getattr(pc, op)
+    k = 2.5 if kind.startswith("complex") else 1
+    r, d = np.asarray(f(ram * k, axis=axis)), np.asarray(f(file * k, axis=axis))
+    np.testing.assert_array_equal(r.view(np.uint8), d.view(np.uint8))
+
+
 def test_a_file_s_columns_are_read_in_runs_of_its_rows(operands):
     # (A file's parts: blocks of rows by whole panels 32 KB of a row wide, the split the RAM
     # operand's; in RAM a part a panel: the read gate's budget, tests/atlas/reads.py.)

@@ -155,6 +155,11 @@ inline constexpr bool lanes_first_v = requires { Acc::kLanesFrom; };
 // mirrored span is read as it is stored.
 template <typename Acc>
 inline constexpr bool mirror_blind_v = requires { requires Acc::kMirrorBlind; };
+// Whether Acc's value is the same however its spans are grouped (kExact: integer sums and
+// products in int128). A float accumulator is not, whatever the operand's dtype: an integer
+// operand's squared deviations are double sums.
+template <typename Acc>
+inline constexpr bool exact_v = requires { requires Acc::kExact; };
 template <typename Acc>
 constexpr uint64_t mirrored_from() {
     if constexpr (lanes_first_v<Acc>) return Acc::kLanesFrom;
@@ -593,6 +598,12 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     if (S.bits || a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     const Structure s = a.get_structure();
     if (s == Structure::SYMMETRIC) return Mirror::Same;
+    if constexpr (rules::Rules<C>::is_complex) {
+        // A complex factor other than +-1 multiplies (ViewValue.hpp): k * mirror(x) is the
+        // logical value, and mirror(k * x) differs from it in the sign of a zero part (2.5 times
+        // an antisymmetric 0j): the reader's whole rows, so RAM and a file give the same bits.
+        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && s != Structure::SYMMETRIC) return Mirror::None;
+    }
     if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
     if constexpr (rules::Rules<C>::is_complex) {
         if (a.get_scalar().imag() == 0.0) {  // (k conj(x) is not conj(k x) for a complex k)
@@ -748,7 +759,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // deviations): its last bits depend on how its sums are grouped, and the route must not
     // depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1) differed between RAM
     // and a file below kMirroredRows).
-    constexpr bool kGrouped = Acc::kCounts && rules::Rules<C>::is_float && !mirror_blind_v<Acc>;  // (a count is exact)
+    constexpr bool kGrouped = Acc::kCounts && !exact_v<Acc> && !mirror_blind_v<Acc>;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (kGrouped || n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
