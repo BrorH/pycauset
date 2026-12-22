@@ -177,9 +177,10 @@ DenseMatrix([[4., 1.],
 A pickle holds the storage as it is stored, the size of the saved file: a diagonal matrix
 pickles its diagonal, a causal matrix its bits, and the lazy Pauli-Jordan operator
 `c.pauli_jordan()` its causal matrix's bits. With pickle protocol 5 the storage is passed out of
-band, without a copy. On Linux, workers started with `fork` share
-the parent's file-backed matrices: in such a worker, write only into its own copies
-(`A.copy()`), or start the workers with `spawn`.
+band, without a copy. On Linux, workers started with `fork` see the parent's matrices as NumPy's
+do: a write in the worker changes the worker's matrix only, whether the matrix is in RAM or in a
+file. A file-backed matrix is copied at the worker's first write into it (placed as a new matrix
+is: in RAM if it fits), so the first write costs one pass over the matrix; reads copy nothing.
 
 ## Seeing what a call did
 
