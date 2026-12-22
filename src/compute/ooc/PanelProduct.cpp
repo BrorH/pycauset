@@ -87,7 +87,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
     io::StoredRows(io::pitched_rows(a, sr, row_bytes, file_backed), {row_panels(sr, row_bytes), run}, io::Passes::again)
-        .for_each([&](const io::Piece& q) {
+        .for_each([&](const io::RowPiece& q) {
             const T* p = reinterpret_cast<const T*>(q.data);
             panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
             if (!seen) return;
@@ -238,7 +238,7 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
     io::StoredRows(io::pitched_rows(lo, m, pb, src.is_file_backed()), {std::move(stored), span * sizeof(T), !up},
                    io::Passes::again)
-        .for_each([&](const io::Piece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
+        .for_each([&](const io::RowPiece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
 }
 }  // namespace
 
@@ -317,7 +317,7 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
                 const uint64_t row_bytes = sc * sizeof(T);
                 io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {ooc::row_panels(sr, row_bytes)}, io::Passes::once,
                                made_rows(s))
-                    .for_each([&](const io::Piece& q) {
+                    .for_each([&](const io::RowPiece& q) {
                         ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, reinterpret_cast<const T*>(q.data),
                                         static_cast<blas_int>(sc), T(1), xp, 1, yp);
                     });

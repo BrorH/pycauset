@@ -314,7 +314,7 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
         pieces.starts.push_back(total);
         io::StoredRows(io::pitched_rows(nullptr, total, sizeof(C), false), std::move(pieces), io::Passes::once, made_rows(src))
-            .for_each([&](const io::Piece& q) {
+            .for_each([&](const io::RowPiece& q) {
                 const C* made = reinterpret_cast<const C*>(q.data);
                 ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
                     const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
@@ -339,7 +339,7 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         if (offset(t * pt.tile) - offset(pieces.starts.back()) >= panel) pieces.starts.push_back(t * pt.tile);
     pieces.starts.push_back(rows);
     std::vector<Acc> part(pt.tiles, init);
-    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::Piece& q) {
+    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::RowPiece& q) {
         const uint64_t r0 = q.r0;
         ParallelFor(r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
             Acc acc = init;

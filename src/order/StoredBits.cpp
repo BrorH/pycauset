@@ -64,7 +64,7 @@ public:
 
     bool next(BitRows& block, uint64_t& r0, uint64_t& r1) override {
         if (p_ == rows_.pieces()) return false;
-        const io::Piece q = cursor_.get(p_);
+        const io::RowPiece q = cursor_.get(p_);
         if (++p_ < rows_.pieces()) cursor_.prefetch(p_);
         block = all_;
         block.base = q.data;

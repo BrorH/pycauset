@@ -530,7 +530,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             for (auto& i : starts) i += lo;
         }
         auto panels = [&](auto&& body) {  // (made rows: L is the made piece's)
-            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}).for_each([&](const io::Piece& q) {
+            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}).for_each([&](const io::RowPiece& q) {
                 if (src) L = rows_at.rebased(q.data, q.r0);
                 body(q.index, q.r0, q.r1);
             });
@@ -859,7 +859,7 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
                                              ? ooc::panel_starts(n, kSolveBlock, offset)
                                              : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again).for_each([&](const io::Piece& q) {
+    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again).for_each([&](const io::RowPiece& q) {
         const uint64_t p0 = q.r0, p1 = q.r1;
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
         for (uint64_t q = 0; q < nb; ++q) {
