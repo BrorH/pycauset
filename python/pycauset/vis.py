@@ -85,11 +85,35 @@ def _axis_labels(st, dim: int):
     return [f"c{i}" for i in range(dim)]
 
 
+def _fit_axes(coords: np.ndarray, labels: list, where: str):
+    """The coordinates and axis labels as drawn: 2 or 3 columns. Dimensions beyond 3 are dropped
+    with a warning; a 1-D embedding (time only, KOrder(1)) is drawn on one vertical line, with a
+    zero second column (it raised IndexError)."""
+    dim = coords.shape[1]
+    if dim > 3:
+        _warn(
+            f"{where}: embedding has {dim} dimensions; rendering the first 3 "
+            f"axes ({labels[:3]}) and dropping {labels[3:]}.",
+            PyCausetWarning,
+        )
+        return coords[:, :3], labels[:3], 3
+    if dim == 1:
+        return _one_line(coords), [labels[0], ""], 2
+    return coords, labels, dim
+
+
+def _one_line(points: np.ndarray) -> np.ndarray:
+    """1-D points (time only) with a zero second column, to draw on one vertical line."""
+    return np.column_stack([points[:, 0], np.zeros(len(points))])
+
+
 def _boundary_traces(paths, dim: int):
     """Plotly traces for boundary paths already in embedding coordinates."""
     traces = []
     for b in paths:
         b = np.asarray(b, dtype=float)
+        if b.ndim == 2 and b.shape[1] == 1:  # a 1-D space's path, on the line its points are drawn on
+            b = _one_line(b)
         if b.ndim != 2 or b.shape[1] < dim:  # a spacetime's bug: it was dropped silently
             raise ValueError(f"spacetime boundary path of shape {b.shape} does not fit a {dim}-D embedding")
         if dim == 2:
@@ -147,18 +171,8 @@ def plot_embedding(
     st = causet._spacetime
     coords = causet.coordinates() if indices is None else causet.coordinates(indices=indices)
     coords = np.asarray(coords, dtype=float)
-    dim = full_dim = coords.shape[1]
-    labels = _axis_labels(st, dim)
-
-    if dim > 3:
-        _warn(
-            f"plot_embedding: embedding has {dim} dimensions; rendering the first 3 "
-            f"axes ({labels[:3]}) and dropping {labels[3:]}.",
-            PyCausetWarning,
-        )
-        coords = coords[:, :3]
-        labels = labels[:3]
-        dim = 3
+    full_dim = coords.shape[1]
+    coords, labels, dim = _fit_axes(coords, _axis_labels(st, full_dim), "plot_embedding")
 
     boundary_traces = _boundary_traces(_boundary_paths(st), dim)
 
@@ -228,7 +242,7 @@ def plot_embedding(
         )] + boundary_traces
         fig = go.Figure(data=data)
         fig.update_layout(
-            title=title or f"2D Spacetime Embedding{note}",
+            title=title or f"{full_dim}D Spacetime Embedding{note}",
             xaxis_title=labels[1],
             yaxis_title=labels[0],
             template="plotly_dark",
@@ -317,18 +331,8 @@ def plot_hasse(
         node_ids = list(range(causet.n))
 
     coords = np.asarray(coords, dtype=float)
-    dim = coords.shape[1]
-    labels = _axis_labels(causet._spacetime, dim) if embedded else ["layer", ""]
-
-    if dim > 3:
-        _warn(
-            f"plot_hasse: embedding has {dim} dimensions; rendering the first 3 "
-            f"axes ({labels[:3]}) and dropping {labels[3:]}.",
-            PyCausetWarning,
-        )
-        coords = coords[:, :3]
-        labels = labels[:3]
-        dim = 3
+    labels = _axis_labels(causet._spacetime, coords.shape[1]) if embedded else ["layer", ""]
+    coords, labels, dim = _fit_axes(coords, labels, "plot_hasse")
 
     link_indices = np.argwhere(L)
 

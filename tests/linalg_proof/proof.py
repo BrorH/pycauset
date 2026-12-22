@@ -81,12 +81,7 @@ class Row:
 
 # Open findings: (check, measure, forms) -> where it was reported. A row over its bound that matches
 # is listed in the report and does not fail the run; the line is removed with the fix.
-KNOWN = {
-    ("inv", "inv", ("structured", "structured_T")):
-        "inv of a symmetric / antisymmetric / Hermitian class keeps one half of the LU inverse: its "
-        "residual is kappa * eps, where the full inverse's, the mean of the halves' and ?potri / ?sytri's "
-        "are eps (reported to the solvers thread, 2026-12-22)",
-}
+KNOWN: dict[tuple[str, str, tuple[str, ...]], str] = {}
 
 
 def known_for(check: str, measure: str, form: str) -> str:
