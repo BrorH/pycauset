@@ -302,8 +302,9 @@ did, and the others read whole logical rows (the lower half a value of every sto
   blocks were 3x slower). From the order the stored rows are read once:
   `tests/engine/test_reduce_mirrored_reads.py` gates that route at n = 6,144 (1.0 reads for max,
   argmax, var, count_nonzero of S and A, plain and T).
-- Read gate, every cell (this PR, against step 3's snapshot): 1,602 -> 536 cells over 2.5, 744 of
-  them budgeted, none worse.
+- Read gate, every cell, against step 3's snapshot (1,602 cells over 2.5): 322 fixed (309 now
+  read <= 1.5, 13 read 1.5-2.5), 744 budgeted at their reads (16: the rule above, not fixed), 536
+  still over with no budget (below). None worse.
 
 ### Remaining reduction cells and their causes (2026-12-22)
 
