@@ -10,7 +10,6 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -93,8 +92,9 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
         r.reason = "mapped: copy-on-write file";
     } else if (r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
-    } else if (mode == ExplicitWrites::Auto && budget::fits(r.size)) {
-        // It stays in memory: the mapping's pages are written back once, at the system's pace.
+    } else if (mode == ExplicitWrites::Auto && m.written_mapped()) {
+        // It stays in memory: the mapping's pages are written back once, at the system's pace
+        // (its plan's answer when it was mapped: core::Plan::writes).
         r.reason = "mapped: fits in memory";
     } else if (void* h = m.take_write_handle()) {
         r.mapper = &m;

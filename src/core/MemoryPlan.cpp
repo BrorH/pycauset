@@ -26,6 +26,7 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    uint64_t file_room = 0;  // writes(): the room at the plan, less its claim
     struct Kept {
         const void* p;
         uint64_t bytes, in_flight, keep;
@@ -113,6 +114,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
+        s.file_room = room > claimed() ? room - claimed() : 0;
         s.governing_before = t_governing;
         t_governing = &s;
     }
@@ -164,6 +166,12 @@ bool Plan::place(uint64_t bytes) {
     assert(!t_serves && "a placement asked on a thread that runs no operation");
     State* const s = t_governing;
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
+}
+
+Writes Plan::writes(uint64_t bytes) {
+    State* const s = t_governing;
+    if (!s) return budget::fits(bytes) ? Writes::Mapped : Writes::Explicit;
+    return bytes < s->file_room ? Writes::Mapped : Writes::Explicit;
 }
 
 bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }

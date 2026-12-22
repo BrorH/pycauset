@@ -22,6 +22,12 @@
 
 namespace pycauset::core {
 
+// How a new file is written (E4 step 2: a result's write route is its call's plan's).
+enum class Writes : uint8_t {
+    Mapped,    // it fits in memory: written through the mapping, its pages written back once by the system
+    Explicit,  // past the memory: written by the sink (RangeWriter's explicit route), nothing faulted
+};
+
 struct Route {
     const char* name = "ram";
     uint64_t work_min = 0, work_want = 0;  // working memory claimed for the call, bytes
@@ -62,6 +68,14 @@ public:
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
     static bool place(uint64_t bytes);
+    // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
+    // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
+    // writes it by the same answer). Under the governing plan: Mapped while it fits in the room the
+    // plan read, less its claim (every file of the call against one reading); Explicit past it. The
+    // map and the write each read the budget before, a moment apart, and disagreed: a result mapped
+    // as fitting and written as not went through the mapping on Linux and explicitly on Windows.
+    // With no plan, the budget's room now (the same rule). Any thread may ask (no placement).
+    static Writes writes(uint64_t bytes);
     // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static bool export_fits(uint64_t bytes);

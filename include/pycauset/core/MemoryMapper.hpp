@@ -106,6 +106,9 @@ public:
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
+    // A fresh file (created here, or a section being written) that its call's plan writes through
+    // the mapping (core::Plan::writes, asked once when it was mapped): RangeWriter's route.
+    bool written_mapped() const { return written_mapped_; }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
@@ -267,6 +270,7 @@ private:
     mutable std::mutex written_pages_mutex_;
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    bool written_mapped_ = false;     // written_mapped()
     int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
     // hit the 1,024 limit): only write_fd_ and the read handle, each for files past the memory.

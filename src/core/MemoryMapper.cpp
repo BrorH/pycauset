@@ -69,6 +69,9 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
 #endif
       private_(private_writes && !create_new && !section && filename != ":memory:"),
       section_(section && !create_new && filename != ":memory:") {
+    // How it is written, once, before it is mapped (pre-faulted, or a write handle kept).
+    written_mapped_ = (create_new || section_) && filename_ != ":memory:" &&
+                      pycauset::core::Plan::writes(data_size_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
     if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
@@ -398,6 +401,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(hRead_, src.hRead_);
     std::swap(read_why_, src.read_why_);
     std::swap(write_fd_, src.write_fd_);
+    std::swap(written_mapped_, src.written_mapped_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
@@ -1152,10 +1156,10 @@ void MemoryMapper::open_file(bool create_new) {
     }
 
 #ifdef __linux__
-    // A new file is about to be written: pre-fault it, if it fits in RAM. A file larger than
-    // RAM would be faulted in whole and push the operands out before the first tile is
-    // computed.
-    if (create_new && pycauset::core::budget::fits(map_size)) {
+    // A new file is about to be written: pre-fault it, if its plan writes it through the mapping
+    // (it fits in RAM). A file larger than RAM would be faulted in whole and push the operands out
+    // before the first tile is computed.
+    if (create_new && written_mapped_) {
         map_flags |= MAP_POPULATE;
     }
 #endif
@@ -1175,13 +1179,13 @@ void MemoryMapper::open_file(bool create_new) {
 #endif
     
     const int mmap_errno = errno;
-    // A fresh result past the memory keeps a descriptor for its explicit writes (take_write_handle);
+    // A fresh result its plan writes explicitly keeps a descriptor for those writes (take_write_handle);
     // every other file keeps none (one per object hit the 1,024 limit).
     if (base_ptr_ != MAP_FAILED && !anonymous && !private_ && (create_new || section_) &&
         data_size_ >= pycauset::core::explicit_read_min_bytes() &&
         pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
         (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
-         !pycauset::core::budget::fits(map_size))) {
+         !written_mapped_)) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }

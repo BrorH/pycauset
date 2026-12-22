@@ -180,9 +180,9 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);
 
 #ifdef _WIN32
-    // Prefetch a new file that fits in RAM to populate page tables before it is written
-    // (Linux: MAP_POPULATE in MemoryMapper, same condition).
-    if (create_new && !use_ram && pycauset::core::budget::fits(final_size)) {
+    // Prefetch a new file its plan writes through the mapping (it fits in RAM) to populate page
+    // tables before it is written (Linux: MAP_POPULATE in MemoryMapper, the same answer).
+    if (create_new && !use_ram && mapper_->written_mapped()) {
         get_accelerator()->prefetch(0, final_size);
     }
 #endif
