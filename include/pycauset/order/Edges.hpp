@@ -32,7 +32,6 @@ public:
 private:
     std::vector<uint64_t> ptr_;
     std::vector<uint32_t> cols_;
-    std::vector<uint64_t> offsets_;  // the triangle layout's row offsets in bytes
     SparseRows lists_;
     mutable std::once_flag transposed_once_;
     mutable std::vector<uint64_t> tptr_;

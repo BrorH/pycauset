@@ -355,8 +355,24 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
         m = pc.zeros((8192, 4096), dtype=pc.float64)  # 256 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
-    r = native._memory_pressure()
+    # The write-behind's passes stay off from the read to the reading (the fill written first:
+    # nothing unwritten meanwhile): while memory is short they release written pages every
+    # 200 ms (MADV_DONTNEED), the ones just read included. The reserve is 0 meanwhile: past the
+    # room above it the read lets the panels beyond budget::keep_resident go (Panels.hpp).
+    # The reading is fresh: a reading is kept for 50 ms (MemoryGovernor::read_pressure) and the
+    # export takes one while it reads, so the next one within 50 ms was the figure from part of
+    # the way through (21 of 277 MB locally in a third of the runs, 126 MB on CI).
+    native._write_behind_flush_now()
+    native._set_io_hints(False, True, True)
+    margin = native._get_ram_safety_margin()
+    native._set_ram_safety_margin(0)
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
+        time.sleep(0.1)  # past the kept reading's 50 ms
+        r = native._memory_pressure()
+    finally:
+        native._set_ram_safety_margin(margin)
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
     with open("/proc/meminfo") as f:
         mem_available = next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
     assert r["process_file_resident"] >= 200 * MIB

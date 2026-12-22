@@ -10,6 +10,9 @@
 #include <mutex>
 #include <vector>
 
+namespace pycauset {
+struct TriangularLayout;  // matrix/TriangularMatrix.hpp
+}
 
 namespace pycauset::order {
 
@@ -133,7 +136,11 @@ public:
     virtual std::unique_ptr<PairProbe> probe() const { return nullptr; }
 
 protected:
+    // layout_ as the strict upper triangle of n elements in a causal matrix's layout (its table,
+    // TriangularMatrix.hpp's triangular_layout: a producer's rows are copied into one as they are).
+    void strict_triangle(uint64_t n);
     BitRows layout_;
+    std::shared_ptr<const TriangularLayout> table_;  // strict_triangle's
 };
 
 // A dominance chart (documentation/internals/Order Layer.md, "Spaces"): two coordinates a, b per

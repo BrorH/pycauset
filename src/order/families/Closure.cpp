@@ -14,6 +14,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
 
@@ -41,8 +42,7 @@ template <class MakeDirect>
 std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect& make_direct) {
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
-    char* base = reinterpret_cast<char*>(out->data());
-    const TriangularMatrix<bool>& rows = *out;
+    const access::Layout rows = access::layout_of(*out);  // written here, row j read once done[j]
     std::unique_ptr<std::atomic<bool>[]> done(new std::atomic<bool>[n]);
     for (uint64_t k = 0; k < n; ++k) done[k].store(k == n - 1, std::memory_order_relaxed);  // row n - 1: no bits
     std::atomic<uint64_t> next{n - 1};  // rows below it are unclaimed
@@ -70,7 +70,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                         std::this_thread::yield();
                     }
                     // Row j's bit b is column j + 1 + b, bit b + s + 1 of row i.
-                    const auto* rj = reinterpret_cast<const uint64_t*>(base + rows.get_row_offset(j));
+                    const auto* rj = reinterpret_cast<const uint64_t*>(rows.stored_row(j).ptr);
                     const uint64_t t = s + 1, tw = t >> 6, th = t & 63, jw = (jb + 63) / 64;
                     const uint64_t last = (jb & 63) ? (uint64_t{1} << (jb & 63)) - 1 : ~uint64_t{0};
                     for (uint64_t p = 0; p < jw; ++p) {
@@ -79,7 +79,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                         if (th != 0) acc[tw + p + 1] |= w >> (64 - th);
                     }
                 });
-                std::memcpy(base + rows.get_row_offset(i), acc, nw * 8);
+                std::memcpy(rows.writable_row(i), acc, nw * 8);
                 done[i].store(true, std::memory_order_release);
             }
         } catch (const core_stop&) {
