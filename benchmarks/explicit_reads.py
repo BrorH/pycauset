@@ -2,14 +2,16 @@
 
     python benchmarks/explicit_reads.py --file /scratch/c600k.pycauset [--rounds 3] [--ops rowsum matvec]
     python benchmarks/explicit_reads.py --n 600000 --dir /scratch          # sprinkles and saves the file first
+    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1
 
-Each measurement runs in a fresh process that loads the saved causal matrix (copy-on-write, as a
-user's `pc.load`), drops the file's pages from the system cache (`posix_fadvise(DONTNEED)`,
-Linux), then times one cold pass of the operation with explicit reads switched off (`mapped`, the
-old route) or automatic (`explicit` past the memory). Routes alternate within each round, so a
-drift of the disk (a cloud disk's burst allowance) shows in both. Records the wall time, the
-process's CPU seconds, the device's bytes read during the call (machine-wide: run it on an idle
-machine) and the route the kernel log names. Linux only (Windows: benchmarks/windows_ooc.py).
+Each measurement runs in a fresh process that loads the saved matrix (a causal matrix, or with
+--dense a random float64 one: the reductions and element-wise families; copy-on-write, as a
+user's `pc.load`), drops the file's pages from the system cache (`posix_fadvise(DONTNEED)`), then
+times one cold pass of the operation with explicit reads switched off (`mapped`, the old route)
+or automatic (`explicit` past the memory). Routes alternate within each round, so a drift of the
+disk (a cloud disk's burst allowance) shows in both. Records the wall time, the process's CPU
+seconds, the device's bytes read during the call (machine-wide: run it on an idle machine) and
+the route the kernel log names. Linux only (Windows: benchmarks/windows_ooc.py).
 """
 from __future__ import annotations
 
@@ -28,16 +30,20 @@ warnings.simplefilter("ignore")
 import pycauset as pc
 import numpy as np
 import psutil
-path, op, mode = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path, op, mode, tmp = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 pc._native._set_derived_cache(False)
 pc._native._set_explicit_reads(mode)
 fd = os.open(path, os.O_RDONLY)
 os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+pc.set_backing_dir(tmp)  # element-wise results past the memory go to files here
 C = pc.load(path)
 n = C.shape[0]
 v = pc.vector(np.random.default_rng(1).random(n))
 fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0), "count": lambda: pc.sum(C),
-       "matvec": lambda: pc.materialize(C @ v), "vecmat": lambda: pc.materialize(v @ C)}
+       "matvec": lambda: pc.materialize(C @ v), "vecmat": lambda: pc.materialize(v @ C),
+       # dense files: the single-scan families (reductions, element-wise into a file past the memory)
+       "sum": lambda: pc.sum(C), "max": lambda: pc.max(C), "norm": lambda: pc.norm(C),
+       "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C)}
 d0 = psutil.disk_io_counters().read_bytes
 c0 = time.process_time()
 pc._native._debug_kernel_log_start()
@@ -55,7 +61,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", help="a saved causal matrix (bigger than the memory)")
     ap.add_argument("--n", type=int, help="sprinkle a 4D causal set of this size and save its matrix first")
-    ap.add_argument("--dir", help="where --n saves the file")
+    ap.add_argument("--dense", type=int, help="make a random float64 n x n matrix file of this size first")
+    ap.add_argument("--dir", help="where --n / --dense save the file")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--ops", nargs="*", default=["rowsum", "matvec"])
     add_arguments(ap)
@@ -65,9 +72,16 @@ def main():
     root = Path(__file__).resolve().parent.parent
     env = {**os.environ, "PYTHONPATH": str(root / "python") + os.pathsep + os.environ.get("PYTHONPATH", "")}
     path = a.file
+    if path is None and a.dense:
+        if not a.dir:
+            sys.exit("--dense needs --dir")
+        from residency import make_pycauset
+        name = f"dense_f64_{a.dense}"
+        make_pycauset(Path(a.dir), name, a.dense, 2026)
+        path = str(Path(a.dir) / f"{name}.pycauset")
     if path is None:
         if not (a.n and a.dir):
-            sys.exit("give --file, or --n and --dir")
+            sys.exit("give --file, --dense and --dir, or --n and --dir")
         path = str(Path(a.dir) / f"causal_4d_{a.n}.pycauset")
         subprocess.run([sys.executable, "-c", "import sys, pycauset as pc; pc.set_backing_dir(sys.argv[2]); "
                         "cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(int(sys.argv[1]), seed=2026); "
@@ -82,8 +96,9 @@ def main():
         got = {"mapped": [], "explicit": []}
         for r in range(a.rounds):
             for route, mode in (("mapped", 0), ("explicit", 1)):
-                out = subprocess.run([sys.executable, "-c", CHILD, path, op, str(mode)], env=env, check=True,
-                                     capture_output=True, text=True).stdout.strip().splitlines()[-1]
+                child = [sys.executable, "-c", CHILD, path, op, str(mode), a.dir or str(Path(path).parent)]
+                out = subprocess.run(child, env=env, check=True, capture_output=True,
+                                     text=True).stdout.strip().splitlines()[-1]
                 m = json.loads(out)
                 got[route].append(m)
                 print(f"{op:7s} round {r + 1} {route:8s} {m['s']:7.2f} s  cpu {m['cpu_s']:6.1f} s  "
