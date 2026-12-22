@@ -612,16 +612,19 @@ static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<doub
     });
 }
 
-// X := (X - X^T) / 2 in place: the nearest antisymmetric matrix to an antisymmetric matrix's LU
-// inverse, whose residual is small on one side only (keeping one half lost that).
+// X := (X + s op(X)^T) / 2 in place (op = conj for a Hermitian kind, s = -1 for a skew one): the
+// nearest matrix of the class to the LU inverse, whose residual is small on one side only (keeping
+// one half lost that). The antisymmetric class's inverse, and any class's with an inf or nan
+// element (the LU solve gives NumPy's values there).
 template <typename T>
-static void antisymmetric_mean(T* x, uint64_t n) {
+static void class_mean(T* x, uint64_t n, bool negate, bool conjugate) {
+    auto op = [&](const T& v) { return conjugate ? rules::Rules<T>::conj(v) : v; };
     ParallelFor(0, n, [&](size_t i) {
-        x[i * n + i] = T(0);
-        for (uint64_t j = i + 1; j < n; ++j) {
-            const T m = (x[i * n + j] - x[j * n + i]) * T(0.5);
+        for (uint64_t j = i; j < n; ++j) {
+            const T u = x[i * n + j], l = op(x[j * n + i]);
+            const T m = (negate ? u - l : u + l) * T(0.5);
             x[i * n + j] = m;
-            x[j * n + i] = T(-m);
+            x[j * n + i] = negate ? T(-op(m)) : op(m);
         }
     });
 }
@@ -677,17 +680,20 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const Structure rs = pattern::unary_result(a, pattern::Algebra{true, 1, 1, false}, dt);
     if (rs == Structure::SYMMETRIC || rs == Structure::HERMITIAN || rs == Structure::SKEW_HERMITIAN) {
         auto x = convert(a, dt);
-        cpu::symmetric_inverse(*x, rs == Structure::SYMMETRIC ? 0 : rs == Structure::HERMITIAN ? 1 : 2);
-        return pack_as(*x, rs, false);
+        // (An inf or nan element: the LU solve below, NumPy's values.)
+        if (cpu::symmetric_inverse(*x, rs == Structure::SYMMETRIC ? 0 : rs == Structure::HERMITIAN ? 1 : 2))
+            return pack_as(*x, rs, false);
     }
     if (rs == Structure::ANTISYMMETRIC && n % 2 == 1) throw linalg_error("Singular matrix");
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye);
     if (rs == Structure::DENSE) return x;
+    const bool skew = rs == Structure::ANTISYMMETRIC || rs == Structure::SKEW_HERMITIAN;
+    const bool herm = rs == Structure::HERMITIAN || rs == Structure::SKEW_HERMITIAN;
     visit_matrix(*x, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (requires { typed.data(); } && rules::is_blas_v<E>) antisymmetric_mean<E>(typed.data(), n);
+        if constexpr (requires { typed.data(); } && rules::is_blas_v<E>) class_mean<E>(typed.data(), n, skew, herm);
         else throw std::logic_error("inv: the solve is not a dense matrix in a LAPACK dtype");
     });
     return pack_as(*x, rs, false);

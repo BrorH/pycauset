@@ -2155,6 +2155,16 @@ def test_inverse_of_a_symmetric_class_is_backward_stable_in_its_class(kind):
         np.testing.assert_allclose(x, np.linalg.inv(a), rtol=0, atol=1e-4 * np.abs(x).max())
 
 
+def test_inverse_of_a_symmetric_class_with_a_nan_is_numpys_and_zeros_are_positive():
+    # An inf or nan element takes the LU solve (NumPy's values: nans, no "Singular" raise), and
+    # ?sytri's negated zeros come out +0.0 as in NumPy's inverse.
+    x = to_np(pc.inv(pc.symmetric(np.array([[np.nan, 1.0], [1.0, 2.0]]))))
+    assert np.isnan(x[0, 0])
+    z = to_np(pc.inv(pc.symmetric(np.array([[2.0, 0.0], [0.0, 4.0]]))))
+    np.testing.assert_array_equal(z, [[0.5, 0.0], [0.0, 0.25]])
+    assert not np.signbit(z).any()
+
+
 @pytest.mark.parametrize("n", [1, 3, 33])
 def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
     # det A = det A^T = (-1)^n det A: an odd antisymmetric matrix is singular by its class, whatever
