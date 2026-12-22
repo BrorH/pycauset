@@ -285,7 +285,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             // one let go past what stays resident (a window's panels: read as they come).
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) starts.push_back(p0);
-            if (cols > 0) starts.push_back(cols);  // (no columns: no panel)
+            starts.push_back(cols);  // (no columns: the one start, no panel)
             const bool file = cols > 0 && st->is_file_backed() && !st->is_subview() && !st->shared_mapper()->is_pending();
             const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
             const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;

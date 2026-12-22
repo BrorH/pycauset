@@ -398,3 +398,13 @@ def _route_any(product) -> str:
     finally:
         log = list(native._debug_kernel_log_stop())
     return next(k for k in log if k.startswith("cpu.matmul."))
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "int64"])
+@pytest.mark.parametrize("shape", [(0, 5), (0, 1)])
+def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
+    # The stored panels of A.T @ x with no stored row: no panel at all (PR 401 read past an empty
+    # list of panel starts and crashed; NumPy gives zeros).
+    A = pc.matrix(np.zeros(shape, dtype=dt))
+    y = np.asarray(A.T @ pc.vector(np.zeros(0)))
+    np.testing.assert_array_equal(y, np.zeros(shape[1]))
