@@ -430,6 +430,7 @@ struct IntSum {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), name, axis);
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
     static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
@@ -467,6 +468,7 @@ struct RealSum {
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = double;
     static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
@@ -524,9 +526,10 @@ static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
 
 template <typename C, bool kNan = false>
 struct ComplexSum {
-    static constexpr bool kCounts = true, kNegates = false, kConjugates = true;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     // A span's sum v and its mirror's, added as the mirror's values would be (inf / nan parts kept).
     static std::complex<double> mirrored(std::complex<double> v, Mirror m) {
+        if (m == Mirror::Negated) return v - v;
         if (m == Mirror::Conjugated) return v + std::conj(v);
         if (m == Mirror::NegConjugated) return v - std::conj(v);
         return m == Mirror::None ? v : 2.0 * v;
@@ -554,6 +557,7 @@ struct ComplexSum {
         s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = std::complex<double>;
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
@@ -775,6 +779,50 @@ struct RealExt {
         nan = nan || o.nan;
         if (o.any) take(o.lo), take(o.hi);
     }
+    // Each column's lane (arithmetic C): its running extremes, a row at a time, branch-free
+    // (selects that vectorize). Lane{} has none seen: lo above every value, hi below. A nan is
+    // kept in lo (it stays there: no comparison with it holds), unless kNan skips it.
+    struct ExtLane {
+        C lo = std::numeric_limits<C>::has_infinity ? std::numeric_limits<C>::infinity() : std::numeric_limits<C>::max();
+        C hi = std::numeric_limits<C>::has_infinity ? -std::numeric_limits<C>::infinity() : std::numeric_limits<C>::lowest();
+    };
+    using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ExtLane, void>;
+    template <typename L = Lane>
+    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+        if constexpr (!kNan && R::is_real) {
+            // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
+            // the per-element nan test, which does not vectorize.)
+            C bad = 0;
+#pragma omp simd reduction(+ : bad)
+            for (uint64_t q = 0; q < len; ++q) bad += x[q] - x[q];
+            if (bad != bad) {
+                for (uint64_t q = 0; q < len; ++q) {
+                    const C v = x[q];
+                    z[q].lo = (v < z[q].lo || v != v) ? v : z[q].lo;
+                    z[q].hi = z[q].hi < v ? v : z[q].hi;
+                }
+                return;
+            }
+        }
+        for (uint64_t q = 0; q < len; ++q) {
+            const C v = x[q];
+            z[q].lo = v < z[q].lo ? v : z[q].lo;
+            z[q].hi = z[q].hi < v ? v : z[q].hi;
+        }
+    }
+    template <typename L = Lane>
+    static void join(L& z, const L& y) {
+        z.lo = (y.lo < z.lo || y.lo != y.lo) ? y.lo : z.lo;
+        z.hi = z.hi < y.hi ? y.hi : z.hi;
+    }
+    template <typename L = Lane>
+    void absorb(const L& z) {
+        if (z.lo != z.lo) {
+            nan = true;
+            return;
+        }
+        if (!(z.hi < z.lo)) take(z.lo), take(z.hi);  // (none seen: lo above hi)
+    }
     bool done() const { return nan || (bounded && any && lo <= C(0) && hi >= C(1)); }
     // Into lo / hi of their kind (Int: exact; Real: nan if any element is).
     void store(ReductionValue& l, ReductionValue& h) const {
@@ -793,7 +841,7 @@ struct RealExt {
 // mirrored reading meets every nan's upper element before its mirror).
 template <typename C, bool kNan = false>
 struct ComplexExt {
-    static constexpr bool kCounts = false, kNegates = true;
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
     using W = rules::Rules<std::complex<double>>;
     Ext<std::complex<double>> e;
     void values(const C* x, uint64_t len, Mirror m) {
@@ -804,6 +852,8 @@ struct ComplexExt {
         if (kNan && W::isnan(z)) return;
         take(e, z);
         if (m == Mirror::Negated) take(e, -z);
+        if (m == Mirror::Conjugated) take(e, std::conj(z));
+        if (m == Mirror::NegConjugated) take(e, -std::conj(z));
     }
     void scaled(const C*, uint64_t, double, Mirror) {}
     bool covers(C v) const {
@@ -843,7 +893,8 @@ void with_reduce_compute(const MatrixBase& m, ReductionValue::Kind k, F&& f) {
 // at the first.
 template <typename C>
 struct Seen {
-    static constexpr bool kCounts = false, kNegates = true;
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
+    static constexpr bool kMirrorBlind = true;  // (-x, conj(x): zero iff x is)
     using R = rules::Rules<C>;
     bool zero = false, hit = false;
     bool wanted(C v) const { return (v == C(0)) == zero; }
@@ -863,6 +914,7 @@ struct Seen {
     bool covers(C v) const { return hit || !wanted(v); }
     void merge(const Seen& o) { hit = hit || o.hit; }
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = uint8_t;
     static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
@@ -945,7 +997,7 @@ struct IntProd {
 // so 2.5 * C's product is 0, where its parts' powers alone overflow to inf, and 0 * inf is nan).
 template <typename C>
 struct FloatProd {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     using R = rules::Rules<C>;
     using Line = typename R::Wide;  // double or complex<double>
     Line p = Line(1.0);
@@ -960,14 +1012,21 @@ struct FloatProd {
         if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of the elements e(0..len) (scanned for one that is not finite only when
-    // t is not finite).
+    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
+    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
+    // mirror negates.
     template <typename E>
-    void take(Line t, Mirror m, uint64_t len, const E& e) {
+    void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
         if (!finite(t))
             for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
-        p = times(p, m == Mirror::None ? t : times(t, t));
+        if (m == Mirror::None) { p = times(p, t); return; }
+        Line u = t;
+        if constexpr (R::is_complex) {
+            if (m == Mirror::Conjugated || m == Mirror::NegConjugated) u = std::conj(t);
+        }
+        if ((m == Mirror::Negated || m == Mirror::NegConjugated) && (count & 1)) u = -u;
+        p = times(p, times(t, u));
     }
     void values(const C* x, uint64_t len, Mirror m) {
         Line a0(1.0), a1(1.0), a2(1.0), a3(1.0);
@@ -977,17 +1036,17 @@ struct FloatProd {
             a2 = times(a2, R::widen(x[q + 2])), a3 = times(a3, R::widen(x[q + 3]));
         }
         for (; q < len; ++q) a0 = times(a0, R::widen(x[q]));
-        take(times(times(a0, a1), times(a2, a3)), m, len, [x](uint64_t i) { return R::widen(x[i]); });
+        take(times(times(a0, a1), times(a2, a3)), m, len, len, [x](uint64_t i) { return R::widen(x[i]); });
     }
     void scaled(const C* x, uint64_t len, double k, Mirror m) {
         const auto e = [x, k](uint64_t i) { return R::widen(R::scaled(x[i], k)); };
         Line a(1.0);
         for (uint64_t q = 0; q < len; ++q) a = times(a, e(q));
-        take(a, m, len, e);
+        take(a, m, len, len, e);
     }
     void repeat(C v, uint64_t count, Mirror m) {
         const Line w = R::widen(v);
-        take(power(w, count), m, count ? 1 : 0, [w](uint64_t) { return w; });
+        take(power(w, count), m, count, count ? 1 : 0, [w](uint64_t) { return w; });
     }
     bool covers(C) const { return false; }
     void merge(const FloatProd& o) {
@@ -1005,6 +1064,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
+    static constexpr bool kMirrorBlind = true;
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }
@@ -1032,6 +1092,16 @@ struct Count {
     }
     bool covers(C) const { return false; }
     void merge(const Count& o) { c += o.c; }
+    // Each column's lane: its count (absorbed every kLaneRows rows). From n = 3,000 they beat the
+    // reader's whole rows of a packed kind (count_nonzero(S, axis=1) float64 n = 4,000 12.0 ->
+    // 6.1 ms, float32 n = 5,500 11.6 -> 6.7; 1.2x slower at n = 2,048) and the transposed tiles
+    // (n = 6,200 19.2 -> 14.4).
+    using Lane = uint64_t;
+    static constexpr uint64_t kLanesFrom = 3000;  // (each_row: ReduceFamily.hpp)
+    static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
+        for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
+    }
+    void absorb(uint64_t z) { c += z; }
     bool done() const { return false; }
 };
 
@@ -1042,7 +1112,7 @@ struct Count {
 // 597). A complex value's parts each have a mean; s sums both parts' deviations.
 template <typename C>
 struct SqDev {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     using R = rules::Rules<C>;
     using Real = typename R::Real;
     static constexpr uint64_t P = R::parts;
@@ -1065,9 +1135,14 @@ struct SqDev {
         }
         s += sb, n = t;
     }
+    // The span and its mirror (the same squared deviations about the mirror's means).
     void join(double count, const double* mb, double sb, Mirror m) {
         join(count, mb, sb);
-        if (m != Mirror::None) join(count, mb, sb);
+        if (m == Mirror::None) return;
+        const bool re = m == Mirror::Negated || m == Mirror::NegConjugated, im = m == Mirror::Negated || m == Mirror::Conjugated;
+        double mm[2] = {re ? -mb[0] : mb[0], 0.0};
+        if constexpr (P == 2) mm[1] = im ? -mb[1] : mb[1];
+        join(count, mm, sb);
     }
     // e parts of len values (P a value, interleaved), read through `at` twice.
     template <typename At>
@@ -1127,9 +1202,9 @@ struct ArgOf {
     static constexpr bool kCounts = false, kNegates = false, kPositions = true;
     using R = rules::Rules<C>;
     C best{};
-    uint64_t pos = 0, k = 0;
+    uint64_t pos = 0, k = 0, step = 1;
     bool any = false, nan = false;
-    void at(uint64_t p) { k = p; }
+    void at(uint64_t p, uint64_t d = 1) { k = p, step = d; }
     static bool better(C v, C b) { return kMax ? R::less_no_nan(b, v) : R::less_no_nan(v, b); }
     void take(C v, uint64_t p) {
         if (R::isnan(v)) {
@@ -1142,23 +1217,27 @@ struct ArgOf {
     void values(const C* x, uint64_t len, Mirror) {
         if (!len) return;
         if constexpr (R::is_complex) {
-            for (uint64_t q = 0; q < len && !nan; ++q) take(x[q], k + q);
+            for (uint64_t q = 0; q < len; ++q) {  // (after a nan only a nan, its first in the span)
+                if (nan && !R::isnan(x[q])) continue;
+                take(x[q], k + q * step);
+                if (R::isnan(x[q])) break;
+            }
         } else {
             C l = x[0], h = x[0];
             bool seen = false;
             pick_minmax_span<C>()(x, len, l, h, seen);
             if (seen || R::isnan(l)) {
                 for (uint64_t q = 0; q < len; ++q)
-                    if (R::isnan(x[q])) { take(x[q], k + q); return; }
+                    if (R::isnan(x[q])) { take(x[q], k + q * step); return; }
             }
             const C t = kMax ? h : l;
             if (any && !nan && better(best, t)) return;
             for (uint64_t q = 0; q < len; ++q)
-                if (x[q] == t) { take(x[q], k + q); return; }
+                if (x[q] == t) { take(x[q], k + q * step); return; }
         }
     }
     void scaled(const C* x, uint64_t len, double f, Mirror) {
-        for (uint64_t q = 0; q < len; ++q) take(R::scaled(x[q], f), k + q);
+        for (uint64_t q = 0; q < len; ++q) take(R::scaled(x[q], f), k + q * step);
     }
     void repeat(C v, uint64_t, Mirror) { take(v, k); }
     // (Positions only grow within a part: a value no better than one seen changes nothing.)
