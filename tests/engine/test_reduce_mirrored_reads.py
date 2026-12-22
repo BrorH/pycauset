@@ -113,7 +113,7 @@ def test_unit_modulus_products_take_the_mirror_and_its_sign(kind):
 
 
 @pytest.mark.parametrize("kind", ["antisymmetric", "hermitian", "skew_hermitian"])
-@pytest.mark.parametrize("op", ["argmax", "argmin", "sum", "mean", "var"])
+@pytest.mark.parametrize("op", ["argmax", "argmin", "sum", "mean", "var", "max", "min", "ptp"])
 def test_complex_mirrored_whole_reductions(kind, op):
     m, ref = _mirrored_complex(kind)
     got, want = getattr(pc, op)(m), getattr(np, op)(ref)
@@ -151,3 +151,30 @@ def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
         g = nat._debug_read_gate_stop()
         nat._set_derived_cache(True)
     assert g["faults"] <= 1.1 * g["stored_pages"]
+
+
+# The symmetric family's line reductions from the order where they read the stored rows once
+# (ReduceFamily.hpp kMirroredRows; counts from 3,000): the route the read gate's operands are too
+# small to take (its budget, tests/atlas/reads.py RULES).
+@pytest.fixture(scope="module")
+def large_mirrored():
+    n = 6144
+    b = np.random.default_rng(13).standard_normal((n, n)).astype(np.float32)
+    return {"symmetric": pc.symmetric(b + b.T), "antisymmetric": pc.antisymmetric(b - b.T)}
+
+
+@pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
+@pytest.mark.parametrize("kind", ["symmetric", "antisymmetric"])
+@pytest.mark.parametrize("op", ["max", "argmax", "var", "count_nonzero"])
+@pytest.mark.parametrize("view", ["plain", "T"])
+def test_large_mirrored_line_reductions_read_the_stored_rows_once(large_mirrored, kind, op, view):
+    m = large_mirrored[kind]
+    x = m.T if view == "T" else m
+    nat._set_derived_cache(False)
+    nat._debug_read_gate_start([m], 1 / 8, 16)
+    try:
+        getattr(pc, op)(x, axis=1)
+    finally:
+        g = nat._debug_read_gate_stop()
+        nat._set_derived_cache(True)
+    assert g["faults"] <= 1.5 * g["stored_pages"]

@@ -235,8 +235,8 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   `count_nonzero(D, axis=0)` 1.7-2.5x faster at n = 1-6k, `max(D, axis=0)` the same; int8 and
   float32 `max(A, axis=0)` 2-3x faster at n = 4,096. Read gate (bool, int8, float64): 600 -> 527
   cells over 2.5, none worse.
-- **Where lanes come first** (`kLanesFirst`, the sums' and `Seen`'s): `each_row` reads a packed
-  kind by `mirrored_lines` at every size only for those; the extremes and the counts keep the
+- **Where lanes come first** (`kLanesFrom`: 0 for the sums and `Seen`, 3,000 for `Count`):
+  `each_row` reads a packed kind by `mirrored_lines` from that order; the extremes and the counts keep the
   reader's whole rows below `kMirroredRows` (their lanes there were 1.2-2x slower at n = 1-3k in
   RAM), and `mirrored_lines` uses lanes only for them. So the symmetric family's line
   reductions below n = 6,144 still read 16x through the gate's window: storage that small stays
@@ -265,3 +265,23 @@ did, and the others read whole logical rows (the lower half a value of every sto
   9.3; sum of an antisymmetric complex128 22.6 / 5.4 (1.4-7.7x faster at n = 1-4k). Read gate,
   the reductions of every dtype: 1,167 -> 1,022 cells over 2.5, none worse (argmax, argmin, prod,
   var, std, mean, sum, nansum of the three kinds, every view: 16 -> 1.0).
+
+### As built: counts' lanes, Hermitian extremes, and the gate's budgets (2026-12-22)
+
+- **Counts** (`Count`: `count_nonzero`, nanmean's count) read a packed kind's rows by their lanes
+  from n = 3,000 (`kLanesFrom`), and a count is the same under every mirror (`kMirrorBlind`: its
+  mirrored spans are read as stored, no negated copy). RAM, `count_nonzero(S | A, axis=0 | 1)`:
+  float64 n = 3-5.5k 2.0-2.5x faster, float32 1.4-2.4x, int8 the same (n = 5,500 of S 1.2x
+  slower, 1.8 -> 2.2 ms), A's axis 0 of int8 2-4x faster at every size.
+- **Complex extremes** take the Hermitian mirrors (`ComplexExt` `kConjugates`): `max`, `min`,
+  `ptp`, `nanmax`, `nanmin` of a Hermitian or skew-Hermitian matrix over its stored half (16 -> 1.0).
+- **Budgets** (`tests/atlas/reads.py` `RULES`, outcome `budget`, listed with their reason in
+  READS.md; a budgeted cell that the snapshot had `ok` still fails CI): the symmetric family's line
+  reductions below their order (`kMirroredRows` = 6,144, counts 3,000) read whole logical rows,
+  a value of every stored row's page for each line: 16 through the gate. That storage is at most
+  302 MB (complex128 at n = 6,143), so it does not page, and there the whole rows are 1.2-2.7x
+  faster in RAM than the stored rows' pass (extremes' lanes, transposed tiles; fewer, taller
+  blocks were 3x slower). From the order the stored rows are read once:
+  `tests/engine/test_reduce_mirrored_reads.py` gates that route at n = 6,144 (1.0 reads for max,
+  argmax, var, count_nonzero of S and A, plain and T).
+- Read gate, the reductions of every dtype: 1,022 -> 228 cells over 2.5 (765 budgeted), none worse.

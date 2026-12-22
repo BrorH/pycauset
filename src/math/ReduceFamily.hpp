@@ -49,8 +49,9 @@
 //     void absorb(const Lane& z);                                // a lane's rows into it
 //     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
 //                                                                // as one (default z += y)
-//     static constexpr bool kLanesFirst;                         // optional: its lanes beat whole
-//                                                                // rows at every size (each_row)
+//     static constexpr uint64_t kLanesFrom;                      // optional: the order from which
+//                                                                // its lanes beat whole rows
+//                                                                // (each_row; 0: every size)
 // A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen; the extremes' lo
 // and hi) must offer join: each_column adds the blocks' lanes of a column before absorbing them,
 // and 1 + 1 of Seen's "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of
@@ -142,10 +143,22 @@ template <typename Acc>
 inline constexpr bool positions_v = requires { requires Acc::kPositions; };
 template <typename Acc>
 inline constexpr bool lanes_v = requires { typename Acc::Lane; requires !std::is_void_v<typename Acc::Lane>; };
-// Whether each_row reads a packed kind's rows by its lanes at every size (kLanesFirst), not only
-// from kMirroredRows.
+// The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
+inline constexpr uint64_t kMirroredRows = 6144;
+// Whether mirrored_lines takes Acc's lanes (kLanesFrom: they beat its transposed tiles), and the
+// order from which each_row reads a packed kind's rows by mirrored_lines for Acc (kMirroredRows
+// for the others).
 template <typename Acc>
-inline constexpr bool lanes_first_v = requires { requires Acc::kLanesFirst; };
+inline constexpr bool lanes_first_v = requires { Acc::kLanesFrom; };
+// Whether Acc's value is the same under every mirror (kMirrorBlind: a count of non-zeros), so a
+// mirrored span is read as it is stored.
+template <typename Acc>
+inline constexpr bool mirror_blind_v = requires { requires Acc::kMirrorBlind; };
+template <typename Acc>
+constexpr uint64_t mirrored_from() {
+    if constexpr (lanes_first_v<Acc>) return Acc::kLanesFrom;
+    else return kMirroredRows;
+}
 // Whether Acc takes a span standing for its conjugate mirror too (kConjugates: a Hermitian kind).
 template <typename Acc>
 inline constexpr bool conjugates_v = requires { requires Acc::kConjugates; };
@@ -588,9 +601,6 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     return Mirror::None;
 }
 
-// The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
-inline constexpr uint64_t kMirroredRows = 6144;
-
 // acc over each line of a mirrored kind (line_mirror): one pass over the stored rows, in blocks of
 // rows of about equal stored area. A block's stored rows give each of its rows its row part (the
 // diagonal on) and each column right of them a column part (a block's rows, as one span, through a
@@ -600,9 +610,10 @@ inline constexpr uint64_t kMirroredRows = 6144;
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
+    if (mirror_blind_v<Acc>) m = Mirror::Same;
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
-    // (Lanes where they come first: the extremes' and the counts' lanes were 1.2-2.3x slower here
-    // than the transposed tiles, max(S, axis=0) at n = 1-4k.)
+    // (Lanes where they come first: the extremes' lanes were 1.2-2.3x slower here than the
+    // transposed tiles, max(S, axis=0) at n = 1-4k, max(A, axis=1) 1.1-1.4x at 6-8k.)
     constexpr bool kLanes = lanes_v<Acc> && lanes_first_v<Acc>;
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     const uint64_t cap = std::max<uint64_t>(32, (uint64_t{64} << 20) / (n * sizeof(Acc)));  // (32: ParallelFor's least)
@@ -722,14 +733,14 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
-    // page of every stored row each): for a sum's lanes (kLanesFirst), and for the others from
-    // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
-    // (the mirrored column parts are spans of a block's height, 16-32 rows at n = 1-2k: argmax 1.6x,
-    // max 1.4x slower at n = 1,024, argmax 1.1x at 5,500; 1.1-1.2x faster from 6,000; with the
-    // extremes' and the counts' lanes max 1.2-2x, count_nonzero of int8 1.7x slower at n = 1-3k),
-    // and the stored triangle is at most 150 MB: in RAM (the read gate's 16 reads there are pages
-    // a file that small keeps).
-    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_first_v<Acc> || n >= kMirroredRows))
+    // page of every stored row each): for a sum's lanes at every size, a count's from n = 3,000
+    // (kLanesFrom), and for the others from n = kMirroredRows. Below it the reader's full rows
+    // (each a long span) are faster for those (the mirrored column parts are spans of a block's
+    // height, 16-32 rows at n = 1-2k: argmax 1.6x, max 1.4x slower at n = 1,024, argmax 1.1x at
+    // 5,500; 1.1-1.2x faster from 6,000; with the extremes' lanes max 1.2-2.7x slower at n = 1-3k;
+    // fewer, taller blocks 3x slower), and the stored triangle is at most 302 MB: in RAM (the read
+    // gate's 16 reads there are pages a file that small keeps; its budget, tests/atlas/reads.py).
+    if (const Mirror m = line_mirror(a, S); m != Mirror::None && n >= mirrored_from<Acc>())
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
     // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a

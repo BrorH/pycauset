@@ -100,7 +100,7 @@ the planner fixes the read order (bands of `band_rows`, panels of the claim, the
 passes every value test: the read gate and the scale test are where it shows.
 
 Checklist for a new route (the rows above, in the PR description where CI does not check them):
-- [ ] Every operand is read through the reader or the planner's pieces, in stored order; `python -m tests.atlas.reads <op>` at ≤ 1.5 for every dtype, or a `KNOWN` budget with its reason.
+- [ ] Every operand is read through the reader or the planner's pieces, in stored order; `python -m tests.atlas.reads <op>` at ≤ 1.5 for every dtype, or a budget (`KNOWN` for one cell, `RULES` for a route) with its reason. A budget is for a route chosen for RAM speed where the storage cannot page (the symmetric family's line reductions below n = 6,144); it comes with an engine test that the route taken where it can page reads about once (`test_reduce_mirrored_reads.py`).
 - [ ] No stored offset outside `Layout`; `check_dispatch` passes.
 - [ ] Any value range the result needs is measured on the kernel's own read (`measured`).
 - [ ] Memory beyond the result: a `Cost`, a `core::Plan`, claims; a case in `test_no_quadratic_ram.py`.

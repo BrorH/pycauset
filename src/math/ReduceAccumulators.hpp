@@ -430,7 +430,7 @@ struct IntSum {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), name, axis);
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
-    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
     static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
@@ -468,7 +468,7 @@ struct RealSum {
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
-    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = double;
     static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
@@ -557,7 +557,7 @@ struct ComplexSum {
         s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
-    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = std::complex<double>;
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
@@ -787,7 +787,7 @@ struct RealExt {
 // mirrored reading meets every nan's upper element before its mirror).
 template <typename C, bool kNan = false>
 struct ComplexExt {
-    static constexpr bool kCounts = false, kNegates = true;
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
     using W = rules::Rules<std::complex<double>>;
     Ext<std::complex<double>> e;
     void values(const C* x, uint64_t len, Mirror m) {
@@ -798,6 +798,8 @@ struct ComplexExt {
         if (kNan && W::isnan(z)) return;
         take(e, z);
         if (m == Mirror::Negated) take(e, -z);
+        if (m == Mirror::Conjugated) take(e, std::conj(z));
+        if (m == Mirror::NegConjugated) take(e, -std::conj(z));
     }
     void scaled(const C*, uint64_t, double, Mirror) {}
     bool covers(C v) const {
@@ -837,7 +839,8 @@ void with_reduce_compute(const MatrixBase& m, ReductionValue::Kind k, F&& f) {
 // at the first.
 template <typename C>
 struct Seen {
-    static constexpr bool kCounts = false, kNegates = true;
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
+    static constexpr bool kMirrorBlind = true;  // (-x, conj(x): zero iff x is)
     using R = rules::Rules<C>;
     bool zero = false, hit = false;
     bool wanted(C v) const { return (v == C(0)) == zero; }
@@ -857,7 +860,7 @@ struct Seen {
     bool covers(C v) const { return hit || !wanted(v); }
     void merge(const Seen& o) { hit = hit || o.hit; }
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
-    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
     using Lane = uint8_t;
     static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
@@ -1007,6 +1010,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
+    static constexpr bool kMirrorBlind = true;
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }
@@ -1034,8 +1038,12 @@ struct Count {
     }
     bool covers(C) const { return false; }
     void merge(const Count& o) { c += o.c; }
-    // Each column's lane: its count (absorbed every kLaneRows rows).
+    // Each column's lane: its count (absorbed every kLaneRows rows). From n = 3,000 they beat the
+    // reader's whole rows of a packed kind (count_nonzero(S, axis=1) float64 n = 4,000 12.0 ->
+    // 6.1 ms, float32 n = 5,500 11.6 -> 6.7; 1.2x slower at n = 2,048) and the transposed tiles
+    // (n = 6,200 19.2 -> 14.4).
     using Lane = uint64_t;
+    static constexpr uint64_t kLanesFrom = 3000;  // (each_row: ReduceFamily.hpp)
     static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
     }
