@@ -41,7 +41,7 @@ The class is the structure: `DenseMatrix`, `TriangularMatrix` (strictly upper or
 diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (packed upper triangle),
 `DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`, `UnitVector`. One Python
-class per structure, each for all 15 dtypes (`DataType` and `Structure` in
+class per structure, each for all 14 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
 what the class guarantees. A class is named by its tag, (structure, dtype) and whether it is a
 view over a causal matrix's bits (`MatrixBase::as_bit_view`): one class per tag, so code asks

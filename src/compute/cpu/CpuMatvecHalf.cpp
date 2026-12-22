@@ -271,9 +271,10 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     });
     return ok;
 }
-}  // namespace
 
-bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+// In: the half storage type (float16_t), as raw_rows takes it.
+template <typename In>
+bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     auto* out = result.get_data_type() == DataType::FLOAT64 ? &cls::expect<DenseVector<double>>(result) : nullptr;
     if (!out || m.is_subview() || m.get_data_type() != DataType::FLOAT16) return false;
     // The rows are dotted in float: right for a half-precision result (a vector of bool, 8-bit
@@ -297,7 +298,7 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     for (uint64_t k = 0; k < cols; ++k) x[k] = static_cast<float>(xw[k]);
     bool readable = false, ok = true;
     visit_matrix(m, [&](const auto& typed) {
-        if constexpr (has_raw_rows_v<float16_t, std::decay_t<decltype(typed)>>) {
+        if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
             ok = half_matvec_rows(typed, rows, cols, x, s, out->data(), rounded ? &m : nullptr);
         }
@@ -308,5 +309,8 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     debug_trace::set_last("cpu.matvec.half_f16");
     return true;
 }
+}  // namespace
+
+bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) { return half_matvec_t<float16_t>(m, v, result); }
 
 }  // namespace pycauset::cpu_detail

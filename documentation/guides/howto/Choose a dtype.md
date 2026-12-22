@@ -33,7 +33,7 @@ Python's `int` gives `int32` here, where NumPy gives `int64`; `float` gives `flo
 | `float32` | 4 | large matrices where 7 digits are enough |
 | `float64` | 8 | numerical work (the default) |
 | `complex_float32`, `complex_float64` | 8, 16 | complex matrices, such as the [[guides/Pauli-Jordan|Pauli-Jordan]] matrix |
-| `uint8` to `uint64`, `float16`, `complex_float16` | 1 to 8, 2, 4 | storing data compactly |
+| `uint8` to `uint64`, `float16` | 1 to 8, 2 | storing data compactly |
 
 The last row is for data at rest: an operation on these first converts to a wider type and
 converts back, so it is slower.

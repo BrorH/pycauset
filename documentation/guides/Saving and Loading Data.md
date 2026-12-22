@@ -177,7 +177,6 @@ A NumPy file holds the values and nothing else:
 |---|---|
 | a symmetric or other structured matrix | it comes back as a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md); build the class again with [`pc.symmetric`](../docs/functions/pycauset.symmetric.md) |
 | a transposed or scaled matrix, a seed, computed results | they are not stored |
-| `complex_float16` | NumPy has no such type: it is written as `complex64` and reads back as `complex_float32` |
 | a causal set | it is not an array: write its causal matrix with [`pc.save_npy(c.C, path)`](../docs/functions/pycauset.save_npy.md) |
 
 Writing a NumPy file streams the values into it a panel of rows at a time, so a matrix larger

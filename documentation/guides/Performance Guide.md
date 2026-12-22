@@ -43,7 +43,7 @@ ran for a call, use an IO trace ([[guides/Advanced Usage|Advanced Usage]], "IO t
 | float64, complex128 | the defaults, as in NumPy |
 | float32, complex64 | half the memory and half the bytes every pass reads; LAPACK runs in single precision |
 | integers, bool | exact results that never wrap around: a sum that does not fit in int8 is int16 |
-| unsigned integers, float16, `complex_float16` | storing data: they compute through a wider type, and are often slower than NumPy. Compute in the dtypes above. |
+| unsigned integers, float16 | storing data: they compute through a wider type, and are often slower than NumPy. Compute in the dtypes above. |
 
 [[guides/howto/Choose a dtype|Choose a dtype]] says which to pick, and
 [[guides/Value Bounds|Value Bounds]] explains how integer results get their dtype.

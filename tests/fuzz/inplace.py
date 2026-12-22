@@ -33,7 +33,7 @@ import numpy as np
 from tests.atlas import atlas as A
 from tests.fuzz.expr import atlas_side
 
-DTYPES = [d for d in A.DTYPES if d != "complex_float16"]  # shelved (see fuzz.py)
+DTYPES = list(A.DTYPES)
 VIEWS = ["plain"] * 4 + ["T", "scaled_int", "scaled_float", "conj", "H", "window0", "window1", "lazy_sum",
                          "conj_cscale", "rect_T"]
 UNARY = ["abs", "sign", "sqrt", "square", "exp", "expm1", "log1p", "sin", "cos", "tanh", "arctan", "floor", "ceil",

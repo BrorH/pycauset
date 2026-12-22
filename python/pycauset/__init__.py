@@ -308,7 +308,6 @@ bool_ = "bool"
 bit = "bit"
 
 # Complex float dtype tokens
-complex_float16 = "complex_float16"
 complex_float32 = "complex_float32"
 complex_float64 = "complex_float64"
 complex64 = "complex_float32"

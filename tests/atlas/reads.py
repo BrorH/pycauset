@@ -77,7 +77,7 @@ VIEWS = ("plain", "T", "scaled_float", "conj")
 DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex_float64")
 SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
 ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
-           "uint32": 4, "float32": 4, "complex_float16": 4, "int64": 8, "uint64": 8, "float64": 8,
+           "uint32": 4, "float32": 4, "int64": 8, "uint64": 8, "float64": 8,
            "complex_float32": 8, "complex_float64": 16}
 # (op, structure, view[, dtype]) -> (allowed reads, reason): a documented budget (ACCESS_PLANNER.md
 # §4, "Known budgets"), dtype-specific entries first; RULES below covers whole groups. The planner's

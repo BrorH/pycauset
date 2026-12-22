@@ -36,7 +36,7 @@ from tests.atlas import atlas as A
 warnings.simplefilter("ignore")
 TMP = tempfile.mkdtemp()
 NOTES = set()
-DT = [d for d in A.DTYPES if d != "complex_float16"]
+DT = list(A.DTYPES)
 ST = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
 
 

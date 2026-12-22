@@ -139,17 +139,15 @@ lexicographic complex order with the nan rule, `isnan`, `|x|^2`, scaled reads).
   values by reference, because by value cost the extremes scan 15%. The complex order is
   branchless.
 
-**Shelved (kept, not grown): complex32 (`complex_float16`).** It still builds, its tests still
-run and its conversions stay exact. It gets no kernel, rulebook or speed work, and the
-benchmarks skip it. Reasons:
-- NumPy has no complex32, so the oracle cannot check it. It exports as complex64.
+**Deleted (2026-12-22, was shelved): complex32 (`complex_float16`).** Reasons:
+- NumPy has no complex32, so the oracle cannot check it.
 - No BLAS or LAPACK routine takes it, so linear algebra widens it to complex64 first.
 - No hardware has half-precision complex arithmetic, so every operation computes in complex64.
   It saves memory and nothing else.
 - Causal-set work has no use for it.
 
 Every other dtype has a NumPy counterpart and stays in the gate, including the unsigned
-integers and float16. To unshelve complex32, give it a rulebook test row and benchmarks.
+integers and float16.
 
 How to add an operation on this layer, and what to do when no family fits:
 `documentation/project/protocols/Adding Operations.md` §2-3 (the families are locked by

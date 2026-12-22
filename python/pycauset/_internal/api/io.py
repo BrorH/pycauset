@@ -89,7 +89,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     Returns
     -------
     numpy.ndarray
-        The values (a complex_float16 object exports as complex64; NumPy has no complex32).
+        The values.
 
     Raises
     ------
@@ -549,8 +549,7 @@ def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
     path : str or Path
         The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
     dtype : NumPy dtype or None
-        The array's dtype in the file. NumPy has no `complex_float16`: such an object is
-        written as complex64 (and `load_npy` reads it back as `complex_float32`).
+        The array's dtype in the file.
 
     Returns
     -------

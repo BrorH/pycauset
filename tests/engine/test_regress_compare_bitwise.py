@@ -85,7 +85,7 @@ def test_3_8_C17_dtype_compares_with_numpy_and_every_token():
     assert pc.TriangularMatrix(2).dtype == np.float64 and pc.vector([1, 2]).dtype == np.int32
     assert pc.int_ == "int64" and pc.zeros(1, dtype=pc.int_).dtype == np.int_
     assert not hasattr(pc, "float_") and "uint" not in pc.__all__
-    for token in ("int", "float", "complex16", "complex64", np.int16, np.float32, "bool", "f4"):
+    for token in ("int", "float", "complex64", np.int16, np.float32, "bool", "f4"):
         assert pc.to_numpy(pc.zeros(2), dtype=token).dtype == np.dtype(
             pc._internal.dtypes.NUMPY_EXPORT[pc.zeros(2, dtype=token).dtype])
 
@@ -499,8 +499,8 @@ def test_diagonal_pair_compares_fill_and_diagonal():
 
 def test_compare_wide_tiles_every_kind():
     # Two row-readable operands (structured classes, views; finite factors) compare
-    # over tiles of rows read in the wide type instead of writing both out whole (complex32
-    # triangle == triangle at n = 1024 25 -> 6 ms). Against NumPy, mixed kinds, every operator.
+    # over tiles of rows read in the wide type instead of writing both out whole. Against NumPy,
+    # mixed kinds, every operator.
     rng = np.random.default_rng(29)
     n = 75
     base = np.round(rng.standard_normal((n, n)) * 2)
@@ -513,10 +513,9 @@ def test_compare_wide_tiles_every_kind():
             m = pc.SymmetricMatrix(n, dtype=dt)
             pc._native._debug_fill(m, (np.triu(base) + np.triu(base, 1).T).astype(np.complex128))
             return m
-        return pc.matrix(base.astype(np.complex128 if dt.startswith("complex") else np.float64).astype(
-            {"complex_float16": np.complex64}.get(dt, dt)), dtype=dt)
+        return pc.matrix(base.astype(np.complex128 if dt.startswith("complex") else np.float64).astype(dt), dtype=dt)
     ops = (lambda x, y: x == y, lambda x, y: x != y, lambda x, y: x < y, lambda x, y: x >= y)
-    for da, db in (("complex_float16", "complex_float16"), ("complex64", "complex128"), ("int16", "float64"),
+    for da, db in (("complex64", "complex128"), ("int16", "float64"),
                    ("complex128", "int32"), ("float32", "complex64")):
         for ka, kb in (("triangular", "symmetric"), ("symmetric", "dense"), ("triangular", "triangular")):
             X, Y = build(ka, da), build(kb, db)
@@ -1115,7 +1114,7 @@ def test_tester_g_symmetry_with_nan_bitwise_uint64_and_vector_matrix_shapes():
     assert (v & v).shape == (2,)
 
 
-@pytest.mark.parametrize("dt", ["float16", "float32", "complex_float16", "complex_float32"])
+@pytest.mark.parametrize("dt", ["float16", "float32", "complex_float32"])
 def test_a_scaled_single_precision_view_does_not_derive_from_the_cached_unscaled_answer(dt):
     # Det / eigvals / inv of 2.5 * D were derived in double from D's cached answers
     # once those existed; the view's values are rounded to the storage's precision, so the answer

@@ -1141,10 +1141,10 @@ def test_cond_matrix_rank_and_norm_edges_of_tester_e():
     assert pc.norm([[3.0, 4.0]], 1) == 4.0
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_factor(dt):
+def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_factor():
     # A complex scalar times a float16 triangular / diagonal / symmetric / identity
     # matrix was a DenseMatrix (eigvals then took ?geev's order); every other dtype keeps the class.
+    dt = "float16"
     T = pc.TriangularMatrix(3, dtype=dt, has_diagonal=True)
     T[:, :] = np.triu([[1, 2, 3], [0, 5, 6], [0, 0, 9]])
     S = pc.SymmetricMatrix(2, dtype=dt)
@@ -1152,12 +1152,11 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
     D = pc.diag(pc.vector([1.0, 2.0], dtype=dt))
     I = pc.identity(2, dtype=dt)
     for X, cls in ((T, "TriangularMatrix"), (D, "DiagonalMatrix"), (S, "SymmetricMatrix"),
-                   (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
+                   (I, "DiagonalMatrix")):
         for s in (1j, 2.5 + 1j):
             R = s * X
             # float16 with a Python complex is complex64 as in NumPy (catalog 305).
-            want_dt = "complex_float32" if dt == "float16" else "complex_float16"
-            assert type(R).__name__ == cls and str(R.dtype) == want_dt
+            assert type(R).__name__ == cls and str(R.dtype) == "complex_float32"
             want = np.asarray(X).astype(np.complex128) * s
             np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
                                           want.astype(np.complex64).astype(np.complex128))
@@ -1408,19 +1407,6 @@ def test_float16_axis_sums_and_products_of_a_non_finite_factor_view_read_its_val
                     T16[i, j] = T32[i, j] = float(a[i, j])
             want = pc.to_numpy((T32 * s) @ pc.vector(v.astype(np.float32))).astype(np.float16)
             assert np.array_equal(pc.to_numpy((T16 * s) @ pc.vector(v)), want, equal_nan=True), s
-
-
-def test_slogdet_of_a_scaled_complex_float16_skew_hermitian_matrix_is_its_exports():
-    # N = 2, 2.5 * K was off by 2e-3; checked since at float32
-    # precision (the half values are computed in complex64).
-    for seed in range(4):
-        rng = np.random.default_rng(seed)
-        z = rng.standard_normal((2, 2)) + 1j * rng.standard_normal((2, 2))
-        K = pc._native._pack_as(pc.matrix(z - z.conj().T, dtype="complex_float16"), "skew_hermitian", True)
-        V = 2.5 * K
-        sign, logdet = pc.slogdet(V)
-        want = np.linalg.slogdet(np.asarray(pc.to_numpy(V), dtype=np.complex128))
-        assert abs(logdet - want.logabsdet) < 1e-6 and abs(sign - want.sign) < 1e-6
 
 
 def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():

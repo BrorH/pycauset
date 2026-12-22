@@ -76,8 +76,8 @@ few more shared places, which a new structure must also teach (a dtype mostly ne
    - `tools/check_dispatch.py`'s `TRAIT` pattern: a new element type (e.g. `bfloat16_t`) is added
      there, or an `if constexpr` on it is not counted;
    - the atlas: `DTYPES`, the NumPy dtype and the tolerances (`TOL`, `LINALG_TOL`) in
-     `tests/atlas/atlas.py`; a dtype NumPy lacks needs a reference rule (complex32: computed in
-     complex64, rounded).
+     `tests/atlas/atlas.py`; a dtype NumPy lacks needs a reference rule (computed in a
+     wider NumPy dtype, rounded).
 
 ## 3. Adding a structure
 

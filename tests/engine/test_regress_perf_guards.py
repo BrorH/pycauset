@@ -41,27 +41,6 @@ def test_3_8_C4_causal_matrix_of_data_is_packed_in_the_engine():
 
 
 @pytest.mark.timed
-def test_F142_complex_float16_import_is_one_engine_conversion():
-    """F-142: pc.matrix(complex64 ndarray, dtype="complex_float16") set each element from Python
-    (0.8 s for 1024^2); it imports as complex64 and converts once in the engine now, same values."""
-    import time
-
-    rng = np.random.default_rng(6)
-    a = (rng.standard_normal((1024, 1024)) + 1j * rng.standard_normal((1024, 1024))).astype(np.complex64)
-    t = time.perf_counter()
-    m = pc.matrix(a, dtype="complex_float16")
-    assert time.perf_counter() - t < 0.2
-    ref = np.asarray(pc._native._cast(pc.matrix(a), "complex_float16"))
-    np.testing.assert_array_equal(np.asarray(m), ref)
-    v = pc.vector(a[3], dtype="complex_float16")
-    np.testing.assert_array_equal(np.asarray(v), ref[3])
-    v[0] = 1 + 2j
-    assert complex(v[0]) == 1 + 2j and v.size == 1024
-    w = pc.vector(a[3].astype(np.complex128), dtype="complex_float16")  # complex128 input too
-    np.testing.assert_array_equal(np.asarray(w), ref[3])
-
-
-@pytest.mark.timed
 def test_3_7_C12_one_numpy_importer_for_every_path():
     """Five per-dtype ladders had diverged; the operand path set bool bits one call at a time (40x)."""
     import time
@@ -663,8 +642,7 @@ def test_integer_structure_checks_read_the_storage_in_tiles():
 def test_half_precision_and_diagonal_exports_cost_about_a_dense_export():
     """np.asarray of a float16 identity, diagonal, triangle or symmetric matrix took
     31-42 ms at n = 3000 (each element rounded in software after a double-precision pass), a
-    complex_float16 one 79-140 ms, a uint8 identity 6.5 ms (np.eye 0.5); a dense float16 export
-    takes 0.8 ms, a dense complex_float16 one 11."""
+    uint8 identity 6.5 ms (np.eye 0.5); a dense float16 export takes 0.8 ms."""
     import time
 
     def best(f, k=3):
@@ -677,12 +655,6 @@ def test_half_precision_and_diagonal_exports_cost_about_a_dense_export():
         return min(out)
 
     n = 3000
-    ones = np.ones((n, n))
-    for dt, bar in (("complex_float16", 4),):
-        dense = pc.matrix(ones).astype(dt)
-        t_dense = best(lambda: np.asarray(dense))
-        S = pc.symmetric(ones).astype(dt)
-        assert best(lambda: np.asarray(S)) < bar * max(t_dense, 0.004) + 0.002
     for dt in ("float16", "uint8", "float32"):
         identity = pc.identity(n, dtype=dt)
         assert best(lambda: np.asarray(identity)) < 6 * best(lambda: np.eye(n, dtype=dt)) + 0.002
@@ -804,15 +776,14 @@ def test_a_diagonal_times_a_vector_reads_x_once():
 
 @pytest.mark.timed
 def test_a_bool_or_half_diagonal_compared_with_a_scalar_reads_n_values():
-    """A bool, float16 or complex32 diagonal compared with a scalar (`D == 1`, a
+    """A bool or float16 diagonal compared with a scalar (`D == 1`, a
     diagonal result) was written out as n x n bits and packed again: 125 GB at n = 10^6 (a
     MemoryError), 20000: 50 MB and ~0.1 s."""
     import time
 
     n = 20000
     d = np.arange(n) % 3
-    for D in (pc.diag(pc.vector(d == 1)), pc.diag(pc.vector(d.astype(np.float16))),
-              pc.diag(pc.vector(d.astype(np.complex64))).astype("complex_float16")):
+    for D in (pc.diag(pc.vector(d == 1)), pc.diag(pc.vector(d.astype(np.float16)))):
         values = np.asarray(D.diagonal())
         for k, want in ((1, values == 1), (0.5, values >= 0.5)):
             s = time.perf_counter()
@@ -824,7 +795,7 @@ def test_a_bool_or_half_diagonal_compared_with_a_scalar_reads_n_values():
 @pytest.mark.timed
 def test_a_diagonal_of_another_dtype_than_the_vector_multiplies_in_o_n():
     """D @ x and x @ D with a diagonal of another dtype than the result (int64, bool,
-    uint8 or float16 times float64, float64 times complex128, complex32 times float64) read n rows
+    uint8 or float16 times float64, float64 times complex128) read n rows
     of n elements: 150-450 ms at n = 16000, NumPy's d * x 0.02."""
     n = 16000
     for dd, xd in ((np.float16, np.float64), (np.int64, np.float64), (bool, np.float64), (np.uint8, np.float64),

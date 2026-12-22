@@ -815,7 +815,7 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 }
 
 // Slice / fancy-index assignment for structures without a bulk path (triangular, symmetric,
-// diagonal, complex16): element by element with NumPy semantics. Two index arrays pair up
+// diagonal): element by element with NumPy semantics. Two index arrays pair up
 // (A[[0, 1], [2, 3]] = v sets (0,2) and (1,3)); otherwise rows x cols. The value is a scalar
 // or has one entry per target element.
 
