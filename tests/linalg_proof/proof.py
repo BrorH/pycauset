@@ -461,6 +461,12 @@ def check_det(c: Ctx):
         sr, lr = np.linalg.slogdet(c.a)
     if not np.isfinite(cond) or cond * c.unit > 0.01 or c.has("singular"):
         raise Skip("singular to rounding: the determinant's sign is noise")
+    with np.errstate(all="ignore"):
+        # NumPy computes det and slogdet of single precision in double; PyCauset factors in the
+        # operand's precision, where the growth matrix's last pivot (2^(n-1)) leaves float32 at
+        # n = 129, as SciPy's ?getrf of it does: no finite factor to compare.
+        if not np.all(np.isfinite(sl.lu(c.a, permute_l=True)[1])):
+            raise Skip("the LU factor overflows in this precision")
     s, l = pc.slogdet(c.A)
     out = [("slogdet", abs(float(l) - float(lr)) / cond, None),
            ("slogdet_sign", abs(complex(s) - complex(sr)) / cond, None)]
