@@ -275,8 +275,8 @@ Acc merge_parts(const std::vector<Acc>& part) {
 
 // run's flat span of `total` values: parts of `chunk` values (fixed by the size alone; merged by
 // merge_parts), walked through the stored-rows source in pieces of whole parts, about a panel
-// each: the rows made (a pending result's: `made`), or stored ones at `flat`: on the storage's
-// read route when it is read by pieces (a file that does not stay in memory), else one piece.
+// each: the rows made (a pending result's: `made`), or stored ones at `flat`, read on the explicit
+// route when that is the storage's (a file that does not stay in memory), else one mapped piece.
 // `scale`: the stored values are the values before that real factor. A part once one is done
 // (no early stop with positions): nothing more can change it, and no later piece is read.
 template <typename C, typename Acc>
@@ -285,22 +285,20 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
     const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
     std::vector<Acc> part((total + chunk - 1) / chunk, init);
     const bool file = stored && stored->is_file_backed();
-    const bool by_pieces = made.make || io::read_by_pieces(file, flat, total * sizeof(C));
-    std::optional<core::ReadRoute> route;
-    if (by_pieces && !made.make) {  // (the route is logged: asked only for a walk by pieces)
+    std::optional<core::ReadRoute> route;  // (logged: asked only of a file that does not stay in memory)
+    if (!made.make && io::read_by_pieces(file, flat, total * sizeof(C))) {
         route = core::choose_read_route(*stored->shared_mapper());
-        if (route->data != reinterpret_cast<const char*>(flat)) route.reset();  // (not the whole storage: mapped)
+        if (!route->explicit_route() || route->data != reinterpret_cast<const char*>(flat)) route.reset();
     }
-    // Pieces of about a panel (ooc::kPanelBytes); on the mapped route at least a part per thread
-    // (each faults its own part in: one thread alone read the 18.4 GB file at 1.3 GB/s, four at 1.7).
-    uint64_t group = std::max<uint64_t>(1, (uint64_t{64} << 20) / (chunk * sizeof(C)));
-    if (file && !(route && route->explicit_route())) group = std::max<uint64_t>(group, ThreadPool::get_num_threads());
+    // Pieces of about a panel (ooc::kPanelBytes) when they are made or read; a mapped span is one
+    // piece (its threads fault their own parts in: by pieces, the 18.4 GB file's sum took 13 s, not 11).
+    const uint64_t group = std::max<uint64_t>(1, (uint64_t{64} << 20) / (chunk * sizeof(C)));
     io::Pieces pieces{{0}};
-    if (by_pieces)
+    if (made.make || route)
         for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
     pieces.starts.push_back(total);
     std::atomic<bool> stop{false};
-    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file), std::move(pieces), io::Passes::once, made,
+    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file && route), std::move(pieces), io::Passes::once, made,
                    route ? &*route : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const C* x = reinterpret_cast<const C*>(q.data);
