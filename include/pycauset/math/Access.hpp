@@ -28,6 +28,7 @@
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset::access {
@@ -91,6 +92,8 @@ struct Layout {
     Row stored_row(uint64_t r) const {
         return {base + (offset(r) - origin), first(r), packed() || !transposed ? cols : rows};
     }
+    // Stored row r of a storage the caller writes (a result it made, a scratch copy).
+    char* writable_row(uint64_t r) const { return const_cast<char*>(base) + (offset(r) - origin); }
     // Whether logical (i, j) is stored at (j, i).
     bool mirrored(uint64_t i, uint64_t j) const { return folded() ? (transposed || j < i) : transposed; }
     // This layout with its stored rows from stored row r0 on at p (a panel of them made into
@@ -111,10 +114,18 @@ inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const 
     L.base = static_cast<const char*>(base), L.bytes = bytes;
     L.offsets = m.row_offsets_data(), L.skip = m.has_diagonal() ? 0 : 1;
     L.transposed = transposed, L.file = base && m.is_file_backed();  // (never asked of a pending result: it would compute it)
+    L.zeros = m.get_structure() == Structure::TRIANGULAR;  // (a triangle, bits too: not the symmetric family)
     return L;
 }
 
 namespace {  // (compiled into units with different settings: CLAUDE.md)
+
+// A bit triangle (a causal matrix's storage): rows of 64-bit words from column first(r), its
+// view's transposition in `transposed`.
+inline Layout layout_of(const TriangularMatrix<bool>& m) {
+    const MemoryMapper* mp = m.require_mapper();
+    return packed_layout(m, 0, mp->get_data(), mp->get_data_size(), m.is_transposed());
+}
 
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
@@ -141,9 +152,7 @@ template <typename T>
 Layout layout_of(const TriangularMatrix<T>& m) {
     static_assert(!std::is_same_v<T, bool>, "a bit triangle's rows are words: packed_layout with elem 0");
     const MemoryMapper* mp = m.require_mapper();
-    Layout L = packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
-    L.zeros = true;
-    return L;
+    return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
 }
 
 }  // namespace

@@ -2,6 +2,7 @@
 // Declared in ScalarOps.hpp; the exact conversion is the map family's multiply by one
 // (ScalarOpsDetail.hpp). Whether a matrix has a structure: StructureChecks.cpp.
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/math/Access.hpp"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -198,12 +199,12 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
     auto out = make_matrix(s, DataType::BIT, n, n, "", opts);
     const uint64_t* w = d.data();
     auto* t = s == Structure::TRIANGULAR ? &static_cast<TriangularMatrix<bool>&>(*out) : nullptr;
-    uint64_t* tw = t ? t->data() : nullptr;
+    const access::Layout L = t ? access::layout_of(*t) : access::Layout{};
     ParallelFor(0, n, [&](size_t i) {
         const auto c = pattern::stored_columns(s, has_diagonal, i, n);
         if (c.j0 >= c.j1) return;
         if (!t) return unpack_bits(w + i * stride, c.j0, c.j1 - c.j0, map::out_row<bool>(*out, i));
-        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, tw + t->get_row_offset(i) / 8);
+        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i)));
     });
     return out;
 }

@@ -217,3 +217,26 @@ def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
         np.testing.assert_array_equal(np.asarray(got), want)
     pc.flip(B)
     assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("strict", [False, True], ids=["diag", "strict"])
+def test_bit_triangles_and_their_transposes_read_zeros_not_mirrors(strict, file):
+    # A bit triangle's unstored half is structural zeros (its layout is `zeros`, never the symmetric
+    # family's folded one: tests/test_access_layout.cpp), its transpose a lower triangle.
+    n = 203
+    t = np.triu(np.random.default_rng(3).random((n, n)) < 0.4, 1 if strict else 0)
+    previous = native._set_thread_placement(1 if file else 0)
+    try:
+        C = native._pack_as(pc.matrix(t, dtype="bool"), "triangular", not strict)
+    finally:
+        native._set_thread_placement(previous)
+    x = np.arange(n) % 7 - 3
+    for M, m in ((C, t), (C.T, t.T)):
+        np.testing.assert_array_equal(np.asarray(M), m)
+        for sl in (slice(0, n // 2), slice(n // 3, n), slice(5, n - 7)):
+            np.testing.assert_array_equal(np.asarray(M[sl, 2:n - 1]), m[sl, 2:n - 1])
+        np.testing.assert_array_equal(np.asarray(M.sum(axis=0)), m.sum(axis=0))
+        np.testing.assert_array_equal(np.asarray(M.sum(axis=1)), m.sum(axis=1))
+        np.testing.assert_array_equal(np.asarray(M @ pc.vector(x)), m.astype(np.int64) @ x)
+        np.testing.assert_array_equal(np.asarray(M + pc.matrix(m.T.astype(np.int32))), m + m.T.astype(np.int32))
