@@ -198,9 +198,15 @@ def _decode_metadata_top_map(payload: bytes) -> dict[str, Any]:
     return value
 
 
-def _revision_for(meta: dict[str, Any] | None) -> int:
-    """The oldest revision that reads `meta` as written: the one a reader must know."""
-    return _BIT_VIEW_VERSION if meta is not None and "bit_view" in meta else _FORMAT_VERSION
+def _revision_for(meta: Any) -> int:
+    """The oldest revision that reads `meta` as written: the one a reader must know (a block
+    matrix's leaves are records inside its grid)."""
+    def has_bit_view(v: Any) -> bool:
+        if isinstance(v, dict):
+            return "bit_view" in v or any(has_bit_view(x) for x in v.values())
+        return isinstance(v, list) and any(has_bit_view(x) for x in v)
+
+    return _BIT_VIEW_VERSION if has_bit_view(meta) else _FORMAT_VERSION
 
 
 def _pack_preamble(version: int = _FORMAT_VERSION) -> bytes:

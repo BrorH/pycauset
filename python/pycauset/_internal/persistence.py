@@ -621,7 +621,11 @@ def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
                     if isinstance(leaf, _native.BlockMatrix):
                         leaves.append({"block": describe(leaf)})
                         continue
-                    desc = _write_section(_native._materialize_for_save(leaf), handle, end, path)
+                    bit_view = _bit_view_record(leaf)  # a lazy view over bits: its bits (as `save`)
+                    written = bit_view.pop("bits") if bit_view else _native._materialize_for_save(leaf)
+                    desc = _write_section(written, handle, end, path)
+                    if bit_view:
+                        desc["bit_view"] = bit_view
                     end = int(desc["offset"]) + int(desc["length"])
                     leaves.append(desc)
             return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
@@ -651,6 +655,8 @@ def _load_grid(desc: Any, path: Path, dtype: Any = None) -> Any:
             leaf = _open_section(d, path)
         if leaf is None:
             raise ValueError("invalid file: a block's payload does not match its checksum")
+        if isinstance(d, dict) and "bit_view" in d:
+            leaf = _bit_view_from(leaf, d["bit_view"])
         out.append(leaf)
     grid = _native.BlockMatrix([out[r * nc:(r + 1) * nc] for r in range(nr)], dtype)
     if (list(grid.row_partitions) != list(desc["row_partitions"])

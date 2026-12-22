@@ -170,3 +170,22 @@ def test_a_bit_view_saved_written_out_still_loads(tmp_path):
     assert _native._bit_view_parts(y) is None and pc.info(tmp_path / "old.pycauset")["format"] == 2
     assert np.array_equal(pc.to_numpy(y), pc.to_numpy(c.C - c.C.T))
     assert x is not None
+
+
+def test_a_block_matrix_saves_its_bit_view_leaves_as_bits(tmp_path):
+    c = _bits(800)
+    n = c.n
+    grid = pc.BlockMatrix([[c.pauli_jordan(), pc.matrix(np.zeros((n, 2), dtype=np.complex128))],
+                           [pc.matrix(np.ones((2, n), dtype=np.complex128)), pc.identity(2, dtype="complex_float64")]])
+    p = tmp_path / "g.pycauset"
+    pc.save(grid, p)
+    pc.save(c.C, tmp_path / "c.pycauset")
+    # the bits and the two thin complex blocks, not the n x n complex values (5 MB here)
+    assert os.path.getsize(p) <= os.path.getsize(tmp_path / "c.pycauset") + 4 * n * 16 + 16384
+    assert pc.info(p)["format"] == 3
+    y = pc.load(p)
+    assert _native._bit_view_parts(y.get_block(0, 0)) is not None
+    assert pc.to_numpy(y).tobytes() == pc.to_numpy(grid).tobytes()
+    for r in (pickle.loads(pickle.dumps(y)), copy.deepcopy(y)):
+        assert _native._bit_view_parts(r.get_block(0, 0)) is not None
+        assert pc.to_numpy(r).tobytes() == pc.to_numpy(grid).tobytes()
