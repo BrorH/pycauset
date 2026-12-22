@@ -1,0 +1,60 @@
+// The stored-rows source; see include/pycauset/core/StoredRows.hpp.
+#include "pycauset/core/StoredRows.hpp"
+
+#include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace pycauset::io {
+
+namespace {
+// I/O sizes (never value boundaries): the bytes in memory beside the kept part while a piece is
+// computed on (it and the next one asked for: two of ooc::kPanelBytes' 64 MB), and the slack
+// under which a range counts as in memory already (a request for it would only cost: Windows'
+// PrefetchVirtualMemory checks every page).
+constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
+constexpr uint64_t kInFlight = 2 * kPieceBytes;
+}  // namespace
+
+StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes)
+    : layout_(layout), pieces_(std::move(pieces)), passes_(passes) {
+    const auto& s = pieces_.starts;
+    if (s.empty()) throw std::logic_error("StoredRows: a walk has at least one start (one start: no pieces)");
+    if (!std::is_sorted(s.begin(), s.end()) || s.back() > layout_.stored_rows())
+        throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
+}
+
+uint64_t StoredRows::keep_from() const {
+    const auto& s = pieces_.starts;
+    if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
+    const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.back());
+    const uint64_t k = core::budget::keep_resident(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
+    if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
+    return passes_ == Passes::again ? b0 + k : b0;  // one pass: nothing is read again, all let go
+}
+
+void StoredRows::ask(size_t p) const {
+    if (!layout_.file) return;
+    const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+    const char* at = layout_.base + (layout_.offset(r0) - layout_.origin);
+    if (pieces_.run && r1 > r0)
+        core::read_soon_runs(at, static_cast<int64_t>(layout_.offset(r0 + 1) - layout_.offset(r0)), pieces_.run, r1 - r0);
+    else
+        core::read_soon(at, layout_.offset(r1) - layout_.offset(r0));
+}
+
+void StoredRows::ask_first(size_t p) const {
+    if (!layout_.file) return;
+    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p + 1]);
+    if (core::resident_bytes(layout_.base + (b0 - layout_.origin), b1 - b0) + kPieceBytes < b1 - b0) ask(p);
+}
+
+void StoredRows::let_go(size_t p, uint64_t keep) const {
+    if (!layout_.file || keep == UINT64_MAX) return;
+    const uint64_t from = std::max(begin_of(pieces_.starts[p]), keep), to = end_of(pieces_.starts[p + 1]);
+    if (to > from) core::read_done(layout_.base + (from - layout_.origin), to - from);
+}
+
+}  // namespace pycauset::io

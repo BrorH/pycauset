@@ -34,6 +34,14 @@ The matrix-vector plan names the route: `ram.matvec` while the file fits in the 
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
+The panels' loop is moving onto **one stored-rows source**, `io::StoredRows`
+(`core/StoredRows.hpp`): the routine gives the operand's `access::Layout`, its pieces (stored-row
+boundaries it chose, so values never depend on the source) and whether it walks the operand
+again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, the first one
+included, and lets used pieces go past what `budget::keep_resident` keeps. It is the mapped route
+only so far, bit for bit `for_each_panel`'s pieces (tests/test_stored_rows.cpp); the routines
+move onto it next, then the explicit route.
+
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
 rows or op(B)'s columns, the full inner dimension) is held in a buffer while the other operand's
