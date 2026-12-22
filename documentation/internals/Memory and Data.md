@@ -114,7 +114,8 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
   "Keeping the machine responsive"); the write-behind and placement use it.
 - **Placement.** A new object (or a copy-on-write copy) goes to RAM when
-  `budget::place_in_ram(size)` says so (`core/MemoryBudget.hpp`), otherwise to an auto-named
+  `core::Plan::place(size)` says so (`core/MemoryPlan.hpp`: the operation's plan, carried into
+  the pool's workers, then `budget::place_in_ram`'s rule in `core/MemoryBudget.hpp`), otherwise to an auto-named
   temporary file in the backing directory. The rule, in order: the calling thread's placement
   request (below); below 1 MiB, RAM always (a file would free next to nothing and cost its
   creation and removal); otherwise the size must fit the budget's `room()`: the available
@@ -297,7 +298,6 @@ classDiagram
     IdentityMatrixBase <|-- IdentityMatrix~T~
     VectorBase <|-- DenseVectorBase
     DenseVectorBase <|-- DenseVector~T~
-    VectorBase <|-- UnitVector
 ```
 
 The `...Base` classes are the Python classes, bound under the name without `Base`

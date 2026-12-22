@@ -374,6 +374,47 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
     assert reading >= min(before, after) - 4 * MIB, (reading, before, after)
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
+def test_held_pages_already_in_memory_are_not_taken_off_the_room_again():
+    # The room is the available figure less the reserve and what is still to come out of it. The
+    # write-behind's resident parts (Windows) are held in the ledger, but once in memory they are
+    # outside the available figure already: taken off again, a 28.8 GB operand written with 24 GB
+    # free left 0.8 GB of room, and cholesky, solve and slogdet after it were refused (PC, n =
+    # 60,000, a 14 GB limit). The part of a hold not yet in memory still comes off, and the limit
+    # counts the held pages in full.
+    with _NoRam():
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    native._write_behind_flush_now()
+    native._set_io_hints(False, True, True)  # (no passes from here: the pages stay mapped in)
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(None)
+    previous = native._set_held_resident(0)
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        time.sleep(0.1)  # past the kept reading's 50 ms
+        resident = native._memory_pressure()["process_file_resident"]
+        assert resident >= 100 * MIB, resident
+        native._set_available_override(native._get_ram_safety_margin() + (1 << 30))
+        native._set_pressure_override(0)
+        room = native._memory_budget()[0]
+        native._set_held_resident(64 * MIB)  # in memory: the reading has them
+        assert native._memory_budget()[0] >= room - 8 * MIB
+        native._set_held_resident(resident + 256 * MIB)  # 256 MB of it still to come in
+        assert abs(native._memory_budget()[0] - (room - 256 * MIB)) <= 16 * MIB
+        native._set_held_resident(64 * MIB)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 512 * MIB)
+        assert abs(native._memory_budget()[0] - 448 * MIB) <= 32 * MIB  # the limit counts them
+    finally:
+        native._set_held_resident(previous)
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)
+        native._set_available_override(0)
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
+    del m
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's MemAvailable counts the file cache in")
 def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
     # One meaning on every system (bug catalog 615): PyCauset's resident file pages are outside

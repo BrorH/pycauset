@@ -102,11 +102,6 @@ def test_vector_indexing_and_repr():
     assert repr(v) == "DenseVector([0., 1., 2., 3.], dtype=float64)"
 
 
-def test_column_times_row_vector_is_outer():
-    v, w = pc.vector(np.arange(4.0)), pc.vector(np.ones(3))
-    np.testing.assert_array_equal(to_np(v @ w.T), np.outer(np.arange(4.0), np.ones(3)))
-
-
 def test_solve_with_vector_rhs():
     a = A + 10 * np.eye(3)
     np.testing.assert_allclose(to_np(pc.solve(pc.matrix(a), pc.vector(np.ones(3)))), np.linalg.solve(a, np.ones(3)))
@@ -182,12 +177,6 @@ def test_vector_element_types(data):
     v = pc.vector(data)
     assert [v[i] for i in range(len(data))] == data.tolist()
     assert type(v[0]) is type(data.tolist()[0])
-
-
-def test_transposed_vector_repr_and_str():
-    v = pc.vector(np.arange(3.0)).T
-    assert repr(v) == "DenseVector([[0., 1., 2.]], dtype=float64)"  # NumPy's (1, 3)
-    assert str(v) == str(np.arange(3.0)[None, :])
 
 
 def test_matvec_promotion_with_an_integer_side():
@@ -276,15 +265,6 @@ def test_complex_matvec_matches_numpy():
     m = (np.arange(9).reshape(3, 3) + 1j).astype(np.complex64)
     v = np.arange(3, dtype=np.int32)
     np.testing.assert_allclose(to_np(pc.matrix(m) @ pc.vector(v)), m @ v, rtol=1e-6)
-
-
-def test_unit_vector_accessors():
-    u = pc.UnitVector(4, 2, dtype="float64")
-    assert [u[i] for i in range(4)] == [0.0, 0.0, 1.0, 0.0]
-    c = pc.UnitVector(3, 0, dtype="complex_float64")
-    assert c[0] == 1.0 and c[1] == 0.0
-    with pytest.raises(IndexError):
-        u[9]
 
 
 @pytest.mark.parametrize("sym", [True, False])

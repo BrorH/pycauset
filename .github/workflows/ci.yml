@@ -63,6 +63,9 @@ jobs:
       # No new hand-written dtype switch or class question (dynamic_cast, cls::as) in src/ (the operator rework); the
       # baseline only goes down.
       - run: python tools/check_dispatch.py
+      # No new memory question, private read or write loop, or raw file I/O outside core/ (reading, writing and
+      # "does it fit" are one shared solution each); the per-file ratchet only goes down.
+      - run: python tools/check_memory.py
 
   docs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a
@@ -142,10 +145,24 @@ jobs:
         if: runner.os == 'Linux'
         run: python tools/check_isa.py build/ci/_pycauset*.so  # the unstripped build copy
 
+      # The causal set builder (pc.build's page, python/pycauset/_web/builder.html) has its own
+      # reader and writer of the file format: tests/engine/test_build.py round-trips files between
+      # it and the engine in a headless Chromium, and is skipped without Node and Playwright. One
+      # job runs it, so a format change that forgets the page fails (~1 min).
+      - name: Playwright for the builder page's tests (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node -e "require('playwright')"
+
       - name: Run tests
         # The suite takes ~10 minutes on the Windows runner (9,227 tests in 600 s on PR 220): 10 cut it
-        # at random; 15 leaves room while a hang still ends the job early.
-        timeout-minutes: 15
+        # at random. By 22 December it took 10-13.5 minutes (10,291 tests in 592 s on PR 401, 13:23 on
+        # PR 380), and pytest's end-of-session walk of the temporary directory (`cleanup_dead_symlinks`,
+        # a stat of every file the tests left there) took the rest of 15 on PR 380. 25 is the stopgap
+        # while the slowest tests (`--durations`, below) are made faster; a hang still ends the job.
+        timeout-minutes: 25
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is
         # for source-tree development): CI tests what pip built, without copying the extension
         # into the source tree. testpaths: tests/engine and tests/blockmatrix.
@@ -154,7 +171,12 @@ jobs:
         # `-m "not timed"`: a wall-clock bound needs a machine without other load (the marker's
         # definition); on the shared runners they failed by turns (a save's fixed cost, the
         # bool count, the 1 / inf norms). The local gates run them, alone.
-        run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs -m "not timed"
+        # tmp_path_retention_policy=none: each test's tmp_path is deleted when the test ends, so
+        # the end-of-session walk finds an almost empty directory (a failing test's files are not
+        # kept on a runner anyway). --durations=30: the slowest tests, to make faster.
+        run: >-
+          python -m pytest -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
+          --durations=30 -q --tb=short -rfEs -m "not timed"
 
       - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
         if: runner.os == 'Linux'
