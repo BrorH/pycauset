@@ -145,3 +145,20 @@ def test_empty_inner_dimension_is_zeros_without_a_blas_error(capfd, dtype, left,
         got, ref = A @ pc.matrix(b), a @ b
     np.testing.assert_array_equal(to_np(got), ref)
     assert "illegal value" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int16"])
+def test_bits_times_a_window_writes_the_window_out(dtype):
+    # Bits @ dense keeps the bits packed (R2); its kernel reads whole storage, so a window of the
+    # dense operand is written out first (a float32 window, and an empty float64 one, raised the
+    # kernel's contract error). Plain, empty, strided windows, and a window with a factor.
+    rng = np.random.default_rng(4)
+    b = rng.random((7, 9)) < 0.4
+    a = (rng.standard_normal((9, 8)) * 10).astype(dtype)
+    for cols in (slice(0, 3), slice(0, 0), slice(2, 8, 2)):
+        got = np.asarray(pc.to_numpy(pc.materialize(pc.matrix(b) @ pc.matrix(a)[:, cols])))
+        want = b.astype(dtype) @ a[:, cols]
+        assert got.shape == want.shape and got.dtype == want.dtype
+        np.testing.assert_allclose(got, want, rtol=1e-5)
+        got = np.asarray(pc.to_numpy(pc.materialize(pc.matrix(b) @ (pc.matrix(a)[:, cols] * 3))))
+        np.testing.assert_allclose(got, b.astype(dtype) @ (a[:, cols] * 3), rtol=1e-5)
