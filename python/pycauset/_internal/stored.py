@@ -14,7 +14,7 @@ from typing import Any
 from .container import _ELEMENT_BITS, _PAYLOAD_LAYOUT
 from .context import native as _native
 
-_NOTHING = ("identity", "unit_vector")  # stored classes of no bytes: shape and seed are their values
+_NOTHING = ("identity",)  # stored classes of no bytes: shape and seed are their values
 
 
 @dataclass(slots=True)
@@ -33,7 +33,7 @@ class Stored:
     @property
     def storage_shape(self) -> tuple[int, int]:
         """The shape the engine's constructors take: before the transpose."""
-        if self.structure in ("vector", "unit_vector"):
+        if self.structure == "vector":
             return self.rows, 1
         return (self.cols, self.rows) if self.is_transposed else (self.rows, self.cols)
 
@@ -56,7 +56,7 @@ class Stored:
         rows, cols = self.rows, self.cols
         layout = _PAYLOAD_LAYOUT[self.structure]
         count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[layout]
-        if self.dtype == "bool" and layout == "raw_dense" and self.structure not in ("vector", "unit_vector"):
+        if self.dtype == "bool" and layout == "raw_dense" and self.structure != "vector":
             srows, scols = self.storage_shape  # a dense bit matrix's stored rows are 512-bit aligned
             return srows * ((scols + 511) // 512) * 64
         return (count * _ELEMENT_BITS[self.dtype] + 7) // 8
@@ -179,7 +179,7 @@ def parse(meta: Any) -> Stored:
     structure, dtype = meta.get("structure"), meta.get("dtype")
     if not isinstance(structure, str) or structure not in _PAYLOAD_LAYOUT or not isinstance(dtype, str):
         raise ValueError(f"invalid file: unknown structure/dtype {structure!r}/{dtype!r}")
-    if structure not in ("vector", "unit_vector", "dense", "identity") and rows != cols:
+    if structure not in ("vector", "dense", "identity") and rows != cols:
         raise ValueError(f"{structure} matrix requires rows == cols (got rows={rows}, cols={cols})")
     if not (0 <= rows < 2**63 and 0 <= cols < 2**63):
         raise ValueError(f"invalid file: shape {(rows, cols)} out of range")

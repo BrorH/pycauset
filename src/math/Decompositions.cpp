@@ -23,7 +23,6 @@
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -908,9 +907,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     // Arnoldi. Both are decided exactly (the class, then an element check).
     const bool symmetric = is_exactly_symmetric(a);
     const bool skew = !symmetric && is_exactly_antisymmetric(a);
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
-                                            symmetric ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64,
-                                            Structure::VECTOR);
+    const int bits = rules::float_part_bits(lapack_dtype(a.get_data_type(), a.get_data_type()));  // (as eig_topk)
+    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k), rules::float_dtype(bits, !symmetric), Structure::VECTOR);
     cpu::eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
@@ -1004,8 +1002,11 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     const auto kind = symmetric ? cpu::TopkKind::Symmetric
                       : skew    ? cpu::TopkKind::Antisymmetric
                                 : cpu::TopkKind::General;
-    const DataType vdt = hermitian ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
-    const DataType edt = hermitian && !times_i ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
+    // The answer in the work's precision, as the full solve's (lapack_dtype): single-precision
+    // input is multiplied in single precision, so its values and vectors are float32 / complex64.
+    const int bits = rules::float_part_bits(lapack_dtype(a.get_data_type(), a.get_data_type()));
+    const DataType vdt = rules::float_dtype(bits, !hermitian);
+    const DataType edt = rules::float_dtype(bits, !(hermitian && !times_i));
     auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR);
     std::unique_ptr<MatrixBase> v;
     if (vectors)

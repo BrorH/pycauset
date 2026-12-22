@@ -142,7 +142,7 @@ def test_ndarray_methods_as_numpy():
             pc.matrix(rng.standard_normal((2, 3)) + 1j), c, c.T * 2, 0.5 * (c - c.T),
             pc.diag(pc.diagonal(pc.matrix(np.diag([1, 2, 3]), dtype="int16"))), pc.IdentityMatrix(3) * 2,
             pc.vector(rng.standard_normal(5)), pc.vector(np.arange(5), dtype="int8") * 3,
-            pc.vector(np.array([True, False, True])), pc.UnitVector(4, 1) * 2, pc.matrix(np.zeros((2, 2)))]
+            pc.vector(np.array([True, False, True])), pc.matrix(np.zeros((2, 2)))]
     for m in objs:
         a = to_np(m)
         assert m.sum() == pytest.approx(a.sum()) and m.mean() == pytest.approx(a.mean())
@@ -403,30 +403,6 @@ def test_trace_and_diagonal_read_packed_row_starts(dt):
             got = M.trace()
             assert got == want, (name, got, want)
             np.testing.assert_array_equal(np.asarray(M.diagonal()), np.diagonal(r))
-
-
-def test_unit_vector_reductions_by_proxy():
-    # Sum / min / max / norm of a unit vector are those of the length-2 one-hot vector
-    # with its dtype and view (no n-element write-out: 8-16 MB for 2^20 elements). Against NumPy on
-    # the exported values, views and special factors included.
-    n = 1000
-    for dt in ("bool", "int8", "uint16", "int64", "float32", "float64", "complex64", "complex128"):
-        views = [lambda u: u]
-        if dt not in ("bool",):
-            views.append(lambda u: u * 3)
-        if dt.startswith("float") or dt.startswith("complex"):
-            views += [lambda u: u * -0.0, lambda u: u * -2.5]
-        if dt.startswith("complex"):
-            views += [lambda u: u.conj(), lambda u: u * (1 - 2j)]
-        for k in (0, 517, n - 1):
-            for f in views:
-                U = f(pc.UnitVector(n, k, dtype=dt))
-                u = np.asarray(U)
-                assert pc.sum(U) == u.sum(), (dt, k)
-                assert np.isclose(pc.norm(U), np.linalg.norm(u.astype(np.complex128)), rtol=1e-6)
-                if not dt.startswith("complex"):
-                    assert pc.max(U) == u.max() and pc.min(U) == u.min(), (dt, k)
-    assert pc.sum(pc.UnitVector(1, 0, dtype="int32") * 5) == 5
 
 
 @pytest.mark.parametrize("dt", ["float16", "complex_float16"])

@@ -310,7 +310,6 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
         pc.IdentityMatrix(2, 3),
         pc.vector([1.0, 2.0]),
         pc.vector([1, 2]).T,
-        pc.UnitVector(4, 2, dtype="float64") * 3.0,
         pc.matrix(np.eye(2)).T,
     ]
     for o in objs:
@@ -646,13 +645,12 @@ def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
         pc.set_num_threads(before)
 
 
-def test_pickled_complex_float16_identity_and_unit_vector_keep_their_dtype():
+def test_a_pickled_complex_float16_identity_keeps_its_dtype():
     # The unpickler read the dtype off the exported array, complex64 for complex_float16 (NumPy has
-    # no complex32): an identity or a unit vector came back complex_float32.
+    # no complex32): an identity came back complex_float32.
     import pickle
 
-    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j),
-                pc.UnitVector(4, 1, dtype="complex_float16")):
+    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j)):
         back = pickle.loads(pickle.dumps(obj))
         assert type(back) is type(obj) and str(back.dtype) == "complex_float16"
         assert to_np(back).tolist() == to_np(obj).tolist()
@@ -1172,11 +1170,6 @@ def test_a_closed_matrix_or_vector_refuses_element_reads_at_its_structural_zeros
         for read in (lambda: m[1, 0], lambda: m[0, 0]):
             with pytest.raises(ValueError, match="closed"):
                 read()
-    u = pc.UnitVector(3, 1)
-    u.close()
-    for read in (lambda: u[0], lambda: u[1]):
-        with pytest.raises(ValueError, match="closed"):
-            read()
 
 
 def test_a_bool_matrix_pickles_as_bits():
@@ -1408,11 +1401,11 @@ def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
         copy.deepcopy(c).C[0, 49] = True  # copies are sets too: read-only
 
 
-def test_a_loaded_identity_or_unit_vector_saves_again(tmp_path):
-    """Saving an identity or unit vector that was loaded from a file copied the
+def test_a_loaded_identity_saves_again(tmp_path):
+    """Saving an identity that was loaded from a file copied the
     source file's bytes past its header (its metadata block) in as a payload; since load refuses
     a payload under these classes (435), the second file did not load."""
-    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"), pc.UnitVector(5, 2))):
+    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"))):
         a, b = tmp_path / f"a{k}.pycauset", tmp_path / f"b{k}.pycauset"
         pc.save(o, a)
         pc.save(pc.load(a), b)

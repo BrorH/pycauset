@@ -29,7 +29,6 @@ _METADATA_ENCODING_VERSION = 1
 _PAYLOAD_LAYOUT = {
     "dense": "raw_dense",
     "vector": "raw_dense",
-    "unit_vector": "raw_dense",
     "identity": "raw_dense",
     "triangular": "raw_triangular",
     "symmetric": "raw_triangular",

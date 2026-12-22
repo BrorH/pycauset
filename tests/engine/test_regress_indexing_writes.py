@@ -320,8 +320,6 @@ def test_3_7_C6_element_values_and_arguments_as_numpy():
     assert A[-1, -1] == 3.0 and pc.vector([1.0, 2.0])[-1] == 2.0
     with pytest.raises(IndexError):
         A[2, 0]
-    with pytest.raises(IndexError):
-        pc.UnitVector(3, 5)
 
 
 def test_value_bounds_choose_the_elementwise_dtype():
@@ -675,34 +673,6 @@ def test_half_rows_read_in_spans(dt):
             assert pc.sum(V) == pc.sum(dense)
         assert np.isclose(pc.sum(V), v.astype(np.complex128).sum(), rtol=1e-3, atol=1e-3 * n)  # (half sums round)
         np.testing.assert_array_equal(np.asarray(V == V), np.ones((n, n), bool))
-
-
-def test_unit_vector_elementwise_by_proxy():
-    # element-wise ops of unit vectors (u op w, -u, u op k) are one fill plus the active
-    # positions, read off the op on short one-hot proxies (the n elements were written out
-    # first). Dtype and values (bits, nan included) as the general path on dense copies.
-    import warnings
-    n = 1000
-    for dt in ("bool", "int8", "uint8", "int32", "float32", "float64", "complex64"):
-        views = [lambda u: u]
-        if dt != "bool":
-            views.append(lambda u: u * 3)
-        if dt.startswith("complex"):
-            views.append(lambda u: u.conj() * (1 - 2j))
-        for f in views:
-            for ka, kb in ((5, 5), (5, 900), (999, 0)):
-                U, W = f(pc.UnitVector(n, ka, dtype=dt)), f(pc.UnitVector(n, kb, dtype=dt))
-                Ud, Wd = pc.vector(np.asarray(U)), pc.vector(np.asarray(W))
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    pairs = [(U + W, Ud + Wd), (U - W, Ud - Wd), (U * W, Ud * Wd)]
-                    if dt != "bool":
-                        pairs += [(-U, -Ud), (U + 7, Ud + 7), (3 - U, 3 - Ud), (U / W, Ud / Wd)]
-                for got, want in pairs:
-                    assert got.dtype == want.dtype, (dt, ka, kb, got.dtype, want.dtype)
-                    # (values: a folded factor's signed zeros, -(u * 3), are the general path's
-                    # own; nan positions must match)
-                    np.testing.assert_array_equal(np.asarray(got), np.asarray(want))
 
 
 def test_scalar_ops_on_causal_cast_views_by_rows():
@@ -1260,9 +1230,6 @@ def test_a_row_vector_with_a_plain_one_broadcasts_to_a_row():
         for op in (operator.and_, operator.or_, operator.xor):
             got, want = np.asarray(op(x, y)), op(np.asarray(x), np.asarray(y))
             assert got.shape == want.shape and np.array_equal(got, want), (op, got.shape, want.shape)
-    u = pc.unit_vector(6, 2) if hasattr(pc, "unit_vector") else None
-    if u is not None:
-        assert np.asarray(u + u.T).shape == (1, 6)
 
 
 def test_a_range_key_is_an_integer_array_and_a_float_slice_a_type_error():
@@ -1881,7 +1848,6 @@ def test_crafted_metadata_raises_a_clear_error(tmp_path):
         (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("rows", "2"), "integers"),
         (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("scalar", "x"), "number"),
         (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("structure", "identity"), "stores none"),
-        (pc.vector(np.ones(3)), lambda m: m.__setitem__("structure", "unit_vector"), "stores none"),
     ]
     for k, (obj, edit, msg) in enumerate(cases):
         p = tmp_path / f"c{k}.pycauset"
@@ -1936,10 +1902,3 @@ def test_a_transitivity_violation_is_reported_without_exporting_the_matrix():
         pc.set_export_max_bytes(None)
 
 
-@pytest.mark.parametrize("dtype", ["float16", "float32", "complex64", "complex128"])
-def test_a_scaled_unit_vectors_element_is_its_exported_value(dtype):
-    """u[k] of a scaled unit vector is the value its export holds. (The active element was read
-    by a dtype switch that sent every float dtype through float64: a float32 u * 0.1 read 0.1,
-    not float32(0.1); it now reads through the view rule of its own dtype.)"""
-    u = pc.UnitVector(5, 2, dtype=dtype) * 0.1
-    assert complex(u[2]) == complex(np.asarray(u)[2])

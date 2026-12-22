@@ -81,7 +81,7 @@ the bits of the causal matrix, so it works for a set larger than RAM whose matri
 file ([[guides/Storage and Memory|Storage and Memory]]). A 2D sprinkle of 300,000 events gives
 its 10 largest eigenvalues in about a minute on a desktop PC.
 
-The option `tol` (1e-6 by default) sets the accuracy: each returned pair has
+The option `tol` (1e-6 by default for `eigvalsh`, whose values are then good to about 1e-12, and 1e-10 for `eigh`) sets the accuracy: each returned pair has
 $\|i\Delta v - \lambda v\| \le \mathrm{tol}\,|\lambda|$.
 
 !!! warning "Repeated eigenvalues: use the full solve for regular orders"

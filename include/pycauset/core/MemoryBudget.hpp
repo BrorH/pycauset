@@ -10,6 +10,8 @@
 //
 // A claim counts in full while it lives, also once its memory is allocated (and so already gone
 // from the OS's figure): that errs on the safe side, by at most the claims of running calls.
+// Held memory already in memory (the write-behind's resident parts, Windows) is outside the OS's
+// figure and is not taken off it again; the cap counts it.
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>
