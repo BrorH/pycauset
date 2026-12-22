@@ -1,6 +1,7 @@
 // Write-behind for file-mapped storage: see include/pycauset/core/WriteBehind.hpp.
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include <string>
 
 #include "pycauset/core/IOAccelerator.hpp"
@@ -429,7 +430,10 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     }
     if (!s.started) {
         s.started = true;
-        std::thread([&s] { run(s); }).detach();
+        std::thread([&s] {
+            Plan::serve_only();
+            run(s);
+        }).detach();
     }
     s.wake.notify_all();
 }

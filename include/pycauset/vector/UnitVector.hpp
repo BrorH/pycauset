@@ -25,8 +25,8 @@ public:
 
     // Constructor for loading
     UnitVector(uint64_t n, uint64_t active_index, const std::string& backing_file, size_t offset, uint64_t seed,
-               std::complex<double> scalar, bool is_transposed, DataType dtype = DataType::FLOAT64)
-        : VectorBase(n, 0, backing_file, offset, seed, scalar, is_transposed, pycauset::Structure::UNIT_VECTOR, dtype),
+               std::complex<double> scalar, DataType dtype = DataType::FLOAT64)
+        : VectorBase(n, 0, backing_file, offset, seed, scalar, pycauset::Structure::UNIT_VECTOR, dtype),
           active_index_(active_index) {}
 
     UnitVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper, DataType dtype = DataType::FLOAT64)
@@ -52,14 +52,6 @@ public:
         return {};
     }
 
-    std::unique_ptr<VectorBase> transpose() const override {
-        auto result = std::make_unique<UnitVector>(n_, active_index_, "", data_type_);
-        result->set_scalar(scalar_);
-        result->set_transposed(!is_transposed());
-        result->set_conjugated(is_conjugated());
-        return result;
-    }
-
     uint64_t get_active_index() const { return active_index_; }
 
     // The generic VectorBase::clone rebuilds through the factory, which read the active index
@@ -69,7 +61,6 @@ public:
         out->active_index_ = active_index_;
         out->set_seed(get_seed());
         out->set_scalar(get_scalar());
-        out->set_transposed(is_transposed());
         out->set_conjugated(is_conjugated());
         out->set_view_origin(view_origin());
         return out;

@@ -262,7 +262,7 @@ class MatrixBase:
         ...
 
     @typing.overload
-    def __matmul__(self, other: VectorBase) -> typing.Any:
+    def __matmul__(self, other: VectorBase) -> VectorBase:
         ...
 
     @typing.overload
@@ -1089,9 +1089,6 @@ class VectorBase:
     def is_conjugated(self) -> builtins.bool:
         ...
 
-    def is_transposed(self) -> builtins.bool:
-        ...
-
     def item(self, *args: typing.Any) -> typing.Any:
         """
         One element as a Python scalar (NumPy's ndarray.item): no argument for a one-element
@@ -1207,7 +1204,7 @@ class VectorBase:
     @property
     def ndim(self) -> int:
         """
-        Number of dimensions (len(shape): 1, or 2 for a transposed (1, n) vector).
+        Number of dimensions: 1.
 """
 
     @property
