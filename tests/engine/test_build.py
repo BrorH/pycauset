@@ -1,5 +1,6 @@
 """pc.build: the builder page served from Python, and the set it sends back (the HTTP protocol;
 the page itself is checked in a headless browser by tools/check_builder.js)."""
+import functools
 import json
 import re
 import threading
@@ -92,14 +93,19 @@ def test_kept_labels_come_back_with_the_set():
     t.join(10)
 
 
+@functools.lru_cache(maxsize=1)
 def _node_with_playwright():
+    """Node, when it finds Playwright from the repository (where CI installs it, and where
+    tools/check_builder.js resolves it), whatever directory an earlier test moved to."""
     import shutil
     import subprocess
+    from pathlib import Path
 
     node = shutil.which("node")
     if not node:
         return None
-    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
+    root = Path(__file__).resolve().parents[2]
+    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True, cwd=root).returncode == 0
     return node if ok else None
 
 

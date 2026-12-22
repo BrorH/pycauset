@@ -6,8 +6,10 @@ next to tools/check_dispatch.py; it diagnoses, it never fixes.
 Engine delta: a migration PR is one labelled `migration` or whose title says "migrat...". Its
 net line delta over src/ and include/ must not be positive, unless it carries the label
 `net-positive-ok` (the PR says why). Any other PR may grow the engine by at most GROWTH lines
-net without that label: past it, the PR says in its description why the growth is needed and
-what it deleted, and carries the label. Every PR's delta is printed.
+net without that label. Growth itself is fine (a growing engine grows); the question past
+GROWTH is whether the new code is a second copy of something the engine already has, or a case
+that a general piece should cover: the description names the shared piece it extends (or why
+none fits), the old copies it moved onto it, and carries the label. Every PR's delta is printed.
 
 Documentation with the code: a PR that adds a file under src/ or include/, or grows them by more
 than DOCS_AT lines net, also changes a page under documentation/ (Architecture.md, a design
@@ -123,9 +125,9 @@ def main() -> int:
         print(f"migration PR with a net-positive engine delta ({net:+d}): a migration deletes the code it "
               f"replaces. Delete more, or label the PR `{EXCEPTION}` and say why in its description.")
     else:
-        print(f"the engine grows by {net:+d} lines (more than {GROWTH}): look for the shared piece that already does "
-              f"this and move the old code onto it, or split the PR. If the growth is needed, say why and what "
-              f"was deleted in the description and label the PR `{EXCEPTION}`.")
+        print(f"the engine grows by {net:+d} lines (more than {GROWTH}). Growth is fine; second copies are not. Say in "
+              f"the description which shared piece this extends (or why none fits, and why this is the general form, "
+              f"not a case of one), which old copies moved onto it, and label the PR `{EXCEPTION}`.")
     return 1
 
 

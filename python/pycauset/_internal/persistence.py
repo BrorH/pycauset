@@ -541,7 +541,7 @@ def info(path: str | Path) -> dict[str, Any]:
         kind, structure, dtype = "causal set", meta.get("structure"), "bool"
     else:  # the class and dtype it loads as (a bit view's, over its stored bits)
         structure, dtype = _stored.parse(meta).logical
-        kind = "vector" if structure in ("vector", "unit_vector") else "matrix"
+        kind = "vector" if structure == "vector" else "matrix"
     rows, cols = meta.get("rows"), meta.get("cols")
     out: dict[str, Any] = {
         "kind": kind,

@@ -87,7 +87,7 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
-- A matrix or vector of no stored bytes (an identity, a unit vector) loaded from a file could not be
+- An identity matrix (no stored bytes) loaded from a file could not be
   pickled or deep-copied ("storage holds 676 bytes, 0 expected").
 - `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
   float); it is an integer there, as NumPy's loop.

@@ -145,7 +145,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         const double bits = width == 0 ? 64 : width;
         const double r = static_cast<double>(rows), c = static_cast<double>(cols);
         double elements = r * c;
-        if (structure == S::IDENTITY || structure == S::UNIT_VECTOR) elements = 0;
+        if (structure == S::IDENTITY) elements = 0;
         else if (structure == S::DIAGONAL) elements = r < c ? r : c;
         else if (structure == S::TRIANGULAR || structure == S::SYMMETRIC || structure == S::ANTISYMMETRIC ||
                  structure == S::HERMITIAN || structure == S::SKEW_HERMITIAN) elements = r * r / 2;
@@ -163,7 +163,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     // its claim covers is placed in RAM (MemoryPlan.hpp). A named file is charged, not placed.
     std::string path;
     bool use_ram = false;
-    // An opened storage of no bytes (an identity, a unit vector: their values are their shape
+    // An opened storage of no bytes (an identity: its values are its shape
     // and seed) maps nothing of the file. The mapper's "size 0" reads as "to the end of the
     // file", so a loaded identity held the file's metadata block as its storage: its pickle
     // and deepcopy were refused ("storage holds 676 bytes, 0 expected"), and on Windows its

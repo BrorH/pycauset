@@ -52,7 +52,6 @@ from .shapes import (
     _method_reshape,
 )
 
-UnitVector = _native.UnitVector
 IdentityMatrix = _native.IdentityMatrix
 
 
@@ -152,9 +151,9 @@ def _method_astype(self: Any, dtype: Any) -> Any:
 def _method_copy(self: Any) -> Any:
     """An independent copy with the elements stored, the class kept (NumPy's ndarray.copy)."""
     structure = _native._structure_of(self)
-    if structure in ("identity", "unit_vector"):  # stores nothing: a new view (its factor is its value)
+    if structure == "identity":  # stores nothing: a new view (its factor is its value)
         if str(self.dtype) == "bool":  # `* 1` is int8 there; bool has no factor (the identity is I)
-            return IdentityMatrix(self.rows(), self.cols(), dtype="bool") if structure == "identity" else self & True
+            return IdentityMatrix(self.rows(), self.cols(), dtype="bool")
         return self * 1
     if isinstance(self, _native.VectorBase):
         return _native._cast(self, str(self.dtype)) if str(self.dtype) != "bool" else self & True
