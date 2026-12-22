@@ -1312,7 +1312,7 @@ def test_a_scaled_rectangular_integer_identity_in_a_matrix_product_does_not_wrap
 
 def test_compute_k_errors_name_what_is_wrong():
     # compute_k of a dense bool matrix said "expects ... dtype bool, got bool". (C & a list was
-    # a TypeError called a "comparison"; a list is now an operand: catalog 630.)
+    # a TypeError called a "comparison"; a list is now an operand: catalog 635.)
     with pytest.raises(TypeError, match="another class"):
         pc.compute_k(pc.matrix(np.zeros((3, 3), bool)), 2.0)
     C = pc.causal_matrix(3)
@@ -1410,7 +1410,7 @@ def test_a_bool_symmetric_matrix_with_a_constant_is_mirrored_without_its_bits_wr
 
 def test_an_int_past_float64_still_compares_with_integers_as_numpy():
     # NumPy 2 answers int8 [1] == 10**400 (False); float(10**400) raised OverflowError on every
-    # operator once every operand went through one scalar reading (catalog 630). Arithmetic and a
+    # operator once every operand went through one scalar reading (catalog 635). Arithmetic and a
     # float operand still raise, as NumPy's.
     a = np.array([[1, -2]], dtype=np.int8)
     M, v = pc.matrix(a), pc.vector(a[0])

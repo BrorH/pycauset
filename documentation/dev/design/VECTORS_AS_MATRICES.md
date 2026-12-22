@@ -82,7 +82,7 @@ same front.
 2. **The operand front** (`operand_of`), used by `matrix_arith` / `matrix_power` / compare on matrices. The ladders in
    `bind_matrix.cpp` go. Atlas: `M + [1, 2]` and friends become cells. Size M. This step stands on its own and is worth
    landing even if the rest waits.
-   **Done** (catalog 630): `src/bindings/operand.hpp`, for the matrix operators (arithmetic, power, comparisons,
+   **Done** (catalog 635): `src/bindings/operand.hpp`, for the matrix operators (arithmetic, power, comparisons,
    bitwise, `@`) and the vector's arithmetic, power, comparisons and bitwise operators. Lists and tuples are operands
    there; comparisons and bitwise operators take a scalar through the engine's `scalar_operand` (`weak_scalar`'s
    NumPy calls are gone). Left for step 4: the vector's `@` and `dot` keep their own overloads (`v @ [1, 2]` still
