@@ -289,7 +289,8 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     if (pt.spans != 1) return std::nullopt;
     const auto& tri = cls::expect<TriangularMatrixBase>(a);
     const bool diag = st != Structure::TRIANGULAR || tri.has_diagonal();
-    auto offset = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : src.bytes; };
+    const access::Layout L = access::packed_layout(tri, sizeof(C), nullptr, src.bytes, false);  // (rows made: no base)
+    auto offset = [&](uint64_t i) { return L.offset(i); };
     // Panels of whole tiles, about `panel` bytes of stored rows each.
     std::vector<uint64_t> starts{0};
     for (uint64_t t = 1; t < pt.tiles; ++t)
