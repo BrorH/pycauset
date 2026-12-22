@@ -93,17 +93,29 @@ rss0 = _start()
 pc._native._reset_write_behind_stats()
 d0 = _dev(); io0 = _io()
 th = threading.Thread(target=_watch, daemon=True); th.start()
+try:  # (the kernel log: which read and write routes the call took, "io.explicit", "io.mapped: <why>")
+    pc._native._debug_kernel_log_start()
+except Exception:
+    pass
 t0 = time.perf_counter()
 {code}
 t = time.perf_counter() - t0
 _stop = True; th.join()
 io1 = _io(); d1 = _dev()
+try:
+    _log = pc._native._debug_kernel_log_stop()
+    _routes = {{}}
+    for _k in _log:
+        if _k.startswith("io."):
+            _routes[_k] = _routes.get(_k, 0) + 1
+except Exception:
+    _routes = None
 print("RESULT " + json.dumps(dict(
     seconds=t, peak_growth_bytes=_peak() - rss0, peak_bytes=_peak(),
     written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
     device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
     temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
-    pressure=pc._native._memory_pressure()["level"], extra=globals().get("EXTRA"))))
+    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, extra=globals().get("EXTRA"))))
 '''
 
 # The child's counters. Linux: /proc (the process's read / written bytes, its resident peak reset
@@ -209,7 +221,7 @@ def evict(setup: str, workdir: Path) -> None:
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
              "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
-             "file_bands")
+             "file_bands", "pc_queue")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -1292,6 +1304,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "4:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "4:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
     }, 1)
+    # The PC queue (sprint, 2026-12-22): reductions down the stored columns of the big file
+    # (max(A, axis=0) read a 51 GB file 2.4-4 times on Windows before planner step 3) and the
+    # in-place add of the loaded file (it wrote a second 51 GB file), at --n 80000 on the PC.
+    out["pc_queue"] = ({
+        "max(A,axis=0)": (big, "s = pc.max(A, axis=0)", None),
+        "argmax(A,axis=0)": (big, "s = pc.argmax(A, axis=0)", None),
+        "sum(A,axis=0)": (big, "s = pc.sum(A, axis=0)", None),
+        "max(A.T,axis=1)": (big, "s = pc.max(A.T, axis=1)", None),
+        "A+=1[loaded]": (big, "A += 1.0; A[0, 0]", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1363,7 +1385,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands",
+    optional = ("file_bands", "pc_queue",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
@@ -1479,6 +1501,8 @@ def main(argv=None) -> int:
                                           "write_behind_passes", "pressure")}
             if last.get("extra"):
                 extra["observed"] = last["extra"]
+            if last.get("io_routes"):
+                extra["io_routes"] = last["io_routes"]  # the call's read / write routes, with their counts
             if limit:
                 extra["memory_limit_bytes"] = limit
             if last.get("timed_out"):
@@ -1493,6 +1517,8 @@ def main(argv=None) -> int:
                   f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}"
                   + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
+            if last.get("io_routes"):
+                print("    routes: " + ", ".join(f"{k} x{v}" for k, v in sorted(last["io_routes"].items())), flush=True)
             for g in last.get("guard") or []:
                 print("    " + g, flush=True)
             run.save()  # after each measurement (the same file): a run stopped later keeps what it measured
