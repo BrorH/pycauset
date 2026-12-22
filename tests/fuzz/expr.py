@@ -299,7 +299,7 @@ def _nodes() -> list[Node]:
         # casts and copies
         add("copy", lambda x: x.copy(), lambda a: a, text="{}.copy()", **s)
         add("materialize", lambda x: pc.materialize(x), lambda a: a, text="pc.materialize({})", **s)
-        for target in ("float32", "float64", "complex_float64", "int64"):
+        for target in ("float32", "float64", "complex128", "int64"):
             add(f"astype_{target}", lambda x, t=target: x.astype(t),
                 (lambda a: A._cast(a, "int64")) if target == "int64" else (lambda a: a),  # (a cast wraps, as NumPy's)
                 text=f'{{}}.astype("{target}")',

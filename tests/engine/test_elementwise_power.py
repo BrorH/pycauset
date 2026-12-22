@@ -20,7 +20,6 @@ from tests.atlas.atlas import _ulp_close
 
 STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
 VIEWS = [v for v in A.VIEWS if v != "vwindow"]
-NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128"}
 
 EXPONENTS = [2, 3, 0, -1, 0.5, -2.0, 1j, 1.5 - 0.5j, np.float32(2), True]
 BASES = [2, 3, -2, 0.5, 1.5 - 0.5j, np.float32(2)]
@@ -107,7 +106,7 @@ def test_power_matches_numpy_in_every_cell(s, reflected):
                 if gdt != want:
                     failures.append((cell, f"dtype {gdt}, expected {want}"))
                     continue
-                target = np.dtype(NP_NAME.get(gdt, gdt))
+                target = np.dtype(gdt)
                 if target != ref.dtype:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")

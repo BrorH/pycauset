@@ -41,7 +41,7 @@ back, so a failing cell finishes at RAM speed.
 
 `tests/atlas/reads.py` runs it over every O(n^2) operation x structure x view (plain, T,
 scaled_float, conj) of the atlas, for one dtype per element size and route (bool, int8, float16,
-int32, float32, int64, float64, complex_float64), on operands of 2-16 MB (n = 4,096 for bits and
+int32, float32, int64, float64, complex128), on operands of 2-16 MB (n = 4,096 for bits and
 bytes ... 1,024 for 16 bytes) with a window of 1/8 of their pages (at least 256). The window is
 smaller than one line across the stored order (a page or more of each of 1,024-4,096 stored rows),
 so such a walk fails; a mirror tile band (512-element runs of every stored row, 1-2 pages each)

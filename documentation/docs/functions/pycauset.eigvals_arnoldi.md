@@ -71,7 +71,7 @@ eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `ei
 
 ## Returns
 
-* **DenseVector**: Length k, by descending magnitude (ties by real part, then imaginary part): float64 for symmetric `a`, complex_float64 otherwise. Antisymmetric `a`: purely imaginary values (real parts exactly 0), each pair +i mu before -i mu.
+* **DenseVector**: Length k, by descending magnitude (ties by real part, then imaginary part): float64 for symmetric `a`, complex128 otherwise. Antisymmetric `a`: purely imaginary values (real parts exactly 0), each pair +i mu before -i mu.
 
 ## Raises
 

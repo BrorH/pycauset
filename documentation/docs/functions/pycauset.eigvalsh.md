@@ -13,7 +13,7 @@ The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg
 
 Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+float16 (which NumPy's linalg refuses) / float32 in float32, complex64
 in complex64, complex128 as is. LAPACK `?syevd` /
 `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
 the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the

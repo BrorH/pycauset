@@ -11,10 +11,10 @@ from tests.conftest import to_np
 
 
 @pytest.mark.parametrize("fn,np_fn", [(pc.zeros, np.zeros), (pc.ones, np.ones)])
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex_float64", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex128", "bool"])
 @pytest.mark.parametrize("shape", [(3, 3), (2, 5)])
 def test_filled_constructors(fn, np_fn, dtype, shape):
-    np_dtype = {"complex_float64": "complex128"}.get(dtype, dtype)
+    np_dtype = dtype
     m = fn(shape, dtype=dtype)
     assert m.shape == shape and m.dtype == dtype
     np.testing.assert_array_equal(to_np(m), np_fn(shape, dtype=np_dtype))
@@ -99,9 +99,9 @@ def test_matrix_from_nested_list(data):
 
 
 @pytest.mark.parametrize("fn,np_fn", [(pc.zeros, np.zeros), (pc.ones, np.ones)])
-@pytest.mark.parametrize("dtype", ["float64", "int16", "complex_float32"])
+@pytest.mark.parametrize("dtype", ["float64", "int16", "complex64"])
 def test_filled_vector_constructors(fn, np_fn, dtype):
-    np_dtype = {"complex_float32": "complex64"}.get(dtype, dtype)
+    np_dtype = dtype
     v = fn(4, dtype=dtype)
     assert isinstance(v, pc.VectorBase) and v.dtype == dtype
     np.testing.assert_array_equal(to_np(v), np_fn(4, dtype=np_dtype))
@@ -128,7 +128,7 @@ def test_structured_constructors_reject_wrong_input(fn, arg, match):
 def test_hermitian_of_real_input_is_complex():
     """Documented on the hermitian page: a real packed type is pycauset.symmetric."""
     h = pc.hermitian(np.eye(2))
-    assert h.dtype == "complex_float64"
+    assert h.dtype == "complex128"
     np.testing.assert_array_equal(to_np(h), np.eye(2))
 
 
@@ -284,7 +284,7 @@ def test_every_public_name_has_a_doc_page():
     assert not missing, f"public names without a doc page: {missing}"
 
 
-@pytest.mark.parametrize("dtype", ["float64", "int32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float64", "int32", "complex128"])
 def test_antisymmetric_storage_writes(dtype):
     """Writing below the diagonal stores the negated value above it; a non-zero diagonal
     raises, zero is accepted (moved from the retired tests/test_symmetric_matrix.cpp)."""
@@ -365,7 +365,7 @@ def test_the_dtype_tables_agree():
     """One definition of the dtype names (dtypes.py); the container's element sizes cover the same set."""
     from pycauset._internal import container, dtypes
 
-    names = set(dtypes.NUMPY_EXPORT)
+    names = set(dtypes.ALL_DTYPES)
     assert set(container._ELEMENT_BITS) == names
     assert set(dtypes.ALL_DTYPES) == names
     assert set(dtypes.FLOAT_DTYPES) | set(dtypes.INTEGER_DTYPES) == names
@@ -393,7 +393,7 @@ def test_the_cpp_dtype_tables_agree():
     table = re.search(r"names\[\] = \{(.*?)\};", types[types.index("dtype_name(DataType dt)"):], re.S).group(1)
     names = re.findall(r'"(\w+)"', table)
     name_of = {e: names[v] for e, v in enumerators.items()}
-    assert set(name_of.values()) == set(dtypes.NUMPY_EXPORT), "Types.hpp's dtype_name against dtypes.py"
+    assert set(name_of.values()) == set(dtypes.ALL_DTYPES), "Types.hpp's dtype_name against dtypes.py"
 
     dispatch = read("include/pycauset/core/DTypeDispatch.hpp")
     parse = dispatch[dispatch.index("parse_dtype_name("):]

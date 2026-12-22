@@ -12,7 +12,7 @@ pycauset.eig(a, *, k=None, m=None, tol=None)
 The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
 Every dtype, structure and view, computed with integers and bool in
-float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
+float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
 complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
 eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
 Single-precision input is solved in single

@@ -97,7 +97,7 @@ def vector(
     import pycauset as pc
 
     v = pc.vector([1, 2, 3])                     # int32
-    w = pc.vector([1 + 2j, 3 - 4j], dtype="complex_float32")
+    w = pc.vector([1 + 2j, 3 - 4j], dtype="complex64")
     assert v.dtype == "int32" and w.shape == (2,)
 
     See Also
@@ -141,7 +141,7 @@ def vector(
     if not isinstance(source, _np.ndarray):
         values = list(source)
         target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
-        wire = _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        wire = target if target in _dtypes.ALL_DTYPES else "complex64"
         source = _np.array(values, dtype=wire)
         if source.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
@@ -331,11 +331,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if kinds and kinds <= _PY_NUMBERS and all(type(r) in (list, tuple) for r in source) and \
                     len({len(r) for r in source}) == 1:
                 name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
-                    "bool" if kinds == {bool} else "complex_float64" if complex in kinds
+                    "bool" if kinds == {bool} else "complex128" if complex in kinds
                     else _dtypes.python_int_dtype(min(map(min, source)), max(map(max, source)))
                     if kinds <= {int, bool} else "float64")
-                if name in _matrix_api._NUMPY_DTYPE:
-                    return _matrix_api.Matrix(_np.array(source, dtype=_matrix_api._NUMPY_DTYPE[name]), dtype=name,
+                if name in _dtypes.ALL_DTYPES:
+                    return _matrix_api.Matrix(_np.array(source, dtype=name), dtype=name,
                                               **kwargs)
 
             # Block-grid construction:
@@ -416,7 +416,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -470,7 +470,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -522,7 +522,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -964,11 +964,11 @@ def asarray(a: Any, dtype: Any = None) -> Any:
         return a
     target = _matrix_api.dtype_or_raise(dtype)
     _refuse_sparse(a)
-    if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
+    if isinstance(a, (list, tuple)) and target in _dtypes.ALL_DTYPES:
         # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
         # complex into a float raise, not wrapped or cast silently. An array's
         # values convert as its astype does.
-        arr = _np.asarray(a, dtype=_matrix_api._NUMPY_DTYPE[target])
+        arr = _np.asarray(a, dtype=target)
     else:
         arr = _np.asarray(a)
     if arr.ndim not in (1, 2):
@@ -1046,7 +1046,7 @@ def _input_array(data: Any) -> Any:
 
         walk(data)
         inferred = _dtypes.infer_sequence_dtype(flat, np_module=_np)
-        return _np.asarray(data, dtype=_matrix_api._NUMPY_DTYPE.get(inferred, "complex64"))
+        return _np.asarray(data, dtype=inferred if inferred in _dtypes.ALL_DTYPES else "complex64")
     return _np.asarray(data)
 
 
@@ -1184,7 +1184,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     """A `HermitianMatrix` (A = A.conj().T; the upper triangle stored) of a complex dtype.
 
     Complex input keeps its dtype; real input becomes the complex dtype of its precision
-    (float16 / float32: complex_float32, others complex_float64). Checked in the engine within
+    (float16 / float32: complex64, others complex128). Checked in the engine within
     tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 
     Parameters
@@ -1211,7 +1211,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     import pycauset as pc
 
     H = pc.hermitian([ [2, 1j], [-1j, 3] ])
-    print(type(H).__name__, H.dtype)  # HermitianMatrix complex_float64
+    print(type(H).__name__, H.dtype)  # HermitianMatrix complex128
     # real eigenvalues
     print(pc.eigvalsh(H))  # [1.38196601 3.61803399]
 
@@ -1226,7 +1226,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     m = _square_source(data, name="hermitian")
     dt = str(m.dtype)
     if not dt.startswith("complex"):
-        m = _native._cast(m, "complex_float32" if dt in ("float16", "float32") else "complex_float64")
+        m = _native._cast(m, "complex64" if dt in ("float16", "float32") else "complex128")
     r, a = (1e-5 if rtol is None else rtol), (1e-8 if atol is None else atol)
     if not _native._has_structure(m, "hermitian", r, a):
         raise ValueError("hermitian() input is not Hermitian: A != A.conj().T (within tolerance)")

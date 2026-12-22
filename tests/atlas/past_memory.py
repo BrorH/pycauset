@@ -36,7 +36,7 @@ N = 64
 # order, a transposed one, a window with a stride and an offset, a vector window) on a dtype of each
 # kind and width class. The rest of the column runs locally (PYCAUSET_ATLAS_FULL=1).
 SUBSET_VIEWS = ("plain", "T", "window_shift", "vwindow")
-SUBSET_DTYPES = ("bool", "int32", "float64", "complex_float64")
+SUBSET_DTYPES = ("bool", "int32", "float64", "complex128")
 
 
 def cells(full: bool = True) -> list[Cell]:

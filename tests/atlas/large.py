@@ -69,7 +69,7 @@ def _second_look(c, op, n, seed, outer):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = op.run(x, y)
-    single = c.dtype in ("float16", "float32", "complex_float32")
+    single = c.dtype in ("float16", "float32", "complex64")
     ac = np.asarray(a).astype(np.complex128)
     if c.op == "eigvals":
         g = np.sort_complex(np.asarray(pc.to_numpy(got)).astype(np.complex128).ravel())

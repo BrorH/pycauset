@@ -595,10 +595,10 @@ bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt, bool
     const bool holds = cast ? dx != DataType::BIT && lazy_float(dt) &&
                                   (!is_complex_dtype(dx) || is_complex_dtype(dt))
                             : dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
-                                  (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||
-                                  (dx == DataType::COMPLEX_FLOAT32 && dt == DataType::COMPLEX_FLOAT64) ||
-                                  (dx == DataType::FLOAT64 && dt == DataType::COMPLEX_FLOAT64) ||
-                                  (dx == DataType::FLOAT32 && dt == DataType::COMPLEX_FLOAT32);
+                                  (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX128)) ||
+                                  (dx == DataType::COMPLEX64 && dt == DataType::COMPLEX128) ||
+                                  (dx == DataType::FLOAT64 && dt == DataType::COMPLEX128) ||
+                                  (dx == DataType::FLOAT32 && dt == DataType::COMPLEX64);
     if (!holds || x.rows() != like.rows() || x.cols() != like.cols() || x.is_subview() || x.is_transposed() ||
         cls::bit_view(x) || cls::closure(x) || !x.shared_mapper())
         return false;

@@ -292,7 +292,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         // A factor: each element through the view rule (dot_views).
         const auto z = dot_views<std::complex<double>>(a, b);
         if (!z) return nullptr;
-        if (r == DataType::COMPLEX_FLOAT64) {
+        if (r == DataType::COMPLEX128) {
             auto res = std::make_unique<DenseMatrix<std::complex<double>>>(1, 1, std::string());
             res->data()[0] = *z;
             return res;
@@ -344,8 +344,8 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
         out = std::move(res);
     };
-    if (r == DataType::COMPLEX_FLOAT64) run(type_tag<std::complex<double>>{});
-    else if (r == DataType::COMPLEX_FLOAT32) run(type_tag<std::complex<float>>{});
+    if (r == DataType::COMPLEX128) run(type_tag<std::complex<double>>{});
+    else if (r == DataType::COMPLEX64) run(type_tag<std::complex<float>>{});
     if (out) debug_trace::set_last("cpu.dot.complex");
     return out;
 }
@@ -415,7 +415,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     }
     if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
         if (auto out = int_dot(a, b, r)) return out;
-    if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32)
+    if (r == DataType::COMPLEX128 || r == DataType::COMPLEX64)
         if (auto out = complex_dot(a, b, r)) return out;
     auto row = as_row_matrix(a);
     auto col = as_row_matrix(b);

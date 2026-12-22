@@ -63,6 +63,10 @@ Built on the `r2` branch (Release 2).
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 
 ### Changed
+- The complex dtypes take NumPy's names: `complex64` and `complex128` (they were
+  `complex_float32` and `complex_float64`, with the NumPy names as aliases). The old names are gone,
+  with no aliases, and files saved under them no longer load. Every dtype's name is now its NumPy
+  dtype's, so the Python layer's name maps are gone.
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).

@@ -268,8 +268,8 @@ def test_typed_element_accessors_honour_the_view():
 @pytest.mark.parametrize("op", ["matvec", "vecmat"])
 def test_complex_matvec_promotion(op):
     # complex64 with a float32 side stays complex64; an int32 side needs complex128 (F-034).
-    assert pc._debug_resolve_promotion(op, "complex_float32", "float32")["result_dtype"] == "complex_float32"
-    assert pc._debug_resolve_promotion(op, "complex_float32", "int32")["result_dtype"] == "complex_float64"
+    assert pc._debug_resolve_promotion(op, "complex64", "float32")["result_dtype"] == "complex64"
+    assert pc._debug_resolve_promotion(op, "complex64", "int32")["result_dtype"] == "complex128"
 
 
 def test_complex_matvec_matches_numpy():
@@ -281,7 +281,7 @@ def test_complex_matvec_matches_numpy():
 def test_unit_vector_accessors():
     u = pc.UnitVector(4, 2, dtype="float64")
     assert [u[i] for i in range(4)] == [0.0, 0.0, 1.0, 0.0]
-    c = pc.UnitVector(3, 0, dtype="complex_float64")
+    c = pc.UnitVector(3, 0, dtype="complex128")
     assert c[0] == 1.0 and c[1] == 0.0
     with pytest.raises(IndexError):
         u[9]

@@ -28,8 +28,8 @@ anything NumPy can turn into an array. Code written for NumPy can use
 [`pc.array`](../docs/functions/pycauset.array.md) and
 [`pc.asarray`](../docs/functions/pycauset.asarray.md), which take either shape.
 
-The array's dtype is kept (`complex64` and `complex128` are named `complex_float32` and
-`complex_float64` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
+The array's dtype is kept (`complex64` and `complex128` are named `complex64` and
+`complex128` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
 use int64, to keep large matrices small. [`pc.asarray`](../docs/functions/pycauset.asarray.md) keeps NumPy's int64, and `dtype=` picks
 any other. The [[guides/howto/Choose a dtype.md|Choose a dtype]] page covers the rest.
 

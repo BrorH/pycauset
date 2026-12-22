@@ -18,7 +18,7 @@ from tests.conftest import to_np
 
 N = 3001          # square side: odd, not a multiple of any tile or vector width
 R, C_ = 2503, 3109  # rectangular
-NP = {"complex_float32": np.complex64, "complex_float64": np.complex128}
+NP = {"complex64": np.complex64, "complex128": np.complex128}
 
 
 def npdt(name):
@@ -70,7 +70,7 @@ def check(got, ref, rtol=None):
 
 PAIRS = [("float64", "float64"), ("float64", "float32"), ("float32", "float32"), ("int32", "float64"),
          ("int8", "int16"), ("int16", "int16"), ("int64", "int32"), ("bool", "int64"), ("bool", "bool"),
-         ("complex_float32", "float64"), ("complex_float64", "complex_float64"), ("complex_float32", "int8"),
+         ("complex64", "float64"), ("complex128", "complex128"), ("complex64", "int8"),
          ("uint8", "int8"), ("uint16", "uint16"), ("uint32", "int32"), ("float16", "float32")]
 
 
@@ -103,7 +103,7 @@ def test_elementwise_between_dtypes(op, pair):
 
 
 @pytest.mark.parametrize("pair", [("float64", "float64"), ("float32", "float64"), ("int32", "int32"),
-                                  ("complex_float64", "float64"), ("int8", "float32")], ids=lambda p: "x".join(p))
+                                  ("complex128", "float64"), ("int8", "float32")], ids=lambda p: "x".join(p))
 def test_division_with_zeros_infinities_and_nans(pair):
     da, db = pair
     a, b = values(da, (R, C_), 3), values(db, (R, C_), 4)
@@ -117,7 +117,7 @@ def test_division_with_zeros_infinities_and_nans(pair):
     check(pc.matrix(a) / pc.matrix(b), ref)
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "int64", "complex_float64", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "int64", "complex128", "bool"])
 def test_comparisons_and_reductions(dtype):
     a, b = values(dtype, (R, C_), 5, wide=False), values(dtype, (R, C_), 6, wide=False)
     b[::3] = a[::3]
@@ -135,7 +135,7 @@ def test_comparisons_and_reductions(dtype):
     check(np.asarray(pc.norm(A)), np.asarray(np.linalg.norm(a.astype(np.complex128))), rtol=1e-5)
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "complex_float64", "complex_float32", "int32"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "complex128", "complex64", "int32"])
 def test_chains_of_views(dtype):
     a, b = values(dtype, (N, N), 7, wide=False), values(dtype, (N, N), 8, wide=False)
     A, B = pc.matrix(a), pc.matrix(b)
@@ -150,8 +150,8 @@ def test_chains_of_views(dtype):
     check(pc.vector(v) @ (A - B), v @ (a - b))
 
 
-@pytest.mark.parametrize("pair", [("float64", "float64"), ("float32", "float32"), ("complex_float64", "float64"),
-                                  ("complex_float32", "complex_float32"), ("int32", "int32"), ("int8", "int8"),
+@pytest.mark.parametrize("pair", [("float64", "float64"), ("float32", "float32"), ("complex128", "float64"),
+                                  ("complex64", "complex64"), ("int32", "int32"), ("int8", "int8"),
                                   ("bool", "bool"), ("float32", "int16")], ids=lambda p: "x".join(p))
 def test_rectangular_products(pair):
     da, db = pair
@@ -164,7 +164,7 @@ def test_rectangular_products(pair):
     check(pc.matrix(b).T @ pc.matrix(a).T, ref.T)
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "complex_float64", "complex_float32"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "complex128", "complex64"])
 def test_linear_algebra_on_general_matrices(dtype):
     n = 1501
     a = values(dtype, (n, n), 12, wide=False)  # general: the LU exchanges rows
@@ -195,7 +195,7 @@ def test_linear_algebra_on_general_matrices(dtype):
     check(sol, np.linalg.lstsq(tall, b, rcond=None)[0], rtol=5e-3 if single else 1e-8)
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int32", "complex128"])
 def test_structured_classes(dtype):
     a = values(dtype, (N, N), 15, wide=False)
     sym, anti = a + a.T, a - a.T
@@ -226,7 +226,7 @@ def test_structured_classes(dtype):
     check(T + S, ex(upper) + ex(sym))
 
 
-@pytest.mark.parametrize("dtype", ["float64", "int32", "complex_float32", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "int32", "complex64", "bool"])
 def test_indexing_slicing_and_in_place(dtype):
     a = values(dtype, (R, C_), 18, wide=False)
     A = pc.matrix(a)
@@ -249,7 +249,7 @@ def test_indexing_slicing_and_in_place(dtype):
     check(pc.matrix(a), a)  # the source array was not touched by the in-place operations
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex_float64", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex128", "bool"])
 def test_results_in_files(dtype, tmp_path):
     """The same answers when every result is file-backed."""
     a, b = values(dtype, (N, N), 21, wide=False), values(dtype, (N, N), 22, wide=False)

@@ -131,7 +131,7 @@ same, and NumPy's dtypes work too (`np.float32`).
 | `pc.int8`, `pc.int16`, `pc.int32`, `pc.int64` (`pc.int_`) | Signed integers. |
 | `pc.uint8`, `pc.uint16`, `pc.uint32`, `pc.uint64` | Unsigned integers. |
 | `pc.float16`, `pc.float32`, `pc.float64` | IEEE floats. |
-| `pc.complex_float32` (`pc.complex64`), `pc.complex_float64` (`pc.complex128`) | Complex numbers. |
+| `pc.complex64`, `pc.complex128` | Complex numbers. |
 
 ## Element-wise arithmetic and comparisons
 

@@ -221,7 +221,7 @@ zero that is stored, such as a `False` in a causal matrix, follows NumPy.
 ```pycon
 >>> w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
 >>> w
-DenseVector([2.+0.j, 3.+0.j], dtype=complex_float64)
+DenseVector([2.+0.j, 3.+0.j], dtype=complex128)
 >>> np.asarray(w).real
 array([2., 3.])
 ```

@@ -17,9 +17,9 @@ DenseMatrix([[0., 0.],
 >>> pc.zeros((2, 2), dtype=np.int16).dtype
 'int16'
 >>> pc.zeros((2, 2), dtype="complex64").dtype
-'complex_float32'
->>> pc.zeros((2, 2), dtype=pc.complex_float64).dtype
-'complex_float64'
+'complex64'
+>>> pc.zeros((2, 2), dtype=pc.complex128).dtype
+'complex128'
 ```
 
 Python's `int` gives `int32` here, where NumPy gives `int64`; `float` gives `float64`.
@@ -32,7 +32,7 @@ Python's `int` gives `int32` here, where NumPy gives `int64`; `float` gives `flo
 | `int8`, `int16`, `int32`, `int64` | 1, 2, 4, 8 | counts (paths, intervals, chains) |
 | `float32` | 4 | large matrices where 7 digits are enough |
 | `float64` | 8 | numerical work (the default) |
-| `complex_float32`, `complex_float64` | 8, 16 | complex matrices, such as the [[guides/Pauli-Jordan|Pauli-Jordan]] matrix |
+| `complex64`, `complex128` | 8, 16 | complex matrices, such as the [[guides/Pauli-Jordan|Pauli-Jordan]] matrix |
 | `uint8` to `uint64`, `float16` | 1 to 8, 2 | storing data compactly |
 
 The last row is for data at rest: an operation on these first converts to a wider type and

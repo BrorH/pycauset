@@ -12,7 +12,7 @@ pycauset.hermitian(data, *, rtol=None, atol=None)
 A `HermitianMatrix` (A = A.conj().T; the upper triangle stored) of a complex dtype.
 
 Complex input keeps its dtype; real input becomes the complex dtype of its precision
-(float16 / float32: complex_float32, others complex_float64). Checked in the engine within
+(float16 / float32: complex64, others complex128). Checked in the engine within
 tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 
 ## Parameters
@@ -35,7 +35,7 @@ tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 import pycauset as pc
 
 H = pc.hermitian([ [2, 1j], [-1j, 3] ])
-print(type(H).__name__, H.dtype)  # HermitianMatrix complex_float64
+print(type(H).__name__, H.dtype)  # HermitianMatrix complex128
 # real eigenvalues
 print(pc.eigvalsh(H))  # [1.38196601 3.61803399]
 ```

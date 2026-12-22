@@ -120,7 +120,7 @@ def test_reshape_file_backed():
 # ---------------------------------------------------------------- triangles, eye, full
 
 @pytest.mark.parametrize("k", [-3, -1, 0, 1, 2, 5])
-@pytest.mark.parametrize("dtype", ["bool", "int8", "uint16", "float16", "float64", "complex_float32"])
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint16", "float16", "float64", "complex64"])
 def test_triu_tril(k, dtype):
     ref = (np.arange(1, 37).reshape(6, 6) % 4).astype(pc.to_numpy(pc.zeros(1, dtype=dtype)).dtype)
     M = pc.matrix(ref, dtype=dtype)
@@ -161,7 +161,7 @@ def test_eye(n, m, k):
 def test_full():
     np.testing.assert_array_equal(_np(pc.full((2, 3), 7)), np.full((2, 3), 7))
     assert pc.full((2, 3), 7).dtype == np.full((2, 3), 7).dtype  # NumPy's dtype for the value
-    assert pc.full(3, 0.5).dtype == "float64" and pc.full(3, 1j).dtype == "complex_float64"
+    assert pc.full(3, 0.5).dtype == "float64" and pc.full(3, 1j).dtype == "complex128"
     assert pc.full(3, True).dtype == "bool"
     assert pc.full(4, 2, dtype="int8").dtype == "int8"
     with pytest.raises(TypeError, match="scalar"):
@@ -270,7 +270,7 @@ def test_concatenate_axis_and_stacks():
 
 
 @pytest.mark.parametrize("d1, d2", [("int8", "uint8"), ("bool", "int16"), ("float32", "int64"), ("int32", "float16"),
-                                     ("float64", "complex_float64"), ("uint8", "float16")])
+                                     ("float64", "complex128"), ("uint8", "float16")])
 def test_concatenate_promotes_as_numpy(d1, d2):
     a, b = pc.ones((2, 2), dtype=d1), pc.ones((1, 2), dtype=d2)
     ref = np.concatenate([_np(a), _np(b)])
@@ -281,7 +281,7 @@ def test_concatenate_promotes_as_pycauset_where_it_differs():
     # The grid's dtype is the engine's promotion (Differences from NumPy: small dtypes stay small,
     # no integer dtype holds uint64 and int64).
     a = pc.ones((1, 2), dtype="float64")
-    assert pc.concatenate([a, pc.ones((1, 2), dtype="complex_float32")]).dtype == "complex_float32"
+    assert pc.concatenate([a, pc.ones((1, 2), dtype="complex64")]).dtype == "complex64"
     with pytest.raises(ValueError, match="uint64 and int64"):
         pc.concatenate([pc.ones((1, 2), dtype="uint64"), pc.ones((1, 2), dtype="int64")])
 

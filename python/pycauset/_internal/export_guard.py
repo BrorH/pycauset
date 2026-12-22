@@ -99,7 +99,7 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
         # zeros(dtype="int") is int32.
         name = _dtypes.normalize_dtype(dtype, np_module=np)
         if name is not None:
-            target = np.dtype(_dtypes.NUMPY_EXPORT[name])
+            target = np.dtype(name)
         else:
             # A NumPy dtype PyCauset does not store (object, longdouble, strings, datetimes,
             # structured): NumPy's astype of the export decides (not an "unsupported dtype" error).

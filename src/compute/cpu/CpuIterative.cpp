@@ -269,11 +269,11 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     out.k = static_cast<uint64_t>(k);
     // The outputs the entry made: a float64 or complex128 vector, and matrix (cls::expect throws
     // for another class).
-    const bool complex_out = values.get_data_type() == DataType::COMPLEX_FLOAT64;
+    const bool complex_out = values.get_data_type() == DataType::COMPLEX128;
     if (complex_out) out.wc = &cls::expect<DenseVector<std::complex<double>>>(values);
     else out.wr = &cls::expect<DenseVector<double>>(values);
     if (vectors) {
-        if (vectors->get_data_type() == DataType::COMPLEX_FLOAT64) out.vc = &cls::expect<DenseMatrix<std::complex<double>>>(*vectors);
+        if (vectors->get_data_type() == DataType::COMPLEX128) out.vc = &cls::expect<DenseMatrix<std::complex<double>>>(*vectors);
         else out.vr = &cls::expect<DenseMatrix<double>>(*vectors);
         if (vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() || vectors->is_transposed())
             throw std::runtime_error("eig_topk: eigenvectors must be a new n x k float64 or complex128 matrix");
@@ -366,7 +366,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
                                                        : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
         const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
-                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
+                                               skew ? DataType::COMPLEX128 : DataType::FLOAT64));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);

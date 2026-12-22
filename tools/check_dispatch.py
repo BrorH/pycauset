@@ -35,7 +35,7 @@ SOURCES = ("src", "include")
 # enumerator's name under any qualifier (`DataType::`, `pycauset::DataType::`, an alias `D::`): two
 # switches under `using D = DataType` went uncounted until 2026-12-21.
 _DTYPE_NAMES = ("BIT|INT8|INT16|INT32|INT64|UINT8|UINT16|UINT32|UINT64|FLOAT16|FLOAT32|FLOAT64|"
-                "COMPLEX_FLOAT32|COMPLEX_FLOAT64")
+                "COMPLEX64|COMPLEX128")
 SWITCH = re.compile(
     r"switch\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:\w+::)*(?:" + _DTYPE_NAMES + r")\s*:"
 )

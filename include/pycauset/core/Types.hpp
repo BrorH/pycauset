@@ -30,8 +30,8 @@ enum class DataType : uint32_t {
     FLOAT32 = 5,
     INT16 = 6,
     // (7: complex_float16, removed)
-    COMPLEX_FLOAT32 = 8,
-    COMPLEX_FLOAT64 = 9,
+    COMPLEX64 = 8,
+    COMPLEX128 = 9,
     // (Files store dtype names, not these numbers.)
     INT8 = 10,
     INT64 = 11,
@@ -46,7 +46,7 @@ enum class DataType : uint32_t {
 constexpr const char* dtype_name(DataType dt) {
     constexpr const char* names[] = {"unknown",         "bool",            "int32",           "float64",
                                      "float16",         "float32",         "int16",           "unknown",
-                                     "complex_float32", "complex_float64", "int8",            "int64",
+                                     "complex64", "complex128", "int8",            "int64",
                                      "uint8",           "uint16",          "uint32",          "uint64"};
     const auto i = static_cast<uint32_t>(dt);
     return i < sizeof(names) / sizeof(names[0]) ? names[i] : "unknown";
@@ -54,7 +54,7 @@ constexpr const char* dtype_name(DataType dt) {
 
 // Kind predicates: the one definition (six files had their own copies).
 constexpr bool is_complex_dtype(DataType d) {
-    return d == DataType::COMPLEX_FLOAT32 || d == DataType::COMPLEX_FLOAT64;
+    return d == DataType::COMPLEX64 || d == DataType::COMPLEX128;
 }
 constexpr bool is_real_float_dtype(DataType d) {
     return d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::FLOAT64;
@@ -67,8 +67,8 @@ constexpr bool is_unsigned_int_dtype(DataType d) {
 }
 // The dtypes BLAS computes in (?gemm and friends): single and double precision, real and complex.
 constexpr bool is_blas_dtype(DataType d) {
-    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
-           d == DataType::COMPLEX_FLOAT64;
+    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX64 ||
+           d == DataType::COMPLEX128;
 }
 constexpr bool is_int_dtype(DataType d) { return is_signed_int_dtype(d) || is_unsigned_int_dtype(d); }  // not bool
 constexpr bool is_integer_or_bit(DataType d) { return d == DataType::BIT || is_int_dtype(d); }

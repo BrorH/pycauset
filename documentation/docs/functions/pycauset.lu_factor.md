@@ -18,7 +18,7 @@ of O(n³). The factorization is remembered with `a`, so `solve`, `det`, `slogdet
 `lu` of the same matrix factor it only once (while it is in RAM and at most 64 MB).
 A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64, float16 / float32 in float32,
-complex_float32 in complex64, complex128 as is.
+complex64 in complex64, complex128 as is.
 
 ## Parameters
 

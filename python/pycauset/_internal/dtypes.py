@@ -2,38 +2,24 @@ from __future__ import annotations
 
 from typing import Any
 
-_NUMPY_NAMES = {
-    "int8": "int8", "int16": "int16", "int32": "int32", "int64": "int64",
-    "uint8": "uint8", "uint16": "uint16", "uint32": "uint32", "uint64": "uint64",
-    "float16": "float16", "float32": "float32", "float64": "float64",
-    "complex64": "complex_float32", "complex128": "complex_float64", "bool": "bool",
-}
-
-
-# PyCauset dtype name -> the NumPy dtype its values export as. The one map: matrix_api, export_guard and the block layer read it.
-NUMPY_EXPORT = {
-    "bool": "bool", "int8": "int8", "int16": "int16", "int32": "int32", "int64": "int64",
-    "uint8": "uint8", "uint16": "uint16", "uint32": "uint32", "uint64": "uint64",
-    "float16": "float16", "float32": "float32", "float64": "float64",
-    "complex_float32": "complex64", "complex_float64": "complex128",
-}
-
-# The dtype name sets, defined once: every dtype (the keys above), the floating ones (real and
-# complex), and the integer ones (bool, signed and unsigned).
-ALL_DTYPES = frozenset(NUMPY_EXPORT)
-FLOAT_DTYPES = frozenset(n for n in NUMPY_EXPORT if n.startswith(("float", "complex")))
-INTEGER_DTYPES = frozenset(n for n in NUMPY_EXPORT if n == "bool" or n.startswith(("int", "uint")))
+# The dtype name sets, defined once: every dtype, the floating ones (real and complex), and the
+# integer ones (bool, signed and unsigned). A PyCauset dtype's name is its NumPy dtype's name, and
+# its values export as that dtype.
+ALL_DTYPES = frozenset(("bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+                        "float16", "float32", "float64", "complex64", "complex128"))
+FLOAT_DTYPES = frozenset(n for n in ALL_DTYPES if n.startswith(("float", "complex")))
+INTEGER_DTYPES = frozenset(n for n in ALL_DTYPES if n == "bool" or n.startswith(("int", "uint")))
 
 
 def itemsize(name: str | None) -> int | None:
     """Bytes per element of an exported array of PyCauset dtype `name` (None: unknown)."""
     import numpy as np
 
-    return np.dtype(NUMPY_EXPORT[name]).itemsize if name in NUMPY_EXPORT else None
+    return np.dtype(name).itemsize if name in ALL_DTYPES else None
 
 
 class DType(str):
-    """A matrix's or vector's dtype: its PyCauset name ("float64", "complex_float32", ...), a
+    """A matrix's or vector's dtype: its PyCauset name ("float64", "complex64", ...), a
     `str`, that also compares equal to the NumPy dtype it holds and to every token the
     constructors accept: `A.dtype == np.float64`, `== "complex64"`, `== pc.complex64`. A bare string would
     never take `if A.dtype == np.float64:`.
@@ -66,7 +52,7 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
     Returns one of:
         {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
          "float16", "float32", "float64", "bool",
-         "complex_float32", "complex_float64"}
+         "complex64", "complex128"}
     or None.
 
     Accepted inputs include:
@@ -95,12 +81,11 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
             "int": "int32", "uint": "uint32",  # PyCauset's default integer
             "float": "float64", "half": "float16", "single": "float32", "double": "float64",
             "bool": "bool", "bool_": "bool", "bit": "bool",
-            "complex": "complex_float64", "complex_float32": "complex_float32",
-            "complex_float64": "complex_float64",
+            "complex": "complex128",
         }
         if s in named:
             return named[s]
-        if s in _NUMPY_NAMES.values():
+        if s in ALL_DTYPES:
             return s
         dtype = dtype.strip()  # NumPy codes are case-sensitive ("f" vs "F")
 
@@ -109,7 +94,7 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
         np_module.integer: "int32",
         np_module.signedinteger: "int32",
         np_module.floating: "float64",
-        np_module.complexfloating: "complex_float64",
+        np_module.complexfloating: "complex128",
     }
     if isinstance(dtype, type) and dtype in abstract:
         return abstract[dtype]
@@ -119,7 +104,7 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
         return None  # not a dtype token
     # None for what PyCauset does not store (longdouble, clongdouble, strings, objects): the
     # caller raises. longdouble was narrowed to float64 silently.
-    return _NUMPY_NAMES.get(np_dtype.name)
+    return np_dtype.name if np_dtype.name in ALL_DTYPES else None
 
 
 
@@ -131,7 +116,7 @@ def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
     `np.int64` values were rounded through float64), and None or any other object, which NumPy
     holds in an object array and PyCauset refuses (TypeError; None was read as nan). Plain
     Python values follow the documented rules: bool,
-    then Python ints -> int32, any complex -> complex_float64, else float64. Empty
+    then Python ints -> int32, any complex -> complex128, else float64. Empty
     input is float64, as in NumPy.
     """
     if not values:
@@ -144,7 +129,7 @@ def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
     if all(isinstance(v, bool) for v in values):
         return "bool"
     if any(isinstance(v, complex) for v in values):
-        return "complex_float64"
+        return "complex128"
     if all(isinstance(v, int) for v in values):
         return python_int_dtype(min(values), max(values))
     return "float64"

@@ -446,9 +446,9 @@ values. The eigenvalues of a triangular, diagonal or identity matrix are its dia
 
 ```pycon
 >>> pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
-DenseVector([2.+0.j, 3.+0.j], dtype=complex_float64)
+DenseVector([2.+0.j, 3.+0.j], dtype=complex128)
 >>> pc.eigvals(Dg)
-DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex_float64)
+DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex128)
 ```
 
 ### The whole spectrum, or the top k
@@ -511,7 +511,7 @@ time: it only says how many of the largest to return:
 
 ```pycon
 >>> pc.eigvals_skew(pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
-DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
+DenseVector([0.+2.j, 0.-2.j], dtype=complex128)
 ```
 
 ## Matrix functions
@@ -538,7 +538,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 >>> type(E).__name__
 'TriangularMatrix'
 >>> pc.logm(pc.diag([1.0, -1.0])).dtype
-'complex_float64'
+'complex128'
 ```
 
 `expm` and `sqrtm` compute in the LAPACK dtype (as `inv`), `logm` in double precision for every

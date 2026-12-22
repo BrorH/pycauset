@@ -33,7 +33,7 @@ namespace pycauset {
 namespace {
 
 DataType real_part_dtype(DataType d) {
-    return d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
+    return d == DataType::COMPLEX64 ? DataType::FLOAT32 : DataType::FLOAT64;
 }
 
 // v as a value of a half result (each step of NumPy's half loops is rounded to half).

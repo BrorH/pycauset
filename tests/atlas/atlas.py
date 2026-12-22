@@ -47,12 +47,12 @@ N = 16  # matrix side; even (antisymmetric inverses), > the accessor threshold's
 W = N - 2  # window side
 
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-          "float16", "float32", "float64", "complex_float32", "complex_float64"]
-NP_DTYPE = {"bool": np.bool_, "complex_float32": np.complex64,
-            "complex_float64": np.complex128}
+          "float16", "float32", "float64", "complex64", "complex128"]
+NP_DTYPE = {"bool": np.bool_, "complex64": np.complex64,
+            "complex128": np.complex128}
 KIND_ORDER = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
-TOL = {"float16": 4e-3, "float32": 2e-5, "complex_float32": 2e-5}
-LINALG_TOL = {"float16": 5e-2, "float32": 2e-3, "complex_float32": 2e-3}
+TOL = {"float16": 4e-3, "float32": 2e-5, "complex64": 2e-5}
+LINALG_TOL = {"float16": 5e-2, "float32": 2e-3, "complex64": 2e-3}
 
 
 def np_dtype(d: str):
@@ -606,7 +606,7 @@ def _astype_ops() -> list[Op]:
 # (`_math_class`).
 
 def _pc_name(np_dtype_name: str) -> str:
-    return {"complex64": "complex_float32", "complex128": "complex_float64"}.get(np_dtype_name, np_dtype_name)
+    return np_dtype_name
 
 
 def _ulp_close(got: np.ndarray, ref: np.ndarray, factor=1.0) -> bool:
@@ -932,7 +932,7 @@ def _scan_defined(name: str, a, got, ref, result: str):
     with np.errstate(all="ignore"):
         wide = (np.cumsum if base.endswith("sum") else np.cumprod)(x, axis=axis)
         part = {"float16": np.float16, "float32": np.float32,
-                "complex_float32": np.float32}.get(result, np.float64)
+                "complex64": np.float32}.get(result, np.float64)
         top = float(np.finfo(part).max) / (2 * max(1.0, float(np.nanmax(np.abs(x))) if x.size else 1.0))
         out = ~np.isfinite(wide) | (np.abs(wide.real) > top) | (np.abs(wide.imag) > top)
     out = np.logical_or.accumulate(out.reshape(-1) if axis is None else out, axis=0 if axis is None else axis)
@@ -1268,9 +1268,9 @@ def _pc_dtype_of(r) -> str:
     if isinstance(r, float):
         return "float64"
     if isinstance(r, complex):
-        return "complex_float64"
+        return "complex128"
     if isinstance(r, np.ndarray):
-        return {"complex64": "complex_float32", "complex128": "complex_float64"}.get(str(r.dtype), str(r.dtype))
+        return str(r.dtype)
     return type(r).__name__
 
 
@@ -1327,7 +1327,7 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     )
 
 
-_SINGLE = ("float16", "float32", "complex_float32")
+_SINGLE = ("float16", "float32", "complex64")
 
 
 def _arith_inputs(arrays, dtype: str, linalg: bool):
@@ -1645,7 +1645,7 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
     if op.compare == "wide" and arith in DTYPES and not is_int(arith):
-        arith = "complex_float64" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
+        arith = "complex128" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
     if cell.result_dtype == "int":
         pass  # an exact Python int: NumPy's wraparound is the difference documented
     elif is_int(arith) and not op.linalg and op.group != "linalg":

@@ -25,12 +25,12 @@ struct MatrixTraits<pycauset::float16_t> {
 
 template <>
 struct MatrixTraits<std::complex<float>> {
-    static constexpr pycauset::DataType data_type = pycauset::DataType::COMPLEX_FLOAT32;
+    static constexpr pycauset::DataType data_type = pycauset::DataType::COMPLEX64;
 };
 
 template <>
 struct MatrixTraits<std::complex<double>> {
-    static constexpr pycauset::DataType data_type = pycauset::DataType::COMPLEX_FLOAT64;
+    static constexpr pycauset::DataType data_type = pycauset::DataType::COMPLEX128;
 };
 
 template <>

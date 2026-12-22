@@ -24,7 +24,6 @@ from .formatting import MatrixMixin
 _native: Any | None = None
 
 # PyCauset dtype name -> NumPy dtype name (the one map, dtypes.py).
-_NUMPY_DTYPE = _dtypes.NUMPY_EXPORT
 
 
 def configure(*, native: Any) -> None:
@@ -94,8 +93,8 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
                max_in_ram_bytes: int | None = None) -> Any:
     """A 1-D or 2-D ndarray as a native vector / matrix of dtype `target` (None: the array's).
     The one import path of `matrix` and `vector`."""
-    if target is not None and data.dtype != np.dtype(_NUMPY_DTYPE[target]):
-        data = data.astype(_NUMPY_DTYPE[target])
+    if target is not None and data.dtype != np.dtype(target):
+        data = data.astype(target)
     with _placement(storage, max_in_ram_bytes, int(data.nbytes)):
         return _native._asarray(data)
 
@@ -133,7 +132,7 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
         if rows and len({len(r) for r in rows}) != 1:
             raise ValueError("matrix() requires rows of equal length")
         inferred = target or _infer_sequence_dtype([v for row in rows for v in row], np_module=np)
-        np_dtype = _NUMPY_DTYPE.get(inferred, "complex64")
+        np_dtype = inferred if inferred in _dtypes.ALL_DTYPES else "complex64"
         data = np.array(rows, dtype=np_dtype).reshape(len(rows), len(rows[0]) if rows else 0)
         target = inferred
     elif data.ndim != 2:
