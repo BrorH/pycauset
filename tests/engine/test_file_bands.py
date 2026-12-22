@@ -5,12 +5,12 @@ page, 49 at n = 100 000). A file can page: its bands are as tall as the runs ask
 budget has room. RAM keeps the 64 MB bands (taller ones are slower there; the read gate's budget,
 tests/atlas/reads.py)."""
 
-import time
-
 import pycauset as pc
 
 import numpy as np
 import pytest
+
+from tests.conftest import pinned_room
 
 nat = pc._native
 N = 3001  # (odd: no row is a whole number of pages; a band of 64 MB of float64 is 2795 rows here)
@@ -71,20 +71,13 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
     kind, op, ref = CASES[case]
     want = ref(b if kind == "dense" else k)
     ram, file = ms[kind]
-    got, log = _logged(lambda: op(file))
+    with pinned_room(1 << 30):  # (a band past 64 MB needs a room past twice that)
+        got, log = _logged(lambda: op(file))
     assert "access.bands: a file's" in log, log
     np.testing.assert_array_equal(got, want)
     got, log = _logged(lambda: op(ram))
     assert "access.bands: a file's" not in log, log
     np.testing.assert_array_equal(got, want)
-
-
-def _limit_for_room(room):
-    """A memory limit that leaves about `room` bytes beside the process's private memory and the
-    claims (test_tiled_gemm.py's)."""
-    time.sleep(0.06)  # a fresh reading of the memory (the governor keeps one for 50 ms)
-    private = nat._memory_pressure()["process_private"] + nat._memory_budget()[1]
-    pc.set_memory_limit(private + room)
 
 
 def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(operands):
@@ -94,9 +87,7 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
     b, _, ms = operands
     want = b.T.astype(np.float64)
     file = ms["dense"][1]
-    old = pc.get_memory_limit()
-    try:
-        _limit_for_room(100 << 20)  # (half of it under 64 MB: no taller band)
+    with pinned_room(100 << 20):  # (half of it under 64 MB: no taller band)
         nat._set_derived_cache(False)
         nat._debug_kernel_log_start()
         try:
@@ -104,8 +95,6 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
         finally:
             log = nat._debug_kernel_log_stop()
             nat._set_derived_cache(True)
-    finally:
-        pc.set_memory_limit(old)
     assert "access.bands: a file's" not in log, log
-    np.testing.assert_array_equal(np.asarray(r), want)  # (exported once the limit is gone)
+    np.testing.assert_array_equal(np.asarray(r), want)  # (exported outside the pinned room)
     del r
