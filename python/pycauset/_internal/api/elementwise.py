@@ -147,11 +147,12 @@ def where3(condition: Any, x: Any, y: Any) -> Any:
     pass of the zip family's N operands (math/Select.cpp)."""
     if _binary._is_scalar(x) and _binary._is_scalar(y):
         # Two scalars: NumPy's dtype of the strong one (a NumPy scalar's own, else x's default
-        # array dtype), the other one weak against it.
+        # array dtype), the other one weak against it. A one-element vector, so a vector condition
+        # still gives a vector (a 1 x 1 matrix made `where(v, 2.5, 0.0)` a 1 x n matrix).
         if isinstance(_binary._scalar(y), np.generic) and not isinstance(_binary._scalar(x), np.generic):
-            y = _ops._import_operand(np.asarray(y).reshape(1, 1))
+            y = _ops._import_operand(np.asarray(y).reshape(1))
         else:
-            x = _ops._import_operand(np.asarray(x).reshape(1, 1))
+            x = _ops._import_operand(np.asarray(x).reshape(1))
     return _ternary("where", condition, x, y)
 
 

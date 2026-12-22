@@ -182,3 +182,14 @@ def test_clip_dtype_of_mixed_operands_does_not_depend_on_their_order():
     _same(pc.clip(pc.matrix(f), pc.matrix(i), 3), np.clip(f, i, 3))
     b, u = np.array([[True, False, True]]), np.array([[2, 0, 1]], np.uint8)
     _same(pc.clip(pc.matrix(b), pc.matrix(u), 3), np.clip(b, u, 3))
+
+
+@pytest.mark.parametrize("x, y", [(2.5, 0.0), (np.float32(2.5), 1), (2, np.int8(1))])
+def test_where_of_a_vector_with_two_scalars_is_a_vector(x, y):
+    # NumPy's (n,): the strong scalar was imported as a 1 x 1 matrix, so the result was a 1 x n
+    # matrix (the atlas compared it after a reshape to NumPy's shape and passed it).
+    c = np.array([0.0, 1.5, 0.0, -2.0])
+    got = pc.where(pc.vector(c), x, y)
+    want = np.where(c, x, y)
+    assert got.shape == want.shape
+    _same(got, want)

@@ -354,7 +354,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() &&
         !is_complex_dtype(a.get_data_type())) {
         const std::complex<double> f = a.get_scalar();
-        if (f.imag() == 0.0 && !std::isfinite(f.real())) return scalar_op(*convert(a, a.get_data_type(), Keep::Structure), op, s);
+        if (f.imag() == 0.0 && !std::isfinite(f.real())) return scalar_op(*convert_operand(a, a.get_data_type(), Keep::Structure), op, s);
     }
     auto out = scalar_op_compute(a, op, s);
     if (out && is_int_dtype(out->get_data_type()) && s.kind == ScalarArg::Kind::Int && !s.beyond_64_bits &&
@@ -410,11 +410,11 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
     const std::complex<double> f = a.get_scalar();
     if (a.get_data_type() == DataType::FLOAT16 && f.imag() == 0.0 && std::signbit(f.real()) && std::isfinite(f.real()) &&
         a.get_structure() != Structure::DENSE && a.get_structure() != Structure::IDENTITY && !a.is_subview()) {
-        auto w = convert(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
+        auto w = convert_operand(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
         w->set_scalar(-1.0);
         return w;
     }
-    return convert(a, rules::compute_dtype(a.get_data_type()), Keep::Structure);
+    return convert_operand(a, rules::compute_dtype(a.get_data_type()), Keep::Structure);
 }
 
 static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
@@ -600,12 +600,12 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // identity's factor), then the dtype-kept rules below (an identity stays one: a factor view).
     if (is_complex_dtype(in) && is_complex_dtype(out) && out != in && a.get_structure() != Structure::DENSE &&
         !a.is_subview())
-        return scalar_op(*convert(a, out, Keep::Structure), op, s);
+        return scalar_op(*convert_operand(a, out, Keep::Structure), op, s);
 
     if (factor) {
         // Not folded into the view's factor where the fold is not exact: its values are written out
         // first, and the factor is the new view's (NumPy's two steps).
-        if (!factor_folds(a, *factor)) return scalar_op(*convert(a, in, Keep::Structure), op, s);
+        if (!factor_folds(a, *factor)) return scalar_op(*convert_operand(a, in, Keep::Structure), op, s);
         return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(*factor) : a.multiply_scalar(factor->real());
     }
     return run_exact(a, out, op, s);

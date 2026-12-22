@@ -32,8 +32,9 @@
 //
 // An accumulator that needs positions (argmax) also has
 //     static constexpr bool kPositions = true;
-//     void at(uint64_t k);   // where the next values / scaled / repeat call starts: a span's
-//                            // element q is at k + q, a repeat's first copy at k (later ones after)
+//     void at(uint64_t k, uint64_t step = 1);  // where the next values / scaled / repeat call
+//                            // starts: a span's element q is at k + q * step (step n: a column,
+//                            // reduce::run's mirror of a stored row), a repeat's first copy at k
 // k is the flat index in C order (reduce::run) or the index along the line (each_row: the column,
 // each_column: the row). Such an accumulator is read with no mirror and no early stop across parts
 // (a later part's answer must not hide an earlier one); within a part positions only grow, so
@@ -48,9 +49,13 @@
 //     void absorb(const Lane& z);                                // a lane's rows into it
 //     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
 //                                                                // as one (default z += y)
-// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen) must offer join:
-// each_column adds the blocks' lanes of a column before absorbing them, and 1 + 1 of Seen's
-// "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of ones was False).
+//     static constexpr uint64_t kLanesFrom;                      // optional: the order from which
+//                                                                // its lanes beat whole rows
+//                                                                // (each_row; 0: every size)
+// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen; the extremes' lo
+// and hi) must offer join: each_column adds the blocks' lanes of a column before absorbing them,
+// and 1 + 1 of Seen's "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of
+// ones was False). Lane{} is an empty lane (each_column and mirrored_lines start from it).
 
 #include <algorithm>
 #include <atomic>
@@ -67,6 +72,7 @@
 #include "ZipFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/order/Families.hpp"
@@ -137,15 +143,31 @@ inline void bits_seen(const uint64_t* w, uint64_t b, uint64_t len, bool& one, bo
 template <typename Acc>
 inline constexpr bool positions_v = requires { requires Acc::kPositions; };
 template <typename Acc>
-inline constexpr bool lanes_v = requires { typename Acc::Lane; };
+inline constexpr bool lanes_v = requires { typename Acc::Lane; requires !std::is_void_v<typename Acc::Lane>; };
+// The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
+inline constexpr uint64_t kMirroredRows = 6144;
+// Whether mirrored_lines takes Acc's lanes (kLanesFrom: they beat its transposed tiles), and the
+// order from which each_row reads a packed kind's rows by mirrored_lines for Acc (kMirroredRows
+// for the others).
+template <typename Acc>
+inline constexpr bool lanes_first_v = requires { Acc::kLanesFrom; };
+// Whether Acc's value is the same under every mirror (kMirrorBlind: a count of non-zeros), so a
+// mirrored span is read as it is stored.
+template <typename Acc>
+inline constexpr bool mirror_blind_v = requires { requires Acc::kMirrorBlind; };
+template <typename Acc>
+constexpr uint64_t mirrored_from() {
+    if constexpr (lanes_first_v<Acc>) return Acc::kLanesFrom;
+    else return kMirroredRows;
+}
 // Whether Acc takes a span standing for its conjugate mirror too (kConjugates: a Hermitian kind).
 template <typename Acc>
 inline constexpr bool conjugates_v = requires { requires Acc::kConjugates; };
 
 // Tells a positional accumulator where its next call starts (nothing for the others).
 template <typename Acc>
-PYCAUSET_SCALAR_INLINE void at(Acc& acc, uint64_t k) {
-    if constexpr (positions_v<Acc>) acc.at(k);
+PYCAUSET_SCALAR_INLINE void at(Acc& acc, uint64_t k, uint64_t step = 1) {
+    if constexpr (positions_v<Acc>) acc.at(k, step);
 }
 
 // The first set (one) or clear (!one) bit among len bits of w from bit b: its offset, or len.
@@ -160,18 +182,29 @@ inline uint64_t first_bit(const uint64_t* w, uint64_t b, uint64_t len, bool one)
     return len;
 }
 
+// x's mirror element under m.
+template <typename C>
+PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
+    if constexpr (rules::Rules<C>::is_complex) {
+        if (m == Mirror::Conjugated) return std::conj(x);
+        if (m == Mirror::NegConjugated) return -std::conj(x);
+    }
+    if (m == Mirror::Negated) return negated(x);
+    return x;
+}
+
 // Whether `a` may be read over its upper triangle: the symmetric class (a closure C + C^T
 // included), or an antisymmetric one when the accumulator negates exactly.
 template <typename Acc>
 inline Mirror mirror_of(const MatrixBase& a) {
     if (a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     // (Positions too: an upper element comes before its mirror in C order, so the first of equal
-    // values is in the upper triangle.)
+    // values is in the upper triangle. The other mirrors' positions are a stored row's column
+    // below the diagonal: run reads them with the row.)
     if (a.get_structure() == Structure::SYMMETRIC) return Mirror::Same;
-    if (positions_v<Acc>) return Mirror::None;
-    if (a.get_structure() == Structure::ANTISYMMETRIC && Acc::kNegates) return Mirror::Negated;
+    if (a.get_structure() == Structure::ANTISYMMETRIC && (Acc::kNegates || positions_v<Acc>)) return Mirror::Negated;
     // (A complex factor breaks the mirror: k conj(x) is not conj(k x).)
-    if (conjugates_v<Acc> && a.get_scalar().imag() == 0.0) {
+    if ((conjugates_v<Acc> || positions_v<Acc>) && a.get_scalar().imag() == 0.0) {
         if (a.get_structure() == Structure::HERMITIAN) return Mirror::Conjugated;
         if (a.get_structure() == Structure::SKEW_HERMITIAN) return Mirror::NegConjugated;
     }
@@ -409,9 +442,11 @@ Acc run(const MatrixBase& a, const Acc& init) {
     std::vector<Acc> part(parts, init);
     // Only which values occur, of a two-valued operand: done once each value it can take is in.
     C vals[6];
-    const int nv = Acc::kCounts ? 0 : S.r.value_set(vals);
+    const int nv = Acc::kCounts || (positions_v<Acc> && m != Mirror::None) ? 0 : S.r.value_set(vals);
+    // (Positions of a mirror come out of C order: a part's first nan is not the first.)
+    const bool in_order = !(positions_v<Acc> && m != Mirror::None);
     const auto finished = [&](const Acc& acc) {
-        if (acc.done()) return true;
+        if (acc.done()) return in_order;
         if (nv == 0) return false;
         for (int q = 0; q < nv; ++q)
             if (!acc.covers(vals[q])) return false;
@@ -423,7 +458,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, 1);
-        const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
+        const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0), mir(positions_v<Acc> && m != Mirror::None ? je - jb : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         Acc acc = init;
         for (uint64_t i = i0; i < i1 && !finished(acc) && !stop.load(std::memory_order_relaxed); ++i) {
@@ -439,7 +474,25 @@ Acc run(const MatrixBase& a, const Acc& init) {
             }
             if (i >= jb && i < je) reduce_row(S, i, i, i + 1, acc, sc, row, Mirror::None, i * n);
             const uint64_t j0 = std::max(jb, i + 1);
-            if (j0 < je) reduce_row(S, i, j0, je, acc, sc, row, m, i * n);
+            if (j0 >= je) continue;
+            if constexpr (positions_v<Acc>) {
+                // The row's values, then their mirror at its own positions: column i below the
+                // diagonal, (j, i) at j * n + i (positions out of C order: the accumulator keeps
+                // the first of equal values).
+                reduce_row(S, i, j0, je, acc, sc, row, Mirror::None, i * n);
+                C* y = mir.get();
+                for (uint64_t j = j0; j < je;) {
+                    const zip::Piece<C> p = zip::piece_of(S, i, j, je, sc.a);
+                    const uint64_t e = std::min(p.end, je);
+                    const C* x = zip::values_of(S, p, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
+                    for (uint64_t q = j; q < e; ++q) y[q - j0] = mirrored_value(x[q - j], m);
+                    j = e;
+                }
+                at(acc, j0 * n + i, n);
+                acc.values(y, je - j0, Mirror::None);
+                continue;
+            }
+            reduce_row(S, i, j0, je, acc, sc, row, m, i * n);
         }
         if (!positions_v<Acc> && finished(acc)) stop.store(true, std::memory_order_relaxed);
         part[t] = acc;
@@ -518,7 +571,7 @@ struct LaneOf {
 };
 template <typename Acc, typename C>
 struct LaneOf<Acc, C, std::void_t<typename Acc::Lane>> {
-    using type = typename Acc::Lane;
+    using type = std::conditional_t<std::is_void_v<typename Acc::Lane>, C, typename Acc::Lane>;
 };
 // Lanes of two row blocks of a column as one: the accumulator's join, else their sum.
 template <typename Acc, typename Lane>
@@ -550,20 +603,6 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     return Mirror::None;
 }
 
-// The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
-inline constexpr uint64_t kMirroredRows = 6144;
-
-// x's mirror element under m.
-template <typename C>
-PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
-    if constexpr (rules::Rules<C>::is_complex) {
-        if (m == Mirror::Conjugated) return std::conj(x);
-        if (m == Mirror::NegConjugated) return -std::conj(x);
-    }
-    if (m == Mirror::Negated) return negated(x);
-    return x;
-}
-
 // acc over each line of a mirrored kind (line_mirror): one pass over the stored rows, in blocks of
 // rows of about equal stored area. A block's stored rows give each of its rows its row part (the
 // diagonal on) and each column right of them a column part (a block's rows, as one span, through a
@@ -572,8 +611,13 @@ PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
 // (axis 0). Positions are along the line. Block accumulators within 64 MB (at least 32 blocks).
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
+    debug_trace::set_last("reduce.mirrored_lines");
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
+    if (mirror_blind_v<Acc>) m = Mirror::Same;
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
+    // (Lanes where they come first: the extremes' lanes were 1.2-2.3x slower here than the
+    // transposed tiles, max(S, axis=0) at n = 1-4k, max(A, axis=1) 1.1-1.4x at 6-8k.)
+    constexpr bool kLanes = lanes_v<Acc> && lanes_first_v<Acc>;
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     const uint64_t cap = std::max<uint64_t>(32, (uint64_t{64} << 20) / (n * sizeof(Acc)));  // (32: ParallelFor's least)
     const uint64_t nb = std::clamp<uint64_t>(n / 32, 1, std::min<uint64_t>(64, cap));
@@ -596,14 +640,14 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
         for (uint64_t q = i0; q < n; ++q) cols[b].push_back(init(q));
         Acc* col = cols[b].data() - i0;  // (col[q] for q > i0)
         zip::Scratch<C> sc(n, n, 1);
-        const core::PoolScratch<C> rows(th * n), T(lanes_v<Acc> ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
+        const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
         using Lane = typename LaneOf<Acc, C>::type;  // (lanes: a column part a running value, a row at a time)
-        const core::PoolScratch<Lane> lanes(lanes_v<Acc> ? n : 0);
+        const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
         Lane* z = lanes.get();
-        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(z), 0, n * sizeof(Lane));
+        if constexpr (kLanes) std::fill(z, z + n, Lane{});
         uint64_t held = 0;
         const auto absorb = [&] {
-            if constexpr (lanes_v<Acc>) {
+            if constexpr (kLanes) {
                 for (uint64_t c = i0 + 1; c < n; ++c) col[c].absorb(z[c]), z[c] = Lane{};
             }
             held = 0;
@@ -636,7 +680,7 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
             }
             // Column parts: column c takes rows [ra, min(rb, c)): a row at a time into the lanes, or
             // transposed 64 columns at a time.
-            if constexpr (lanes_v<Acc>) {
+            if constexpr (kLanes) {
                 for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
                     const C* x = rows.get() + (i - ra) * n + i + 1;
                     if (mc != Mirror::None) {
@@ -692,12 +736,16 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
-    // page of every stored row each): for an accumulator with lanes, and for the others from
-    // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
-    // (the mirrored column parts are spans of a block's height, 16-32 rows at n = 1-2k: argmax 1.6x,
-    // max 1.4x slower at n = 1,024, argmax 1.1x at 5,500; 1.1-1.2x faster from 6,000), and the
-    // stored triangle is at most 150 MB.
-    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
+    // page of every stored row each): for a sum's lanes at every size, a count's from n = 3,000
+    // (kLanesFrom), and for the others from n = kMirroredRows. Below it the reader's full rows
+    // (each a long span) are faster for those (the mirrored column parts are spans of a block's
+    // height, 16-32 rows at n = 1-2k: argmax 1.6x, max 1.4x slower at n = 1,024, argmax 1.1x at
+    // 5,500; 1.1-1.2x faster from 6,000; with the extremes' lanes max 1.2-2.7x slower at n = 1-3k;
+    // fewer, taller blocks 3x slower), and the stored triangle is at most 302 MB: in RAM (the read
+    // gate's 16 reads there are its budget, tests/atlas/reads.py).
+    // A file (placed there by its size or the memory limit: it can page) takes the stored rows at
+    // every size.
+    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
     // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
@@ -708,7 +756,8 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // slower at n = 1448.)
     if (!S.bits && S.r.tiles() && a.get_structure() == Structure::DENSE) {
         const access::Layout& L = S.r.layout();
-        const uint64_t h = access::band_rows(L, sizeof(C)), parts = 64;
+        const access::Bands bands = access::bands(L, sizeof(C));  // (held for the loop)
+        const uint64_t h = bands.rows, parts = 64;
         const core::PoolScratch<C> band(std::min(rows, h) * n);
         for (uint64_t i0 = 0; i0 < rows; i0 += h) {
             const access::Region g{i0, std::min(rows, i0 + h), 0, n};
@@ -866,7 +915,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         const core::PoolScratch<const C*> rowp(hmax);
         if constexpr (lanes_v<Acc>) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
         Lane* z = lanes_v<Acc> ? lanes[b]->get() : nullptr;
-        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(z), 0, n * sizeof(Lane));  // (zero bits: 0 of every lane type)
+        if constexpr (lanes_v<Acc>) std::fill(z, z + n, Lane{});  // (Lane{}: an empty lane, 0 for a sum)
         C* T = tile.get();
         uint64_t held = 0;  // rows added to the lanes since they were absorbed
         const auto absorb = [&] {

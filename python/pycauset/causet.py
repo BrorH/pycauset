@@ -227,9 +227,14 @@ def _poset_string(text: str):
                 parent[b] = a
 
     if integers:  # rule 5's exception: the integers are the indices
-        n = max(key.values()) + 1
-        index = {name: key[find(name)] for name in order}
-        labels = None
+        # A number merged into another by = is no element of its own (rule 7: one element);
+        # the numbers not named at all are elements with no relations.
+        merged = {key[name] for name in order if find(name) != name}
+        kept = [i for i in range(max(key.values()) + 1) if i not in merged]
+        position = {i: k for k, i in enumerate(kept)}
+        n = len(kept)
+        index = {name: position[key[find(name)]] for name in order}
+        labels = None if not merged else _np.array(kept, dtype=_np.int64)
     else:
         kept = [name for name in order if find(name) == name]
         position = {name: i for i, name in enumerate(kept)}
