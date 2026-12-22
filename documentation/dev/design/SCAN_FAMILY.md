@@ -106,7 +106,7 @@ axis 0 scan is `scan(S, 1).T`.
 |---|---|
 | Memory plan | Allocates its result and per-band scratch only (a band of at most ~8 MB, n running values); no `core::Plan`. |
 | Stored-order reads | axis 1 reads rows; axis 0 reads bands of rows; a transposed operand is read as stored; the symmetric family by tiles. The read gate covers it (`python -m tests.atlas.reads cumsum`). |
-| Disk routes | Values are a function of the shape only (the line's order); the result is written through the families' sink (`map::OutRows`, `core::RangeWriter`), whole and once, so the explicit route is allowed. |
+| Disk routes | Values are a function of the shape only (the line's order); the result is written through the families' sink (`io::Stored::rows`, `core::RangeWriter`), whole and once, so the explicit route is allowed. |
 | Write sink | axis 1 writes rows in tile order; axis 0 writes each band's rows before the next band is read. |
 | Grids | `block::tilewise` does not apply (a scan crosses leaves): a grid is read through the reader like any operand. |
 | `out=` | The family takes a `core::Destination` where one is open (it reads each element before it writes it, at the same position). |
