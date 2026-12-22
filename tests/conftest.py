@@ -95,6 +95,25 @@ def eager():
         native._set_lazy(previous)
 
 
+@contextlib.contextmanager
+def pinned_room(room):
+    """Inside: PyCauset's room for memory is `room` bytes (the available figure pinned at the
+    reserve plus `room`, no memory limit, the pressure level "fine"), whatever the machine and the
+    process hold. A room derived from either moved under the tests that need one: four ASan shards
+    on one runner, each with a 128 MB quarantine in its private memory, against a 120 MB room."""
+    native = pc._native
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(None)
+    native._set_available_override(max(1, native._get_ram_safety_margin() + room))  # (0 is no override)
+    native._set_pressure_override(0)
+    try:
+        yield
+    finally:
+        native._set_pressure_override(-1)
+        native._set_available_override(0)
+        pc.set_memory_limit(limit)
+
+
 def to_np(x):
     """Export any pycauset object (or scalar) to NumPy, bypassing the size guard."""
     if isinstance(x, (bool, int, float, complex, np.generic, np.ndarray)):
