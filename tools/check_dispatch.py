@@ -19,6 +19,17 @@ the planner's to say (include/pycauset/math/Access.hpp: `access::Layout`, its `s
 offsets of its own re-derives the stored order, the class of bug catalog 470-602. The classes that
 own the table (PACKED_OWNERS) are not counted.
 
+A ratchet per file counts the questions the rule "no per-op structure rules outside the shared
+layer" is about, which the counts above do not see (the engine-structure review, finding 3):
+`get_structure()` compared or switched on, a dtype compared with a named DataType (`== DataType::
+FLOAT64`, under any qualifier), and a named question of core/ClassQuestions.hpp (`cls::bit_view`,
+`cls::closure`, `cls::kind_v`, ...; not `cls::expect`, which asserts, nor `cls::as`, counted above).
+Comments are not counted. The counts are kept per file in tools/dispatch_ratchet.json: a file
+above its count (a new file: above 0) fails, a file below it fails until the ratchet is lowered in
+the same PR (`--update`). Most of them are fast-path picks where the general path would also be
+right; the ratchet does not ask for zero, only that none is added: a new rule goes to the shared
+layer (the rulebook, StructureResolver, the class questions) and its callers ask it.
+
 It also fails when the kernel families change: a new src/math/*Family.hpp needs a design note the
 maintainer approved, then its name added to FAMILIES here (Adding Operations.md, "No family
 fits"). One operation never justifies a family."""
@@ -30,6 +41,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "dispatch_baseline.json"
+RATCHET = ROOT / "tools" / "dispatch_ratchet.json"
 SOURCES = ("src", "include")
 # A switch whose first case label is a DataType: the hand-written dtype ladder. Matched by the
 # enumerator's name under any qualifier (`DataType::`, `pycauset::DataType::`, an alias `D::`): two
@@ -86,6 +98,16 @@ PACKED_OWNERS = {
 }
 
 
+# The per-file ratchet's questions (module docstring), read with comments removed.
+STRUCTURE_TESTS = re.compile(
+    r"get_structure\(\)\s*[!=]=|[!=]=\s*[\w:.>\-()]*get_structure\(\)|\bswitch\s*\([^)]*get_structure\(\)"
+)
+DTYPE_TESTS = re.compile(r"[!=]=\s*(?:\w+::)+(?:" + _DTYPE_NAMES + r")\b|\b(?:\w+::)+(?:" + _DTYPE_NAMES + r")\s*[!=]=")
+CLASS_NAMED = re.compile(r"\bcls::(?!expect\b|as\b|detail\b|Kind\b)\w+")
+_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+RATCHETED = {"structure_tests": STRUCTURE_TESTS, "dtype_tests": DTYPE_TESTS, "class_named": CLASS_NAMED}
+
+
 def type_branches(text: str) -> int:
     n = 0
     for m in BRANCH.finditer(text):
@@ -114,8 +136,9 @@ def families_ok() -> bool:
     return False
 
 
-def counts() -> dict[str, int]:
+def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
     switches = casts = branches = offsets = 0
+    per_file: dict[str, dict[str, int]] = {key: {} for key in RATCHETED}
     for top in SOURCES:
         for path in sorted((ROOT / top).rglob("*")):
             if path.suffix not in (".cpp", ".hpp", ".h"):
@@ -129,17 +152,44 @@ def counts() -> dict[str, int]:
             switches += len(SWITCH.findall(text))
             casts += len(CAST.findall(text))
             branches += type_branches(text)
-    return {"dtype_switches": switches, "class_questions": casts, "type_branches": branches, "packed_offsets": offsets}
+            code = _COMMENT.sub("", text)
+            for key, pattern in RATCHETED.items():
+                if n := len(pattern.findall(code)):
+                    per_file[key][rel] = n
+    totals = {"dtype_switches": switches, "class_questions": casts, "type_branches": branches}
+    totals["packed_offsets"] = offsets
+    return totals, per_file
+
+
+def ratchet_ok(now: dict[str, dict[str, int]]) -> bool:
+    base = json.loads(RATCHET.read_text())
+    ok = True
+    for key, files in now.items():
+        was = base.get(key, {})
+        up = {f: (n, was.get(f, 0)) for f, n in files.items() if n > was.get(f, 0)}
+        down = {f: (files.get(f, 0), n) for f, n in was.items() if files.get(f, 0) < n}
+        for f, (n, b) in sorted(up.items()):
+            print(
+                f"{key}: {f}: {n}, ratchet {b}: a structure or dtype rule belongs to the shared layer (the "
+                "rulebook, StructureResolver, the class questions), asked from here, not a new comparison"
+            )
+        for f, (n, b) in sorted(down.items()):
+            print(f"{key}: {f}: {n}, ratchet {b}: lower the ratchet in this PR (tools/check_dispatch.py --update)")
+        ok = ok and not up and not down
+        print(f"{key}: {sum(files.values())} in {len(files)} files" + ("" if up or down else " (ratchet)"))
+    return ok
 
 
 def main() -> int:
-    now = counts()
+    now, per_file = counts()
     if "--update" in sys.argv:
         BASELINE.write_text(json.dumps(now, indent=2) + "\n")
-        print("baseline:", now)
+        RATCHET.write_text(json.dumps(per_file, indent=2, sort_keys=True) + "\n")
+        print("baseline:", now, "; ratchet:", {k: sum(v.values()) for k, v in per_file.items()})
         return 0
     base = json.loads(BASELINE.read_text())
     bad = not families_ok()
+    bad = not ratchet_ok(per_file) or bad
     for key, n in now.items():
         if n > base.get(key, n):
             if key == "packed_offsets":

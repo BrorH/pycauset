@@ -172,7 +172,10 @@ struct TaylorCos {
 
 `accepts` lists the compute types it has a loop for. Anything a dtype changes beyond that
 goes through the rulebook (`rules::Rules<C>`), never an `if constexpr` on the type (CI counts
-those: `tools/check_dispatch.py`).
+those: `tools/check_dispatch.py`). The same goes for a structure or a named dtype compared in an
+operation's own file (`m.get_structure() == ...`, `dt == DataType::FLOAT64`) and a named `cls::`
+question: they are counted per file and may only go down (`tools/dispatch_ratchet.json`); a new
+rule is asked of the shared layer (the rulebook, StructureResolver, the class questions).
 
 **3. Its algebra** (`pattern::Algebra`, Pattern.hpp): what it does to zero and to signs. This
 picks the result's class for every structure, so state it exactly.
@@ -283,7 +286,7 @@ nobody unless the PR's author runs it and quotes the result in the PR descriptio
 | Memory | CI (Linux) | `pytest tests/scale/test_no_quadratic_ram.py`; `python tools/check_memory.py` (PR rules) | the operation's case added to the first; no memory figure read outside the budget |
 | Speed | **local**; the batch benchmark every ~5 PRs | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
 | Suites | CI | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
-| Dispatch | CI | `python tools/check_dispatch.py` | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family |
+| Dispatch | CI | `python tools/check_dispatch.py` | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family; and, per file (`tools/dispatch_ratchet.json`, it only goes down), no new `get_structure()` comparison, comparison with a named `DataType`, or named `cls::` question outside the shared layer |
 | PR rules | CI | `python tools/check_pr_rules.py BASE HEAD` | benchmark runs added, never changed; a migration's net engine line delta not positive |
 | Lint, stub, docs | CI | `ruff check python tests benchmarks tools`; `python tools/check_dead_code.py`; `python tools/gen_stub.py --check` (in `test_typing.py`); `mkdocs build --strict` | pass |
 | Regressions | CI | `tests/engine/test_regress_<subject>.py` | a test per bug fixed |
