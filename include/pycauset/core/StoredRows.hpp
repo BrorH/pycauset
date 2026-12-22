@@ -90,11 +90,21 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // rows end at their run).
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run = 0);
 
+// A stored storage that made rows are read from: its bytes (pitched_rows of one byte), and where
+// the bytes of each made piece begin in it (the made walk's boundaries, mapped; rising).
+struct MadeInput {
+    access::Layout bytes;
+    std::vector<uint64_t> starts;
+};
+
 // Rows that no storage holds yet, made a piece at a time (a pending element-wise result's:
-// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out, next) writes the stored
-// bytes [from, to) into out and asks for the bytes [to, next) of what it reads ahead (0: none).
+// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out) writes the made bytes
+// [from, to) into out; inputs(ctx, at) the stored storages read for the made bytes between the
+// boundaries `at`. The source walks each input beside the made rows: their next piece asked for,
+// the used ones let go, as for stored rows.
 struct MadeRows {
-    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, uint64_t next) = nullptr;
+    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out) = nullptr;
+    std::vector<MadeInput> (*inputs)(const void* ctx, const std::vector<uint64_t>& at) = nullptr;
     const void* ctx = nullptr;
 };
 
@@ -113,10 +123,14 @@ public:
         if (np == 0) return;
         if (made_.make) {
             const core::PoolScratch<char> buf(widest());
+            std::vector<uint64_t> keep;
+            for (const StoredRows& in : inputs_) keep.push_back(in.keep_from());
             for (size_t p = 0; p < np; ++p) {
                 const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), p + 1 < np ? end_of(r1, pieces_.starts[p + 2]) : 0);
+                for (const StoredRows& in : inputs_) in.reached(p);
+                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get());
                 f(Piece{p, r0, r1, buf.get()});
+                for (size_t k = 0; k < inputs_.size(); ++k) inputs_[k].let_go(p, keep[k]);
             }
             return;
         }
@@ -194,6 +208,7 @@ private:
     Pieces pieces_;
     Passes passes_;
     MadeRows made_;
+    std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
 };
 
 }  // namespace pycauset::io
