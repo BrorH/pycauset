@@ -74,14 +74,17 @@ def main() -> None:
             M = B > 0
             assert np.array_equal(np.asarray(B[M]), a[m])
             params = {"n": n, "dtype": dt, "selected": int(m.sum())}
-            for name, fp, fn in (("B[M]", lambda: B[M], lambda: a[m]), ("B[B > 0]", lambda: B[B > 0], lambda: a[a > 0])):
+            cases = (("B[M]", lambda B=B, M=M: B[M], lambda: a[m]),
+                     ("B[B > 0]", lambda B=B: B[B > 0], lambda: a[a > 0]))
+            for name, fp, fn in cases:
                 fp(), fn()  # (warm)
                 tp, _ = _time(fp, args.repeat)
                 tn, _ = _time(fn, args.repeat)
                 rec.add(name, tp, group="mask", params=params, impl="pycauset")
                 rec.add(name, tn, group="mask", params=params, impl="numpy")
-                print(f"n={n} {dt} {name}: {1e3 * min(tp):.3f} ms, NumPy {1e3 * min(tn):.3f} ms ({min(tp) / min(tn):.2f}x)")
-            del B, M
+                print(f"n={n} {dt} {name}: {1e3 * min(tp):.3f} ms, NumPy {1e3 * min(tn):.3f} ms "
+                      f"({min(tp) / min(tn):.2f}x)")
+            del B, M, cases
     path = rec.save()
     if path:
         print(f"recorded: {path}")
