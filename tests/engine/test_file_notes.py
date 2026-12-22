@@ -7,6 +7,7 @@ import re
 
 import pycauset as pc
 from pycauset._internal.api import build as build_mod
+from pycauset._internal.context import native as _native
 
 import numpy as np
 import pytest
@@ -25,7 +26,7 @@ def test_the_writer_record_has_the_machine_and_the_settings_at_the_save(tmp_path
     info = pc.info(p)
     w = info["writer"]
     assert w["cores"] >= 1 and w["ram"] > 0 and w["threads"] == pc.get_num_threads()
-    assert w["memory_limit"] == 0 and w["lazy"] is True
+    assert w["memory_limit"] == 0 and w["lazy"] is bool(_native._get_lazy())  # (PYCAUSET_LAZY=0 runs too)
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", info["created"])
     # The settings are read at each save, not once per process.
     before = pc.get_memory_limit()
