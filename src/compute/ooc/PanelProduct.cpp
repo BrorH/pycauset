@@ -224,6 +224,10 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
     std::vector<uint64_t> stored(starts.size());
     for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
+    // (The first panel walked asked for here: for_each_panel asks only the ones after it, and a
+    // backward walk's faults get no read-around: x @ A[::-2] of a file 3x the time.)
+    const uint64_t f0 = up ? stored[0] : stored[stored.size() - 2], f1 = up ? stored[1] : stored.back();
+    if (src.is_file_backed()) core::read_soon_runs(lo + f0 * pb, static_cast<int64_t>(pb), span * sizeof(T), f1 - f0);
     ooc::for_each_panel(stored, lo, src.is_file_backed(), [pb](uint64_t u) { return u * pb; },
                         [&](size_t, uint64_t u0, uint64_t u1) { up ? compute(u0, u1) : compute(m - u1, m - u0); },
                         span * sizeof(T), !up);
