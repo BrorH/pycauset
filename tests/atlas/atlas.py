@@ -217,6 +217,9 @@ VIEWS: dict[str, tuple[Callable, Callable, bool]] = {
     "window1": (lambda m: m[1:W + 1, 1:W + 1], lambda a: a[1:W + 1, 1:W + 1], False),
     "window_shift": (lambda m: m[0:W, 2:W + 2], lambda a: a[0:W, 2:W + 2], False),
     "vwindow": (lambda m: m[1:W + 1], lambda a: a[1:W + 1], None),  # vectors only
+    # Rows and columns both starting past 4: a packed kernel rebases a window's panels to its
+    # first stored row min(r0, c0) / 4 * 4, which the windows above leave at 0 (mutation M8).
+    "window_deep": (lambda m: m[5:W - 1, 6:W], lambda a: a[5:W - 1, 6:W], False),
     "lazy_sum": (lambda m: m + m, None, True),
     # Two flags at once: conjugation and a complex factor (conj(raw * s) vs conj(raw) * s was
     # wrong in one reader, F-086). Real dtypes become complex here.
