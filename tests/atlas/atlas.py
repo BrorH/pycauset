@@ -217,6 +217,9 @@ VIEWS: dict[str, tuple[Callable, Callable, bool]] = {
     "window1": (lambda m: m[1:W + 1, 1:W + 1], lambda a: a[1:W + 1, 1:W + 1], False),
     "window_shift": (lambda m: m[0:W, 2:W + 2], lambda a: a[0:W, 2:W + 2], False),
     "vwindow": (lambda m: m[1:W + 1], lambda a: a[1:W + 1], None),  # vectors only
+    # Rows and columns both starting past 4: a packed kernel rebases a window's panels to its
+    # first stored row min(r0, c0) / 4 * 4, which the windows above leave at 0 (mutation M8).
+    "window_deep": (lambda m: m[5:W - 1, 6:W], lambda a: a[5:W - 1, 6:W], False),
     "lazy_sum": (lambda m: m + m, None, True),
     # Two flags at once: conjugation and a complex factor (conj(raw * s) vs conj(raw) * s was
     # wrong in one reader, F-086). Real dtypes become complex here.
@@ -242,6 +245,10 @@ LINALG_VIEWS = {
 
 def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
     """NumPy values of the view; scaled/lazy views take the dtype PyCauset gives them."""
+    if a.dtype == bool and pc_dtype in DTYPES and pc_dtype != "bool":
+        # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round). 0 / 1 fit
+        # every dtype: a plain astype (_cast's wraparound is per element, minutes at n = 4096).
+        a = a.astype(np.complex64 if pc_dtype == "complex_float16" else np_dtype(pc_dtype))
     if VIEWS[view][1] is not None:
         return VIEWS[view][1](a)
     wide = np.complex128 if kind(pc_dtype) == "c" else (np.float64 if kind(pc_dtype) == "f" else object)
@@ -1506,12 +1513,12 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     np_err = None
     with np.errstate(all="ignore"):
         try:
-            nat = op.ref(*( [a] if op.arity == 1 else [a, b]))
+            nat = op.ref(a, b)  # (b is None for one operand: every ref takes (a, b))
             if isinstance(nat, tuple):
                 nat = nat[1] if op.compare == "slogdet" else nat[0]
             cell.numpy_dtype = str(np.asarray(nat).dtype) if nat is not None else ""
         except Exception as e:
-            np_err = e
+            np_err = e.with_traceback(None)  # (its traceback held the cell's operands)
 
     if err is not None:
         cell.error = f"{type(err).__name__}: {str(err)[:200]}"
@@ -1566,8 +1573,9 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
-    if op.name in ("power", "pow_matrix") and cell.error.startswith("OverflowError"):
-        return True  # an integer power past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
+    if (op.name.split("_axis")[0] in ("power", "pow_matrix", "prod", "cumprod", "nancumprod")
+            and cell.error.startswith("OverflowError")):
+        return True  # an integer power or product past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
 
