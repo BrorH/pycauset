@@ -1,9 +1,8 @@
 {
   "fit_questions": {
     "include/pycauset/math/Access.hpp": 3,
-    "src/bindings/bind_core.cpp": 3,
+    "src/bindings/bind_core.cpp": 2,
     "src/bindings/bind_persistence.cpp": 2,
-    "src/bindings/numpy_export_guard.hpp": 1,
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/compute/ooc/Panels.hpp": 2,
     "src/compute/ooc/SlabLu.cpp": 1,
@@ -28,9 +27,7 @@
     "src/math/Values.hpp": 2,
     "src/math/ViewReadKernels.hpp": 3
   },
-  "python_fit": {
-    "python/pycauset/_internal/export_guard.py": 1
-  },
+  "python_fit": {},
   "raw_io": {
     "src/bindings/bind_persistence.cpp": 2
   },
