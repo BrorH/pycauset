@@ -7,6 +7,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <atomic>
 #include <cstdio>
 #include <limits>
@@ -127,26 +128,39 @@ const Route& Plan::route() const {
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 
-bool Plan::charge(uint64_t bytes) {
-    State* const s = t_governing;
-    if (!s) return false;
-    uint64_t used = s->used.load(std::memory_order_relaxed);
-    while (!s->used.compare_exchange_weak(used, sat_add(used, bytes), std::memory_order_relaxed)) {
+namespace {
+thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
+
+// The bytes charged to the governing plan `s`: throws past its bound; true when its claim covers them.
+bool charge(Plan::State& s, uint64_t bytes) {
+    uint64_t used = s.used.load(std::memory_order_relaxed);
+    while (!s.used.compare_exchange_weak(used, sat_add(used, bytes), std::memory_order_relaxed)) {
     }
     used = sat_add(used, bytes);
-    if (used > s->bound) {
+    if (used > s.bound) {
         throw pycauset::storage_error(
-            std::string(s->op) + ": refused: computing it this way would create " + human(static_cast<double>(used)) +
-            " of storage, more than its plan declared (the limit is " + human(static_cast<double>(s->bound)) +
+            std::string(s.op) + ": refused: computing it this way would create " + human(static_cast<double>(used)) +
+            " of storage, more than its plan declared (the limit is " + human(static_cast<double>(s.bound)) +
             ": its result, its temporaries and the memory free at the plan): it would fill the machine's memory "
             "and disk. Nothing was computed (please report the call: the route does not scale to this size)");
     }
-    uint64_t left = s->unspent.load(std::memory_order_relaxed);
+    uint64_t left = s.unspent.load(std::memory_order_relaxed);
     do {
         if (bytes > left) return false;
-    } while (!s->unspent.compare_exchange_weak(left, left - bytes, std::memory_order_relaxed));
+    } while (!s.unspent.compare_exchange_weak(left, left - bytes, std::memory_order_relaxed));
     return true;
 }
+}  // namespace
+
+bool Plan::place(uint64_t bytes) {
+    assert(!t_serves && "a placement asked on a thread that runs no operation");
+    State* const s = t_governing;
+    return budget::place_in_ram(bytes, s && charge(*s, bytes));
+}
+
+bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
+
+void Plan::serve_only() { t_serves = true; }
 
 Plan::State* Plan::governing_state() { return t_governing; }
 

@@ -18,6 +18,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/Gather.hpp"
@@ -81,11 +82,9 @@ void bind_core(py::module_& m) {
         return before;
     }, py::arg("bytes"));
     m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
-    // The memory budget (core/MemoryBudget.hpp): the one figure the Python side asks too.
-    m.def("_memory_fits", [](uint64_t bytes, bool reserve) {
-        return pycauset::core::budget::fits(bytes, reserve ? pycauset::core::budget::Margin::reserve
-                                                           : pycauset::core::budget::Margin::half);
-    }, py::arg("bytes"), py::arg("reserve") = true);
+    // The one export check (MemoryPlan.hpp), the Python guard's too.
+    m.def("_export_fits", &pycauset::core::Plan::export_fits, py::arg("bytes"));
+    // The memory budget's room and claims (core/MemoryBudget.hpp).
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });

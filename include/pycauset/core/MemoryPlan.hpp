@@ -56,9 +56,18 @@ public:
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
 
-    // Called where a new storage of `bytes` is created on this thread: throws past the bound of
-    // the thread's governing plan; returns true when the bytes come out of its claim (RAM).
-    static bool charge(uint64_t bytes);
+    // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
+    // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
+    // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
+    // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
+    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    static bool place(uint64_t bytes);
+    // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
+    // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
+    static bool export_fits(uint64_t bytes);
+    // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
+    // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
+    static void serve_only();
 
     // The thread pool carries the calling thread's governing plan into the workers running its
     // loop's chunks, for the chunk (storage is created and sources are opened on workers too: a
