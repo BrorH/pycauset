@@ -93,3 +93,15 @@ def test_a_file_s_columns_are_read_in_runs_of_its_rows(operands):
             log = list(nat._debug_kernel_log_stop())
             nat._set_derived_cache(True)
         assert ("reduce.columns: a file's runs" in log) == logged, log
+
+
+@pytest.mark.parametrize("cols", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_bool_matrix_narrower_than_a_byte_reduces(op, cols, axis):
+    # A row's panel of bits under 8 columns is under a byte: a file's run count divided by its 0
+    # bytes and the process died of SIGFPE (bug catalog 652; max(B, axis=0) of a 100 x 5 file).
+    b = np.random.default_rng(cols).random((100, cols)) < 0.4
+    file = _placed(1, lambda: pc.matrix(b))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(b, axis=axis))
