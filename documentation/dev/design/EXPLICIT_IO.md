@@ -79,6 +79,14 @@ operation**. An operation may have a special kernel where it is faster; it may n
 | Read back and rewrite | the source and the sink over **one** storage, as one object (gap G1 below: not designed yet) | core | `SlabLu.cpp`'s `Loader` / `write_rows`, the Krylov basis file, the integer product's result sweeps |
 | Does it fit | `core::Plan`, made once at the entry; everything below asks the plan | `core/MemoryPlan.hpp` | every `budget::` call and every `is_file_backed()` route switch outside core |
 
+**One object, not three (revision of the same evening).** The source, the sink and the read-back piece are one
+object in core, `io::Stored`, opened from the plan for an operand or a result. It takes any piece of stored rows, in
+any order, any number of times: `read`, `write`, a second `write` and a `read` of what was written are the same
+calls. Pieces that complete stripes in file order are written in one pass as the sink does now; any other order is
+written in place within the plan's bound; a read of a range sees every earlier write to it in the same call. Order is
+a speed property the object exploits, never a rule an operation must follow. A new structure adds its
+`access::Layout` and nothing else; a new dtype adds nothing.
+
 **What a new operation writes to get all three:**
 
 - *An operation in a family* (a functor or an accumulator): nothing. The family makes the plan, reads through the
@@ -170,9 +178,12 @@ lowered in the same PR. So the list above can only shrink, and a new private rea
 cannot merge. It does not see raw pointer arithmetic on a mapped file: the read gate counts those reads, and step 5
 removes them.
 
-## What lands before the freeze (Thursday 2026-12-24 12:00 Paris) and what does not
+## Order of work around the freeze (Thursday 2026-12-24 12:00 Paris)
 
-| Before (each is no-behaviour-change, or small and shared) | After |
+The right column is scheduled at high priority directly behind the work in flight (maintainer, 2026-12-22); it is an
+order, not a list of things left out. The freeze stands unless the maintainer lifts it.
+
+| First (each is no-behaviour-change, or small and shared) | Directly behind |
 |---|---|
 | The guard (PR 431) | E1d, E1e, E1f, E1g (the remaining readers) |
 | The shared writer's front and bound, the integer product in result bands, the order layer's writers (W1, W2, W4, W5) | The products' tiles and the gathers through the sink (W7, W8) |
