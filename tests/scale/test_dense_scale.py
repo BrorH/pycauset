@@ -131,7 +131,7 @@ def test_comparisons_and_reductions(dtype):
     if a.dtype.kind in "biu":
         assert int(pc.sum(A)) == int(exact_ints(a).sum())
     else:
-        check(np.asarray(pc.sum(A)), np.asarray(a.astype(np.complex128).sum()), rtol=1e-4 if "32" in dtype else 1e-9)
+        check(np.asarray(pc.sum(A)), np.asarray(a.astype(np.complex128).sum()), rtol=1e-4 if np.finfo(dtype).bits == 32 else 1e-9)
     check(np.asarray(pc.norm(A)), np.asarray(np.linalg.norm(a.astype(np.complex128))), rtol=1e-5)
 
 
@@ -169,7 +169,7 @@ def test_linear_algebra_on_general_matrices(dtype):
     n = 1501
     a = values(dtype, (n, n), 12, wide=False)  # general: the LU exchanges rows
     A = pc.matrix(a)
-    single = "32" in dtype
+    single = np.finfo(dtype).bits == 32
     tol = 2e-2 if single else 1e-8
     b = values(dtype, (n, 3), 13, wide=False)
     x = to_np(pc.solve(A, pc.matrix(b)))

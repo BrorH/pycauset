@@ -117,7 +117,7 @@ Reserved namespaces:
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
-- provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
+- provenance (since revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
   checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the shared sampler version,
   `_SAMPLER_VERSION` in `spacetime.py`; one record with the benchmark database's, `_internal/provenance.py`),
   `created` (UTC, ISO 8601 to the second) and `attrs` (the user's `save(..., attrs=)`: a map;
@@ -223,12 +223,12 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 
 `load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
+`this file has format revision N, written by a newer PyCauset` or `... an older PyCauset`); the message is the diagnosis.
 
 Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
 introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
-the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
-still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
-reading code's tests, not by files a revision-1 build wrote.
+the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Pre-alpha, a
+build reads only its own revision (`_READABLE_VERSIONS`): revision 3 (2026-12-22, the dtypes
+named as NumPy names them) dropped revisions 1 and 2 and their folder.
 

@@ -673,10 +673,6 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
-        if active_slot["format"] == 1:
-            raise ValueError(f"{path} is a block matrix saved by PyCauset 0.8 (file format revision 1), whose "
-                             "block layout this version does not read: load it with 0.8 and save its blocks "
-                             "one by one, or save_npy the assembled matrix")
         return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
     if "rows" not in metadata or "cols" not in metadata:

@@ -23,7 +23,7 @@ Symbols: ✓ ok, fast kernel · ◐ ok, input written out first (O(n²) op) · �
 
 ## Operand availability
 
-Structures not offered for a dtype: antisymmetric/bool, antisymmetric/float64, antisymmetric/uint16, antisymmetric/uint32, antisymmetric/uint64, antisymmetric/uint8, block/float64, c_plus_ct/complex64, c_plus_ct/complex128, c_plus_ct/float16, c_plus_ct/float32, c_plus_ct/float64, c_plus_ct/int16, c_plus_ct/int32, c_plus_ct/int64, c_plus_ct/int8, c_plus_ct/uint16, c_plus_ct/uint32, c_plus_ct/uint64, c_plus_ct/uint8, causal/complex64, causal/complex128, causal/float16, causal/float32, causal/float64, causal/int16, causal/int32, causal/int64, causal/int8, causal/uint16, causal/uint32, causal/uint64, causal/uint8, dense/float64, diagonal/float64, hermitian/bool, hermitian/float16, hermitian/float32, hermitian/float64, hermitian/int16, hermitian/int32, hermitian/int64, hermitian/int8, hermitian/uint16, hermitian/uint32, hermitian/uint64, hermitian/uint8, identity/float64, skew_hermitian/bool, skew_hermitian/float16, skew_hermitian/float32, skew_hermitian/float64, skew_hermitian/int16, skew_hermitian/int32, skew_hermitian/int64, skew_hermitian/int8, skew_hermitian/uint16, skew_hermitian/uint32, skew_hermitian/uint64, skew_hermitian/uint8, strict_triangular/float64, symmetric/float64, triangular/float64.
+Structures not offered for a dtype: antisymmetric/bool, antisymmetric/float64, antisymmetric/uint16, antisymmetric/uint32, antisymmetric/uint64, antisymmetric/uint8, block/float64, c_plus_ct/complex128, c_plus_ct/complex64, c_plus_ct/float16, c_plus_ct/float32, c_plus_ct/float64, c_plus_ct/int16, c_plus_ct/int32, c_plus_ct/int64, c_plus_ct/int8, c_plus_ct/uint16, c_plus_ct/uint32, c_plus_ct/uint64, c_plus_ct/uint8, causal/complex128, causal/complex64, causal/float16, causal/float32, causal/float64, causal/int16, causal/int32, causal/int64, causal/int8, causal/uint16, causal/uint32, causal/uint64, causal/uint8, dense/float64, diagonal/float64, hermitian/bool, hermitian/float16, hermitian/float32, hermitian/float64, hermitian/int16, hermitian/int32, hermitian/int64, hermitian/int8, hermitian/uint16, hermitian/uint32, hermitian/uint64, hermitian/uint8, identity/float64, skew_hermitian/bool, skew_hermitian/float16, skew_hermitian/float32, skew_hermitian/float64, skew_hermitian/int16, skew_hermitian/int32, skew_hermitian/int64, skew_hermitian/int8, skew_hermitian/uint16, skew_hermitian/uint32, skew_hermitian/uint64, skew_hermitian/uint8, strict_triangular/float64, symmetric/float64, triangular/float64.
 
 Views not offered (structure/dtype/view): .
 
@@ -15992,7 +15992,7 @@ Kernels that set no `debug_trace` name (the path is then inferred from the count
 | unit_vector / complex64 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  |
 | unit_vector / complex128 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  |
 
-## astype_complex_float32 (cast)
+## astype_complex64 (cast)
 
 | structure / dtype | plain | T | scaled_int | scaled_float | conj | H | window0 | window1 | window_shift | vwindow | lazy_sum | conj_cscale | rect_T | rect_T_scaled |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -16138,7 +16138,7 @@ Kernels that set no `debug_trace` name (the path is then inferred from the count
 | unit_vector / complex64 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  |
 | unit_vector / complex128 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  |
 
-## astype_complex_float64 (cast)
+## astype_complex128 (cast)
 
 | structure / dtype | plain | T | scaled_int | scaled_float | conj | H | window0 | window1 | window_shift | vwindow | lazy_sum | conj_cscale | rect_T | rect_T_scaled |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

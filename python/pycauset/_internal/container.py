@@ -12,10 +12,10 @@ from .fs import open_for_read as _open_for_read
 
 _MAGIC = b"PYCAUSET"  # 8 bytes
 # The file format's revision. 2 (R2): block matrices as one grid of sections (#133), the writer
-# record (`writer`, `created`) and user `attrs`. Revision 1 files (0.8) load, except block
-# matrices, whose layout changed (a clear error instead of "invalid file").
-_FORMAT_VERSION = 2
-_READABLE_VERSIONS = (1, 2)
+# record (`writer`, `created`) and user `attrs`. 3 (2026-12-22): every dtype is named as NumPy
+# names it (complex64, complex128; complex32 deleted). Pre-alpha: older revisions do not load.
+_FORMAT_VERSION = 3
+_READABLE_VERSIONS = (3,)
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -273,8 +273,11 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         if magic != _MAGIC:
             raise ValueError("invalid file: magic mismatch")
         if version not in _READABLE_VERSIONS:
-            raise ValueError(f"this file has format revision {version}, written by a newer PyCauset; this one reads "
-                             f"revisions {_READABLE_VERSIONS[0]}-{_READABLE_VERSIONS[-1]}: upgrade PyCauset to load it")
+            newer = version > _READABLE_VERSIONS[-1]
+            raise ValueError(f"this file has format revision {version}, written by "
+                             f"{'a newer' if newer else 'an older'} PyCauset; this one reads revision "
+                             f"{_FORMAT_VERSION}: " + ("upgrade PyCauset to load it" if newer else
+                                                       "load it with the PyCauset that wrote it and save it again"))
         if endian != _ENDIAN_LITTLE:
             raise ValueError("unsupported endian marker")
         if header_bytes != _HEADER_BYTES:

@@ -1283,8 +1283,8 @@ def _scalar_precision(r, got_dtype: str, *operand_dtypes: str) -> str:
     if not isinstance(r, (float, complex)) or isinstance(r, np.generic) or not dts or any(
             d not in DTYPES or is_int(d) for d in dts):  # an integer operand widens (NumPy: to 64 bits)
         return got_dtype
-    bits = max(16 if d.endswith("16") else 32 if d.endswith("32") else 64 for d in dts)
-    return f"complex_float{bits}" if isinstance(r, complex) else f"float{bits}"
+    bits = max(np.finfo(d).bits for d in dts)
+    return ("complex64" if bits <= 32 else "complex128") if isinstance(r, complex) else f"float{bits}"
 
 
 def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:

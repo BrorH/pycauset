@@ -752,7 +752,7 @@ def test_eigvals_of_diagonal_classes_check_only_their_diagonal(dtype):
         # (Empty: the derived-value cache answered from an earlier view's eigenvalues.)
         assert pc._debug_last_kernel_trace() in ("eigvals.diagonal", ""), q
         ref = np.diagonal(to_np(X))
-        assert got.dtype == ("complex64" if "32" in dtype else "complex128"), q
+        assert got.dtype == ("complex64" if np.finfo(dtype).bits == 32 else "complex128"), q
         np.testing.assert_array_equal(to_np(got).ravel(), ref.astype(to_np(got).dtype), err_msg=f"view {q}")
     for bad in (float("inf"), float("nan")):
         B = pc.DiagonalMatrix(n, dtype=dtype)
@@ -803,7 +803,7 @@ def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
     # rows in every column (the suite's dominant matrices never do).
     npdt = dtype
     rng = np.random.default_rng(7)
-    tol = 2e-3 if "32" in dtype else 1e-9
+    tol = 2e-3 if np.finfo(dtype).bits == 32 else 1e-9
     for shape in ((40, 40), (150, 150), (300, 300), (260, 140), (140, 260)):
         a = rng.standard_normal(shape)
         if npdt.startswith("complex"):

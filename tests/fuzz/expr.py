@@ -177,7 +177,7 @@ class Value:
         self.dtype = A._pc_dtype_of(obj)
         # The narrowest float precision among this value and what it was computed from.
         own = 64 if self.dtype not in A.DTYPES or A.kind(self.dtype) not in "fc" else \
-            16 if self.dtype.endswith("16") else 32 if self.dtype.endswith("32") else 64
+            np.finfo(self.dtype).bits
         self.bits = min(bits, own)
         self.ref = _to_dtype(ref, self.dtype)
         self.shape = "V" if np.asarray(self.ref).ndim == 1 else "M" if np.asarray(self.ref).ndim == 2 else "S"
@@ -622,7 +622,7 @@ class Tree:
             # float32 cosine is not the rounded double one), whatever dtype they are held in
             # now: the tolerance of the narrowest float the value was computed from (unless
             # the values have outgrown that dtype's range).
-            narrow = f"complex_float{value.bits}" if A.kind(dtype) == "c" else f"float{value.bits}"
+            narrow = f"complex{2 * max(value.bits, 32)}" if A.kind(dtype) == "c" else f"float{value.bits}"
             r = np.asarray(value.ref)
             top = float(np.max(np.abs(r[np.isfinite(r)]), initial=0.0)) if r.dtype != object else 0.0
             if top < float(np.finfo(np.float16 if value.bits == 16 else np.float32).max) / 4:
@@ -707,7 +707,7 @@ class Tree:
 # Nodes whose result kind is lower than their operands' by definition.
 _LOWERS = {"eq", "lt", "ge1", "abs", "any_axis0", "any_axis1", "all_axis0", "all_axis1", "count_nonzero_axis0",
            "count_nonzero_axis1", "any", "all", "count_nonzero", "argmax", "argmin", "norm", "astype_float32",
-           "astype_float64", "astype_int64", "astype_complex_float64", "where", "var", "std", "floor", "sqrt_abs",
+           "astype_float64", "astype_int64", "astype_complex128", "where", "var", "std", "floor", "sqrt_abs",
            "mask"}
 
 
@@ -762,7 +762,7 @@ def signature(result: dict) -> str:
     message without its numbers and dtypes."""
     if result["outcome"] in ("raises", "kind"):
         msg = re.sub(r"\d+", "N", result["error"])
-        msg = re.sub(r"\b(bool|u?intN|floatN|complex_floatN|complexN)\b", "DT", msg)
+        msg = re.sub(r"\b(bool|u?intN|floatN|complexN)\b", "DT", msg)
         msg = re.sub(r"\b[A-Z][A-Za-z]+(Matrix|Vector)\b", "CLASS", msg)
         return f"{result['outcome']}: {msg[:160]}"
     node = result["node"] or (result["expr"].split("; ")[-1] if result["expr"] else "")

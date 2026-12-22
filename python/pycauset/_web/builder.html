@@ -1630,7 +1630,7 @@
       block.set(body, 32);
       const metaOffset = align(end, 16), file = new Uint8Array(metaOffset + block.length), fd = new DataView(file.buffer);
       file.set(te.encode("PYCAUSET"), 0);
-      fd.setUint32(8, 2, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
+      fd.setUint32(8, 3, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
       for (const [at, gen] of [[16, 1], [144, 0]]) {
         [gen, 4096, payload.length, metaOffset, block.length, 0, 0].forEach((x, k) => fd.setBigUint64(at + 8 * k, BigInt(x), true));
         fd.setUint32(at + 56, crc32(file.subarray(at, at + 56)), true);
@@ -1719,7 +1719,7 @@
       const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
       const damaged = (what) => new Error(`the file is damaged (${what})`);
       if (b.length < 4096 || new TextDecoder().decode(b.subarray(0, 8)) !== "PYCAUSET") throw new Error("not a .pycauset file");
-      if (![1, 2].includes(dv.getUint32(8, true))) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read`);
+      if (dv.getUint32(8, true) !== 3) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read`);
       let slot = null;
       for (const at of [16, 144]) {
         if (crc32(b.subarray(at, at + 56)) !== dv.getUint32(at + 56, true)) continue;
