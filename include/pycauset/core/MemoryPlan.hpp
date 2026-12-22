@@ -46,6 +46,7 @@ struct Cost {
 
 class Plan {
 public:
+    struct State;
     Plan();  // no plan (to be assigned one)
     explicit Plan(const Cost& cost);
     Plan(Plan&&) noexcept;
@@ -59,6 +60,21 @@ public:
     // the thread's governing plan; returns true when the bytes come out of its claim (RAM).
     static bool charge(uint64_t bytes);
 
+    // The thread pool carries the calling thread's governing plan into the workers running its
+    // loop's chunks, for the chunk (storage is created and sources are opened on workers too: a
+    // worker with no plan was a second decider). The caller outlives its chunks (ParallelUtils).
+    static State* governing_state();
+    class OnWorker {
+    public:
+        explicit OnWorker(State* s);
+        ~OnWorker();
+        OnWorker(const OnWorker&) = delete;
+        OnWorker& operator=(const OnWorker&) = delete;
+
+    private:
+        State* saved_;
+    };
+
     // Storage made inside a call that is the user's, not the call's (a lazy result realized).
     class Outside {
     public:
@@ -67,8 +83,6 @@ public:
         Outside(const Outside&) = delete;
         Outside& operator=(const Outside&) = delete;
     };
-
-    struct State;
 
 private:
     std::unique_ptr<State> s_;
