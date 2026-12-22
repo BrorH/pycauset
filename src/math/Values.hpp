@@ -269,7 +269,9 @@ class Reader {
     static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
 
 public:
-    explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
+    explicit Reader(const MatrixBase& a) : Reader(a, a.get_scalar(), a.is_conjugated()) {}
+    // a's values under another view (factor s, conjugation): (1, false) reads its stored values.
+    Reader(const MatrixBase& a, std::complex<double> s, bool conj) : a_(a), s_(s), conj_(conj) {
         // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
         // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
         // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).

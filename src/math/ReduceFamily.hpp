@@ -601,8 +601,10 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     if constexpr (rules::Rules<C>::is_complex) {
         // A complex factor other than +-1 multiplies (ViewValue.hpp): k * mirror(x) is the
         // logical value, and mirror(k * x) differs from it in the sign of a zero part (2.5 times
-        // an antisymmetric 0j): the reader's whole rows, so RAM and a file give the same bits.
-        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && s != Structure::SYMMETRIC) return Mirror::None;
+        // an antisymmetric 0j). mirrored_lines mirrors the stored values and then applies the
+        // view (complex64 / complex128 storage; complex32's through the reader's whole rows).
+        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && a.get_data_type() == DataType::COMPLEX_FLOAT16)
+            return Mirror::None;
     }
     if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
     if constexpr (rules::Rules<C>::is_complex) {
@@ -620,9 +622,28 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
 // transposed tile); line q is then its column parts in block order, then its row part. The mirror
 // applies to the column parts of rows (axis 1) and to the off-diagonal row parts of columns
 // (axis 0). Positions are along the line. Block accumulators within 64 MB (at least 32 blocks).
-template <typename C, typename Acc, typename Init>
-std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
-    debug_trace::set_last("reduce.mirrored_lines");
+// kScale (a complex factor other than +-1 over a mirror, line_mirror): the stored rows are read
+// without the view, and each value off the diagonal is the view of its value or of its mirror (the
+// diagonal through S's reader: its Hermitian rule).
+template <bool kScale, typename C, typename Acc, typename Init>
+std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
+    std::optional<zip::Side<C>> raw;
+    [[maybe_unused]] const std::complex<double> k = S.m.get_scalar();
+    [[maybe_unused]] const bool conj = S.m.is_conjugated(), c64 = S.m.get_data_type() == DataType::COMPLEX_FLOAT32;
+    if constexpr (kScale) raw.emplace(S.m, n, n, values::Reader<C>(S.m, 1.0, false));
+    // The logical value of stored x (mirrored by `to`): the view of its mirror (ViewValue.hpp).
+    const auto logical = [&](C x, Mirror to) {
+        const C y = mirrored_value(x, to);
+        if constexpr (kScale) {
+            const std::complex<double> z = scalar::to_complex_double(y);
+            using F = std::complex<float>;
+            using D = std::complex<double>;
+            return static_cast<C>(c64 ? (conj ? pycauset::detail::complex_view<2, true, F>(z, k) : pycauset::detail::complex_view<2, false, F>(z, k))
+                                      : (conj ? pycauset::detail::complex_view<2, true, D>(z, k) : pycauset::detail::complex_view<2, false, D>(z, k)));
+        } else {
+            return y;
+        }
+    };
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
     if (mirror_blind_v<Acc>) m = Mirror::Same;
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
@@ -650,8 +671,9 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
         cols[b].reserve(n - i0);
         for (uint64_t q = i0; q < n; ++q) cols[b].push_back(init(q));
         Acc* col = cols[b].data() - i0;  // (col[q] for q > i0)
-        zip::Scratch<C> sc(n, n, 1);
-        const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
+        zip::Scratch<C> sc(n, n, 1), sd(1, 1, 1);
+        const zip::Side<C>& R = kScale ? *raw : S;  // the stored rows' reader
+        const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(m == Mirror::Same && !kScale ? 0 : n);
         using Lane = typename LaneOf<Acc, C>::type;  // (lanes: a column part a running value, a row at a time)
         const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
         Lane* z = lanes.get();
@@ -669,20 +691,25 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
             for (uint64_t i = ra; i < rb; ++i) {
                 C* dst = rows.get() + (i - ra) * n;
                 for (uint64_t j = i; j < n;) {
-                    const zip::Piece<C> p = zip::piece_of(S, i, j, n, sc.a);
+                    const zip::Piece<C> p = zip::piece_of(R, i, j, n, sc.a);
                     const uint64_t e = std::min(p.end, n);
-                    const C* x = zip::values_of(S, p, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
+                    const C* x = zip::values_of(R, p, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
                     std::copy(x, x + (e - j), dst + j);
                     j = e;
                 }
                 // Row part: the diagonal, then the rest (mirrored for a column).
                 at(out[i], i);
-                out[i].values(dst + i, 1, Mirror::None);
+                if constexpr (kScale) {
+                    out[i].values(zip::values_of(S, zip::piece_of(S, i, i, i + 1, sd.a), i, i, i + 1, sd.a, sd.sa,
+                                                 static_cast<const C*>(nullptr)), 1, Mirror::None);
+                } else {
+                    out[i].values(dst + i, 1, Mirror::None);
+                }
                 if (i + 1 < n) {
                     const C* x = dst + i + 1;
-                    if (mr != Mirror::None) {
+                    if (kScale || mr != Mirror::None) {
                         C* y = mir.get();
-                        for (uint64_t j = i + 1; j < n; ++j) y[j - i - 1] = mirrored_value(dst[j], mr);
+                        for (uint64_t j = i + 1; j < n; ++j) y[j - i - 1] = logical(dst[j], mr);
                         x = y;
                     }
                     at(out[i], i + 1);
@@ -694,9 +721,9 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
             if constexpr (kLanes) {
                 for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
                     const C* x = rows.get() + (i - ra) * n + i + 1;
-                    if (mc != Mirror::None) {
+                    if (kScale || mc != Mirror::None) {
                         C* y = mir.get();
-                        for (uint64_t j = 0; j < n - i - 1; ++j) y[j] = mirrored_value(x[j], mc);
+                        for (uint64_t j = 0; j < n - i - 1; ++j) y[j] = logical(x[j], mc);
                         x = y;
                     }
                     Acc::lanes(z + i + 1, x, n - i - 1);
@@ -709,7 +736,7 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
                 const uint64_t c1 = std::min(n, c0 + kW);
                 for (uint64_t i = ra; i < rb && i + 1 < c1; ++i) {
                     const C* x = rows.get() + (i - ra) * n;
-                    for (uint64_t c = std::max(c0, i + 1); c < c1; ++c) t[(c - c0) * kS + (i - ra)] = mirrored_value(x[c], mc);
+                    for (uint64_t c = std::max(c0, i + 1); c < c1; ++c) t[(c - c0) * kS + (i - ra)] = logical(x[c], mc);
                 }
                 for (uint64_t c = c0; c < c1; ++c) {
                     const uint64_t h = std::min(rb, c) - ra;
@@ -735,6 +762,15 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
         }
     });
     return out;
+}
+template <typename C, typename Acc, typename Init>
+std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
+    debug_trace::set_last("reduce.mirrored_lines");
+    if constexpr (rules::Rules<C>::is_complex) {
+        if (pycauset::detail::complex_factor_kind(S.m.get_scalar()) == 2 && m != Mirror::Same)
+            return mirrored_lines_as<true, C, Acc>(S, n, init, m, by_rows);
+    }
+    return mirrored_lines_as<false, C, Acc>(S, n, init, m, by_rows);
 }
 
 // acc over each row of a (NumPy's axis 1): one accumulator a row (init(i)), rows in tiles in
