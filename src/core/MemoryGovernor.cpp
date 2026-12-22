@@ -299,6 +299,13 @@ void MemoryGovernor::set_pressure_override(int level) {
     if (level >= 0) last_level_.store(std::min(level, 2), std::memory_order_relaxed);
 }
 
+void MemoryGovernor::set_available_override(uint64_t bytes) {
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    available_override_.store(bytes);
+    st.have = false;  // (as set_pressure_override: the cached reading goes)
+}
+
 PressureReading MemoryGovernor::read_pressure() const {
     PressureState& st = pressure_state();
     std::lock_guard<std::mutex> lk(st.m);
@@ -423,11 +430,13 @@ uint64_t MemoryGovernor::get_total_system_ram() const {
 }
 
 uint64_t MemoryGovernor::get_available_system_ram() const {
+    if (const uint64_t o = available_override_.load(std::memory_order_relaxed)) return o;
     refresh_system_stats();
     return cached_available_ram_;
 }
 
 uint64_t MemoryGovernor::get_commit_room() const {
+    if (const uint64_t o = available_override_.load(std::memory_order_relaxed)) return o;
     refresh_system_stats();
     return cached_commit_room_;
 }
