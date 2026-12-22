@@ -1557,7 +1557,8 @@ def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(mo
     finally:
         native._set_progress_after(5.0)
         native._set_watch_from_elements(262144.0)
-    assert err.pressed  # (the KeyboardInterrupt then comes from the call's next check, or from the loop if it had ended)
+    # (The KeyboardInterrupt comes from the call's next check, or from the loop if it had ended.)
+    assert err.pressed
 
 
 @requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)
