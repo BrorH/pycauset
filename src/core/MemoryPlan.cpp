@@ -96,7 +96,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const uint64_t want = sat_add(s.route.work_want, result_in);
     if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
-        s.claim = std::make_unique<budget::Claim>(min, want, s.op);
+        s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
     }
     if (!outer) {
         s.governs = true;
