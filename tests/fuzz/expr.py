@@ -683,7 +683,7 @@ class Tree:
                 args = [self.pick() for _ in node.shapes]
             if not _fit(node, args) or (node.accepts is not None and not node.accepts(*args)):
                 continue
-            if node.out == "K" and np.size(args[0].ref) * np.size(args[-1].ref) > 40_000:
+            if (node.out == "K" or node.name == "outer") and np.size(args[0].ref) * np.size(args[-1].ref) > 40_000:
                 continue
             return self.apply(node, args)
         return None
