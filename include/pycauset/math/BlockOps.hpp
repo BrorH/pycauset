@@ -43,7 +43,7 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
 
 // A structural zero block (cls::structural_zero: an identity of factor 0, no storage) of this shape
 // and dtype. Products skip it; cut gives one for a tile its class holds no value in.
-std::shared_ptr<MatrixBase> zero_block(uint64_t rows, uint64_t cols, DataType dtype);
+std::unique_ptr<MatrixBase> zero_block(uint64_t rows, uint64_t cols, DataType dtype);
 
 // Whether any operand is a grid.
 bool any_grid(const std::vector<const MatrixBase*>& operands);

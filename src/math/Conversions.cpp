@@ -1,6 +1,7 @@
 // Conversions between dtypes and structures (convert, write_out, pack_as, diagonal_from_vector).
 // Declared in ScalarOps.hpp; the exact conversion is the map family's multiply by one
 // (ScalarOpsDetail.hpp). Whether a matrix has a structure: StructureChecks.cpp.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Access.hpp"
 #include <algorithm>
@@ -81,6 +82,8 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
 static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt) {
     const DataType in = a.get_data_type();
     auto floating = [](DataType t) { return is_real_float_dtype(t) || is_complex_dtype(t); };
+    // A zero block (cls::structural_zero) stays one in every dtype, a copy too: 0 casts exactly.
+    if (cls::structural_zero(a) && !a.is_subview()) return block::zero_block(a.rows(), a.cols(), dt);
     if (a.get_structure() != Structure::IDENTITY || a.is_subview() || in == dt || !floating(in) || !floating(dt))
         return nullptr;
     const std::complex<double> v = a.is_conjugated() ? std::conj(a.get_scalar()) : a.get_scalar();

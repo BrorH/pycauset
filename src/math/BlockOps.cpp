@@ -160,10 +160,10 @@ std::unique_ptr<MatrixBase> added(std::unique_ptr<MatrixBase> acc, const MatrixB
 
 }  // namespace
 
-std::shared_ptr<MatrixBase> zero_block(uint64_t rows, uint64_t cols, DataType dtype) {
+std::unique_ptr<MatrixBase> zero_block(uint64_t rows, uint64_t cols, DataType dtype) {
     auto z = ObjectFactory::create_matrix(rows, cols, dtype, Structure::IDENTITY);
     z->set_scalar(0.0);
-    return shared(std::move(z));
+    return z;
 }
 
 bool any_grid(const std::vector<const MatrixBase*>& operands) {
@@ -455,7 +455,7 @@ std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
                 sum = sum ? add(*sum, *term) : std::move(term);
             }
             X[I * N + J] = sum ? shared(negate(*dispatch_matmul(*X[I * N + I], *sum)))
-                               : zero_block(p[I + 1] - p[I], p[J + 1] - p[J], dt);
+                               : shared(zero_block(p[I + 1] - p[I], p[J + 1] - p[J], dt));
         }
         for (uint64_t I = J + 1; I < N; ++I) X[I * N + J] = zero_block(p[I + 1] - p[I], p[J + 1] - p[J], dt);
     }
