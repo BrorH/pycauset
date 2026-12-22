@@ -81,7 +81,7 @@ private:
 // the last a multiple of PayloadHash's 32-byte block).
 static_assert(pycauset::io::kStreamPieceBytes % 32 == 0);
 pycauset::io::StoredRows payload_bytes(const pycauset::core::ReadRoute& route) {
-    const pycauset::access::Layout L = pycauset::io::byte_rows(route.data, route.size, route.file_backed);
+    const pycauset::access::Layout L = pycauset::io::pitched_rows(route.data, route.size, 1, route.file_backed);
     return {L, pycauset::io::pieces_by_bytes(L, 0, route.size, 1, pycauset::io::kStreamPieceBytes), pycauset::io::Passes::once};
 }
 

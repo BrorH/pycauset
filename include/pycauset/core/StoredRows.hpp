@@ -23,11 +23,10 @@
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// Two forms. The push form (for_each, the panel routines) is on the mapped route only so far
-// (core::read_soon / read_done; the panel loop it replaced, E1b). The pull form (Cursor, the
-// causal scans and save's payload; E1c) takes the operand's read route (core/ReadRoute.hpp):
-// mapped, or explicit reads into its own buffers. The push form's explicit route, the buffers'
-// claim, and the in-flight default (two of the walk's widest pieces) come with E2.
+// The push form (for_each, the panel routines) is on the mapped route only so far (read_soon /
+// read_done); the pull form (Cursor: the causal scans, save) on the operand's read route
+// (core/ReadRoute.hpp). The push form's explicit route, the buffers' claim, and the in-flight
+// default (two of the walk's widest pieces) come with E2.
 
 #include <cstddef>
 #include <cstdint>
@@ -42,9 +41,8 @@ struct ReadRoute;
 
 namespace pycauset::io {
 
-// I/O sizes of the pull form's walks (never value boundaries: rule 1). A scan's piece per worker
-// (the causal scans: about 20 reads of 4 MB in flight keep an NVMe at its ceiling), and a single
-// stream's (save's payload, load's checksum: one reader, a write or a hash beside it).
+// The pull form's piece sizes (I/O, never value boundaries): a scan's per worker (~20 reads of 4 MB
+// in flight keep an NVMe at its ceiling) and a single stream's (save's payload, load's checksum).
 inline constexpr uint64_t kScanPieceBytes = uint64_t{4} << 20;
 inline constexpr uint64_t kStreamPieceBytes = uint64_t{64} << 20;
 
@@ -91,9 +89,6 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // rows end at their run).
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run = 0);
 
-// Bytes [0, bytes) of a storage as stored rows of one byte (a payload walked whole).
-inline access::Layout byte_rows(const void* base, uint64_t bytes, bool file) { return pitched_rows(base, bytes, 1, file); }
-
 class StoredRows {
 public:
     StoredRows(const access::Layout& layout, Pieces pieces, Passes passes);
@@ -124,16 +119,10 @@ public:
 
     size_t pieces() const { return pieces_.starts.size() - 1; }
 
-    // Pull form: one cursor per worker and walk, over the operand's read route, chosen once for
-    // the call on the calling thread (core::choose_read_route). get(p) returns piece p: on the
-    // mapped route a pointer into the mapping (the bytes after it asked for ahead, 64 MB renewed
-    // at half), on the explicit route its bytes read into one of the cursor's two pooled buffers
-    // (the address congruent to the file offset modulo 4096, at least 64 readable bytes after the
-    // piece: rule 5). Valid until the cursor's next get. prefetch(q) starts reading piece q now,
-    // for the next get (which must ask for it), so the read runs while the caller computes. A
-    // read that fails or comes back short throws pycauset::io_error (OSError; never stale bytes,
-    // never a switch of route); a read in flight is cancelled by the destructor.
-    // (ReadRoute.cpp: the only code that differs between the systems.)
+    // Pull form: a cursor per worker over the route chosen once per call (choose_read_route).
+    // get(p): piece p, in the mapping (read ahead) or read into one of two pooled buffers (rule 5),
+    // valid until the next get. prefetch(q): piece q's read starts now, for the next get. A failed
+    // or short read throws io_error (never stale bytes, never another route). ReadRoute.cpp.
     class Cursor {
     public:
         Cursor(const StoredRows& rows, const core::ReadRoute& route);
@@ -144,11 +133,11 @@ public:
         void prefetch(size_t q);
 
     private:
-        struct Buffer {
+        struct Buffer {  // the piece starts at p + delta (a read starts on a sector)
             char* p = nullptr;
             size_t cap = 0;
             void* event = nullptr;
-            uint64_t delta = 0;  // the piece starts at p + delta (a read starts on a sector)
+            uint64_t delta = 0;
         };
         struct Op;  // the record of a pending read (ReadRoute.cpp)
         const char* read_bytes(uint64_t pos, uint64_t len);

@@ -190,11 +190,11 @@ TEST(StoredRows, ACursorWalksBytesTheSameAtAnyPieceSize) {
     core::ReadRoute ram;
     ram.data = data.data(), ram.size = data.size();
     for (const uint64_t piece : {uint64_t{32}, uint64_t{4096}, (uint64_t{1} << 20) + 32, io::kStreamPieceBytes}) {
-        const access::Layout L = io::byte_rows(data.data(), data.size(), false);
+        const access::Layout L = io::pitched_rows(data.data(), data.size(), 1, false);
         const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
         EXPECT_EQ(pull(s, ram, 0), data) << piece;
     }
-    const io::StoredRows none(io::byte_rows(data.data(), 0, false), io::Pieces{{0}}, io::Passes::once);
+    const io::StoredRows none(io::pitched_rows(data.data(), 0, 1, false), io::Pieces{{0}}, io::Passes::once);
     EXPECT_EQ(none.pieces(), 0u);
 }
 
@@ -215,7 +215,7 @@ TEST(StoredRows, ACursorReadsExplicitlyTheSameBytes) {
     route.handle = reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);  // (ReadRoute.cpp: the descriptor + 1)
     const uint64_t before = core::explicit_reads_issued();
     for (const uint64_t piece : {uint64_t{4096}, uint64_t{300000}, io::kScanPieceBytes}) {
-        const access::Layout L = io::byte_rows(data.data(), data.size(), true);
+        const access::Layout L = io::pitched_rows(data.data(), data.size(), 1, true);
         const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
         EXPECT_EQ(pull(s, route, head.size()), data) << piece;
     }
