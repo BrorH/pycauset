@@ -73,9 +73,14 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const Side<T>& S = hold_a ? B : A;
     const blas_int DH = hold_a ? M : N, DS = hold_a ? N : M;
     // Strips of whole blocks: op(A)'s in the grid's rows, op(B)'s in its columns.
+    // A result written past the memory (core/Stored.hpp's explicit route) completes the held rows'
+    // band of C as the last streamed strip passes: the band is held beside the strip, in the
+    // work, so each of its stripes is written once, in file order (none spilled into the mapping).
+    const uint64_t band_row = hold_a && out.stored && !out.stored->in_place() ? static_cast<uint64_t>(N) * sizeof(T) : 0;
     const TiledStrips strips = tiled_strips(DH, DS, static_cast<uint64_t>(K) * sizeof(T), hold_a ? grid.rows : grid.cols,
-                                            hold_a ? grid.cols : grid.rows, work, S.contiguous);
+                                            hold_a ? grid.cols : grid.rows, work, S.contiguous, band_row);
     const blas_int wh = strips.held, ws = strips.streamed;
+    if (band_row) out.stored->hold(static_cast<uint64_t>(wh) * band_row);
     const core::PoolScratch<T> hbuf(static_cast<size_t>(wh) * K), sbuf(S.contiguous ? 1 : static_cast<size_t>(ws) * K);
 
     const auto started = std::chrono::steady_clock::now();

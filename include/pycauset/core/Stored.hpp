@@ -78,8 +78,9 @@ public:
     // The band of the result's rows the caller holds was claimed (access::bands): the writer's
     // bound counts that memory as its own, so a band past the bound's floor is not spilled.
     void hold(const access::Bands& b) {
-        if (b.claim) sink_.widen(b.claim->bytes());
+        if (b.claim) hold(b.claim->bytes());
     }
+    void hold(uint64_t claimed) { sink_.widen(claimed); }  // (bytes of a claim the caller holds)
 
     // The typed view: stored row i's columns as T* (see the header).
     template <typename T>

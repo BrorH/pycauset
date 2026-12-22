@@ -204,19 +204,20 @@ void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap,
 // The strips' widths (op dimension DH held, DS streamed; rows of `row_bytes`) at `work` bytes, in
 // units of `held_unit` and `streamed_unit` (the grid's): the streamed strip about a panel and at
 // most a quarter of the work (two in flight when it is read from its storage, one copy
-// otherwise), the held one the rest.
+// otherwise), the held one the rest, each held row with `held_extra` bytes beside it (its row of
+// a result band held until the strip is done).
 struct TiledStrips {
     blas_int held, streamed;
 };
 inline TiledStrips tiled_strips(blas_int DH, blas_int DS, uint64_t row_bytes, blas_int held_unit, blas_int streamed_unit,
-                                uint64_t work, bool streamed_in_place) {
+                                uint64_t work, bool streamed_in_place, uint64_t held_extra = 0) {
     auto round_to = [](uint64_t v, blas_int unit, blas_int most) {
         const uint64_t u = static_cast<uint64_t>(unit);
         return static_cast<blas_int>(std::min<uint64_t>(std::max<uint64_t>(v / u * u, u), static_cast<uint64_t>(most)));
     };
     const blas_int ws = round_to(std::min<uint64_t>(uint64_t{64} << 20, work / 4) / row_bytes, streamed_unit, DS);
     const uint64_t streamed = (streamed_in_place ? 2 : 1) * static_cast<uint64_t>(ws) * row_bytes;
-    return {round_to(work > streamed ? (work - streamed) / row_bytes : 0, held_unit, DH), ws};
+    return {round_to(work > streamed ? (work - streamed) / (row_bytes + held_extra) : 0, held_unit, DH), ws};
 }
 
 // The working memory the tiled route needs at least: a held strip and two streamed ones, one
