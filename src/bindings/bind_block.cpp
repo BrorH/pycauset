@@ -55,6 +55,13 @@ std::vector<uint64_t> refinement(const py::object& target, const std::vector<uin
 }  // namespace
 
 void bind_block_matrix(py::module_& m) {
+    m.def(
+        "_zero_block",
+        [](uint64_t rows, uint64_t cols) -> std::shared_ptr<MatrixBase> {
+            // bool: the dtype every other promotes over, so a 0 in a grid leaves its dtype as the other blocks'.
+            return pycauset::block::zero_block(rows, cols, pycauset::DataType::BIT);
+        },
+        py::arg("rows"), py::arg("cols"), "A zero block (an identity of factor 0, no storage): a 0 in pc.matrix's grid.");
     py::class_<BlockMatrix, MatrixBase, std::shared_ptr<BlockMatrix>>(
         m, "BlockMatrix",
         "A matrix stored as a grid of matrices (its blocks), each of any class and dtype, never "

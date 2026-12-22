@@ -161,3 +161,46 @@ def test_a_full_grid_keeps_the_general_route():
     g = np.block([[a, b], [b, a]])
     np.testing.assert_allclose(pc.det(G), np.linalg.det(g), rtol=1e-11)
     np.testing.assert_allclose(np.asarray(pc.inv(G)), np.linalg.inv(g), rtol=1e-10, atol=1e-12)
+
+
+# ------------------------------------------------------------------ 0 in a grid, writes
+
+
+def test_a_zero_in_a_grid_is_a_zero_block_sized_by_its_row_and_column():
+    A, a = _dense(3, 20)
+    B = pc.matrix(np.ones((2, 4), dtype=np.int8))
+    G = pc.matrix([[A, 0], [0, B]])
+    assert isinstance(G, BlockMatrix) and G.dtype == "float64" and G.shape == (5, 7)
+    assert _is_zero_block(G.get_block(0, 1)) and _is_zero_block(G.get_block(1, 0))
+    np.testing.assert_array_equal(np.asarray(G), np.block([[a, np.zeros((3, 4))], [np.zeros((2, 3)), np.ones((2, 4))]]))
+    # The int8 block keeps the grid int8 beside zeros alone.
+    assert pc.matrix([[B, 0], [0, B]]).dtype == "int8"
+
+
+def test_a_zero_in_a_grid_needs_a_matrix_in_its_row_and_column():
+    A, _ = _dense(3, 21)
+    with pytest.raises(ValueError, match="0 block"):
+        pc.matrix([[A, 0], [0, 0]])
+    with pytest.raises(TypeError):
+        pc.matrix([[A, 1], [1, A]])
+
+
+@pytest.mark.parametrize("make", [lambda B: B + B.T, lambda B: B * B.T, lambda B: pc.maximum(B, B.T)])
+def test_a_write_into_a_grid_changes_one_element_whatever_its_leaf_class(make):
+    a = np.arange(1, 37, dtype=np.int64).reshape(6, 6)
+    B = BlockMatrix([[pc.matrix(a[:3, :3]), pc.matrix(a[:3, 3:])], [pc.matrix(a[3:, :3]), pc.matrix(a[3:, 3:])]])
+    S = make(B)
+    ref = np.asarray(S).copy()
+    S[2, 0] = -4
+    ref[2, 0] = -4
+    np.testing.assert_array_equal(np.asarray(S), ref)
+
+
+def test_a_write_into_a_zero_block_or_below_a_causal_block():
+    C, c = _causal(4, 9)
+    G = pc.matrix([[C, 0], [0, C]])
+    ref = np.asarray(G).astype(bool).copy()
+    G[5, 0] = True
+    G[1, 0] = True
+    ref[5, 0] = ref[1, 0] = True
+    np.testing.assert_array_equal(np.asarray(G), ref)

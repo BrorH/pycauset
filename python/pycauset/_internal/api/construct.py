@@ -341,8 +341,10 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
 
             # Block-grid construction:
             # - All elements are matrices -> BlockMatrix
+            # - Matrices and the scalar 0 -> BlockMatrix, each 0 a zero block of its block row's
+            #   height and block column's width (no storage; products skip it)
             # - No elements are matrices -> dense data constructor
-            # - Mixed matrices and scalars -> error
+            # - Mixed matrices and other scalars -> error
             def _is_matrix_obj(x: Any) -> bool:
                 return isinstance(x, _native.MatrixBase)
 
@@ -366,6 +368,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                     any_matrix = any_matrix or is_m
                     all_matrix = all_matrix and is_m
 
+            if any_matrix and not all_matrix and _zeros_and_matrices(source, _is_matrix_obj):
+                if dtype is not None or kwargs:
+                    raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
+                return _native.BlockMatrix(_with_zero_blocks(source, _is_matrix_obj))
+
             if any_matrix and not all_matrix:
                 raise TypeError(
                     "matrix(...) 2D input mixes matrices and scalars; this is ambiguous. "
@@ -383,6 +390,27 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         return vector(source, dtype=dtype, **kwargs)
 
     raise TypeError("array(...) expects 1-D or 2-D input")
+
+
+def _zeros_and_matrices(source: Any, is_matrix: Any) -> bool:
+    """Whether every element of a 2-D grid is a matrix or the number 0 (not False)."""
+    def zero(x: Any) -> bool:
+        return not isinstance(x, (bool, _np.bool_)) and isinstance(x, (int, float, _np.integer, _np.floating)) and x == 0
+    return all(_is_sequence_like(row) and all(is_matrix(x) or zero(x) for x in row) for row in source)
+
+
+def _with_zero_blocks(source: Any, is_matrix: Any) -> list[list[Any]]:
+    """The grid with each 0 a zero block, sized by the matrices in its block row and column."""
+    rows = [list(r) for r in source]
+    if len({len(r) for r in rows}) != 1:
+        raise ValueError("matrix(block_grid): every block row needs the same number of blocks")
+    heights = [next((x.shape[0] for x in r if is_matrix(x)), None) for r in rows]
+    widths = [next((r[j].shape[1] for r in rows if is_matrix(r[j])), None) for j in range(len(rows[0]))]
+    if None in heights or None in widths:
+        raise ValueError("matrix(block_grid): a 0 block takes its size from the matrices in its block row and "
+                         "block column; give each block row and column at least one matrix")
+    return [[x if is_matrix(x) else _native._zero_block(heights[i], widths[j]) for j, x in enumerate(r)]
+            for i, r in enumerate(rows)]
 
 
 def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) -> Any:
