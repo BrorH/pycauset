@@ -9,7 +9,6 @@ that each route really ran.
 """
 from __future__ import annotations
 
-import sys
 import warnings
 
 import pycauset as pc

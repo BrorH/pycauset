@@ -45,7 +45,8 @@ t0 = time.perf_counter()
 fns[op]()
 dt = time.perf_counter() - t0
 log = pc._native._debug_kernel_log_stop()
-print(json.dumps({"s": dt, "cpu_s": time.process_time() - c0, "disk_read_bytes": psutil.disk_io_counters().read_bytes - d0,
+read = psutil.disk_io_counters().read_bytes - d0
+print(json.dumps({"s": dt, "cpu_s": time.process_time() - c0, "disk_read_bytes": read,
                   "routes": sorted({k for k in log if k.startswith("io.")}), "n": n}))
 """
 

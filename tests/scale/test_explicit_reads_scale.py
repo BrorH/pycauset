@@ -6,7 +6,6 @@ return bitwise the values of the mapped route. Set PYCAUSET_LONG=1 to run it.
 from __future__ import annotations
 
 import os
-import sys
 
 import pycauset as pc
 
@@ -14,7 +13,6 @@ import numpy as np
 import pytest
 
 from tests.engine.test_explicit_reads import _Explicit, _routes, _same, _scans
-
 
 
 @pytest.mark.skipif(os.environ.get("PYCAUSET_LONG") is None, reason="scale: set PYCAUSET_LONG=1 (~1 min, 1 GB file)")
