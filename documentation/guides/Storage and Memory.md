@@ -38,8 +38,8 @@ and comparisons of integers and bools, and causal-set questions) give the same b
 floating-point solvers on a matrix too large for RAM (solving, factorizations, eigenvalues and
 singular values) work through it in slabs, a different order of the same arithmetic, so their
 results can differ from the in-RAM ones in the last digits, within the rounding of the
-computation ([[guides/Linear Algebra Operations.md|Linear Algebra Operations]], "Size: what
-needs RAM").
+computation; the iterative eigensolvers (`k=`) agree within their tolerance
+([[guides/Linear Algebra Operations.md|Linear Algebra Operations]], "Size: what needs RAM").
 
 On a machine shared with other work,
 [`pc.set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md) caps the memory PyCauset
