@@ -1,10 +1,10 @@
 """In place and out= where the destination is an operand (prover 6, 2026-12-22): W1 (bool results
 in packed words written over an operand they still read), W3 (an operand's widened copy written
 into the destination), F2 (a strict triangle given a diagonal result)."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 B = np.array([[True, True], [False, True]])
 
