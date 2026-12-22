@@ -237,7 +237,6 @@ void bind_core(py::module_& m) {
     }, py::arg("a"), py::arg("dtype"));
 
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
-        // A transposed vector's shape is (1, n): the 1 x n matrix it is to NumPy (norm, svd, ...).
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());
     }, py::arg("v"), "Internal: a vector as the 1 x n matrix of its row (its values, factor and conjugation kept).");
     // Shapes (python/pycauset/_internal/api/shapes.py): copies through the row reader (Gather.hpp).

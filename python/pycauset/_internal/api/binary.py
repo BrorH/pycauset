@@ -59,21 +59,20 @@ def _scalar(x: Any) -> Any:
 def apply(name: str, x: Any, y: Any) -> Any:
     """f(x, y) for the function `name` of FUNCTIONS (NumPy's broadcasting)."""
     native = _ctx_native
-    rows, vector, row_vector = [], True, False
+    rows, vector = [], True
     for v in (x, y):
         if _is_scalar(v):
             rows.append(_scalar(v))
             continue
         v = _ops._import_operand(v)
         if isinstance(v, native.VectorBase):
-            row_vector = row_vector or bool(v.is_transposed())
             rows.append(native._row_matrix(v))
         else:
             vector = False
             rows.append(v)
     out = native._binary_function(ALIASES.get(name, name), rows[0], rows[1])
     if vector and out.rows() == 1:
-        return native._vector_of_row(out, row_vector)
+        return native._vector_of_row(out)
     return out
 
 

@@ -52,14 +52,6 @@ public:
         return {};
     }
 
-    std::unique_ptr<VectorBase> transpose() const override {
-        auto result = std::make_unique<UnitVector>(n_, active_index_, "", data_type_);
-        result->set_scalar(scalar_);
-        result->set_transposed(!is_transposed());
-        result->set_conjugated(is_conjugated());
-        return result;
-    }
-
     uint64_t get_active_index() const { return active_index_; }
 
     // The generic VectorBase::clone rebuilds through the factory, which read the active index

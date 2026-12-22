@@ -23,7 +23,7 @@ def _on_rows(x: Any, run: Any) -> Any:
     native = _ctx_native
     x = _ops._import_operand(x)
     if isinstance(x, native.VectorBase):
-        return native._vector_of_row(run(native._row_matrix(x)), bool(x.is_transposed()))
+        return native._vector_of_row(run(native._row_matrix(x)))
     return run(x)
 
 
@@ -124,21 +124,20 @@ def _ternary(name: str, *operands: Any) -> Any:
     """The engine's `name` of three operands (scalars, None for an open clip bound, matrices,
     vectors as their rows: a vector result where every matrix operand is a vector)."""
     native = _ctx_native
-    rows, vector, row_vector = [], True, False
+    rows, vector = [], True
     for v in operands:
         if v is None or _binary._is_scalar(v):
             rows.append(None if v is None else _binary._scalar(v))
             continue
         v = _ops._import_operand(v)
         if isinstance(v, native.VectorBase):
-            row_vector = row_vector or bool(v.is_transposed())
             rows.append(native._row_matrix(v))
         else:
             vector = False
             rows.append(v)
     out = native._ternary(name, *rows)
     if vector and out.rows() == 1:
-        return native._vector_of_row(out, row_vector)
+        return native._vector_of_row(out)
     return out
 
 

@@ -112,27 +112,8 @@ def test_3_7_C5_matrix_right_hand_sides_are_not_exported():
     np.testing.assert_array_equal(to_np(m), ref)
 
 
-def test_transposed_vectors_index_as_rows_and_ellipsis_fills_nothing():
-    """v.T has shape (1, n) but was indexed as 1-D (v.T[2] was an
-    element, v.T[0, 2] raised); it is indexed as NumPy's (1, n) array now, reads and writes.
-    And `...` in a vector key fills no dimension (v[..., 1] raised "too many indices")."""
-    v = pc.vector(np.arange(5.0)) * 2
-    t, a = v.T, (np.arange(5.0) * 2).reshape(1, 5)
-    for key in ((0, 2), 0, (slice(None), 1), (0, slice(1, 4)), (slice(None), slice(None, None, -2)), (Ellipsis, 1),
-                (-1, -1), (np.array([0, 0]), np.array([1, 3]))):
-        got = t[key]
-        got = to_np(got) if hasattr(got, "dtype") and not isinstance(got, float) else got
-        np.testing.assert_array_equal(np.asarray(got), a[key])
-    with pytest.raises(IndexError):
-        t[2]
-    w, ref = pc.vector(np.arange(5.0)).T, np.arange(5.0).reshape(1, 5)
-    w[0, 2] = 9
-    w[0, 3:5] = [7, 8]
-    w[:, 0:1] = [[5]]
-    ref[0, 2], ref[0, 3:5], ref[:, 0:1] = 9, [7, 8], [[5]]
-    np.testing.assert_array_equal(to_np(w), ref)
-    with pytest.raises(IndexError):
-        w[1, 0] = 3
+def test_ellipsis_in_a_vector_key_fills_nothing():
+    """`...` in a vector key fills no dimension (v[..., 1] raised "too many indices")."""
     u = pc.vector(np.arange(4.0))
     assert u[..., 1] == u[1, ...] == 1.0
     np.testing.assert_array_equal(to_np(u[...]), np.arange(4.0))

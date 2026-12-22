@@ -177,9 +177,9 @@ void bind_math_ops(py::module_& m) {
         auto r = released_and_watched(work, run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x0"), py::arg("x1"), py::arg("x2"), "Internal: where(c, x, y) or clip(a, lo, hi) with matrix operands.");
-    m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m, bool transposed) {
-        return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), transposed).release());
-    }, py::arg("m"), py::arg("transposed"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");
+    m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m) {
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), false).release());
+    }, py::arg("m"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");
 
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))
@@ -229,7 +229,7 @@ void bind_math_ops(py::module_& m) {
           "Internal: the non-zero positions of a matrix (pc.nonzero, pc.argwhere, pc.flatnonzero; what='count': their number).");
     m.def("_index_positions", [index_result](const pycauset::VectorBase& v, const std::string& what) {
         const auto row = pycauset::as_row_matrix(v);
-        return index_result(*row, !v.is_transposed(), what);
+        return index_result(*row, true, what);
     }, py::arg("x"), py::arg("what"));
     m.def("_matrix_norm", [](const pycauset::MatrixBase& a, const std::string& ord) {
         return without_gil({&a}, [&] { return pycauset::matrix_norm(a, ord); });

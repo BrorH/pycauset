@@ -325,7 +325,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         if isinstance(payload_obj, _native.MatrixBase):
             rows, cols = payload_obj.rows(), payload_obj.cols()
         else:  # a vector
-            rows, cols = payload_obj.size, 1  # the stored length (len of a transposed vector is 1)
+            rows, cols = payload_obj.size, 1  # the stored length
 
         scalar = getattr(payload_obj, "scalar", 1.0)
         view: dict[str, Any] = {

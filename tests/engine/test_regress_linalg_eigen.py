@@ -198,14 +198,14 @@ def test_3_6_C12_norm_of_empty_matrices_as_numpy(shape):
 
 
 def test_3_7_C15_operator_details_as_numpy():
-    """+B of a bool matrix returned bool (NumPy 2: TypeError); len of a (1, n) row was n."""
+    """+B of a bool matrix returned bool (NumPy 2: TypeError)."""
     B = pc.matrix(np.eye(2, dtype=bool))
     with pytest.raises(TypeError):
         +B
     with pytest.raises(TypeError):
         +np.eye(2, dtype=bool)
     v = pc.vector([1.0, 2.0, 3.0])
-    assert len(v) == 3 and len(v.T) == len(np.zeros((1, 3))) == 1
+    assert len(v) == len(v.T) == 3
     assert pc.MatrixBase.__array_priority__ == pc.VectorBase.__array_priority__ == 1e6  # set once (Python)
     np.testing.assert_array_equal(np.asarray(v.conjugate()), np.asarray(v.conj()))
 
@@ -1218,32 +1218,6 @@ def test_pickling_an_identity_keeps_its_factor_not_its_rounded_value():
         for Y in (pickle.loads(pickle.dumps(X)), copy.deepcopy(X)):
             assert type(Y) is type(X) and Y.dtype == X.dtype
             np.testing.assert_array_equal(np.asarray(Y), np.asarray(X))
-
-
-def test_a_transposed_vector_is_a_row_in_solve_lstsq_dot_and_cross():
-    # Solve / lstsq / solve_triangular read v.T as a column and returned a vector
-    # (NumPy and `A @ v.T` raise); dot(v, w.T) and v.dot(w.T) were the inner product (`v @ w.T`
-    # is the outer one); v.T @ w.T was the inner product (NumPy raises); cross(v.T, w) was (3,).
-    A = pc.matrix(np.diag([2.0, 4.0, 8.0]))
-    v, w = pc.vector([2.0, 4.0, 8.0]), pc.vector([1.0, 2.0, 3.0])
-    for f in (lambda: pc.solve(A, v.T), lambda: pc.lstsq(A, v.T), lambda: pc.solve_triangular(pc.diag(v), v.T),
-              lambda: v.T @ w.T, lambda: pc.dot(v.T, w.T)):
-        with pytest.raises(ValueError):
-            f()
-    outer = np.outer([2.0, 4.0, 8.0], [1.0, 2.0, 3.0])
-    for r in (pc.dot(v, w.T), v.dot(w.T), v @ w.T):
-        np.testing.assert_array_equal(np.asarray(r), outer)
-    assert pc.dot(v.T, w) == v.T @ w == pc.dot(v, w) == 34.0
-    c = pc.cross(v.T, w)
-    assert c.shape == (1, 3)
-    assert np.asarray(c).tolist() == [[-4.0, 2.0, 0.0]] == np.cross([[2, 4, 8]], [1, 2, 3]).tolist()
-    assert pc.cross(v, w).shape == (3,)
-    one = pc.vector([3.0])
-    assert one.T @ pc.vector([2.0]).T == 6.0  # (1, 1) by (1, 1)
-    x = pc.solve(pc.matrix([[2.0]]), pc.vector([4.0, 6.0]).T)  # b a (1, 2) row: X is (1, 2)
-    assert np.asarray(x).tolist() == [[2.0, 3.0]]
-    # A scalar operand scales, as NumPy's dot of a 0-d array.
-    assert np.asarray(pc.dot(2.0, v)).tolist() == [4.0, 8.0, 16.0] == np.asarray(pc.dot(v, 2)).tolist()
 
 
 def test_norms_of_rounding_and_infinite_views_read_the_values_the_view_exports():

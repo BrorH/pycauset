@@ -1351,9 +1351,7 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
         raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
     if not isinstance(a, _native.MatrixBase):  # (a matrix skips these: ~0.7 us of a 2 us call)
         if isinstance(a, _native.VectorBase):
-            if getattr(a, "ndim", 1) != 2:
-                raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
-            a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
+            raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
         arr = _input_array(a)
         if arr.ndim < 2:
             raise ValueError("diag requires an array of at least two dimensions")
