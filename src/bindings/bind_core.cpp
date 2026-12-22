@@ -24,6 +24,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
 #include <algorithm>
@@ -122,6 +123,13 @@ void bind_core(py::module_& m) {
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
+    m.def("_norm_axis", [](const pycauset::MatrixBase& mat, double p, int axis) {
+        auto v = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::vector_norms(mat, p, axis); });
+        auto out = std::make_shared<pycauset::DenseVector<double>>(v.size(), std::string());
+        if (!v.empty()) std::memcpy(out->data(), v.data(), v.size() * sizeof(double));
+        return std::shared_ptr<pycauset::VectorBase>(out);
+    }, py::arg("x").none(false), py::arg("p"), py::arg("axis"),
+          "Internal: NumPy's vector p-norm of each row (axis 1) or column (axis 0), float64 (pc.norm(x, ord, axis)).");
     // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
     // without the GIL, to_py converts with it.
     const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {

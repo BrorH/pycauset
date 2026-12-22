@@ -247,6 +247,11 @@ void bind_math_ops(py::module_& m) {
        "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
        "(None when the bound fits: matmul squaring is exact then).");
 
+    m.def("_kron", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
+        auto out = ::maybe_without_gil(a.rows() * a.cols() * b.rows() * b.cols(), {&a, &b}, [&] { return pycauset::kron(a, b); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("a"), py::arg("b"), "Internal: NumPy's kron of two matrices (pc.kron)");
+
     m.def("outer", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::outer_product(a, b).release());
     }, py::arg("a"), py::arg("b"), "Outer product a[i] * b[j] (NumPy's multiply dtype)");

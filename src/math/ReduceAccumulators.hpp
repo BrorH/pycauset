@@ -665,6 +665,60 @@ struct SquareSum {
     bool done() const { return false; }
 };
 
+// |x|^p in double, summed: NumPy's vector p-norm before its root (p = 1; 0.5 and -1 as NumPy's
+// power takes them, sqrt and 1 / |x|; any other p by pow); with p = +-inf the largest / least |x|
+// instead (a nan makes it nan, as NumPy's max). |-x| = |conj x| = |x|: a mirrored span counts
+// twice in a sum, once in an extreme. (p = 2 is SquareSum's, p = 0 Count's.)
+template <typename C>
+struct AbsPower {
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
+    using R = rules::Rules<C>;
+    double p = 1.0;
+    double s = 0.0;    // the sum, or the extreme seen so far
+    bool any = false;  // (an extreme: whether a value was seen)
+    double term(double a) const { return p == 1 ? a : p == 0.5 ? std::sqrt(a) : p == -1 ? 1.0 / a : std::pow(a, p); }
+    void take(double a, double count, Mirror m) {
+        if (!std::isinf(p)) {
+            s += term(a) * (m == Mirror::None ? count : 2 * count);
+        } else if (std::isnan(a) || std::isnan(s)) {
+            s = std::nan(""), any = true;
+        } else if (!any || (p > 0 ? a > s : a < s)) {
+            s = a, any = true;
+        }
+    }
+    template <typename Get>
+    void span(uint64_t len, const Get& get, Mirror m) {
+        if (std::isinf(p)) {
+            for (uint64_t q = 0; q < len; ++q) take(get(q), 1, m);
+            return;
+        }
+        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;  // (four running sums: one chain is the adds' latency)
+        uint64_t q = 0;
+        for (; q + 4 <= len; q += 4) a0 += term(get(q)), a1 += term(get(q + 1)), a2 += term(get(q + 2)), a3 += term(get(q + 3));
+        for (; q < len; ++q) a0 += term(get(q));
+        const double t = (a0 + a1) + (a2 + a3);
+        s += m == Mirror::None ? t : 2 * t;
+    }
+    void values(const C* x, uint64_t len, Mirror m) {
+        span(len, [x](uint64_t q) { return R::abs(x[q]); }, m);
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        span(len, [x, k](uint64_t q) { return R::abs(R::scaled(x[q], k)); }, m);
+    }
+    void repeat(C v, uint64_t count, Mirror m) {
+        if (count) take(R::abs(v), static_cast<double>(count), m);
+    }
+    bool covers(C) const { return false; }
+    void merge(const AbsPower& o) {
+        if (std::isinf(p)) {
+            if (o.any) take(o.s, 1, Mirror::None);
+        } else {
+            s += o.s;
+        }
+    }
+    bool done() const { return false; }
+};
+
 // Real extremes (integers and floats): the span kernel (pick_minmax_span); a nan makes both nan
 // (kNan: nanmax / nanmin, a nan is passed over; none but nans: nan). An antisymmetric span also
 // stands for its negation (the dtype's: an integer's wraps, so where the span's least value

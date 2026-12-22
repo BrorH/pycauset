@@ -1,4 +1,5 @@
-// Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
+// Matrix-vector and vector-matrix products and the block products of the solvers (the outer
+// product is a Kronecker product: Kron.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/order/Families.hpp"
@@ -9,79 +10,6 @@
 #include "../compute/ooc/Panels.hpp"  // kPanelBytes
 
 namespace pycauset {
-
-// Outer product, NumPy's outer: out[i, j] = a[i] * b[j] for vectors of any lengths n and m, in
-// NumPy's multiply dtype (integers wrap; bool is logical and). Normaliser: each vector as a
-// dense 1 x len row in the computation dtype (as_row_matrix + convert: every dtype and view).
-// Kernel: one loop per element type; bool copies b's packed row into each row where a[i] is
-// set. float16 / complex32 are computed in float32 / complex64 (a product of two float16 is
-// exact there) and rounded once.
-std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b) {
-    const uint64_t n = a.size(), m = b.size();
-    const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
-    DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
-    // Value bounds: the interval of a[i] * b[j] chooses an integer result's dtype; the
-    // kernel below is exact when the operands convert to it without wrapping, otherwise each
-    // element is computed in 128 bits and checked (it must not wrap: int8 100 * 100 is not 16).
-    if (const auto plan = n && m ? int_plan(a, b, r, range_mul) : std::nullopt) {
-        r = plan->dt;
-        if (!plan->fast) {
-            const auto x = int_values(a), y = int_values(b);
-            const bool ua = da == DataType::UINT64, ub = db == DataType::UINT64;
-            auto out = ObjectFactory::create_matrix(n, m, r, Structure::DENSE);
-            debug_trace::set_last("cpu.outer.int_checked");
-            for (uint64_t i = 0; i < n; ++i)
-                for (uint64_t j = 0; j < m; ++j) store_checked(*out, i * m + j, int_at(x, ua, i) * int_at(y, ub, j));
-            return out;
-        }
-    }
-    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
-    // A bool result has bool operands: convert keeps their packed bits.
-    auto row = [c](const VectorBase& v) { return convert(*as_row_matrix(v), c); };
-    auto ra = row(a);
-    auto rb = row(b);
-    std::unique_ptr<MatrixBase> out;
-    {
-        // Every element is written below (bool: only the rows where a[i] is set; zeroed there).
-        std::optional<UninitializedStorage> u;
-        if (c != DataType::BIT) u.emplace();
-        out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE);
-    }
-    debug_trace::set_last("cpu.outer");
-    if (c == DataType::BIT) {
-        auto& o = static_cast<DenseMatrix<bool>&>(*out);
-        const auto& x = static_cast<const DenseMatrix<bool>&>(*ra);
-        const auto& y = static_cast<const DenseMatrix<bool>&>(*rb);
-        const uint64_t words = o.stride_bytes() / 8;  // same column count: same row stride as y
-        uint64_t* dst = o.data();
-        const uint64_t* src = y.data();
-        ParallelFor(0, n, [&](size_t i) {
-            if (x.get(0, i)) std::copy(src, src + words, dst + i * words);
-        });
-        return out;
-    }
-    visit_dtype(c, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (values::is_compute_v<T>) {
-            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
-            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
-            T* z = static_cast<DenseMatrix<T>&>(*out).data();
-            // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
-            // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
-            // outer at n = 1024 0.26 ms, NumPy 0.07).
-            ParallelFor(0, n, [&](size_t i) {
-                const T xi = x[i];
-                T* __restrict zi = z + i * m;
-                for (uint64_t j = 0; j < m; ++j) zi[j] = static_cast<T>(xi * y[j]);
-            });
-            return;
-        }
-        throw std::logic_error(std::string("outer: no kernel for ") + dtype_name(c));
-    });
-    if (c != r) return convert(*out, r, Keep::Structure);
-    return out;
-}
 
 static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r);
 

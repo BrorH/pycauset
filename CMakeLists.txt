@@ -267,6 +267,7 @@ set(PYCAUSET_SOURCES
     src/math/Elementwise.cpp
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
+    src/math/Kron.cpp
     src/math/Decompositions.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
