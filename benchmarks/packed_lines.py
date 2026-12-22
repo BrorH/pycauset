@@ -12,7 +12,8 @@ Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for 
 (seed 0), B = matrix(b < 0.5) (bool, bit storage), I8 = matrix(int8 of b), I8F the same in a file
 (I8FTf64: its transpose into float64, a file's tall bands: math/Access.hpp bands), F and I32 the
 float32 and int32 dense matrices of b (`argF0`: each_column's panels and blocks), DF = D in a file
-(`argDF0`: a file's parts of 32 KB runs), C = causal_matrix(triu(b < 0.5, 1)). Names: op,
+(`argDF0`: a file's parts of 32 KB runs), C = causal_matrix(triu(b < 0.5, 1)), CF
+the same in a file. Names: op,
 operand, axis (`argA1`: argmax(A, axis=1); no axis: the whole matrix, `argA` argmax(A)); `addA` A + 1,
 `DTcopy` D.T.copy() (results materialized: pc.materialize).
 """
@@ -44,10 +45,12 @@ OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.
        "BTcopy": "pc.materialize(B.T.copy())", "I8Tf64": "pc.materialize(I8.T.astype(pc.float64))",
        "I8FTf64": "pc.materialize(I8F.T.astype(pc.float64))", "argF0": "pc.argmax(F, axis=0)",
        "varF0": "pc.var(F, axis=0)", "prodF0": "pc.prod(F, axis=0)", "argI0": "pc.argmax(I32, axis=0)",
-       "stdI0": "pc.std(I32, axis=0)", "argFT1": "pc.argmax(F.T, axis=1)", "varD0": "pc.var(D, axis=0)", "varS1": "pc.var(S, axis=1)",
+       "stdI0": "pc.std(I32, axis=0)", "argFT1": "pc.argmax(F.T, axis=1)", "varD0": "pc.var(D, axis=0)",
+       "varS1": "pc.var(S, axis=1)",
        "argDF0": "pc.argmax(DF, axis=0)", "varDF0": "pc.var(DF, axis=0)", "maxDF0": "pc.max(DF, axis=0)",
        "argB0": "pc.argmax(B, axis=0)", "varB0": "pc.var(B, axis=0)", "prodC0": "pc.prod(C, axis=0)",
-       "argC0": "pc.argmax(C, axis=0)", "stdCT1": "pc.std(C.T, axis=1)"}
+       "argC0": "pc.argmax(C, axis=0)", "stdCT1": "pc.std(C.T, axis=1)",
+       "argCF0": "pc.argmax(CF, axis=0)", "varCF0": "pc.var(CF, axis=0)"}
 CHILD = r'''
 import json, sys, time
 import numpy as np, pycauset as pc
@@ -66,6 +69,7 @@ margin, placement = nat._get_ram_safety_margin(), nat._set_thread_placement(0)
 nat._set_ram_safety_margin(1 << 62)  # (every new object in a file: I8F)
 I8F = pc.matrix(i8)
 DF = pc.matrix(b)
+CF = pc.causal_matrix(np.triu(b < 0.5, 1))
 nat._set_ram_safety_margin(margin)
 nat._set_thread_placement(placement)
 out = {}

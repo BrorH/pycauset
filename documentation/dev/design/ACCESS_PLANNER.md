@@ -361,9 +361,7 @@ What the reductions still read past 2.5 times through the gate after the budgets
   of them, whose first nan is positional): `run` reads the view's rows. The fix is `run`'s mirror
   route for positions: the stored rows with `at(s, step = n)`; `reduce_row`'s bit path and `covers`
   assume positions grow within a part and must treat ties strictly there.
-- **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
-  5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
-  of tiles.
+- **Bit matrices along axis 0**: done (below, "As built: one split").
 
 ### As built: one split for RAM and a file, a file's columns in runs (2026-12-22)
 
@@ -387,7 +385,15 @@ deviation grouped its sums differently (MEMORY_PLAN.md §3.4: split points are t
   1.2-1.6x slower at n = 1,024-2,048 (0.29 -> 0.43 ms at 1,024), 1.3-1.7x faster at 4,000
   (run 20261222T103938Z: varS0, varS1, prodS1, varA1); the stored rows' pass is the one a file
   needs, and one route keeps the bits.
-- **RAM keeps the panels**: blocks of a tile's rows read each page once through the gate (168
+- **Bit matrices take whole rows** (RAM and a file): 64-column panels were 8 bytes of a row, so
+  every panel's part read all of its block's pages (a bool triangle's `argmax(A, axis=0)` 7 reads
+  through the gate, a dense bool 16), and a file's one part of 32 KB runs ran on one thread. Now
+  blocks of at least 512 whole rows (a multiple of 64), the counts held by 64-column block (one
+  flush of the whole width at a triangle's diagonal cost twice the counting): 55 gate cells to
+  1.0, none worse. A causal file's `argmax(C, axis=0)` 2.0 -> 0.9 ms at n = 4,000, 17.1 -> 13.1
+  at 16,000, `var` 22.1 -> 13.6; RAM `argmax(C, axis=0)` 1.07 -> 0.89 / 12.5 -> 13.1 (run
+  20261222T111455Z, argCF0, varCF0, argC0; earlier runs on this machine moved 3x run to run).
+- **RAM keeps the panels** (values, not bits): blocks of a tile's rows read each page once through the gate (168
   cells) but `argmax(A, axis=0)` of float32 at n = 4,000 took 1.8x its time (run
   20261222T102137Z, argF0 7.5 vs 4.0 ms); the gate budgets the RAM cells (RULES: a line
   reduction down the stored columns without lanes).
