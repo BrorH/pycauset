@@ -57,6 +57,35 @@ print(json.dumps({"s": dt, "cpu_s": time.process_time() - c0, "disk_read_bytes":
 """
 
 
+def raw_read_gbps(path: str, gb: float) -> float:
+    """The disk's cold read speed right now: 4 threads, 4 MB `pread` pieces, `gb` GB from the start of
+    the file with its pages dropped first (rp.c's pread mode). A cloud disk's burst allowance runs out
+    partway; this puts the disk speed beside every pass."""
+    import threading
+    import time
+    piece = 4 << 20
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        total = min(int(gb * 1e9), os.fstat(fd).st_size) // piece * piece
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        per = total // piece // 4 * piece
+
+        def worker(k):
+            for off in range(k * per, (k + 1) * per, piece):
+                os.pread(fd, piece, off)
+        threads = [threading.Thread(target=worker, args=(k,)) for k in range(4)]
+        t0 = time.perf_counter()
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        dt = time.perf_counter() - t0
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        return 4 * per / dt / 1e9
+    finally:
+        os.close(fd)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--file", help="a saved causal matrix (bigger than the memory)")
@@ -65,6 +94,8 @@ def main():
     ap.add_argument("--dir", help="where --n / --dense save the file")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--ops", nargs="*", default=["rowsum", "matvec"])
+    ap.add_argument("--disk-check", type=float, default=2.0,
+                    help="GB of raw cold reads before and after each pass, to record the disk's speed (0: off)")
     add_arguments(ap)
     a = ap.parse_args()
     if not sys.platform.startswith("linux"):
@@ -94,19 +125,28 @@ def main():
     print(f"{path}: {size / 1e9:.1f} GB, RAM {psutil.virtual_memory().total / 1e9:.1f} GB")
     for op in a.ops:
         got = {"mapped": [], "explicit": []}
+        before = raw_read_gbps(path, a.disk_check) if a.disk_check else None
         for r in range(a.rounds):
             for route, mode in (("mapped", 0), ("explicit", 1)):
                 child = [sys.executable, "-c", CHILD, path, op, str(mode), a.dir or str(Path(path).parent)]
                 out = subprocess.run(child, env=env, check=True, capture_output=True,
                                      text=True).stdout.strip().splitlines()[-1]
                 m = json.loads(out)
+                if a.disk_check:
+                    m["disk_gbps_before"] = before
+                    m["disk_gbps_after"] = before = raw_read_gbps(path, a.disk_check)
                 got[route].append(m)
                 print(f"{op:7s} round {r + 1} {route:8s} {m['s']:7.2f} s  cpu {m['cpu_s']:6.1f} s  "
-                      f"read {m['disk_read_bytes'] / 1e9:5.1f} GB  {m['routes']}", flush=True)
+                      f"read {m['disk_read_bytes'] / 1e9:5.1f} GB  {m['routes']}"
+                      + (f"  disk {m['disk_gbps_before']:.2f} -> {m['disk_gbps_after']:.2f} GB/s"
+                         if a.disk_check else ""),
+                      flush=True)
         for route, ms in got.items():
             rec.add(op, [m["s"] for m in ms], group="explicit_reads", params={"route": route, "n": ms[0]["n"]},
                     cpu_s=[m["cpu_s"] for m in ms], disk_read_bytes=[m["disk_read_bytes"] for m in ms],
-                    routes=ms[0]["routes"], file_bytes=size)
+                    routes=ms[0]["routes"], file_bytes=size,
+                    **({"disk_gbps_before": [m["disk_gbps_before"] for m in ms],
+                        "disk_gbps_after": [m["disk_gbps_after"] for m in ms]} if a.disk_check else {}))
         rec.save()
     rec.save()
 
