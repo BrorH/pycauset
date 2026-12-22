@@ -33,7 +33,6 @@
 #include <vector>
 
 #include "MapFamily.hpp"
-#include "pycauset/core/StoredRows.hpp"  // ask_band
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
