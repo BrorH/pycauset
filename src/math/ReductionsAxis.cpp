@@ -110,12 +110,20 @@ void norms_in(const MatrixBase& a, double p, int axis, bool by_rows, std::vector
         const auto v = each(Count<C>{});
         for (size_t q = 0; q < v.size(); ++q) out[q] = static_cast<double>(v[q].c);
     } else {
-        const auto v = each(AbsPower<C>{p});
+        auto power = [&](auto acc) {
+            const auto v = each(acc);
+            std::vector<double> r(v.size());
+            for (size_t q = 0; q < v.size(); ++q) r[q] = v[q].s;
+            return r;
+        };
+        const std::vector<double> v = p == 1 ? power(AbsPower<C, 1>{p})
+                                      : std::isinf(p) ? (p > 0 ? power(AbsPower<C, kInfOrd>{p}) : power(AbsPower<C, -kInfOrd>{p}))
+                                                      : power(AbsPower<C>{p});
         // The root as NumPy's power takes it: a square for p = 1/2, sqrt for 2, 1 / x for -1
         // (MSVC's pow(1.34e154, 2) was inf where the square is 1.7976931348623155e308).
         const double r = 1.0 / p;
         for (size_t q = 0; q < v.size(); ++q) {
-            const double x = v[q].s;
+            const double x = v[q];
             out[q] = std::isinf(p) ? x : p == 1 ? x : r == 2 ? x * x : r == 0.5 ? std::sqrt(x) : r == -1 ? 1.0 / x : std::pow(x, r);
         }
     }
