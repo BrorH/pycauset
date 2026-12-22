@@ -105,6 +105,21 @@ struct SortLine {
 - **Threads, Ctrl-C, progress:** lines on `ParallelBlocks` (work per line `n log n`), so a
   `10^4 x 10^4` sort stops within one tile.
 
+## Speed as built (2048 x 2048, NumPy 2.5's np.sort / np.argsort(kind="stable"))
+
+| | PyCauset, 4 threads vs NumPy | PyCauset, 1 thread vs NumPy |
+|---|---|---|
+| bool, int16 | 2-13x faster | 1.2-11x faster (argsort of bool rows 0.6x) |
+| int64, float32, float64 rows | 1.3-3.6x faster | 0.46-0.9x (NumPy's vectorized sorts win) |
+| int64, float32, float64 columns | 2.9-6.2x faster | 1.0-1.7x faster |
+| complex128 | 2.6-3.3x faster | 0.8-1.1x |
+
+Runs: 4 threads `benchmarks/db/Linux-x86_64-intel-xeon-2.10ghz-4c/20261222T020157Z` (the
+first try, std::sort, 0.17-0.5x on int / float rows: `20261222T015929Z`); 1 thread
+(`kernels.py --threads 1`) `benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T023026Z`, another
+machine. NumPy always sorts on one thread. A vectorized in-register sort for rows (as NumPy's
+x86-simd-sort) is the next speedup, a faster route on the same family, if it is wanted.
+
 ## Out-of-scope for the first PR
 
 `kind=` choices (every NumPy kind is accepted; all give the same values, argsort the stable

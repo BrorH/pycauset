@@ -129,10 +129,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", default=[], help="groups: " + " ".join(GROUPS))
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--threads", type=int, default=0, help="PyCauset's thread count (0: its default)")
     add_arguments(ap)
     args = ap.parse_args()
     REPEAT = args.repeat
-    REC = Run("kernels", args, settings={"repeat": args.repeat})
+    if args.threads:
+        pc.set_num_threads(args.threads)  # the algorithm alone, beside NumPy's one-thread sorts
+    REC = Run("kernels", args, settings={"repeat": args.repeat, "threads": args.threads or pc.get_num_threads()})
     for name, fn in GROUPS.items():
         if not args.only or name in args.only:
             fn()
