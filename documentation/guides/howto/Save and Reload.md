@@ -54,7 +54,8 @@ Writing to the matrix drops such saved results, since they would no longer be tr
 ## Loading is immediate
 
 [`pc.load`](../../docs/functions/pycauset.load.md) returns at once and reads values only when you use them, so a file larger than RAM
-opens just as quickly ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
+opens just as quickly, unless it carries results computed before the save, which one read of
+the file checks first ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
 
 Writing into a loaded object changes the object, never the file. Save it again to keep the
 change:
