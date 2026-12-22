@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 #include "CpuKernelsCommon.hpp"
+#include "SkewEigen.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -242,28 +243,24 @@ public:
             }
             return r;
         }
-        // -i H is Hermitian: its eigenvalue mu with eigenvector y gives H y = i mu y.
-        const Mat Hk = 0.5 * (H_.topLeftCorner(c, c) - H_.topLeftCorner(c, c).transpose());
-        const Eigen::MatrixXcd G = std::complex<double>(0.0, -1.0) * Hk.cast<std::complex<double>>();
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> es(G);
-        if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
-        const Eigen::VectorXd mu = es.eigenvalues();
-        const double top = c ? std::max(std::abs(mu(0)), std::abs(mu(c - 1))) : 0.0;
-        const double tiny = 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(c) * top;
-        std::vector<Eigen::Index> idx;
-        for (Eigen::Index j = 0; j < c; ++j)
-            if (mu(j) > tiny || std::abs(mu(j)) <= tiny) idx.push_back(j);  // one of each pair; every value near 0
-        std::stable_sort(idx.begin(), idx.end(), [&](Eigen::Index x, Eigen::Index y) {
-            if (std::abs(mu(x)) != std::abs(mu(y))) return std::abs(mu(x)) > std::abs(mu(y));
-            return mu(x) > mu(y);
-        });
-        r.Yr.resize(c, 2 * static_cast<Eigen::Index>(idx.size()));
-        Eigen::Index col = 0;
-        for (Eigen::Index j : idx) {
-            r.Yr.col(col) = es.eigenvectors().col(j).real();
-            r.Yr.col(col + 1) = es.eigenvectors().col(j).imag();
-            r.items.push_back({mu(j), mu(j) > tiny, col, 2});
-            col += 2;
+        // H antisymmetric: its pairs +-i mu and real planes from the real skew solver
+        // (SkewEigen.hpp; a quarter of the complex Hermitian solve of -iH it replaces). Values at
+        // rounding level (a null space) are single real vectors.
+        Mat Hk = 0.5 * (H_.topLeftCorner(c, c) - H_.topLeftCorner(c, c).transpose());
+        // Scaled by a power of two toward 1 first (exact; the Householder norms of a matrix near
+        // 1e200 overflowed), the values scaled back.
+        const double mx = c ? Hk.cwiseAbs().maxCoeff() : 0.0;
+        const double s2 = mx > 0.0 && std::isfinite(mx) ? pow2_toward_one(mx) : 1.0;
+        Hk *= s2;
+        const double top = c ? Hk.cwiseAbs().rowwise().sum().maxCoeff() : 0.0;  // >= |mu| max
+        skew_eigen::Result se = skew_eigen::solve(Hk, true, 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(c) * top);
+        se.sigma /= s2;
+        const Eigen::Index items = se.sigma.size();
+        r.Yr.resize(c, 2 * items);
+        for (Eigen::Index j = 0; j < items; ++j) {
+            r.Yr.col(2 * j) = se.re.col(j);
+            r.Yr.col(2 * j + 1) = se.im.col(j);
+            r.items.push_back({se.sigma(j), se.pair(j) != 0, 2 * j, 2});
         }
         return r;
     }
@@ -458,25 +455,39 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         bk.append(Qn, AQn);
     };
 
-    // The Ritz values cost about c^3 (the projected problem of a basis of c), a pass about n^2.
-    // Where c^3 exceeds n^2 (a small matrix, k a sizeable part of n) they are taken after every
-    // c^3 / n^2 expansions only, and always before a restart: n = 1000, k = 300 took 118 s, one
-    // product a pass and a projected problem of up to 602 solved after each. Below that (c up
-    // to n^(2/3): every out-of-core case) after every expansion, so no pass is spent past
-    // convergence.
+    // The residuals come from the Krylov-Schur relation A V = V H + F, where F's only nonzero
+    // columns are the newest block's residual Z = W_new - V H_new (every older column's product
+    // lies in the basis: its residual became the next block). For a Ritz vector x = V y,
+    // A x - theta x = Z y_new, so ||A x - theta x||^2 = y_new^T (Z^T Z) y_new: O(c w^2) once Z^T Z
+    // is formed (n w^2), where X = V Y and A X = W Y cost 2 n c k after every expansion (at
+    // k = 200 and n = 2 10^4 most of the time). The estimate misses what the orthogonalizations
+    // dropped (directions below 1e-7 of a block's largest), so it only decides when to check:
+    // X and A X then give each residual exactly, and the fresh products check them
+    // independently. A miss iterates on, with the estimate trusted less (its target a quarter
+    // of the last); kMaxMisses of them raise.
+    //
+    // The Ritz values cost about 9 c^3 flops (the projected problem with its vectors), an
+    // expansion about 12 n c w (the orthogonalizations and the projection's new rows and
+    // columns): they are taken every c^2 / (n w) expansions (a balance of the two: at most
+    // about as much time in projected problems as in expansions), and always before a restart.
+    constexpr int kMaxMisses = 6;
     uint64_t since_ritz = 0;
-    int restarts = 0;
+    int restarts = 0, misses = 0;
+    double trust = 1.0;
     double first_worst = 0.0, progress = 0.0;
     for (;;) {
         // Ctrl-C between steps: the projected problems and the basis updates are no parallel loop
         // (an in-RAM matrix with a large k ran 45 s past Ctrl-C).
         core::long_run_check_interrupt();
+        const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_), l = static_cast<Eigen::Index>(bk.last_);
+        // The newest block's residual: the next block, and the residual estimates.
+        Mat Z = bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l));
         {
-            const double c3 = std::pow(static_cast<double>(bk.cols_), 3.0), n2 = static_cast<double>(n) * static_cast<double>(n);
-            const uint64_t stride = c3 > n2 ? static_cast<uint64_t>(c3 / n2) : 1;
+            const double cd = static_cast<double>(c);
+            const uint64_t stride = std::max<uint64_t>(
+                1, static_cast<uint64_t>(cd * cd / (static_cast<double>(n) * static_cast<double>(w))));
             if (bk.cols_ + w <= mcap && bk.cols_ < n && ++since_ritz < stride) {
-                const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_), l = static_cast<Eigen::Index>(bk.last_);
-                grow(bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l)), kk);
+                grow(std::move(Z), kk);
                 continue;
             }
             since_ritz = 0;
@@ -505,20 +516,28 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         // value), not Spectra's absolute eps^(2/3): with that, every Ritz value of a matrix of
         // norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60%.
         auto threshold = [&](double mu) { return std::max(tol * std::max(std::abs(mu), eps23 * bk.scale_), rho); };
-        bool done = false;
         Eigen::Index need = 0;
         if (values >= kk) {
             need = r.items[nitems - 1].col + r.items[nitems - 1].ncols;
-            const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
-            const Mat X = par_mul(bk.V_.leftCols(c), r.Yr.leftCols(need));
-            const Mat AX = par_mul(bk.W_.leftCols(c), r.Yr.leftCols(need));
-            const std::vector<double> res = bk.residuals(r, nitems, X, AX);
-            done = true;
+            // The estimates: ||Z y_new|| / ||y|| (a pair's two real columns together).
+            // (Z scaled by a power of two toward 1 for its squares: see squares_unsafe.)
+            const double zmax = Z.size() ? Z.cwiseAbs().maxCoeff() : 0.0;
+            const double zs = zmax > 0.0 && std::isfinite(zmax) ? pow2_toward_one(zmax) : 1.0;
+            const Mat Zs = Z * zs;
+            const Mat GY = par_tmul(Zs, Zs) * r.Yr.block(l, 0, c - l, need);
+            bool hopeful = true;
             double worst = 0.0;  // the slowest wanted value's residual over its target (<= 1: converged)
             for (size_t t = 0; t < nitems; ++t) {
-                const double target = 0.5 * threshold(r.items[t].mu);
-                done = done && res[t] <= target;
-                worst = std::max(worst, res[t] / target);
+                const RitzItem& it = r.items[t];
+                double num = 0.0, den = 0.0;
+                for (Eigen::Index j = it.col; j < it.col + it.ncols; ++j) {
+                    num += r.Yr.col(j).segment(l, c - l).dot(GY.col(j));
+                    den += r.Yr.col(j).squaredNorm();
+                }
+                const double est = den > 0.0 ? std::sqrt(std::max(num, 0.0) / den) / zs : 0.0;
+                const double target = 0.5 * threshold(it.mu);
+                hopeful = hopeful && est <= trust * target;
+                worst = std::max(worst, est / target);
             }
             // The progress line: residuals fall about geometrically with the passes, so the share
             // of the way (in log) from the first worst ratio to 1 (never backwards).
@@ -529,63 +548,76 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     core::report_progress(progress);
                 }
             }
-            if (done) {
+            if (hopeful) {
+                const Mat X = par_mul(bk.V_.leftCols(c), r.Yr.leftCols(need));
+                const Mat AX = par_mul(bk.W_.leftCols(c), r.Yr.leftCols(need));
+                const std::vector<double> res = bk.residuals(r, nitems, X, AX);
+                bool done = true;
+                for (size_t t = 0; t < nitems; ++t) done = done && res[t] <= 0.5 * threshold(r.items[t].mu);
                 // The independent check: the Ritz vectors multiplied afresh (up to 16 a pass where
                 // the block product takes one pass), each value's residual within the threshold.
-                const uint64_t cw = w == 1 ? 1 : (need <= 4 ? 4 : need <= 8 ? 8 : 16);
-                Mat AXf(X.rows(), need);
-                for (Eigen::Index j0 = 0; j0 < need; j0 += static_cast<Eigen::Index>(cw)) {
-                    const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);
-                    AXf.middleCols(j0, q) = bk.apply(X.middleCols(j0, q), cw);
-                }
-                if (const double off = eigen_check_offset(); off != 0.0) AXf += off * X;
-                const std::vector<double> chk = bk.residuals(r, nitems, X, AXf);
-                for (size_t t = 0; t < nitems; ++t) {
-                    if (!(chk[t] <= threshold(r.items[t].mu))) {
-                        char msg[480];
-                        std::snprintf(msg, sizeof msg,
-                                      "%s: the eigenvalue %s%.17g failed its residual check "
-                                      "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
-                                      op.c_str(), skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
-                                      a.get_data_type() == DataType::FLOAT32
-                                          ? "; float32 input is multiplied in single precision (its residuals stop "
-                                            "near 1e-7 of the largest value): a larger tol, or the input as float64"
-                                          : "");
-                        throw std::runtime_error(msg);
+                size_t failed = nitems;
+                std::vector<double> chk;
+                if (done) {
+                    const uint64_t cw = w == 1 ? 1 : (need <= 4 ? 4 : need <= 8 ? 8 : 16);
+                    Mat AXf(X.rows(), need);
+                    for (Eigen::Index j0 = 0; j0 < need; j0 += static_cast<Eigen::Index>(cw)) {
+                        const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);
+                        AXf.middleCols(j0, q) = bk.apply(X.middleCols(j0, q), cw);
                     }
+                    if (const double off = eigen_check_offset(); off != 0.0) AXf += off * X;
+                    chk = bk.residuals(r, nitems, X, AXf);
+                    for (size_t t = 0; t < nitems && failed == nitems; ++t)
+                        if (!(chk[t] <= threshold(r.items[t].mu))) failed = t;
                 }
-                std::vector<std::complex<double>> vals;
-                auto vec = [&](Eigen::Index c, int sign) {
-                    if (vectors) {
-                        vectors->col.push_back(c);
-                        vectors->sign.push_back(sign);
-                    }
-                };
-                for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
-                    const RitzItem& it = r.items[t];
-                    if (!skew) {
-                        vals.emplace_back(it.mu, 0.0);
-                        vec(it.col, 0);
-                    } else {
-                        vals.emplace_back(0.0, it.mu);
-                        vec(it.col, 1);
-                        // Both members of a pair, also past k (k + 1 values): the caller orders
-                        // the values times its factor and keeps k, so which member of a pair cut
-                        // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
-                        if (it.pair) {
-                            vals.emplace_back(0.0, -it.mu);
-                            vec(it.col, -1);
+                if (done && failed == nitems) {
+                    std::vector<std::complex<double>> vals;
+                    auto vec = [&](Eigen::Index col, int sign) {
+                        if (vectors) {
+                            vectors->col.push_back(col);
+                            vectors->sign.push_back(sign);
+                        }
+                    };
+                    for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
+                        const RitzItem& it = r.items[t];
+                        if (!skew) {
+                            vals.emplace_back(it.mu, 0.0);
+                            vec(it.col, 0);
+                        } else {
+                            vals.emplace_back(0.0, it.mu);
+                            vec(it.col, 1);
+                            // Both members of a pair, also past k (k + 1 values): the caller orders
+                            // the values times its factor and keeps k, so which member of a pair cut
+                            // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
+                            if (it.pair) {
+                                vals.emplace_back(0.0, -it.mu);
+                                vec(it.col, -1);
+                            }
                         }
                     }
+                    if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
+                        vectors->n = n;
+                        vectors->X.assign(X.data(), X.data() + X.size());
+                    }
+                    return vals;
                 }
-                if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
-                    vectors->n = n;
-                    vectors->X.assign(X.data(), X.data() + X.size());
+                // A miss: iterate on, the estimate trusted less.
+                if (++misses > kMaxMisses && failed < nitems) {
+                    char msg[480];
+                    std::snprintf(msg, sizeof msg,
+                                  "%s: the eigenvalue %s%.17g failed its residual check "
+                                  "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
+                                  op.c_str(), skew ? "i*" : "", r.items[failed].mu, chk[failed],
+                                  threshold(r.items[failed].mu),
+                                  a.get_data_type() == DataType::FLOAT32
+                                      ? "; float32 input is multiplied in single precision (its residuals stop "
+                                        "near 1e-7 of the largest value): a larger tol, or the input as float64"
+                                      : "");
+                    throw std::runtime_error(msg);
                 }
-                return vals;
+                trust *= 0.25;
             }
         }
-        const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
         // Near the ends of float64 (values about 1e-300) the products lose their digits: m and tol
         // are not the remedy there ("increase m or tol" would mislead).
         const std::string advice = bk.scale_ > 0.0 && (bk.scale_ < 1e-250 || bk.scale_ > 1e250)
@@ -599,7 +631,6 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
                                      " (the Krylov basis spans the whole space)" + advice);
         }
-        Mat Z;
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
                 throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
@@ -609,9 +640,6 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             bk.restart(r, need);
             const Eigen::Index p = static_cast<Eigen::Index>(bk.cols_);
             Z = bk.W_.leftCols(p) - par_mul(bk.V_.leftCols(p), bk.H_.topLeftCorner(p, p));
-        } else {
-            const Eigen::Index l = static_cast<Eigen::Index>(bk.last_);
-            Z = bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l));
         }
         grow(std::move(Z), values);
     }

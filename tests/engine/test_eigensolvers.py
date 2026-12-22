@@ -471,3 +471,23 @@ def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
             ev = np.linalg.eigvalsh(a) if ref is None else np.linalg.eigvalsh(-1j * a)
             want = np.sort(np.abs(ev))[::-1][:4]
             np.testing.assert_allclose(w, want, rtol=1e-5)
+
+
+@requires_lazy  # the lazy closure: its products are exact sums, the same on every thread count
+def test_top_k_eigenpairs_do_not_depend_on_the_thread_count():
+    # Krylov-Schur with residual estimates (L3): the estimates only decide when to check, and every
+    # step's reductions are fixed by (n, k, the block width), so 1 and 4 threads give the same
+    # values and vectors, bit for bit.
+    iD = pc.pauli_jordan(pc.spacetime.MinkowskiDiamond(2).sprinkle(20_000, seed=3))
+    previous = pc.get_num_threads()
+    pc._native._set_derived_cache(False)  # the second call computes again (on by default)
+    try:
+        pc.set_num_threads(1)
+        w1, v1 = (np.asarray(x) for x in pc.eigh(iD, k=60))
+        pc.set_num_threads(max(previous, 4))
+        w4, v4 = (np.asarray(x) for x in pc.eigh(iD, k=60))
+    finally:
+        pc._native._set_derived_cache(True)
+        pc.set_num_threads(previous)
+    np.testing.assert_array_equal(w1, w4)
+    np.testing.assert_array_equal(v1, v4)

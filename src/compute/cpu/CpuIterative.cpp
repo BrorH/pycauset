@@ -350,13 +350,14 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     // every eigenpair; k = 20 1.0x), k from n^2 / 12,500 for a causal closure, whose products
     // are bit operations (n = 2000: k = 200 0.56x, k = 400 1.18x; n = 4000: k = 400 0.51x).
     // Values only, the dense solve is 4-8x cheaper (LAPACK's values-only mode), so it pays from a
-    // far smaller k (measured, eigvalsh: a closure from about n / 35 (2D n / 27, 4D n / 45), a
-    // stored matrix from n / 115; the vectors' threshold would make k = 300 at n = 5000 run 4-8x
-    // the dense solve).
+    // smaller k: a closure from n / 10 (Krylov-Schur's residual estimates, 2026-12-22, 2D iD,
+    // recorded in benchmarks/db topk_eigen: n = 2000 dense 1.1 s, k = 200 0.75; n = 4000 dense
+    // 7.0 s, k = 400 4.6; n = 8000 dense 63 s, k = 1000 86), a stored matrix from n / 115 (not
+    // re-measured); the vectors' threshold would make k = 300 at n = 5000 run 4-8x the dense solve.
     const bool closure = cls::closure(a) != nullptr;
     const double nd = static_cast<double>(n);
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
-                                   : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
+                                   : (closure ? nd / 10.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {

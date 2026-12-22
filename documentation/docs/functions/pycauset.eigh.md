@@ -44,7 +44,7 @@ the solve peaks at about 2.2 times that for the values and 3 times with vectors;
 cannot fit in the free RAM is refused up front (MemoryError, pointing to `k`). Where k is
 large for n the dense solve is faster and is taken, up to n = 8192: with vectors from about
 max(20, n / 90) for a stored matrix and n^2 / 12,500 for a causal closure, values only
-(`eigvalsh`) from max(8, n / 115) and n / 35. Its values agree with the other function's to
+(`eigvalsh`) from max(8, n / 115) and n / 10. Its values agree with the other function's to
 rounding (bit for bit otherwise).
 
 **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
