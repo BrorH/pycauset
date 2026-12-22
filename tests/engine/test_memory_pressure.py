@@ -4,6 +4,7 @@ the release of written pages, the pause and its Ctrl-C, placement under pressure
 from __future__ import annotations
 
 import _thread
+import os
 import sys
 import threading
 import time
@@ -322,6 +323,23 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
+def _file_pages_in_memory(m):
+    """The pages of m's file in this process's memory, as the reading counts them: Linux the
+    resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
+    count the page cache's, mapped or not), Windows its pages in the working set."""
+    if not sys.platform.startswith("linux"):
+        return m._io_resident_bytes()
+    path, total, inside = os.path.realpath(m.backing_file), 0, False
+    with open("/proc/self/smaps") as f:
+        for line in f:
+            head = line.split()
+            if head and "-" in head[0] and len(head) >= 5:  # a mapping's first line
+                inside = len(head) >= 6 and os.path.realpath(" ".join(head[5:]).removesuffix(" (deleted)")) == path
+            elif inside and head[0] == "Rss:":
+                total += int(head[1]) * 1024
+    return total
+
+
 def test_the_reading_counts_the_mapped_file_pages_in_memory():
     # One reading on both systems (bug catalog 615): Linux statm's shared pages, Windows the
     # working set above the private one (it read 0 there, against the commit).
@@ -344,9 +362,9 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
     native._set_io_hints(False, True, True)
     try:
         assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
-        before = m._io_resident_bytes()
+        before = _file_pages_in_memory(m)
         reading = native._memory_pressure()["process_file_resident"]
-        after = m._io_resident_bytes()
+        after = _file_pages_in_memory(m)
     finally:
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
     assert max(before, after) > 0, (before, after)  # the file's pages were in memory
