@@ -36,7 +36,7 @@ The workflow does not start for a push that changes only prose (`documentation/`
 Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
-build, as a user would. There is no macOS job (not supported in Release 1).
+build, as a user would. There is no macOS job (macOS is not supported yet).
 
 **The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
 run locally; in the background, each step's output in its own file, and never while building):

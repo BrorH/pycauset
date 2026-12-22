@@ -7,8 +7,10 @@ pip install pycauset
 ## Requirements
 
 - Python 3.10 or later
-- 64-bit Linux or Windows: wheels are published for both. There are no macOS wheels, and a
-  build on macOS is untested; the [changelog](https://github.com/BrorH/pycauset/blob/main/CHANGELOG.md) records when a platform is added.
+- 64-bit Linux or Windows: wheels are published for both.
+- **macOS is not supported yet**: there are no macOS wheels, and a build on macOS is neither
+  tested nor expected to work. Support may come later, with no date set; the
+  [changelog](https://github.com/BrorH/pycauset/blob/main/CHANGELOG.md) records when a platform is added.
 
 ## Dependencies
 
