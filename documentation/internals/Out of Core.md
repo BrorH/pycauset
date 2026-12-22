@@ -83,9 +83,9 @@ drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
 (one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
-`ab-new-slab-dedupe` of `dense_linalg.py`, 20261222T1132-1134Z): `cholesky` 10 to 30 % faster from
-n = 2000, `lu_factor` and `lu` the same within noise from n = 2000; at n = 1000 `lu` about 2 ms
-slower (9 against 7 ms in a loop).
+`ab-new-slab-final` of `dense_linalg.py`, 20261222T121237Z-121420Z): `cholesky` 25 to 38 % faster
+from n = 3000, `lu_factor` the same within noise, `lu` 8 to 14 % slower at n = 1000 and 3000 (about
+2.5 ms at 1000; not yet explained: the unpack loop matches the old one in isolation).
 
 The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
 the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /
