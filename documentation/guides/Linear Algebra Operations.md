@@ -496,13 +496,14 @@ The same call works for a matrix stored in a file; the timings are in the
 [`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md)`(A, k)` for the
 eigenvalues alone, does the same.
 
-### A limit of `k`: repeated eigenvalues
+### Repeated eigenvalues with `k`
 
-With `k`, an eigenvalue that occurs several times among the largest may be returned fewer
-times than it occurs, and the next distinct value takes its place. Every returned pair is still
-a true eigenpair. For a matrix with many equal eigenvalues, such as a highly symmetric one, ask
-for the whole spectrum instead. The [`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a
-measured example.
+With `k`, an eigenvalue that occurs several times among the largest comes back as often as it
+occurs, for symmetric, Hermitian and antisymmetric matrices: the solver starts from 4 random
+vectors, and when a value shows 4 copies it adds 4 more and looks again. A general matrix
+(`eig` / `eigvals` with `k` on a non-symmetric one) starts from one vector and can return a
+repeated eigenvalue once; ask for its whole spectrum if it has equal eigenvalues. The
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a measured example.
 
 ### Skew-symmetric matrices
 

@@ -52,15 +52,13 @@ can return a slightly smaller one in place of a larger (n = 1025, k <= 10: about
 7; SciPy's ARPACK `eigs` 1 in 3). No residual test detects a value that was never found; a
 larger m makes it rarer, and `eigvals` finds every eigenvalue where n allows.
 
-Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it multiplies
-vectors in a pass (one start vector spans one direction of each eigenspace), so with one
-product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
-distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
-NumPy 5, 5). The 4-vector passes see up to 4 copies. More copies can come back, depending on
-k and the matrix (the subspace grows with k, and rounding separates the copies). Eigenvalues
-closer together than `tol` resolves behave the same way: ten within 1e-9 of 1 among 390
-values in [-0.5, 0.5] gave nine 1s and then -0.5 for k = 10. Each returned value is an
-eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `eigvals_skew`.
+Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it has start
+vectors (one start vector spans one direction of each eigenspace). The symmetric and
+antisymmetric solver starts from blocks of 4, and when a converged value shows as many
+copies as its start vectors it adds 4 fresh random directions and goes on, so every copy
+among the k largest comes back (5 to 12 copies of one value; ten within 1e-9 of 1 among 390
+values in [-0.5, 0.5], k = 10: ten 1s). Arnoldi (general `a`) starts from one vector and
+can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n allows.
 
 ## Parameters
 

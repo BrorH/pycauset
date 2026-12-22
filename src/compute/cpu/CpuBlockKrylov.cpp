@@ -495,6 +495,13 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // to n^(2/3): every out-of-core case) after every expansion, so no pass is spent past
     // convergence.
     uint64_t since_ritz = 0;
+    // A block of w start vectors sees at most w copies of an eigenvalue in its Krylov space (one
+    // direction of each eigenspace a start vector). A converged value with w (or, after p probes,
+    // w (p + 1)) copies among the wanted ones may have more: a probe appends w fresh random
+    // directions, which bring up to w more, and the solve goes on (catalog 641: 5 copies of 10
+    // came back as 4 and the next value).
+    uint64_t probes = 0;
+    bool probe = false;
     int restarts = 0;
     double first_worst = 0.0, progress = 0.0;
     for (;;) {
@@ -588,36 +595,52 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                         throw std::runtime_error(msg);
                     }
                 }
-                if (!skew) snap_ties(r, nitems, chk, tie);
-                std::vector<std::complex<double>> vals;
-                auto vec = [&](Eigen::Index c, int sign) {
-                    if (vectors) {
-                        vectors->col.push_back(c);
-                        vectors->sign.push_back(sign);
-                    }
-                };
-                for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
-                    const RitzItem& it = r.items[t];
-                    if (!skew) {
-                        vals.emplace_back(it.mu, 0.0);
-                        vec(it.col, 0);
-                    } else {
-                        vals.emplace_back(0.0, it.mu);
-                        vec(it.col, 1);
-                        // Both members of a pair, also past k (k + 1 values): the caller orders
-                        // the values times its factor and keeps k, so which member of a pair cut
-                        // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
-                        if (it.pair) {
-                            vals.emplace_back(0.0, -it.mu);
-                            vec(it.col, -1);
+                // The most copies of one converged value (within its threshold; not near 0, where a
+                // null space ties in bulk).
+                const double tiny0 = 64.0 * eps * static_cast<double>(n) * bk.scale_;
+                uint64_t copies = 0;
+                for (size_t t = 0; t < nitems; ++t) {
+                    if (std::abs(r.items[t].mu) <= tiny0) continue;
+                    uint64_t same = 0;
+                    for (size_t u = 0; u < nitems; ++u)
+                        same += std::abs(r.items[u].mu - r.items[t].mu) <= threshold(r.items[t].mu);
+                    copies = std::max(copies, same);
+                }
+                probe = copies >= w * (probes + 1) && bk.cols_ + w <= n;
+                if (probe) {
+                    ++probes;
+                } else {
+                    if (!skew) snap_ties(r, nitems, chk, tie);
+                    std::vector<std::complex<double>> vals;
+                    auto vec = [&](Eigen::Index c, int sign) {
+                        if (vectors) {
+                            vectors->col.push_back(c);
+                            vectors->sign.push_back(sign);
+                        }
+                    };
+                    for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
+                        const RitzItem& it = r.items[t];
+                        if (!skew) {
+                            vals.emplace_back(it.mu, 0.0);
+                            vec(it.col, 0);
+                        } else {
+                            vals.emplace_back(0.0, it.mu);
+                            vec(it.col, 1);
+                            // Both members of a pair, also past k (k + 1 values): the caller orders
+                            // the values times its factor and keeps k, so which member of a pair cut
+                            // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
+                            if (it.pair) {
+                                vals.emplace_back(0.0, -it.mu);
+                                vec(it.col, -1);
+                            }
                         }
                     }
+                    if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
+                        vectors->n = n;
+                        vectors->X.assign(X.data(), X.data() + X.size());
+                    }
+                    return vals;
                 }
-                if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
-                    vectors->n = n;
-                    vectors->X.assign(X.data(), X.data() + X.size());
-                }
-                return vals;
             }
         }
         const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
@@ -647,6 +670,12 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         } else {
             const Eigen::Index l = static_cast<Eigen::Index>(bk.last_);
             Z = bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l));
+        }
+        if (probe) {  // fresh directions, from a stream of their own (after the restart: its basis)
+            probe = false;
+            Z.resize(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(w));
+            for (Eigen::Index j = 0; j < Z.cols(); ++j)
+                Z.col(j) = random_vec((uint64_t{1} << 40) + probes * 64 + static_cast<uint64_t>(j), static_cast<Eigen::Index>(n));
         }
         grow(std::move(Z), values);
     }

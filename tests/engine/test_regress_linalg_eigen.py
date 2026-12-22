@@ -2230,3 +2230,24 @@ def test_topk_finds_every_copy_of_a_repeated_eigenvalue(dtype, view):
         for k, want in ((2, [10, 10]), (3, [10, 10, -10]), (4, [10, 10, -10, 7])):
             got = np.asarray(to_np(pc.eigvalsh(m, k=k)), float)
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-3)
+
+
+def test_topk_finds_more_copies_than_its_block_sees():
+    # Catalog 641 / 258: blocks of 4 see 4 copies; a value with 4 converged copies gets 4 fresh
+    # directions (a probe), until fewer copies than the block sees show. 5, 6 and 9 copies; ten
+    # values within 1e-9 of each other; iD of a product order (pairs of multiplicity 2).
+    warnings.simplefilter("ignore", pc.PyCausetWarning)
+    rng = np.random.default_rng(7)
+    n = 300
+    q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    for top in ([10.0] * 5, [10.0] * 6, [-10.0] * 9, list(1 + rng.uniform(-1e-9, 1e-9, 10))):
+        d = np.concatenate([top, [0.7], rng.uniform(-0.5, 0.5, n - len(top) - 1)])
+        a = (q * d) @ q.T
+        got = np.asarray(to_np(pc.eigvalsh(pc.matrix((a + a.T) / 2), k=len(top))), float)
+        np.testing.assert_allclose(np.sort(got), np.sort(top), rtol=0, atol=1e-6)
+    C = pc.synthetic.product_order([12, 12, 12]).C
+    D = 0.5 * (C - C.T)
+    ref = np.linalg.eigvalsh(0.5j * (to_np(C).astype(float) - to_np(C).astype(float).T))
+    want = ref[np.argsort(-np.abs(ref), kind="stable")][:6]
+    got = np.asarray(to_np(pc.eigvals(1j * D, k=6))).real
+    np.testing.assert_allclose(np.sort(got), np.sort(want), rtol=1e-8)
