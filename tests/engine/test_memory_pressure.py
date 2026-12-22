@@ -355,8 +355,17 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
         m = pc.zeros((8192, 4096), dtype=pc.float64)  # 256 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
-    r = native._memory_pressure()
+    # The write-behind's passes stay off from the read to the reading (the fill written first:
+    # nothing unwritten meanwhile). While memory is short they release written pages every
+    # 200 ms (MADV_DONTNEED), the ones just read included: 126 of 256 MB mapped at the reading
+    # on a busy CI runner.
+    native._write_behind_flush_now()
+    native._set_io_hints(False, True, True)
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
+        r = native._memory_pressure()
+    finally:
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
     with open("/proc/meminfo") as f:
         mem_available = next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
     assert r["process_file_resident"] >= 200 * MIB
