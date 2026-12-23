@@ -105,7 +105,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--ops", nargs="*", default=["rowsum", "matvec"])
     ap.add_argument("--squeeze", type=float, default=0.0,
-                    help="GB the process takes after loading the file and before the pass (a file that fit when mapped)")
+                    help="GB the process takes after loading the file and before the pass "
+                         "(a file that fit when mapped)")
     ap.add_argument("--disk-check", type=float, default=2.0,
                     help="GB of raw cold reads before and after each pass, to record the disk's speed (0: off)")
     add_arguments(ap)
