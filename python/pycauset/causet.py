@@ -532,6 +532,24 @@ class CausalSet:
         a matrix alone and for the other synthetic orders."""
         return self._seed if self._seed_kept else None
 
+    _drawn = None  # where the set was drawn (`drawn`): None unless the builder made it
+
+    @property
+    def drawn(self):
+        """Where the set was drawn, as a note: "Drawn with pc.build()" for a set `pc.build`
+        returned (one drawn or changed in the page), "Drawn in the online causal set builder"
+        for a file the documentation site's builder saved; None for any other set. It travels
+        with the set: through `pc.save` and `pc.load` (`pc.info(path)["drawn"]`), copies and
+        pickles. It is a debugging aid, never read by PyCauset: ``c.drawn = None`` removes it
+        (from the next save on)."""
+        return self._drawn
+
+    @drawn.setter
+    def drawn(self, note):
+        if note is not None and not isinstance(note, str):
+            raise TypeError(f"drawn: a str or None, not {type(note).__name__}")
+        self._drawn = note or None
+
     @property
     def labels(self):
         """The elements' labels, by index: ``labels[k]`` is the label of the element at index
@@ -967,11 +985,12 @@ class CausalSet:
         self._points = points
         self._seed_kept = False
 
-    def save(self, path: str | os.PathLike, *, keep_matrix: bool = False):
+    def save(self, path: str | os.PathLike, *, keep_matrix: bool = False, attrs: dict | None = None):
         """Save the CausalSet to the single-file `.pycauset` container (`keep_matrix`: as
-        `pycauset.save`, the bits of a set of stored points too)."""
+        `pycauset.save`, the bits of a set of stored points too; `attrs`: your notes, as
+        `pycauset.save`)."""
         import pycauset as _pycauset
-        _pycauset.save(self, Path(path), keep_matrix=keep_matrix)
+        _pycauset.save(self, Path(path), keep_matrix=keep_matrix, attrs=attrs)
 
     @staticmethod
     def load(path: str | os.PathLike, *, verify: bool = False) -> 'CausalSet':

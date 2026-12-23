@@ -1114,7 +1114,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
-    static constexpr bool kMirrorBlind = true;
+    static constexpr bool kMirrorBlind = true, kExact = true;  // (an integer count: any grouping)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }

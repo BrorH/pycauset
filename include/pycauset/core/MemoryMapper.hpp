@@ -201,30 +201,60 @@ public:
             has_cache_.store(false, std::memory_order_release);
         }
     }
+    // A check an entry waits on before it is served: a value saved with a file holds only for
+    // the bytes it was computed from, and reading them all at load (2 GB: 1.2 s) was paid by
+    // every load, used or not (E6e). It runs once, at the first lookup (or save) of an entry
+    // that names it, outside the cache's lock; an entry whose check fails is dropped (recomputed).
+    struct CacheCheck {
+        std::function<bool()> run;
+        std::once_flag once;
+        bool ok = false;
+        bool passed() {
+            std::call_once(once, [this] { ok = run(); run = nullptr; });
+            return ok;
+        }
+    };
+    using CacheChecks = std::vector<std::shared_ptr<CacheCheck>>;
     bool cache_get(const std::string& key, std::any& out) const {
         if (!has_cache_.load(std::memory_order_acquire)) return false;
-        std::lock_guard<std::mutex> lock(cache_mutex_);
-        const auto it = cache_->find(key);
-        if (it == cache_->end() || it->second.computed_at != version()) return false;
-        out = it->second.value;
-        return true;
+        CacheChecks checks;
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            const auto it = cache_->find(key);
+            if (it == cache_->end() || it->second.computed_at != version()) return false;
+            if (it->second.checks.empty()) {
+                out = it->second.value;
+                return true;
+            }
+            checks = it->second.checks;
+        }
+        if (!cache_checked(key, checks)) return false;
+        return cache_get(key, out);
     }
-    // Every current entry (for saving them with the file).
+    // Every current entry (for saving them with the file), its checks passed first.
     std::map<std::string, std::any> cache_snapshot() const {
+        std::vector<std::pair<std::string, CacheChecks>> waiting;
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            if (!cache_) return {};
+            for (const auto& [key, entry] : *cache_) {
+                if (!entry.checks.empty()) waiting.emplace_back(key, entry.checks);
+            }
+        }
+        for (const auto& [key, checks] : waiting) cache_checked(key, checks);
         std::lock_guard<std::mutex> lock(cache_mutex_);
         std::map<std::string, std::any> out;
-        if (!cache_) return out;
         const uint64_t now = version();
         for (const auto& [key, entry] : *cache_) {
             if (entry.computed_at == now) out.emplace(key, entry.value);
         }
         return out;
     }
-    void cache_put(const std::string& key, uint64_t computed_at, std::any value) {
+    void cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks = {}) {
         if (version() != computed_at) return;  // changed meanwhile
         std::lock_guard<std::mutex> lock(cache_mutex_);
         if (!cache_) cache_.emplace();
-        (*cache_)[key] = CacheEntry{computed_at, std::move(value)};
+        (*cache_)[key] = CacheEntry{computed_at, std::move(value), std::move(checks)};
         has_cache_.store(true, std::memory_order_release);
     }
 
@@ -243,11 +273,24 @@ private:
     struct CacheEntry {
         uint64_t computed_at;
         std::any value;
+        CacheChecks checks;  // none once passed
     };
+    // Runs `checks` (outside the lock); then the entry `key` is served (its checks cleared) or
+    // dropped. Whether it passed.
+    bool cache_checked(const std::string& key, const CacheChecks& checks) const {
+        bool ok = true;
+        for (const auto& c : checks) ok = c->passed() && ok;
+        std::lock_guard<std::mutex> lock(cache_mutex_);
+        const auto it = cache_->find(key);
+        if (it == cache_->end() || it->second.checks != checks) return ok;
+        if (ok) it->second.checks.clear();
+        else cache_->erase(it);
+        return ok;
+    }
     // Made by the first cache_put (has_cache_ is set only after it, so a reader that saw
     // has_cache_ finds a map): most storages never hold a derived value, and an empty std::map
     // allocates in its constructor with MSVC's library.
-    std::optional<std::map<std::string, CacheEntry>> cache_;
+    mutable std::optional<std::map<std::string, CacheEntry>> cache_;  // (mutable: a failed check drops its entry)
 
     struct FileHeader {
         char magic[8];      // "PYCAUSET"

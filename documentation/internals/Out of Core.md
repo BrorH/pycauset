@@ -68,7 +68,9 @@ routines they replaced are deleted): left-looking by column **slabs** of the fac
 each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
-copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
+and turned into the slab's columns in memory; another class or a transposed view as rows of its
+transposed view), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -76,7 +78,9 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity.
+the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
+L's columns, which it writes out dense first: only the factor's triangle is read).
 
 The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
 factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each
