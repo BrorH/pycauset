@@ -865,7 +865,12 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
             points, bits = _open_section(metadata["points"], path), obj
             if points is None:
                 raise ValueError(f"invalid file: the points of {path} do not match their checksum")
-        P = _native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
+        # The load's own read of its points, not a user's export: the export guard's room (half
+        # the reserve, under the limit) refused a 1.6 MB read once the session held more than
+        # the limit in NumPy work (catalog 661).
+        from . import export_guard
+
+        P = _native._EmbeddedPoints(spacetime._native_spacetime(), export_guard.export_to_numpy(points, allow_huge=True))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
             from ..spacetime import _sampler_version

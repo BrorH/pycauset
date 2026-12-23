@@ -668,6 +668,17 @@ bool drain_closing_temporaries() {
 }
 }  // namespace
 
+bool pycauset::core::budget::give_back() {
+    const bool closed = drain_closing_temporaries();
+    const size_t pooled = pool_held();
+    if (pooled) {
+        const size_t limit = pool_limit();
+        set_pool_limit(0);  // (frees every block at once; the limit as it was after)
+        set_pool_limit(limit);
+    }
+    return closed || pooled;
+}
+
 #ifdef _WIN32
 
 void MemoryMapper::open_file(bool create_new) {
