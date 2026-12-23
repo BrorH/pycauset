@@ -376,7 +376,7 @@ namespace cpu_detail {
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w)));
+    const int64_t mdef = m > 0 ? m : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w));
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
@@ -468,6 +468,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
 
     // The next block from Z (its part outside the basis), or fresh directions after an
     // invariant subspace; its product appended.
+    uint64_t expansions = 0;  // blocks appended after the start (the probe's depth below)
     auto grow = [&](Mat Z, int64_t values) {
         const Eigen::Index room = static_cast<Eigen::Index>(std::min<uint64_t>(w, n - bk.cols_));
         Mat Qn = bk.orth(std::move(Z), room);
@@ -484,6 +485,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         if (bk.cols_ + static_cast<uint64_t>(Qn.cols()) > mcap && values < kk)
             throw std::runtime_error(op + ": m is too small for k (increase m)");
         bk.last_ = bk.cols_;
+        ++expansions;
         const Mat AQn = bk.apply(Qn, w);
         bk.append(Qn, AQn);
     };
@@ -495,6 +497,16 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // to n^(2/3): every out-of-core case) after every expansion, so no pass is spent past
     // convergence.
     uint64_t since_ritz = 0;
+    // A block of w start vectors sees at most w copies of an eigenvalue in its Krylov space (one
+    // direction of each eigenspace a start vector). A converged value with w (or, after p probes,
+    // w (p + 1)) copies among the wanted ones may have more: a probe appends w fresh random
+    // directions, which bring up to w more, and the solve goes on (catalog 641: 5 copies of 10
+    // came back as 4 and the next value). A fresh direction's part along a missing copy grows as
+    // the start block's did, so the cut is complete only once the probe has had the Krylov depth
+    // at which the start block first converged: until then the solve goes on (a copy that has not
+    // grown yet is below the cut; with a repeated 9 filling it, 5 copies of -10 gave 4 and 9).
+    uint64_t probes = 0, first_depth = 0, hold_until = 0;
+    bool probe = false;
     int restarts = 0;
     double first_worst = 0.0, progress = 0.0;
     for (;;) {
@@ -554,6 +566,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 done = done && res[t] <= target;
                 worst = std::max(worst, res[t] / target);
             }
+            if (done && first_depth == 0) first_depth = std::max<uint64_t>(expansions, 1);
+            if (expansions < hold_until && bk.cols_ < n) done = false;  // a probe not yet grown (above)
             // The progress line: residuals fall about geometrically with the passes, so the share
             // of the way (in log) from the first worst ratio to 1 (never backwards).
             if (worst > 0.0 && std::isfinite(worst)) {
@@ -566,7 +580,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             if (done) {
                 // The independent check: the Ritz vectors multiplied afresh (up to 16 a pass where
                 // the block product takes one pass), each value's residual within the threshold.
-                const uint64_t cw = w == 1 ? 1 : (need <= 4 ? 4 : need <= 8 ? 8 : 16);
+                const uint64_t cw = need <= 4 ? 4 : need <= 8 ? 8 : 16;
                 Mat AXf(X.rows(), need);
                 for (Eigen::Index j0 = 0; j0 < need; j0 += static_cast<Eigen::Index>(cw)) {
                     const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);
@@ -588,36 +602,53 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                         throw std::runtime_error(msg);
                     }
                 }
-                if (!skew) snap_ties(r, nitems, chk, tie);
-                std::vector<std::complex<double>> vals;
-                auto vec = [&](Eigen::Index c, int sign) {
-                    if (vectors) {
-                        vectors->col.push_back(c);
-                        vectors->sign.push_back(sign);
-                    }
-                };
-                for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
-                    const RitzItem& it = r.items[t];
-                    if (!skew) {
-                        vals.emplace_back(it.mu, 0.0);
-                        vec(it.col, 0);
-                    } else {
-                        vals.emplace_back(0.0, it.mu);
-                        vec(it.col, 1);
-                        // Both members of a pair, also past k (k + 1 values): the caller orders
-                        // the values times its factor and keeps k, so which member of a pair cut
-                        // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
-                        if (it.pair) {
-                            vals.emplace_back(0.0, -it.mu);
-                            vec(it.col, -1);
+                // The most copies of one converged value (within its threshold; not near 0, where a
+                // null space ties in bulk).
+                const double tiny0 = 64.0 * eps * static_cast<double>(n) * bk.scale_;
+                uint64_t copies = 0;
+                for (size_t t = 0; t < nitems; ++t) {
+                    if (std::abs(r.items[t].mu) <= tiny0) continue;
+                    uint64_t same = 0;
+                    for (size_t u = 0; u < nitems; ++u)
+                        same += std::abs(r.items[u].mu - r.items[t].mu) <= threshold(r.items[t].mu);
+                    copies = std::max(copies, same);
+                }
+                probe = copies >= w * (probes + 1) && bk.cols_ + w <= n;
+                if (probe) {
+                    ++probes;
+                    hold_until = expansions + first_depth;
+                } else {
+                    if (!skew) snap_ties(r, nitems, chk, tie);
+                    std::vector<std::complex<double>> vals;
+                    auto vec = [&](Eigen::Index c, int sign) {
+                        if (vectors) {
+                            vectors->col.push_back(c);
+                            vectors->sign.push_back(sign);
+                        }
+                    };
+                    for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
+                        const RitzItem& it = r.items[t];
+                        if (!skew) {
+                            vals.emplace_back(it.mu, 0.0);
+                            vec(it.col, 0);
+                        } else {
+                            vals.emplace_back(0.0, it.mu);
+                            vec(it.col, 1);
+                            // Both members of a pair, also past k (k + 1 values): the caller orders
+                            // the values times its factor and keeps k, so which member of a pair cut
+                            // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
+                            if (it.pair) {
+                                vals.emplace_back(0.0, -it.mu);
+                                vec(it.col, -1);
+                            }
                         }
                     }
+                    if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
+                        vectors->n = n;
+                        vectors->X.assign(X.data(), X.data() + X.size());
+                    }
+                    return vals;
                 }
-                if (vectors) {  // X = V Yr: unit Ritz vectors (Re y, Im y of a unit y for a pair)
-                    vectors->n = n;
-                    vectors->X.assign(X.data(), X.data() + X.size());
-                }
-                return vals;
             }
         }
         const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
@@ -647,6 +678,12 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         } else {
             const Eigen::Index l = static_cast<Eigen::Index>(bk.last_);
             Z = bk.W_.middleCols(l, c - l) - par_mul(bk.V_.leftCols(c), bk.H_.block(0, l, c, c - l));
+        }
+        if (probe) {  // fresh directions, from a stream of their own (after the restart: its basis)
+            probe = false;
+            Z.resize(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(w));
+            for (Eigen::Index j = 0; j < Z.cols(); ++j)
+                Z.col(j) = random_vec((uint64_t{1} << 40) + probes * 64 + static_cast<uint64_t>(j), static_cast<Eigen::Index>(n));
         }
         grow(std::move(Z), values);
     }

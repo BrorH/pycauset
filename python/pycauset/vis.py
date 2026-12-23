@@ -32,7 +32,7 @@ def _engine_subset(causet: CausalSet, indices) -> np.ndarray:
     except MemoryError as e:
         # The export guard's advice (allow_huge through to_numpy) is no option a plot takes:
         # name the plot's own ones.
-        size = str(e).split("; pass allow_huge")[0]
+        size = str(e).split(". Pass allow_huge")[0]
         raise MemoryError(f"{size}: plot a subset (max_points=...), or raise the ceiling with "
                           "pycauset.set_export_max_bytes") from None
 
