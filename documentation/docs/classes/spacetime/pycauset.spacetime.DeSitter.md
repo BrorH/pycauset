@@ -28,7 +28,7 @@ towards $\eta_1$.
 
 ## Methods
 
-*   **dimension()**, **is_causal(u, v)**, **sprinkle(n, seed=None)**, **boundary()**,
+*   **dimension()**, **is_causal(u, v)**, **sprinkle(n, seed=None, \*, density=None)**, **boundary()**,
     **display_axes()** (`["eta", "x", ...]`): as for
     [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], in the
     conformal chart.
