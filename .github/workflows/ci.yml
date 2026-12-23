@@ -4,50 +4,80 @@ on:
   push:
     branches: [main]
   pull_request:
+    # edited: a stacked PR's base moving to r2 (its parent merged) starts its engine jobs; any
+    # other edit (title, body) runs nothing (scope below) in a group of its own, so it never
+    # cancels the run of a push.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   # The batch benchmark (batch-bench.yml) runs the whole of CI on r2 every 5 merged PRs.
   workflow_call:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
 # four-hour sanitizer runs were queued at once).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
   cancel-in-progress: true
 
 jobs:
   scope:
-    # Whether the engine jobs (test, cpp-tests) have anything to check: a pull request that
-    # changes only documentation, Markdown or the benchmark database skips them (lint and the
-    # docs build still run). Pushes and the batch benchmark's call always run everything.
+    # What this run checks. Pushes and the batch benchmark's call (r2, every 5 merged PRs) run
+    # everything. A pull request runs the per-PR tier: lint, the docs build and, when it changes
+    # code, the build and the suites on Linux and Windows with the atlas and the RAM test. The
+    # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests:
+    # ~70 of the ~155 runner minutes a push took) runs in the batch, or on a PR labelled
+    # `full-ci` (set it before the push; it is read when the run starts). No engine jobs for a
+    # draft (they run when it is marked ready), for a PR stacked on another branch (they run
+    # when its base becomes r2 or main), or for a PR changing only documentation, Markdown or
+    # the benchmark database. An edit that is not a base change runs nothing.
     name: scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      run: ${{ steps.s.outputs.run }}
       engine: ${{ steps.s.outputs.engine }}
+      full: ${{ steps.s.outputs.full }}
     steps:
       - id: s
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BASE_CHANGED: ${{ github.event.changes.base != null }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          engine=true
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" --jq '.[].filename') || files=""
-            if [ -n "$files" ]; then
-              engine=false
-              while IFS= read -r f; do
-                case "$f" in
-                  documentation/*|overrides/*|benchmarks/db/*|mkdocs.yml|requirements-docs.txt|*.md) ;;
-                  *) engine=true; echo "engine file: $f"; break ;;
-                esac
-              done <<< "$files"
+          run=true; engine=true; full=true
+          if [ "$EVENT" = pull_request ]; then
+            full=$FULL_LABEL
+            if [ "$ACTION" = edited ] && [ "$BASE_CHANGED" != true ]; then
+              run=false; engine=false; full=false; echo "an edit that is not a base change"
+            elif [ "$DRAFT" = true ]; then
+              engine=false; echo "draft: engine jobs run when it is marked ready"
+            elif [ "$BASE" != r2 ] && [ "$BASE" != main ]; then
+              engine=false; echo "stacked on $BASE: engine jobs run when its base is r2 or main"
+            else
+              files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" --jq '.[].filename') || files=""
+              if [ -n "$files" ]; then
+                engine=false
+                while IFS= read -r f; do
+                  case "$f" in
+                    documentation/*|overrides/*|benchmarks/db/*|mkdocs.yml|requirements-docs.txt|*.md) ;;
+                    *) engine=true; echo "engine file: $f"; break ;;
+                  esac
+                done <<< "$files"
+              fi
             fi
+            [ "$engine" = true ] || full=false
           fi
-          echo "engine=$engine" | tee -a "$GITHUB_OUTPUT"
+          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; } | tee -a "$GITHUB_OUTPUT"
 
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
     # its own section, pyupgrade UP): the codebase is clean for all of it.
     name: ruff
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +101,8 @@ jobs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a
     # PR here instead of the deployed site (docs.yml deploys only from release tags).
     name: docs (mkdocs --strict)
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -203,7 +235,7 @@ jobs:
       # A PR that improves cells regenerates the snapshot (python -m tests.atlas.reads, 4 shards
       # and --merge; Adding Operations section 6) so the next one is held to it.
       - name: Read gate (no passing cell reads past the line; Linux, ~12 min)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.scope.outputs.full == 'true'
         timeout-minutes: 30
         shell: bash
         run: |
@@ -231,11 +263,13 @@ jobs:
           python -m tests.atlas.reads --merge --plus 37 --out "$RUNNER_TEMP/odd" --against "$RUNNER_TEMP/reads_snapshot.json.gz"
 
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
+        if: needs.scope.outputs.full == 'true'
         env:
           PYCAUSET_LAZY: "0"
         run: python -m pytest -o pythonpath= -q --tb=short -rfEs -m "not timed" tests/engine
 
       - name: Benchmark (parity vs NumPy, report-only)
+        if: needs.scope.outputs.full == 'true'
         # Visibility: this reports the numpy_time/pycauset_time
         # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
         # not a hard gate: shared CI runners are noisy and timing thresholds are
@@ -247,7 +281,7 @@ jobs:
     # the 128-bit integer. Built with warnings on.
     name: C++ unit tests · Linux
     needs: scope
-    if: needs.scope.outputs.engine == 'true'
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90  # a full build at -j 1 took ~38 minutes before the split units
     steps:
