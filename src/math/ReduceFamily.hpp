@@ -46,6 +46,8 @@
 // updates a row at a time (NumPy's own order down a column, and no transpose):
 //     using Lane = ...;                                          // a column's running value
 //     static void lanes(Lane* z, const C* x, uint64_t len);      // z[q] += x[q]
+//                                                                // (with positions: one more
+//                                                                // argument, the row of x)
 //     void absorb(const Lane& z);                                // a lane's rows into it
 //     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
 //                                                                // as one (default z += y)
@@ -1018,7 +1020,10 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 }
             }
             if constexpr (lanes_v<Acc>) {
-                for (uint64_t r = 0; r < rb - ra; ++r) Acc::lanes(z + (ca - j0), rp[r], cb - ca);
+                for (uint64_t r = 0; r < rb - ra; ++r) {
+                    if constexpr (positions_v<Acc>) Acc::lanes(z + (ca - j0), rp[r], cb - ca, ra + r);  // (a row's position)
+                    else Acc::lanes(z + (ca - j0), rp[r], cb - ca);
+                }
                 held += rb - ra;
                 if (held >= kLaneRows) absorb();
             } else {
