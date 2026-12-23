@@ -342,7 +342,7 @@ jobs:
 
       - name: Configure
         run: |
-          cmake -S . -B build/cpp -G Ninja -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          cmake -S . -B build/cpp -G Ninja -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=${{ matrix.build-type }} \
             -DCMAKE_CXX_COMPILER_LAUNCHER=${{ matrix.launcher }} -DCMAKE_C_COMPILER_LAUNCHER=${{ matrix.launcher }} \
             -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')" \
             ${{ matrix.flags }}
