@@ -99,7 +99,7 @@ parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slow
 same within this VM's noise.
 
 The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
-the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /
+the slab code's own loop over the mapping, not the stored-rows source (`io::StoredRows`) /
 `RangeWriter`, for reasons that are the shared source's to remove (the explicit I/O plan): F is
 written and read back within one call (each slab reads every earlier one), while a read route is
 chosen and the mapping flushed once per call, so an explicit read would miss the slabs written
@@ -119,11 +119,13 @@ one overlapped handle; 32 readers 3.1, 64 readers 2.0). So the kernels that scan
 front to back, the bit row pass (`C @ v`, `v @ C`, row and column sums, the Pauli-Jordan
 products of `eigvals_arnoldi`), the relation count and the chain-rank walk (`longest_chain`,
 `layers`: 256-row blocks on the calling thread, the next block read while the column tasks
-push the current one), read their rows through a
-`core::RangeReader` (`core/RangeReader.hpp`): each worker asks for its range piece by piece
-(whole rows: ~4 MB, at least the kernel's 128-row block) and gets a pointer, into the mapping or
-into its own buffer, and asks for the next piece before computing on the current one (double
-buffering: every worker keeps a read in flight). The kernel's loop is the same for every route,
+push the current one), and save's payload and load's checksum (plain bytes, 64 MB pieces),
+read their rows through the stored-rows source's pull form, `io::StoredRows::Cursor`
+(`core/StoredRows.hpp`; its reads in `src/core/ReadRoute.cpp`, the route in `core/ReadRoute.hpp`):
+each worker walks its range's pieces (whole rows: `io::pieces_by_bytes`, ~4 MB, at least the
+kernel's 128-row block) and gets a pointer, into the mapping or into the cursor's own buffer,
+and asks for the next piece before computing on the current one (double buffering: every worker
+keeps a read in flight). The kernel's loop is the same for every route,
 and so are the values (the same bytes either way). The bit row pass spreads the ranges in the
 resident part (below) evenly among those read from disk, so their compute overlaps the reads.
 
@@ -311,8 +313,8 @@ polls and reports. A blocking step of a second or more outside one starts one
 ## Hints
 
 The block-matrix layer prefetches leaves and drops intermediate products (leaves stay resident). On the mapped route a
-`RangeReader` asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
-half are read): the bit row pass, the relation count and the chain-rank walk.
+stored-rows cursor asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
+half are read): the bit row pass, the relation count, the chain-rank walk, save and load's checksum.
 
 ## Observing it
 
