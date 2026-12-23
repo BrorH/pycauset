@@ -679,6 +679,7 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const B
 struct DenseBitRows {
     const uint64_t* w;
     uint64_t stride, nw;
+    bool file;
     const uint64_t* row(uint64_t r) const { return w + r * stride; }
     uint64_t first(uint64_t) const { return 0; }
     uint64_t words(uint64_t) const { return nw; }
@@ -689,6 +690,7 @@ access::Layout bit_rows_of(const TriangularMatrix<bool>& t) {
 }
 struct TriangleBitRows {
     access::Layout L;
+    bool file = L.file;
     const uint64_t* row(uint64_t r) const { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); }
     uint64_t first(uint64_t r) const { return L.first(r); }
     uint64_t words(uint64_t r) const {
@@ -717,7 +719,7 @@ inline uint64_t reversed_bits(uint64_t v) {
 // ms; element by element a closure's lower half was most of X < Y of two closures; C.T's flatten,
 // flip and mask read its pages 16 times and more through the read gate, a stored column a row.)
 template <typename Src>
-bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions cols, const BitSink& out) {
+bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions cols, const BitSink& out, uint64_t band) {
     const uint64_t nr = rows.size(), width = cols.size(), nw = (width + 63) / 64;
     const int rs = run_step(rows), cs = width == 1 ? 1 : run_step(cols);
     if (!transposed) {
@@ -753,30 +755,51 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions
     // tasks writing 2 words each shared: 1.5x slower at n = 4096.)
     const uint64_t row_bytes = std::max<uint64_t>(8, src.words(c0) * 8);
     const uint64_t group = std::clamp<uint64_t>((uint64_t{256} << 10) / (64 * row_bytes), 8, 64);
-    ParallelBlocks((nw + group - 1) / group, group * 64 * ((nr + 63) / 64), [&](size_t b0, size_t b1) {
-        uint64_t blk[64];
-        for (uint64_t g = b0; g < b1; ++g) {
-            const uint64_t g0 = g * group, g1 = std::min<uint64_t>(nw, g0 + group);
-            for (uint64_t kb = 0; kb < (nr + 63) / 64; ++kb) {
-                const uint64_t col = r0 + 64 * kb;  // the stored column of row 64 kb of the runs
-                for (uint64_t q = g0; q < g1; ++q) {
-                    const uint64_t s0 = c0 + 64 * q;  // the stored row of column 64 q of the runs
-                    if (src.first(s0) >= col + 64) continue;  // (before the stored rows' first columns: zero)
-                    const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
-                    // blk[r] bit c: stored (s0 + r, col + c), logical (r0 + 64 kb + c, c0 + 64 q + r).
-                    for (uint64_t r = 0; r < 64; ++r)
-                        blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
-                    transpose_bits64(blk);
-                    for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) {
-                        const uint64_t x = 64 * kb + c;
-                        if (aligned) out.row(x)[q] = blk[c];
-                        else if (cs > 0) out.put(rs < 0 ? nr - 1 - x : x, 64 * q, blk[c], m);
-                        else out.put(rs < 0 ? nr - 1 - x : x, width - 64 * q - m, reversed_bits(blk[c]) >> (64 - m), m);
+    // Output rows in bands of `band` (bit_band_rows: a page of each stored row a band, the band's
+    // result held): a group's words of every output row at once were the result's pages written
+    // again by each group past the memory (C.T.flatten() of a 2.8 GB file under a 2 GB cgroup read
+    // 25 GB and more in 8 minutes).
+    // A file's runs of a group's stored rows over the band are asked for first: a fault reads
+    // around it (128 KB), which read every band's whole rows (that run: 45 passes).
+    const uint64_t nkb = (nr + 63) / 64, hb = std::max<uint64_t>(1, (band + 63) / 64);
+    for (uint64_t k0 = 0; k0 < nkb; k0 += hb) {
+        ParallelBlocks((nw + group - 1) / group, group * 64 * std::min(hb, nkb - k0), [&](size_t b0, size_t b1) {
+            uint64_t blk[64];
+            for (uint64_t g = b0; g < b1; ++g) {
+                const uint64_t g0 = g * group, g1 = std::min<uint64_t>(nw, g0 + group);
+                if (src.file) {
+                    const uint64_t lo = r0 + 64 * k0, hi = r0 + std::min(nr, 64 * (k0 + hb));  // (the band's stored columns)
+                    const uint64_t s1 = c0 + std::min(width, 64 * g1);
+                    core::PoolScratch<const char*> starts(s1 - (c0 + 64 * g0));
+                    core::PoolScratch<size_t> sizes(s1 - (c0 + 64 * g0));
+                    size_t count = 0;
+                    for (uint64_t s = c0 + 64 * g0; s < s1; ++s) {
+                        const uint64_t f = src.first(s), w0 = (std::max(lo, f) - f) / 64, w1 = std::min(src.words(s), (hi - std::min(hi, f) + 63) / 64);
+                        if (hi > f && w0 < w1) starts.get()[count] = reinterpret_cast<const char*>(src.row(s) + w0), sizes.get()[count++] = (w1 - w0) * 8;
+                    }
+                    core::read_soon_runs(starts.get(), sizes.get(), count);
+                }
+                for (uint64_t kb = k0; kb < std::min(nkb, k0 + hb); ++kb) {
+                    const uint64_t col = r0 + 64 * kb;  // the stored column of row 64 kb of the runs
+                    for (uint64_t q = g0; q < g1; ++q) {
+                        const uint64_t s0 = c0 + 64 * q;  // the stored row of column 64 q of the runs
+                        if (src.first(s0) >= col + 64) continue;  // (before the stored rows' first columns: zero)
+                        const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
+                        // blk[r] bit c: stored (s0 + r, col + c), logical (r0 + 64 kb + c, c0 + 64 q + r).
+                        for (uint64_t r = 0; r < 64; ++r)
+                            blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
+                        transpose_bits64(blk);
+                        for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) {
+                            const uint64_t x = 64 * kb + c;
+                            if (aligned) out.row(x)[q] = blk[c];
+                            else if (cs > 0) out.put(rs < 0 ? nr - 1 - x : x, 64 * q, blk[c], m);
+                            else out.put(rs < 0 ? nr - 1 - x : x, width - 64 * q - m, reversed_bits(blk[c]) >> (64 - m), m);
+                        }
                     }
                 }
             }
-        }
-    });
+        });
+    }
     return true;
 }
 
@@ -823,10 +846,13 @@ bool typed_bit_words(const M&, Positions, Positions, const BitSink&) {
     return false;
 }
 bool typed_bit_words(const DenseMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
-    return stored_bit_words(DenseBitRows{m.data(), m.stride_bytes() / 8, (m.base_cols() + 63) / 64}, m.is_transposed(), rows, cols, out);
+    access::Bands held;
+    return stored_bit_words(DenseBitRows{m.data(), m.stride_bytes() / 8, (m.base_cols() + 63) / 64, m.is_file_backed()}, m.is_transposed(), rows, cols,
+                            out, bit_band_rows(m, held));
 }
 bool typed_bit_words(const TriangularMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
-    return stored_bit_words(TriangleBitRows{bit_rows_of(m)}, m.is_transposed(), rows, cols, out);
+    access::Bands held;
+    return stored_bit_words(TriangleBitRows{bit_rows_of(m)}, m.is_transposed(), rows, cols, out, bit_band_rows(m, held));
 }
 bool typed_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
     return symmetric_bit_words(m, rows, cols, out);

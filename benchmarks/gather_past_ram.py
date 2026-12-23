@@ -40,6 +40,8 @@ def main() -> int:
     ap.add_argument("--ops", nargs="*", default=OPS, help=f"of {' '.join(OPS + BOOL_OPS)}")
     ap.add_argument("--bool-n", type=int, default=80_000, help="the bool symmetric operand's side")
     ap.add_argument("--bits-n", type=int, default=150_000, help="the transposed bit matrix's side")
+    ap.add_argument("--keep", help="the bool operands saved here once and loaded after (build them unlimited: "
+                                   "panel writes of a bit matrix past the memory are slow)")
     ap.add_argument("--mem-limit", help="run inside a memory cgroup (2G, 512M)")
     ap.add_argument("--engine-limit", help="pc.set_memory_limit (Windows, no cgroup): 24G")
     ap.add_argument("--dir", required=True, help="backing directory for the memory-mapped files")
@@ -138,7 +140,7 @@ def main() -> int:
 
 def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
     """The bool rows: operands built panel by panel from a hash of (min(i, j), max(i, j)) (no n x n
-    NumPy array), each result's 16 random rows checked against the operand's own rows."""
+    NumPy array), each result's 16 random rows checked against the hash's."""
     def bits_of(rows, n, c0=0):
         c = np.arange(c0, n, dtype=np.uint64)
         lo, hi = np.minimum(rows[:, None], c), np.maximum(rows[:, None], c)
@@ -152,21 +154,29 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             continue
         n = a.bool_n if src == "sym" else a.bits_n
         panel = max(1, (64 << 20) // n)
-        if src == "sym":  # (the upper rows; their mirror is the class's)
+        kept = Path(a.keep) / f"bool_{src}_{n}.pycauset" if a.keep else None
+        if kept and kept.exists():
+            X = pc.load(kept)
+        elif src == "sym":  # (the upper rows; their mirror is the class's)
             X = pc.SymmetricMatrix(n, dtype="bool")
             for r0 in range(0, n, panel):
                 r1 = min(n, r0 + panel)
                 X[r0:r1, r0:] = bits_of(np.arange(r0, r1, dtype=np.uint64), n, r0)
-            stored = n * (n + 1) // 2
         else:  # (a bit matrix, read through its transpose)
             B = pc.zeros((n, n), dtype="bool")
             for r0 in range(0, n, panel):
                 r1 = min(n, r0 + panel)
                 B[r0:r1, :] = bits_of(np.arange(r0, r1, dtype=np.uint64), n) ^ (np.arange(r0, r1)[:, None] % 3 == 0)
-            X = B.T
-            stored = n * n // 8
+            X = B
+        if kept and not kept.exists():
+            pc.save(X, kept)
+        stored = n * (n + 1) // 2 if src == "sym" else n * n // 8
+        if src == "bits":
+            X = X.T
         probe = rng.choice(n, 16, replace=False)
-        rows = {int(i): np.asarray(X[int(i)]) for i in np.concatenate([probe, n - 1 - probe])}
+        # (X's rows from the hash: a row of either read past the memory is a page of every stored row)
+        rows = {int(i): bits_of(np.array([i], dtype=np.uint64), n)[0] ^ (src == "bits") * (np.arange(n) % 3 == 0)
+                for i in probe}
         print(f"bool {src}: n = {n:,}, {gb(stored)} GB stored")
         for name in mine:
             op = name.rsplit("_", 1)[1]
