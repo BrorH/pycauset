@@ -342,6 +342,8 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
 template <typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Lines lines, DataType compute, DataType result, const F& f,
                                  const char* name) {
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), result, Structure::DENSE));
     if (lines != Lines::Flat) {
         const Structure s = a.get_structure();
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))
