@@ -1,0 +1,12 @@
+[
+ {
+  "name": "leak-map-ends",
+  "timeout": 120,
+  "run": "python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 posix-map-close posix-map-exit posix-map-kill posix-mapflush-close"
+ },
+ {
+  "name": "leak-controls",
+  "timeout": 120,
+  "run": "python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 named-map-close doc-map-close posix-writefile-close posix-writefile-kill"
+ }
+]

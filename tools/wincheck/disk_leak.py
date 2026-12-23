@@ -1,0 +1,187 @@
+"""Does a written, mapped temporary give its disk space back on Windows, and when? (ctypes, no build)
+
+    python disk_leak.py DIR GIB [case ...]
+
+Each case runs in a child process that makes one file of GIB GiB in DIR the engine's way
+(CreateFileW with every share mode, SetEndOfFile, a read/write section and view, every page
+written) and then ends one of three ways: `close` (unmap and close every handle, then exit),
+`exit` (os._exit with everything still open: the OS closes it) or `kill` (TerminateProcess from
+the parent while the child sleeps). The parent reads the volume's free space before, once the
+child has written, right after the child is gone, and every 2 s for up to WAIT s, and says when
+(if ever) the space came back. If it did not, it fills the memory (a balloon, to push the file's
+cached pages out of the standby list) and reads again.
+
+Case names: <delete>-<write>-<end>, e.g. posix-map-kill.
+  delete: posix (the engine's temporaries: POSIX delete right after the open), named (no delete:
+          the name stays and the parent removes it after the child is gone), doc (DELETE_ON_CLOSE)
+  write:  map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
+          writefile (WriteFile in 8 MiB blocks, no mapping)
+  end:    close, exit, kill
+"""
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+k32.CreateFileW.restype = wintypes.HANDLE
+k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                            wintypes.DWORD, wintypes.HANDLE]
+k32.ReOpenFile.restype = wintypes.HANDLE
+k32.ReOpenFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+k32.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
+k32.SetEndOfFile.argtypes = [wintypes.HANDLE]
+k32.CreateFileMappingW.restype = wintypes.HANDLE
+k32.CreateFileMappingW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                   wintypes.LPCWSTR]
+k32.MapViewOfFile.restype = ctypes.c_void_p
+k32.MapViewOfFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_size_t]
+k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+k32.FlushViewOfFile.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+k32.CloseHandle.argtypes = [wintypes.HANDLE]
+k32.GetDiskFreeSpaceExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglong),
+                                    ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong)]
+
+GENERIC_RW = 0x80000000 | 0x40000000
+SHARE_ALL = 7
+CREATE_ALWAYS = 2
+DELETE = 0x00010000
+FILE_FLAG_DELETE_ON_CLOSE = 0x04000000
+FileDispositionInfoEx = 21
+POSIX_DELETE = 0x1 | 0x2
+WAIT = int(os.environ.get("LEAK_WAIT", "180"))
+
+
+def free(d):
+    a = ctypes.c_ulonglong()
+    k32.GetDiskFreeSpaceExW(d, ctypes.byref(a), None, None)
+    return a.value
+
+
+def check(ok, what):
+    if not ok:
+        raise OSError(f"{what}: Windows error {ctypes.get_last_error()}")
+
+
+def child(path, gib, case):
+    dele, write, end = case.split("-")
+    size = gib << 30
+    flags = 0x80 | (FILE_FLAG_DELETE_ON_CLOSE if dele == "doc" else 0)
+    h = k32.CreateFileW(path, GENERIC_RW | (DELETE if dele == "doc" else 0), SHARE_ALL, None, CREATE_ALWAYS, flags, None)
+    check(h not in (None, wintypes.HANDLE(-1).value), "CreateFileW")
+    if dele == "posix":
+        d = k32.ReOpenFile(h, DELETE, SHARE_ALL, 0)
+        info = wintypes.DWORD(POSIX_DELETE)
+        check(k32.SetFileInformationByHandle(d, FileDispositionInfoEx, ctypes.byref(info), 4), "POSIX delete")
+        k32.CloseHandle(d)
+    check(k32.SetFilePointerEx(h, size, None, 0), "SetFilePointerEx")
+    check(k32.SetEndOfFile(h), "SetEndOfFile")
+    m = v = None
+    if write == "writefile":
+        check(k32.SetFilePointerEx(h, 0, None, 0), "SetFilePointerEx")
+        blk = ctypes.create_string_buffer(b"\x01" * (8 << 20))
+        n = wintypes.DWORD()
+        for _ in range(size // (8 << 20)):
+            check(k32.WriteFile(h, blk, 8 << 20, ctypes.byref(n), None), "WriteFile")
+    else:
+        m = k32.CreateFileMappingW(h, None, 4, size >> 32, size & 0xFFFFFFFF, None)
+        check(m, "CreateFileMappingW")
+        v = k32.MapViewOfFile(m, 0xF001F, 0, 0, size)
+        check(v, "MapViewOfFile")
+        page = b"\x01" * 4096
+        for off in range(0, size, 4096):
+            ctypes.memmove(v + off, page, 1)
+        if write == "mapflush":
+            check(k32.FlushViewOfFile(v, 0), "FlushViewOfFile")
+    print("WRITTEN", flush=True)
+    if end == "close":
+        if v:
+            k32.UnmapViewOfFile(v)
+        if m:
+            k32.CloseHandle(m)
+        k32.CloseHandle(h)
+        print("CLOSED", flush=True)
+        return
+    if end == "exit":
+        os._exit(0)
+    time.sleep(3600)  # kill: the parent terminates us
+
+
+def balloon(frac=0.85):
+    """Commits and touches most of the memory, pushing cached file pages off the standby list."""
+    import psutil
+
+    n = int(psutil.virtual_memory().total * frac)
+    p = subprocess.run([sys.executable, "-c", f"b = bytearray({n}); b[::4096] = b'\\x01' * len(b[::4096])"],
+                       capture_output=True, text=True)
+    return p.returncode
+
+
+def run_case(d, gib, case):
+    path = os.path.join(d, f"leak_{case}.bin")
+    f0 = free(d)
+    t0 = time.perf_counter()
+    p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", path, str(gib), case],
+                         stdout=subprocess.PIPE, text=True)
+    line = p.stdout.readline().strip()
+    t_written = time.perf_counter() - t0
+    f_written = free(d)
+    visible_during = os.path.exists(path)
+    if case.endswith("kill"):
+        p.kill()
+    p.wait()
+    t_gone = time.perf_counter()
+    f_gone = free(d)
+    if case.startswith("named") and os.path.exists(path):
+        os.remove(path)
+    gib_b = gib << 30
+    series = []
+    back = None
+    while time.perf_counter() - t_gone < WAIT:
+        f = free(d)
+        series.append((round(time.perf_counter() - t_gone, 1), round((f0 - f) / 2**30, 3)))
+        if f0 - f < gib_b // 50:
+            back = time.perf_counter() - t_gone
+            break
+        time.sleep(2)
+    after_balloon = None
+    if back is None:
+        rc = balloon()
+        time.sleep(5)
+        after_balloon = round((f0 - free(d)) / 2**30, 3)
+    rec = {"case": case, "gib": gib, "child_said": line, "rc": p.returncode, "write_s": round(t_written, 1),
+           "visible_while_open": visible_during, "held_gib_written": round((f0 - f_written) / 2**30, 3),
+           "held_gib_at_exit": round((f0 - f_gone) / 2**30, 3),
+           "back_after_s": None if back is None else round(back, 1),
+           "held_gib_end": series[-1][1] if series else None, "held_gib_after_balloon": after_balloon,
+           "series": series[:: max(1, len(series) // 15)]}
+    print(json.dumps(rec), flush=True)
+    # anything still held: wait it out before the next case
+    for _ in range(150):
+        if f0 - free(d) < gib_b // 50:
+            break
+        time.sleep(2)
+    return rec
+
+
+def main():
+    if sys.argv[1] == "--child":
+        child(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+        return
+    d, gib, cases = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+    os.makedirs(d, exist_ok=True)
+    out = []
+    for c in cases:
+        out.append(run_case(d, gib, c))
+    if os.environ.get("OUT"):
+        with open(os.path.join(os.environ["OUT"], "disk_leak.json"), "w") as f:
+            json.dump(out, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()
