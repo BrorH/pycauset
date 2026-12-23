@@ -767,8 +767,19 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions
     // 25 GB and more in 8 minutes).
     // A file's runs of a group's stored rows over the band are asked for first: a fault reads
     // around it (128 KB), which read every band's whole rows (that run: 45 passes).
+    // More than one band (past the memory): a band's words built in scratch, then copied into the
+    // result row after row, its pages written once in order (put into in place, by 64 x 64 blocks
+    // over the band's every row, they were paged out mid-band and read back: C.T.flatten() of a
+    // 2.8 GB file under a 2 GB cgroup wrote 3.8-5.9 GB and read 4.4-7.2, 28-60 s).
     const uint64_t nkb = (nr + 63) / 64, hb = std::max<uint64_t>(1, (band + 63) / 64);
+    const bool staged = nkb > hb;
+    core::PoolScratch<uint64_t> stage(staged ? std::min(nr, 64 * hb) * nw : 0);
     for (uint64_t k0 = 0; k0 < nkb; k0 += hb) {
+        const uint64_t x0 = 64 * k0, x1 = std::min(nr, 64 * (k0 + hb));
+        if (staged) std::memset(stage.get(), 0, (x1 - x0) * nw * 8);
+        const BitSink to = staged ? BitSink{stage.get(), nw, width} : out;
+        // (output row x of the band: its own row in the stage, flipped by rs < 0 in the result)
+        const auto at = [&](uint64_t x) { return staged ? x - x0 : rs < 0 ? nr - 1 - x : x; };
         ParallelBlocks((nw + group - 1) / group, group * 64 * std::min(hb, nkb - k0), [&](size_t b0, size_t b1) {
             uint64_t blk[64];
             for (uint64_t g = b0; g < b1; ++g) {
@@ -797,14 +808,26 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions
                         transpose_bits64(blk);
                         for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) {
                             const uint64_t x = 64 * kb + c;
-                            if (aligned) out.row(x)[q] = blk[c];
-                            else if (cs > 0) out.put(rs < 0 ? nr - 1 - x : x, 64 * q, blk[c], m);
-                            else out.put(rs < 0 ? nr - 1 - x : x, width - 64 * q - m, reversed_bits(blk[c]) >> (64 - m), m);
+                            if (aligned || (staged && cs > 0)) to.row(at(x))[q] = blk[c];
+                            else if (cs > 0) to.put(at(x), 64 * q, blk[c], m);
+                            else to.put(at(x), width - 64 * q - m, reversed_bits(blk[c]) >> (64 - m), m);
                         }
                     }
                 }
             }
         });
+        if (staged)
+            ParallelBlocks(x1 - x0, 8 * nw, [&](size_t l0, size_t l1) {
+                for (uint64_t l = l0; l < l1; ++l) {
+                    const uint64_t r = rs < 0 ? nr - 1 - (x0 + l) : x0 + l;
+                    const uint64_t* w = stage.get() + l * nw;
+                    if (uint64_t* d = out.row(r)) {
+                        std::memcpy(d, w, nw * 8);
+                        continue;
+                    }
+                    for (uint64_t q = 0; q < nw; ++q) out.put(r, 64 * q, w[q], std::min<uint64_t>(64, width - 64 * q));
+                }
+            });
     }
     return true;
 }
