@@ -1,0 +1,342 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 9V74 80-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000018105",
+   "image": "win25-vs2026",
+   "run": "51321888811"
+  }
+ },
+ "commit_info": {
+  "id": "706803e19f92192d07316fdacbed1967226fdb15",
+  "time": "2026-12-23T11:32:50Z",
+  "author_time": "2026-12-23T11:32:50Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-imvfi9",
+  "subject": "Windows: open the explicit read and write handles before a temporary is marked for deletion"
+ },
+ "benchmarks": [
+  {
+   "group": "del",
+   "name": "del: space back[gib=1.0]",
+   "fullname": "temp_close::del::del: space back[gib=1.0]",
+   "params": {
+    "gib": 1.0
+   },
+   "param": "1.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.006,
+     0.006
+    ],
+    "disk_written_bytes": [
+     0,
+     0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.071,
+    "max": 0.072,
+    "mean": 0.0715,
+    "stddev": 0.0007071067811865482,
+    "rounds": 2,
+    "median": 0.0715,
+    "iqr": 0.0005000000000000004,
+    "q1": 0.07125,
+    "q3": 0.07175,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.071,
+    "hd15iqr": 0.072,
+    "ops": 13.986013986013987,
+    "total": 0.143,
+    "iterations": 1,
+    "data": [
+     0.072,
+     0.071
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=1.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=1.0]",
+   "params": {
+    "gib": 1.0
+   },
+   "param": "1.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     0,
+     0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 2,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1,
+    "data": [
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "group": "del",
+   "name": "del: space back[gib=4.0]",
+   "fullname": "temp_close::del::del: space back[gib=4.0]",
+   "params": {
+    "gib": 4.0
+   },
+   "param": "4.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.007,
+     0.009
+    ],
+    "disk_written_bytes": [
+     147456,
+     4096
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.261,
+    "max": 0.267,
+    "mean": 0.264,
+    "stddev": 0.004242640687119289,
+    "rounds": 2,
+    "median": 0.264,
+    "iqr": 0.0030000000000000027,
+    "q1": 0.2625,
+    "q3": 0.2655,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.261,
+    "hd15iqr": 0.267,
+    "ops": 3.7878787878787876,
+    "total": 0.528,
+    "iterations": 1,
+    "data": [
+     0.261,
+     0.267
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=4.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=4.0]",
+   "params": {
+    "gib": 4.0
+   },
+   "param": "4.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     417792,
+     0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 2,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1,
+    "data": [
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "group": "del",
+   "name": "del: space back[gib=8.0]",
+   "fullname": "temp_close::del::del: space back[gib=8.0]",
+   "params": {
+    "gib": 8.0
+   },
+   "param": "8.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.018,
+     0.016
+    ],
+    "disk_written_bytes": [
+     0,
+     31555584
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.635,
+    "max": 0.652,
+    "mean": 0.6435,
+    "stddev": 0.012020815280171319,
+    "rounds": 2,
+    "median": 0.6435,
+    "iqr": 0.008500000000000063,
+    "q1": 0.63925,
+    "q3": 0.64775,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.635,
+    "hd15iqr": 0.652,
+    "ops": 1.5540015540015542,
+    "total": 1.287,
+    "iterations": 1,
+    "data": [
+     0.635,
+     0.652
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=8.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=8.0]",
+   "params": {
+    "gib": 8.0
+   },
+   "param": "8.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     290816,
+     131072
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 2,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1,
+    "data": [
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T12:59:25.048044+00:00",
+ "version": "5.1.0",
+ "suite": "temp_close",
+ "argv": [
+  "--gib",
+  "1",
+  "4",
+  "8",
+  "--dir",
+  "D:/wc_work/tc",
+  "--repeat",
+  "2"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "2828"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 25.899
+}

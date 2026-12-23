@@ -69,7 +69,13 @@ public:
     uint64_t row_offset() const { return row_offset_; }
     uint64_t col_offset() const { return col_offset_; }
 
-    std::shared_ptr<MemoryMapper> shared_mapper() const { return mapper_; }
+    // The storage this matrix's values are read from: what every "one storage" question compares
+    // (the transpose pair of f(A, A.T), the Gram product A @ A.T, the in-place destination). A view
+    // over a causal matrix's bits (BitView) answers C's bits until a write materializes it, then
+    // its own packed values: a view of it taken before the write still reads the bits, so it is
+    // never taken for the written matrix's transpose (S = C * 2; V = S.T; S[3, 6] = -2; S + V read
+    // V's values from S's new storage, catalog 664).
+    virtual std::shared_ptr<MemoryMapper> shared_mapper() const { return mapper_; }
 
     // A window into larger storage: offset, or fewer rows/cols than the storage. Kernels that
     // read storage directly must treat a subview as non-plain (a [0:3, 0:3] window has no
