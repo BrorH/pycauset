@@ -119,7 +119,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
   (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
-  `scan::run`, `reduce::run`, and save's and `save_npy`'s write into their payload,
+  `scan::run`, `reduce::run`, the gather entries' one front (`gathered`, Gather.cpp), and save's and `save_npy`'s write into their payload,
   bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). A call whose storages are
   all below 1 MiB keeps the trivial plan, whose answers are the same.
