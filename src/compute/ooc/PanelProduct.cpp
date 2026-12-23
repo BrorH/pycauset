@@ -153,7 +153,7 @@ BlockKind block_kind(const MatrixBase& m) {
     }
     // float32 storage multiplies in single precision, as its matrix-vector product does (the
     // block in float32: block_product).
-    const bool real = f64 || d == DataType::FLOAT32;
+    const bool real = is_blas_dtype(d) && !is_complex_dtype(d);  // float32 or float64
     if (st == Structure::DENSE && real) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
     if (real && !m.is_subview() &&
@@ -358,7 +358,9 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
         if (kind == BlockKind::None || kind == BlockKind::Pending) return false;
     }
     require_blas_dims({n, m.base_cols(), n * w}, "block product");
-    if (m.get_data_type() == DataType::FLOAT32) {
+    bool single = false;  // float32 storage
+    visit_dtype(m.get_data_type(), [&](auto tag) { single = std::is_same_v<typename decltype(tag)::type, float>; });
+    if (single) {
         // Single precision, as M's matrix-vector product: X rounded to float32, one ?sgemm a panel
         // (or the packed kernel in float32), Y widened. The block of 4 had been 4 single products
         // (sgemv each, one read of M's storage each): eigvalsh n = 5,000, 1.55 s against 0.98 s

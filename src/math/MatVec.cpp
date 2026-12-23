@@ -1181,10 +1181,12 @@ double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order
 static bool stored_block_rule(const MatrixBase& m) {
     return !cls::lazy_closure(m) && !block::grid_of(m) && !pending_product_view(m) && !view_leaves_range(m) &&
            !factor_not_finite(m) &&
-           // (float32 storage keeps float32, multiplied in it by the block product as by its matvec)
-           (promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
-                DataType::FLOAT64 ||
-            m.get_data_type() == DataType::FLOAT32) &&
+           // float64 products, or float32 storage's own (multiplied in float32 by the block product as by its matvec)
+           [&] {
+               const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
+                                                     DataType::FLOAT64).result_dtype;
+               return is_blas_dtype(r) && !is_complex_dtype(r);
+           }() &&
            cpu::block_product_ok(m);
 }
 
