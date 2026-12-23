@@ -515,6 +515,12 @@ private:
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A transposed dense bit storage (no window): its logical rows are its stored columns, a bit
+        // of every stored row each, so it is read as the planner's mirror pieces too (piece_bits),
+        // a run of words of each stored row a band (catalog 780: astype / square / round of B.T
+        // read its storage 16+ times through the read gate).
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
+            if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
@@ -699,6 +705,37 @@ private:
             }
             sink.call(sink.ctx, i, j0, j1, buf.get());
         }, into);
+    }
+
+    // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
+    // of [p.r0, p.r1) is logical column r, bit i of it (i, r). Its words over the region's rows
+    // asked for first in a file (access::ask_mirror); then each logical row's bits, transposed 64 x 64
+    // at a time, as their two logical values (the view's), handed over a row at a time.
+    static void piece_bits(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
+        const access::Layout& L = r.layout_;
+        const uint64_t w = p.r1 - p.r0;
+        const auto words = [&](uint64_t s) { return reinterpret_cast<const uint64_t*>(L.stored_row(s).ptr); };
+        if (L.file) access::ask_mirror(L, g, p);
+        const C two[2] = {logical_of<C>(false, r.s_, r.conj_), logical_of<C>(true, r.s_, r.conj_)};
+        // 64 logical rows at a time: the word holding them of each group of 64 stored rows, as a
+        // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are
+        // whole words, turned into values by select_words.
+        const uint64_t groups = (w + 63) / 64;
+        const core::PoolScratch<uint64_t> blk(groups * 64);
+        const core::PoolScratch<C> row(w);
+        for (uint64_t at = g.i0 / 64; at * 64 < g.i1; ++at) {
+            for (uint64_t k = 0; k < groups; ++k) {
+                uint64_t* b = blk.get() + k * 64;
+                const uint64_t m = std::min<uint64_t>(64, w - k * 64);
+                for (uint64_t q = 0; q < 64; ++q) b[q] = q < m ? words(p.r0 + k * 64 + q)[at] : 0;
+                transpose_bits64(b);
+            }
+            for (uint64_t i = std::max(g.i0, at * 64); i < std::min(g.i1, at * 64 + 64); ++i) {
+                for (uint64_t k = 0; k < groups; ++k)
+                    select_words(blk.get() + k * 64 + (i - at * 64), 0, std::min<uint64_t>(64, w - k * 64), two[0], two[1], row.get() + k * 64);
+                sink.call(sink.ctx, i, p.r0, p.r1, row.get());
+            }
+        }
     }
 
     // Where the segment lies in storage: its first stored value and the step, or null.
