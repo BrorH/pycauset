@@ -177,7 +177,9 @@ Every save writes a whole new file: a uniquely named hidden sibling
 file's mode and group) with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
-sections after it), then Python writes the metadata block and the 4096-byte header, one write
+sections after it), each through the shared writer (`io::Stored` on that section of the staging
+file, opened as plain bytes: explicit write-through stripes once it is at least the explicit
+routes' minimum, never dirty mapped pages; Out of Core.md, "Explicit writes"), then Python writes the metadata block and the 4096-byte header, one write
 each; the file system reads the gaps as zeros. A save through a symbolic link replaces the
 file it points to. The path is not resolved otherwise (a relative one is taken against the
 current directory, as `open` takes it), except one with `..`, which is resolved first so the

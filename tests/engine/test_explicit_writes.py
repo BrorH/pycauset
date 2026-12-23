@@ -237,3 +237,29 @@ def test_vector_and_flat_gathers_are_written_through_the_sink(dtype):
             assert np.array_equal(on, off)
             np.testing.assert_array_equal(on, g())
             assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+def test_save_writes_its_payload_through_the_sink(tmp_path):
+    """pc.save's payload and sections (persistence.py's _write_payload): through io::Stored on the
+    section of the staging file, explicit on the explicit route (the file's payload bytes the same on
+    both routes, a payload at the container's offset, so a partial first unit too); loaded back as
+    NumPy's values, the checksum load verifies agreeing."""
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((1300, 1300))
+    with _Explicit():
+        cases = [(pc.matrix(a), a), (pc.triu(pc.matrix(a)), np.triu(a)), (pc.matrix(a > 0), a > 0),
+                 (pc.vector(a[0].repeat(1000)), a[0].repeat(1000))]
+        for k, (obj, ref) in enumerate(cases):
+            files = []
+
+            def save(k=k, obj=obj, files=files):
+                files.append(tmp_path / f"m{k}_{len(files)}.pycauset")
+                pc.save(obj, files[-1])
+                return np.asarray(pc.load(files[-1]))
+
+            (on, log_on, bytes_on), (off, log_off, _) = _routes(save)
+            np.testing.assert_array_equal(on, ref)
+            assert np.array_equal(on, off)
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            assert "io.write.explicit" not in log_off
+            assert native._payload_checksum(pc.load(files[0])) == native._payload_checksum(pc.load(files[1]))

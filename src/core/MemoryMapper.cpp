@@ -38,6 +38,7 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <filesystem>
 #include <mutex>
 #include <unordered_set>
+#include <cerrno>
 #include <cstring>
 #include <condition_variable>
 #include <deque>
@@ -826,6 +827,11 @@ void MemoryMapper::open_file(bool create_new) {
                 // ERROR_INVALID_PARAMETER: the only parameter is the size, past the file system's limit.
                 const bool full = err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
                 const bool too_big = err == ERROR_INVALID_PARAMETER || err == ERROR_FILE_TOO_LARGE;
+                if (section_)  // a save's payload: an OSError, as the POSIX branch's
+                    throw pycauset::io_error("Could not extend " + filename_ + " to " +
+                                                 std::to_string(total_required_size) + " bytes (Windows error " +
+                                                 std::to_string(err) + ")",
+                                             full ? ENOSPC : too_big ? EFBIG : 0);
                 backing_size_failed(filename_, total_required_size, full || too_big,
                                     full ? std::string("the disk is full")
                                     : too_big ? std::string("past the file system's largest file")
@@ -1090,6 +1096,15 @@ void MemoryMapper::open_file(bool create_new) {
                 // Linux: a check of the free space, then fallocate (ftruncate only where the
                 // file system has no fallocate); elsewhere that check and ftruncate.
                 const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };
+                // A section (a save's payload) that the file system refused to extend: the write
+                // into the user's file failed, an OSError with the system's errno (the reserve's
+                // check above stays MemoryError, as for every new file).
+                const auto extend_failed = [&](int f, size_t bytes, int err) {
+                    if (!section_) size_failed(f, bytes, err);
+                    close(f);
+                    throw pycauset::io_error("Could not extend " + filename_ + " to " + std::to_string(bytes) +
+                                             " bytes (" + std::strerror(err) + ")", err);
+                };
 #ifdef __linux__
                 // The free space is checked first: fallocate of more than the disk holds
                 // reserved every free block before it failed, so for a moment any other
@@ -1100,13 +1115,13 @@ void MemoryMapper::open_file(bool create_new) {
                 do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
                 if (rc != 0) {
                     const int err = errno;
-                    if (err != EOPNOTSUPP && err != ENOSYS) size_failed(fd, total_required_size, err);
-                    if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
+                    if (err != EOPNOTSUPP && err != ENOSYS) extend_failed(fd, total_required_size, err);
+                    if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
                 }
 #else
                 if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
                 if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
-                if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
+                if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
 #endif
             }
         } else {
@@ -1203,12 +1218,13 @@ void MemoryMapper::open_file(bool create_new) {
 #endif
     
     const int mmap_errno = errno;
-    // A fresh result past the memory keeps a descriptor for its explicit writes (take_write_handle);
-    // every other file keeps none (one per object hit the 1,024 limit).
+    // A fresh result past the memory, or a section being saved (RangeWriter.cpp's route for it),
+    // keeps a descriptor for its explicit writes (take_write_handle); every other file keeps none
+    // (one per object hit the 1,024 limit).
     if (base_ptr_ != MAP_FAILED && !anonymous && !private_ && (create_new || section_) &&
         data_size_ >= pycauset::core::explicit_read_min_bytes() &&
         pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
-        (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
+        (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always || section_ ||
          !pycauset::core::budget::fits(map_size))) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);

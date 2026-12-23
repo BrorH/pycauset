@@ -23,9 +23,7 @@
     "src/math/ViewReadKernels.hpp": 3
   },
   "python_fit": {},
-  "raw_io": {
-    "src/bindings/bind_persistence.cpp": 2
-  },
+  "raw_io": {},
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
     "src/bindings/bind_matrix.cpp": 1,

@@ -75,6 +75,8 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
+    // A section of an existing file being written (SectionStorage: a save's payload).
+    bool is_section() const { return section_; }
     // The write gate of a copy-on-write (loaded) file (PersistentObject::ensure_unique): whether a
     // write of `runs` may go to its private pages, which it then records as written. A write costs
     // what it writes: the pages of the runs not written before must fit the memory budget (they

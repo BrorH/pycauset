@@ -397,7 +397,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
             and not src.is_conjugated() and _native._structure_of(src) in ("dense", "vector")
             and _native._storage_bytes(src) == nbytes):
         f.flush()
-        _persistence._write_payload(src, handle, f.tell(), path)
+        _persistence._write_payload(src, staging.part, f.tell(), path)
         return
     # Any other matrix in its own dtype: written out dense straight into the payload, each value
     # written once (a panel was a new storage first: past the memory a file of its own, 600).
