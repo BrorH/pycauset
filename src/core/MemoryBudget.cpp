@@ -71,6 +71,11 @@ uint64_t kept_back() {
 
 uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + kept_back()); }
 
+uint64_t machine_room() {
+    const MemoryGovernor& g = MemoryGovernor::instance();
+    return less(g.get_commit_room(), g.get_safety_margin());
+}
+
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
 uint64_t room_for_held() {
@@ -158,8 +163,6 @@ bool place_in_ram(uint64_t bytes, bool claimed) {
         default: return fits(bytes);
     }
 }
-
-uint64_t derived_share() { return room() / 2; }
 
 namespace {
 // The claims for pages of [p, p + bytes): each counted up to its overlap with the range.
