@@ -12,6 +12,10 @@ namespace pycauset {
 template <>
 class DenseMatrix<bool> : public DenseMatrixBase {
 public:
+    // A row's bytes: its bits padded to 64 bytes (the AVX-512 width, a cache line).
+    static uint64_t stride_for(uint64_t cols) { return ((cols + 7) / 8 + 63) & ~uint64_t{63}; }
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t rows, uint64_t cols, bool = false) { return rows * stride_for(cols); }
     // Constructors: create a new dense bit-packed matrix.
     // If backingFile is provided, it uses disk storage.
     DenseMatrix(uint64_t n, const std::string& backingFile = "");
