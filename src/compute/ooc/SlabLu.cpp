@@ -62,9 +62,11 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     core::Cost c;
     c.op = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
-    // In memory: the factor is the result (in place), the reader's block of A beside it.
+    // In memory: the factor is the result (in place), the reader's block of A beside it; only with
+    // F in RAM (a file F needs the buffers of the route below, which it claims: catalog 658).
     const uint64_t reader = reader_bytes(m, n, elem);
     c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0, false};
+    c.routes[0].result_in_ram = true;
     // Past it: each slab reads the earlier ones once (about P / 2 passes over F), the fix-up one more.
     c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem), temps,
                               1.0 + 0.5 * static_cast<double>(slabs) + 1.0, false};
