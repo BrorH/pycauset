@@ -76,6 +76,12 @@ std::string human(double bytes);
 // of a 16 x 16 one were refused ("needs about 0 MB").
 inline constexpr uint64_t kSmallBytes = uint64_t{1} << 20;
 
+// What the machine (or the container's cgroup) can still give, less the reserve: room() without
+// set_memory_limit and without the claims. Memory held only to be reused (the buffer pool's
+// floor, BufferPool.cpp) is kept out of this, never out of a cap the user chose: in a 500 MB
+// cgroup the pool kept 129-171 MB of freed blocks and the next product was killed by the kernel.
+uint64_t machine_room();
+
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
 // With a cap, room() is also at most the cap less PyCauset's own private memory (the governor's
 // process_private: Linux resident less shared, Windows private commit), less the claims.
@@ -99,10 +105,6 @@ int64_t thread_request();
 // above it; while high, only up to 64 MB (a file's pages are the OS's to reclaim, private
 // memory is not).
 bool place_in_ram(uint64_t bytes, bool claimed = false);
-
-// Storage built only to make the passes that follow faster (bits built from points, from a
-// closure's pairs) takes at most this: half the room, the rest left to the work itself.
-uint64_t derived_share();
 
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
 // the bytes from its start that can stay in memory between passes (all of them, `bytes`, when

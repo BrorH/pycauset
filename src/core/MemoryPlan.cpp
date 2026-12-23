@@ -175,6 +175,8 @@ const Route& Plan::route() const {
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 
+uint64_t Plan::working() const { return !s_ ? 0 : s_->claim ? s_->claim->bytes() : s_->route.work_want; }
+
 namespace {
 thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
 
@@ -219,6 +221,8 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
     if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
+
+bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     State* const s = t_governing;

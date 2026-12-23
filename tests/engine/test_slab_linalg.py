@@ -179,6 +179,34 @@ def test_cholesky_by_slabs(dtype, rng):
     assert np.allclose(_np(ram), np.linalg.cholesky(a), rtol=tol, atol=tol * np.sqrt(n))
 
 
+@pytest.mark.parametrize("lower", [True, False])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_cho_solve_by_slabs(lower, dtype, rng):
+    """H18-4: cho_solve of a factor past one slab goes by its chunks as the LU's solves (it had only
+    the whole-matrix route, refused past the memory where cholesky ran): the same bits in memory and
+    past it; only c's triangle is read."""
+    n = 300
+    g = _rand(rng, (n, n), dtype)
+    a = g @ g.conj().T + n * np.eye(n, dtype=dtype)
+    b = _rand(rng, (n, 3), dtype)
+
+    def run(m):
+        c, low = pc.cho_factor(m, lower=lower)
+        native._debug_clear_kernel_trace()
+        x = pc.cho_solve((c, low), pc.matrix(b))
+        assert "slab_solve" in native._debug_last_kernel_trace()
+        return x
+
+    ram, disk = _both(run, lambda: pc.matrix(a))
+    _same_bits(ram, disk)
+    tol = _tol(dtype)
+    assert np.allclose(_np(ram), np.linalg.solve(a, b), rtol=tol * 10, atol=tol * 10)
+    # Only the factor's triangle is read: junk in the other half changes nothing.
+    c = np.linalg.cholesky(a) if lower else np.linalg.cholesky(a).conj().T
+    junk = c + (np.triu(_rand(rng, (n, n), dtype), 1) if lower else np.tril(_rand(rng, (n, n), dtype), -1))
+    _same_bits(pc.cho_solve((pc.matrix(junk), lower), pc.matrix(b)), pc.cho_solve((pc.matrix(c), lower), pc.matrix(b)))
+
+
 def test_cholesky_by_slabs_not_positive_definite(rng):
     a = rng.standard_normal((300, 300))
     a = a + a.T
