@@ -46,7 +46,10 @@ that gives the walk its operand's read route (`core::choose_read_route`) is walk
 explicit route each piece is read into one of two pooled buffers while the one before it is
 computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense file past the
 memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
-bits); the panel routines are still on the mapped route.
+bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
+read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
+13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). The panel routines are still on the
+mapped route.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
