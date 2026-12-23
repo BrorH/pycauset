@@ -1,0 +1,45 @@
+name: Bug catalog page
+
+# documentation/dev/BUG_CATALOG.md is built from documentation/dev/catalog/ (one file per finding;
+# tools/catalog.py). Pull requests add or change those files and never the page, so two PRs that
+# each add a finding no longer conflict; after each merge into r2 this rebuilds the page and
+# commits it to r2 ([skip ci]). It runs on r2 only, never on a PR branch; its push uses the
+# workflow's GITHUB_TOKEN, whose pushes start no workflow (so it never re-triggers itself). The PR side of the check is in pr-rules.yml.
+
+on:
+  push:
+    branches: [r2]
+    paths: [documentation/dev/catalog/**, tools/catalog.py]
+  workflow_dispatch:
+
+concurrency:
+  group: catalog-page
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # the page's commit to r2
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: r2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin r2
+            python tools/catalog.py render
+            git add documentation/dev/BUG_CATALOG.md
+            git diff --cached --quiet && { echo "the page is current"; exit 0; }
+            git commit -q -m "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+            git push -q origin HEAD:r2 && exit 0
+            git reset -q --hard origin/r2
+            sleep $((i * 10))
+          done
+          echo "::error::could not push the catalog page to r2"; exit 1

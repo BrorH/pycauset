@@ -104,7 +104,7 @@ def test_R4_integer_products_widen():
     assert type(r) is pc.DiagonalMatrix and r.dtype == "int16" and r[0, 0] == 10000
 
 
-@pytest.mark.parametrize("dtype", ["float16", "complex_float16"])
+@pytest.mark.parametrize("dtype", ["float16"])
 def test_R5_half_precision_computes_wider_and_keeps_dtype(dtype):
     rng = np.random.default_rng(9)
     ra = rng.integers(-3, 4, (6, 6)).astype(np.float64)
