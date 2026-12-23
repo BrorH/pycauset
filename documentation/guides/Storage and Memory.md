@@ -95,7 +95,9 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
   `lu_factor` and [`pc.cholesky`](../docs/functions/pycauset.cholesky.md): a matrix whose factor is
   over about 256 MiB is factored a few column slabs at a time, with about 400 MB of RAM, and the
   factor goes to a file when it does not fit. A smaller one is factored whole in RAM;
-- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md).
+- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md)
+  (with `attrs=`, your own notes in the file; [`pc.info`](../docs/functions/pycauset.info.md) reads them and the
+  settings a file was saved under).
 
 These need a copy of the whole matrix in RAM: [`pc.qr`](../docs/functions/pycauset.qr.md),
 [`pc.lstsq`](../docs/functions/pycauset.lstsq.md), [`pc.svd`](../docs/functions/pycauset.svd.md),
@@ -184,14 +186,21 @@ DenseMatrix([[4., 1.],
 A pickle holds the storage as it is stored, the size of the saved file: a diagonal matrix
 pickles its diagonal, a causal matrix its bits, and the lazy Pauli-Jordan operator
 `c.pauli_jordan()` its causal matrix's bits. With pickle protocol 5 the storage is passed out of
-band, without a copy. On Linux, workers started with `fork` share
-the parent's file-backed matrices: in such a worker, write only into its own copies
-(`A.copy()`), or start the workers with `spawn`.
+band, without a copy. On Linux, workers started with `fork` see the parent's matrices as NumPy's
+do: each process's writes are its own, whether the matrix is in RAM or in a file. A write in the
+worker changes the worker's matrix only, and the parent's writes after the fork do not reach the
+workers, which keep the values they had at the fork. A file-backed matrix is copied at the first
+write into it after a fork, in the worker or in the parent (placed as a new matrix is: in RAM if
+it fits), so that write costs one pass over the matrix, once per fork; reads copy nothing. The
+parent pays it even when no worker maps the file any more (after a `fork` pool is closed): for a
+matrix of many GB, write in place before forking, or start workers with `spawn`. A
+`subprocess.run` forks nothing that counts (it starts the program without fork handlers).
 
 ## Seeing what a call did
 
-[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call,
-where the operands were stored and which kernels ran;
+[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call
+of a linear-algebra or bitwise function (not reductions, element-wise functions, `save` or
+`load`), where the operands were stored and which kernels ran;
 [`pc.last_io_trace`](../docs/functions/pycauset.last_io_trace.md) returns the record. It is a
 tool for finding out why a call was slow ([[guides/Performance Guide|Performance Guide]]).
 

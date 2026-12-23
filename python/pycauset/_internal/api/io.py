@@ -88,7 +88,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     Returns
     -------
     numpy.ndarray
-        The values (a complex_float16 object exports as complex64; NumPy has no complex32).
+        The values.
 
     Raises
     ------
@@ -208,11 +208,14 @@ def info(path: str | Path) -> dict:
     dict
         `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`,
         `structure`, `format` (the file format's revision), `bytes` (the file's size), `created`
-        (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout,
-        platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs`
-        (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and
-        `representation` (`"points"`, `"points+bits"` or `"bits"`). Files written before format
-        revision 2 have `created` and `writer` None.
+        (local time with its offset from UTC, ISO 8601: `2026-12-22T18:35:05+01:00`), `writer`
+        (the PyCauset version, git commit in a source checkout, platform, machine, Python,
+        NumPy, BLAS and sampler revision that wrote it, the machine's `cores` and `ram` in
+        bytes, and the settings at the save: `memory_limit` in bytes, 0 for none, `lazy` and
+        `threads`), `attrs` (the `attrs=` given to `save`; `{}` without) and `drawn` (where a
+        causal set was drawn, `CausalSet.drawn`; None for anything else). A causal set adds
+        `spacetime` and `representation` (`"points"`, `"points+bits"` or `"bits"`). Nothing in
+        a file names you or your machine: no user or host name, no paths, no place.
 
     Raises
     ------
@@ -246,10 +249,11 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
     change). The pages written that way are held in RAM (or swap), outside the memory reserve and
     the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
     first (the copy is placed as a new object is, in a file if need be). Derived values saved
-    with the file come back with it, once the values they were computed from are checked against
-    the checksum `save` wrote (one read of the payload; a file whose values changed loads without
-    them). The values themselves are checked only with `verify=True`: a file changed or damaged
-    since (one flipped bit) then raises instead of loading as another matrix. Off by default: a
+    with the file come back with it. The first use of one checks the values it was computed
+    from against the checksum `save` wrote (one read of the payload, then none: load itself reads
+    none of it); a file whose values changed warns there and recomputes. The values themselves
+    are checked only with `verify=True`: a file changed or damaged since (one flipped bit) then
+    raises instead of loading as another matrix. Off by default: a
     load maps the file in a few milliseconds whatever its size, and the check is one full read (n =
     100,000 causal set: 0.33 s against 3 ms; NumPy's `.npy` files carry
     no checksum).
@@ -319,9 +323,8 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
 
 # The NumPy dtypes whose elements PyCauset stores byte for byte as NumPy does (bool is packed
 # bits), by the engine's name: a .npy of one of them is mapped, not copied.
-_MAPPABLE_NPY = {**{n: n for n in ("float16", "float32", "float64", "int8", "int16", "int32", "int64",
-                                   "uint8", "uint16", "uint32", "uint64")},
-                 "complex64": "complex_float32", "complex128": "complex_float64"}
+_MAPPABLE_NPY = frozenset(("float16", "float32", "float64", "int8", "int16", "int32", "int64",
+                           "uint8", "uint16", "uint32", "uint64", "complex64", "complex128"))
 
 # A stream's panel: the rows of about this many bytes are read or written at a time.
 _PANEL_BYTES = 64 << 20
@@ -350,7 +353,7 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
     # elements; UBSan: a misaligned double).
     aligned = f.tell() % dtype.alignment == 0
     if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0 and aligned:
-        out = _native._open_storage("vector" if vec else "dense", _MAPPABLE_NPY[dtype.name], srows, scols,
+        out = _native._open_storage("vector" if vec else "dense", dtype.name, srows, scols,
                                     str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
     native = dtype.newbyteorder("=")
@@ -393,7 +396,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     head = _io.BytesIO()
     _np.lib.format.write_array_header_1_0(head, header)
     f.write(head.getvalue())
-    if (f is staging and _MAPPABLE_NPY.get(item.name) == str(src.dtype) and getattr(src, "scalar", 1.0) == 1
+    if (f is staging and item.name in _MAPPABLE_NPY and item.name == str(src.dtype) and getattr(src, "scalar", 1.0) == 1
             and not src.is_conjugated() and _native._structure_of(src) in ("dense", "vector")
             and _native._storage_bytes(src) == nbytes):
         f.flush()
@@ -401,7 +404,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         return
     # Any other matrix in its own dtype: written out dense straight into the payload, each value
     # written once (a panel was a new storage first: past the memory a file of its own, 600).
-    if (f is staging and not is_vector and _MAPPABLE_NPY.get(item.name) == str(src.dtype)):
+    if (f is staging and not is_vector and item.name in _MAPPABLE_NPY and item.name == str(src.dtype)):
         f.flush()
         try:
             if _native._write_dense_section(src, str(staging.part), f.tell()):
@@ -548,8 +551,7 @@ def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
     path : str or Path
         The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
     dtype : NumPy dtype or None
-        The array's dtype in the file. NumPy has no `complex_float16`: such an object is
-        written as complex64 (and `load_npy` reads it back as `complex_float32`).
+        The array's dtype in the file.
 
     Returns
     -------

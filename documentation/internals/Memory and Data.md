@@ -8,8 +8,8 @@ object lives in RAM or on disk.
 PyCauset can handle matrices larger than RAM. It does that by keeping each object
 in one of two places:
 
-- **RAM** — the C heap, through the RAM buffer pool (below): `calloc`, or `malloc` for results
-  every byte of which is written (`UninitializedStorage`, e.g. an import from NumPy). The fast path. On Linux, blocks of
+- **RAM** — through the RAM buffer pool (below): blocks of 128 KiB and more are the system's
+  pages (`mmap`, `VirtualAlloc`; zero when fresh), smaller ones the C heap's. The fast path. On Linux, blocks of
   32 MiB and more (a fresh mapping on every allocation) are marked `MADV_HUGEPAGE`, as NumPy
   marks its arrays, so filling them faults per 2 MiB page instead of per 4 KiB.
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
@@ -111,7 +111,8 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
-  minus the working set, the process's own file pages in the inactive cache taken off too), so a
+  minus the working set: the clean file cache, active or inactive, counts as room, the process's
+  own resident file pages do not, as on the host; bug 688), so a
   container or batch job is budgeted by its own limit, not the host's RAM.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
@@ -145,9 +146,18 @@ per 4 KiB on its first write, about as much as the arithmetic of an 8 MB result,
 library returns large freed blocks to the system (glibc always from 32 MiB; the Windows heap
 from 128 KiB). `MemoryMapper` takes a block with `pool_acquire(bytes, zero)` and gives it
 back with `pool_release`; the pool keeps freed blocks of at least 128 KiB and at most half
-its limit, grouped by size rounded up to 64 KiB, hands the most recent one of a size to the
-next request (cleared only when zeroed storage is asked for), and drops the oldest first
-beyond its limit (256 MiB by default; `pycauset.set_memory_pool`, 0 turns it off). File
+its limit, their sizes rounded up to 64 KiB, hands the next request the most recent one of its
+size, else the smallest that covers it at most twice over, else the largest that can grow to it
+from at least half (a block of 4 MiB and more reserves twice its size of address space and commits what it is
+used for; reused pages are cleared only when zeroed storage is asked for), and drops the oldest first
+beyond its limit (256 MiB by default; `pycauset.set_memory_pool`, 0 turns it off) or beyond
+the memory budget's room above a 128 MiB floor (two out-of-core panels: the I/O stripes and tile buffers of passes past the memory, where the room is near 0) (`budget::room()`, which already counts what the pool holds: so at most
+half of what PyCauset may still take, given back as the room shrinks; under a 300 MB
+`set_memory_limit` a fixed 256 MiB pool had held most of it). The pooled sizes are the
+system's pages, mapped per block and unmapped when the pool lets one go, never the C heap's:
+glibc's heaps kept freed large blocks once its mmap threshold had grown to the largest block
+freed (an hour-long researcher session: 10 MB live, 280 MB freed but kept in the worker
+threads' heaps, the process creeping by ~135 MB; bug 690). File
 storage is not pooled. Kernels take their per-tile scratch buffers from the same pool
 (`core::PoolScratch<T>`): one tile of rows read out of a structured operand, allocated,
 written and freed per tile, cost 33-200 us on the Windows heap.

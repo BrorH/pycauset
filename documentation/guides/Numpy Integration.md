@@ -28,8 +28,8 @@ anything NumPy can turn into an array. Code written for NumPy can use
 [`pc.array`](../docs/functions/pycauset.array.md) and
 [`pc.asarray`](../docs/functions/pycauset.asarray.md), which take either shape.
 
-The array's dtype is kept (`complex64` and `complex128` are named `complex_float32` and
-`complex_float64` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
+The array's dtype is kept (`complex64` and `complex128` are named `complex64` and
+`complex128` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
 use int64, to keep large matrices small. [`pc.asarray`](../docs/functions/pycauset.asarray.md) keeps NumPy's int64, and `dtype=` picks
 any other. The [[guides/howto/Choose a dtype.md|Choose a dtype]] page covers the rest.
 
@@ -142,6 +142,10 @@ DenseMatrix([[11., 22.],
 >>> A.dot(np.array([1.0, 1.0]))
 DenseVector([3., 7.], dtype=float64)
 ```
+
+An in-place operator on the NumPy array (`a += M`), and `out=` given a NumPy array, raise
+`TypeError`: PyCauset writes only into PyCauset objects. Write `a += np.asarray(M)` to stay in
+NumPy, or `a = a + M` for a PyCauset result.
 
 NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
 functions). The math ones work on a PyCauset matrix or vector and compute in PyCauset, with

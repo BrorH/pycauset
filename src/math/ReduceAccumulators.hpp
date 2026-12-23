@@ -308,7 +308,7 @@ inline ReductionValue::Kind value_kind(const MatrixBase& m) {
 inline DataType reduce_compute(const MatrixBase& m, ReductionValue::Kind k) {
     const DataType dt = m.get_data_type();
     if (k == ReductionValue::Kind::Real && !is_real_float_dtype(dt)) return DataType::FLOAT64;
-    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX_FLOAT64;
+    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX128;
     if (k == ReductionValue::Kind::Int) return dt == DataType::BIT ? DataType::INT8 : dt;  // (read as stored)
     return promotion::resolve_compare(dt, dt);
 }
@@ -540,7 +540,7 @@ struct ComplexSum {
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -1059,17 +1059,25 @@ struct FloatProd {
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
-    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
-    // mirror negates.
+    // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
+    // element that is not finite, and for a zero, which a running product that overflowed first
+    // turns into nan; the zero settles the line however the route cuts it into parts, catalog
+    // 628), times its mirror's: t again, its conjugate, and (-1)^count where the mirror negates.
     template <typename E>
     void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
-        if (!finite(t))
-            for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
+        if (!finite(t)) {
+            bool z = false;
+            for (uint64_t q = 0; q < len && !special; ++q) {
+                const Line v = e(q);
+                special = !finite(v);
+                z = z || v == Line(0.0);
+            }
+            zero = zero || z;
+        }
         if (m == Mirror::None) { p = times(p, t); return; }
         Line u = t;
         if constexpr (R::is_complex) {
@@ -1114,7 +1122,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
-    static constexpr bool kMirrorBlind = true;
+    static constexpr bool kMirrorBlind = true, kExact = true;  // (an integer count: any grouping)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }

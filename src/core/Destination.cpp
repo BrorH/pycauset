@@ -51,6 +51,9 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
         return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
+    // A destination over a file shared across a fork: a new storage, never the file the other
+    // process maps (MemoryMapper::shared_with_fork).
+    if (storage && storage->shared_with_fork()) return nullptr;
     // A bool result in packed words (dense, a triangle) is written a word (64 elements) at a time.
     // The zip family's word routes that read every operand word for word in the result's layout
     // (C |= D of two causal matrices, Z &= W of two dense ones) read a word before writing it; its
@@ -68,14 +71,22 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
                m->get_structure() == structure && m->rows() == rows && m->cols() == cols &&
                (structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == has_diagonal);
     });
+    bool read_here = false;  // an operand reads the storage the result is written over (A += x)
     for (const MatrixBase* m : operands) {
         // An operand over the same storage reads it where the result writes, or not at all.
         const bool over_bits = cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage;
         if (over_bits || (m->shared_mapper() == storage && ((packed && !word_for_word) || m->is_subview() ||
                                                             m->is_transposed() || m->rows() != rows || m->cols() != cols)))
             return nullptr;
+        read_here = read_here || m->shared_mapper() == storage;
     }
-    storage->end_fresh();  // written by this call through its mapping or a sink: never an explicit write (RangeWriter.hpp)
+    // Written in place, through the mapping: the operand's reads see each write (an explicit,
+    // direct write is not coherent with a mapping's cached pages on Windows). A destination no
+    // operand reads (save_npy's payload, out= of new storage) stays fresh: written whole, the sink
+    // takes its write handle as a new result's (core/RangeWriter.hpp). Its payload was written
+    // through the mapping, past the memory 1.6 times its size (save_npy of a 4.2 GB packed int8
+    // symmetric file: 13.9 GB written for 8.5).
+    if (read_here) storage->end_fresh();
     g_taken = true;
     auto out = d->view_clone();  // its storage, holding the plain values once written
     out->set_scalar(1.0);

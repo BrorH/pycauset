@@ -1,5 +1,6 @@
 """Dense linear algebra past the memory: lu_factor, solve, det / slogdet, inv, lu and cholesky of a
-float64 n x n matrix in a file, by the slab factorizations (src/compute/ooc/SlabLu.cpp).
+float64 n x n matrix in a file, by the slab factorizations (src/compute/ooc/SlabLu.cpp); qr, svd and
+eigh by LAPACK in RAM, their factors written to their results (in a file when they do not fit).
 
     python benchmarks/linalg_past_ram.py --n 40000 --mem-limit 4G --dir /tmp/lin        # cloud
     python benchmarks/linalg_past_ram.py --n 100000 --dir D:/scratch                   # the PC (80 GB)
@@ -14,7 +15,8 @@ products only (no dense NumPy copy):
 - inv: |inv(A) b - x0| / |x0|;
 - lu: |(L (U v))[p] - A v| / |A v| (A = L[p] U);
 - cholesky (of S, symmetric noise plus n I): |L (L^T v) - S v| / |S v|;
-- slogdet: the sign and log|det| (no independent value at this size; equal on every route).
+- slogdet: the sign and log|det| (no independent value at this size; equal on every route);
+- qr: |Q (R v) - A v| / |A v|; svd: |U (s Vh v) - A v| / |A v|; eigh (of S): |V (w V^T v) - S v| / |S v|.
 
 A is noise (a hash of (i, j), uniform in [-1/2, 1/2)) plus 2 sqrt(n) on the diagonal, so its
 condition number stays small at every n. The derived-value cache is off: every row factors.
@@ -32,7 +34,7 @@ import time
 import warnings
 from pathlib import Path
 
-OPS = ["lu_factor", "solve", "slogdet", "inv", "lu", "cholesky"]
+OPS = ["lu_factor", "solve", "slogdet", "inv", "lu", "cholesky", "qr", "svd", "eigh"]
 
 
 def main() -> int:
@@ -125,9 +127,9 @@ def main() -> int:
         h = (key * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
         return h.astype(np.float64) / float(1 << 24) - 0.5
 
-    need_a = any(o in a.ops for o in ("lu_factor", "solve", "slogdet", "inv", "lu"))
+    need_a = any(o in a.ops for o in ("lu_factor", "solve", "slogdet", "inv", "lu", "qr", "svd"))
     A = pc.zeros((n, n), dtype=pc.float64) if need_a else None
-    S = pc.zeros((n, n), dtype=pc.float64) if "cholesky" in a.ops else None
+    S = pc.zeros((n, n), dtype=pc.float64) if "cholesky" in a.ops or "eigh" in a.ops else None
     for r0 in range(0, n, panel):
         rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)
         idx = np.arange(len(rows))
@@ -177,7 +179,20 @@ def main() -> int:
             llv = np.asarray(lo @ (lo.T @ v))
             sv = np.asarray(S @ v)
             return f"|L L^T v - S v| / |S v| = {norm(llv - sv) / norm(sv):.2e}"
+    if "cholesky" in a.ops:
         run("cholesky", lambda: pc.cholesky(S), check_chol)
+
+    def check_product(apply, M):
+        mv = np.asarray(M @ v)
+        return f"|factors v - M v| / |M v| = {norm(np.asarray(apply()) - mv) / norm(mv):.2e}"
+    if "qr" in a.ops:
+        run("qr", lambda: pc.qr(A), lambda r: check_product(lambda: r[0] @ (r[1] @ v), A))
+    if "svd" in a.ops:
+        run("svd", lambda: pc.svd(A), lambda r: check_product(
+            lambda: r[0] @ pc.vector(np.asarray(r[1]) * np.asarray(r[2] @ v)), A))
+    if "eigh" in a.ops:
+        run("eigh", lambda: pc.eigh(S), lambda r: check_product(
+            lambda: r[1] @ pc.vector(np.asarray(r[0]) * np.asarray(r[1].T @ v)), S))
     rec.save()
     return 0
 

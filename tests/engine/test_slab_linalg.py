@@ -2,8 +2,8 @@
 of more than one column slab, the same bits in memory and past it, NumPy's values to rounding.
 
 The slab size is set small (pc._native._set_slab_bytes) so that matrices of a few hundred rows
-have several slabs; the out-of-core route is forced as tests/engine/test_out_of_core.py does (a
-huge memory reserve: nothing fits in RAM, every result is a file)."""
+have several slabs; the out-of-core route is forced by the placement request of storage="disk"
+(every result a file; the routes past the memory claim their buffers from the machine's room)."""
 
 import pycauset as pc
 from pycauset import _native as native
@@ -15,14 +15,14 @@ SLAB = 96 * 1024  # bytes: at n = 300 float64, 64 columns a slab (5 slabs)
 
 
 class _NoRam:
+    """Every new storage a file (the placement request of storage="disk"); the room is the
+    machine's, so the routes that factor past the memory claim their buffers from it."""
+
     def __enter__(self):
-        self.previous = native._get_ram_safety_margin()
-        native._set_ram_safety_margin(1 << 62)
         self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
-        native._set_ram_safety_margin(self.previous)
         pc._native._set_thread_placement(self.threshold)
         return False
 
@@ -31,12 +31,8 @@ class _NoRam:
 # the earlier ones read and applied in chunks of 64 columns.
 @pytest.fixture(autouse=True, params=[SLAB, 300 * 1024], ids=["slabs", "chunks"])
 def small_slabs(request):
-    # (complex128 at 300 KB: its working set is above the 1 MiB that fits whatever the room, and
-    # its slabs are one chunk anyway.)
-    if request.param != SLAB and "complex128" in request.node.name and "lu_factor" not in request.node.name:
-        pytest.skip("one chunk a slab, and a working set the no-RAM setting refuses")
     previous = native._set_slab_bytes(request.param)
-    yield
+    yield request.param
     native._set_slab_bytes(previous)
 
 
@@ -328,6 +324,33 @@ def test_one_slab_is_the_kernels_call(rng):
     finally:
         native._set_slab_bytes(previous)
     _same_bits(small[0], default[0])
+
+
+def _plan_line(fn):
+    native._debug_kernel_log_start()
+    try:
+        fn()
+    finally:
+        log = native._debug_kernel_log_stop()
+    return next(line for line in log if line.startswith("plan: "))
+
+
+@pytest.mark.parametrize("n", [100, 300])  # one slab (the kernel's call), several slabs
+def test_a_factor_in_a_file_claims_the_slab_buffers(n, small_slabs, rng):
+    """Catalog 658: with the factor in a file the in-place route (F's own storage, the reader's block
+    claimed) is no candidate: the route past the memory claims the slab buffers it uses (lu_factor
+    and slogdet were OOM-killed under a 1-1.5 GB cgroup, a whole slab held beside a 67 MB claim)."""
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    with _NoRam():
+        m = pc.matrix(a)
+        line = _plan_line(lambda: pc.lu_factor(m))
+    assert "route ooc.slab_lu;" in line, line
+    claim = int(line.split("claim ")[1].split(";")[0])
+    slab = n * n * 8 if n * n * 8 <= small_slabs else small_slabs // (n * 8) // 64 * 64 * n * 8
+    assert claim >= slab, line
+    # In memory the in-place route, the factor beside it in the claim.
+    line = _plan_line(lambda: pc.lu_factor(pc.matrix(a)))
+    assert "route ram.slab_lu;" in line, line
 
 
 def test_a_factor_a_little_over_one_slab_is_two_even_slabs(rng):

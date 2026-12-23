@@ -1,0 +1,27 @@
+name: full-ci once
+
+# `full-ci` asks for CI's batch tier (ci.yml, scope) on one push: the run that push starts reads the
+# label from its event, and this removes it, so the PR's later pushes run the per-push tier again.
+# Add it just before the push meant to merge, on a PR that changes what the batch tier measures (the
+# read path, lazy evaluation, the C++ units); the batch on r2 every 5 merged PRs catches the rest.
+# (25 of 62 open PRs carried it on 2026-12-23, each push of theirs running the whole ~155 runner
+# minutes again.) A label removed with this workflow's token starts no workflow.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  unlabel:
+    if: contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/issues/$PR/labels/full-ci" --silent || echo "already removed"

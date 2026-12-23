@@ -62,6 +62,7 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 | `python benchmarks/headroom.py [--causal-n N ...] [--dense-n N ...]` | heavy calls: wall time and the memory they leave the machine (lowest available, peak working set, disk writes) |
 | `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
 | `python benchmarks/ab_sweep.py --label L [--past-ram DIR]` | everyday operations (element-wise, products, reductions, indexing, transposes, solves, eigenvalues, causal and bit matrices) at small, medium and large sizes in four dtypes, for two builds run in turns; `--past-ram` with a memory limit and the operands in files |
+| `python benchmarks/linalg_room.py LABEL LIMIT_MB SLAB_MB OP [OP ...]` | dense Cholesky, solve, LU, slogdet, inv (n = 6000) and eigvalsh (n = 2500), three calls each, under a memory limit and slab size |
 | `python benchmarks/benchdb.py list` | the database: every run recorded (above) |
 
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
@@ -273,7 +274,7 @@ operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x exce
 listed there that meet NumPy's AVX-512 loops (PyCauset's kernels stop at AVX2 in Release 1:
 matrix-vector products of the packed classes, norms, and a few int8 / bool operations; the
 Windows table, `documentation/dev/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
-storage-tier dtypes (unsigned integers, float16, complex32: computed through a wider type, as
+storage-tier dtypes (unsigned integers, float16: computed through a wider type, as
 NumPy's float16 is); the 945 fast-tier ones are mostly products (`matmul`, `matrix_power`,
 matrix-vector) and factorizations (`eig`, `solve`) of complex and of packed (symmetric-family,
 triangular) matrices at 0.5-0.9x, and `max` / `min`. The 45 error cells are intended raises

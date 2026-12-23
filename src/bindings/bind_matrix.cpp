@@ -146,8 +146,7 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
 // the logical values as plain dense storage of the matrix's dtype (the shared typed reader:
 // convert / write_out; no copy for plain dense storage), then one copy into the array (none for
 // values written out here: the array owns that storage).
-// bool: packed bits unpacked to bytes; float16: the uint16 bits viewed as float16;
-// complex_float16: complex64 (NumPy has no complex32). Replaces three exporters (dense-only
+// bool: packed bits unpacked to bytes; float16: the uint16 bits viewed as float16. Replaces three exporters (dense-only
 // typed, generic per-element, and __array__ with a float64 default for unknown classes).
 // ---------------------------------------------------------------------------
 // The export's copy into the new array: without the GIL from kGilFreeElements elements on (other
@@ -190,28 +189,6 @@ py::object export_numpy(const MatrixBase& mat) {
         });
         return out;
     }
-    // A complex_float16 packed class without a factor: exported as complex64, which holds its
-    // half values exactly, so straight from the complex64 conversion (through complex_float16
-    // first it took 70-140 ms at n = 3000; NumPy's complex64 eye 3.4).
-    if (!plain && dt == DataType::COMPLEX_FLOAT16 && mat.get_structure() != pycauset::Structure::DENSE &&
-        mat.get_structure() != pycauset::Structure::IDENTITY && mat.get_structure() != pycauset::Structure::DIAGONAL &&
-        mat.get_scalar() == std::complex<double>(1.0, 0.0) && !mat.is_conjugated() &&
-        cls::bit_view(mat) == nullptr) {
-        std::unique_ptr<MatrixBase> w;
-        without_gil(n_elements, [&] {
-            // The packed cast (class kept), then the packed class written out in its own dtype.
-            w = pycauset::convert(mat, DataType::COMPLEX_FLOAT32, pycauset::Keep::Structure);
-            if (w && !(w->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*w)))
-                w = pycauset::convert(*w, DataType::COMPLEX_FLOAT32);
-        });
-        if (w && w->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*w) &&
-            w->get_data_type() == DataType::COMPLEX_FLOAT32) {
-            py::array_t<std::complex<float>> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
-            export_copy(out.mutable_data(), w->require_mapper()->get_data(), static_cast<size_t>(rows * cols) * sizeof(std::complex<float>),
-                        rows * cols);
-            return out;
-        }
-    }
     if (!plain)
         h = without_gil(n_elements, [&] { return dt == DataType::BIT ? pycauset::write_out(mat) : pycauset::convert(mat, dt); });
     const MatrixBase& src = h ? *h : mat;
@@ -225,18 +202,6 @@ py::object export_numpy(const MatrixBase& mat) {
         without_gil(n_elements, [&] {
             pycauset::ParallelFor(0, rows, [&](size_t i) { pycauset::unpack_bits(words + i * stride, 0, cols, dst + i * cols); });
         });
-        return out;
-    }
-    if (dt == DataType::COMPLEX_FLOAT16) {
-        py::array_t<std::complex<float>> out(shape);
-        std::complex<float>* dst = out.mutable_data();
-        // NumPy has no complex32: complex64, exactly.
-        const pycauset::complex_half* p = static_cast<const pycauset::DenseMatrix<pycauset::complex_half>&>(src).data();
-        without_gil(static_cast<double>(rows * cols), [&] {
-            pycauset::ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                for (size_t k = k0; k < k1; ++k) dst[k] = static_cast<std::complex<float>>(p[k]);
-            });
-        }, Release::Early);
         return out;
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
@@ -349,7 +314,7 @@ PyObject* matrix_subscript(PyObject* self, PyObject* key) noexcept {
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
                 case fast::Key::Index:
-                    if (auto v = ::pycauset_bindings::indexing::pending_product_element(mat, i, j)) return v->release().ptr();
+                    if (auto v = ::pycauset_bindings::indexing::pending_product_value(mat, i, j)) return v->release().ptr();
                     return element_get(mat, i, j).release().ptr();
                 case fast::Key::Error: return nullptr;
                 case fast::Key::Other: break;
@@ -410,14 +375,6 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def("_io_discard", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->discard(0, SIZE_MAX);
-        })
-        // Tests: the storage's pages in this process's memory now (IOAccelerator resident_bytes:
-        // Windows the working set's, Linux the page cache's), against which the process-wide
-        // reading (_memory_pressure's process_file_resident) is checked.
-        .def("_io_resident_bytes", [](const MatrixBase& m) {
-            const auto mapper = m.shared_mapper();
-            if (!mapper || mapper->is_heap()) return uint64_t{0};
-            return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
         })
         .def_property_readonly("seed", &MatrixBase::get_seed)
         // The view flags are read-only; persistence restores conjugation through `_restore_conjugated`
@@ -623,7 +580,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly(
             "dtype",
             [](const MatrixBase& mat) { return std::string(pycauset::dtype_name(mat.get_data_type())); },
-            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
+            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.")
         .def("__getitem__", [](const MatrixBase& mat, const py::object& key) -> py::object {
             return matrixbase_getitem_dispatch(mat, key);
         }, py::arg("key"))
@@ -772,7 +729,7 @@ void bind_matrix_classes(py::module_& m) {
     // Every SymmetricMatrix<T> derives all four C++ markers; Python keeps the classes unrelated
     // (an antisymmetric matrix is not symmetric; a complex symmetric matrix is not Hermitian),
     // hence MatrixBase as the base. The structure picks the class (bindings_common.hpp).
-    // `default_dtype`: float64, and complex_float64 for the Hermitian kinds (there is no real
+    // `default_dtype`: float64, and complex128 for the Hermitian kinds (there is no real
     // Hermitian class, so `HermitianMatrix(n)` with a float64 default raised).
     auto bind_symmetric_kind = [&](auto marker, const char* name, pycauset::Structure kind, const char* doc,
                                    const char* from_doc, const char* default_dtype = "float64") {
@@ -796,12 +753,12 @@ void bind_matrix_classes(py::module_& m) {
                         pycauset::Structure::HERMITIAN,
                         "Hermitian matrix, A == A.conj().T (packed upper triangle, real diagonal; complex dtypes). "
                         "Not the same as a complex SymmetricMatrix (A == A.T).",
-                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).", "complex_float64");
+                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).", "complex128");
     bind_symmetric_kind(pycauset::type_tag<pycauset::SkewHermitianMatrixBase>{}, "SkewHermitianMatrix",
                         pycauset::Structure::SKEW_HERMITIAN,
                         "Skew-Hermitian matrix, A == -A.conj().T (packed upper triangle, imaginary diagonal; "
                         "complex dtypes).",
-                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
+                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex128");
 
     bind_block_matrix(m);
 

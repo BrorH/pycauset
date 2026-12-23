@@ -29,6 +29,7 @@ def objects():
         "dense_float64_T_scaled": pc.matrix(a).T * 2.5,
         "bool_dense": pc.matrix(rng.random((5, 7)) < 0.5),
         "causal_bits": c.C,
+        "bit_view_pauli_jordan": c.pauli_jordan(),  # a lazy view: its bits and the view
         "triangular_float32": pc.matrix(np.triu(a[:3, :3]).astype(np.float32)).astype("float32"),
         "hermitian_complex128": pc.matrix(s + s.conj().T),
         "diagonal_int32": pc.diag(np.array([1, -2, 3], dtype=np.int32)),

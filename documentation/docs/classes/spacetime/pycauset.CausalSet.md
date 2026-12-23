@@ -52,7 +52,7 @@ read-only: writing into it raises `ValueError`; `c.C.copy()` is an ordinary writ
 *   **matrix** (*square matrix or 2-D array of 0 / 1, optional*): The order as a matrix: a PyCauset matrix of any dtype, a NumPy array or nested lists, with 1 where element `i` comes before element `j`. The rules are under [A given matrix](#a-given-matrix). Give the order once, as `order` or as `matrix`.
 *   **spacetime** (*a region from [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]], optional*): Only recorded, as `c.spacetime` (and the dimension `pauli_jordan` takes by default). Defaults to the 2D diamond. The set has no coordinates.
 *   **validate** (*bool*): When `True` (default), a given `matrix` is checked to be an order (O(n³) bit operations). `False` skips the check; use it only for a matrix you know is right.
-*   **labels** (*sequence of int, optional*): With `matrix`, the elements' labels by index (`n` distinct integers), kept as [`c.labels`](#labels). Defaults to `range(n)`.
+*   **labels** (*sequence of int or str, optional*): With `matrix`, the elements' labels by index (`n` distinct integers or `n` distinct strings), kept as [`c.labels`](#labels). Defaults to `range(n)`.
 
 ### A given matrix
 
@@ -200,7 +200,7 @@ The sprinkling density, `n / volume`.
 
 ```py
 @property
-def spacetime(self) -> MinkowskiDiamond
+def spacetime(self) -> MinkowskiDiamond | DeSitter | FLRW | KOrder
 ```
 
 The spacetime used for sprinkling.
@@ -229,6 +229,21 @@ read-only `int64` array for a set given labels (`pc.causet(C, labels=...)`, as
 [`pc.natural_labelling`](../../functions/pycauset.natural_labelling.md) returns them) and after
 a move that passes an element past another in time ([Editing](#editing)); copies, `pickle` and
 `save` keep it.
+
+### drawn
+
+```py
+@property
+def drawn(self) -> str | None
+```
+
+Where the set was drawn, as a note: `"Drawn with pc.build()"` for a set
+[`pc.build`](../../functions/pycauset.build.md) returned (unless it was sent back unchanged: it
+then keeps the note of the set given), `"Drawn in the online causal set builder"` for a file the
+documentation site's builder saved, `None` for any other set. Copies, `pickle`, `save` and `load`
+keep it, and [`pc.info(path)["drawn"]`](../../functions/pycauset.info.md) shows it beside your
+`attrs`. A debugging aid that PyCauset never reads: `c.drawn = None` removes it (from the next
+save on).
 
 ## Methods
 
@@ -275,7 +290,10 @@ def pauli_jordan(self, d=None, density=None) -> AntiSymmetricMatrix
 The Pauli-Jordan matrix iΔ of this set: `0.5j * (C - C.T)` in 2D, `1j * a * (L - L.T)` with
 `a = sqrt(density) / (2 pi sqrt(6))` in 4D, a lazy complex128 view over the bits of `C` (2D) or
 the lists of the links (4D: products cost one add per link, not n / 64 words per element). `d` defaults to
-the spacetime's dimension, `density` to the set's; a `d` other than 2 or 4 raises `ValueError`. The same as
+the spacetime's dimension (the 2D diamond for a set built from a matrix, unless `spacetime=` was
+given), `density` to a sprinkle's density; a set built from a matrix needs `density=` in 4D (its
+`c.density` is only n over the region's volume). A `density` given with d = 2 raises `ValueError`
+(the 2D formula has none), and so does a `d` other than 2 or 4. The same as
 [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]; the
 [[guides/Pauli-Jordan|Pauli-Jordan]] guide shows its spectrum.
 
@@ -350,7 +368,7 @@ def interval_layers(self, count) -> list[TriangularMatrix]
 ```
 
 The first `count` layer relations: `layers[k][x, y]` is `True` when `x ≺ y` and the interval
-holds exactly `k` elements (`layers[0]` is `L`). Each is a read-only bool matrix held as lists of
+holds exactly `k` elements (`layers[0]` is `L`; at most `n - 1` are non-empty, and a larger `count` gives empty ones). Each is a read-only bool matrix held as lists of
 its pairs, like `links()`. The Benincasa-Dowker d'Alembertians are fixed combinations of these, for
 example in 4D `B = (4 / sqrt(6)) sqrt(density) (-I + L0 - 9 L1 + 16 L2 - 8 L3)` (up to the sign and
 transposition convention for acting on the past).
@@ -417,12 +435,12 @@ def myrheim_meyer_dimension(self, dmin=1.0, dmax=8.0) -> float
 ```
 
 Estimates the dimension of the spacetime the set looks like, from the fraction of related
-pairs: the Myrheim-Meyer estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements: a search bound is never returned as an estimate.
+pairs: the Myrheim-Meyer estimate (searched for between `dmin` and `dmax`), inverting the relation fraction `f(d) = Γ(d+1)Γ(d/2)/(2Γ(3d/2))`. For a sprinkled Minkowski diamond the relation fraction is an unbiased estimate of `f(d)`; the dimension, `f` inverted, has a small positive bias at small `n` (`f` is convex: `d = 4` gives 4.03 on average at `n = 100`, a bias within the statistical error by `n = 400`). The statistical error shrinks like `1/sqrt(n)` (`d = 4`: a standard deviation of 0.24 at `n = 100`). Raises `ValueError` when the relation fraction corresponds to no dimension between `dmin` and `dmax` (a set with no relations, a set denser than `dmin` allows) or the set has fewer than two elements. A chain's fraction, 1, is f(1): with the default `dmin=1` it gives 1 (to rounding: 1.0000000000000004).
 
 ### save / load
 
 ```py
-def save(self, path, *, keep_matrix=False) -> None
+def save(self, path, *, keep_matrix=False, attrs=None) -> None
 @staticmethod
 def load(path, *, verify=False) -> CausalSet
 ```
@@ -430,10 +448,11 @@ def load(path, *, verify=False) -> CausalSet
 Save/load to/from the single-file `.pycauset` container. `load` maps the file without reading
 it; `verify=True` also checks the payload (the causal matrix, or a set's points) against the
 checksum saved with it and raises `ValueError` for a file changed or damaged since (one flipped
-bit is another order), as [[docs/functions/pycauset.load.md|pycauset.load]].
+bit is another order), as [[docs/functions/pycauset.load.md|pycauset.load]]. `attrs` keeps your
+own notes in the file, as [`pc.save`](../../functions/pycauset.save.md) does.
 
 A set of stored points saves its points, spacetime and seed, and the values computed so far on
-its causal matrix (a full spectrum, sums, extremes), which `load` gives back without recomputing.
+its causal matrix (a full spectrum, sums, extremes, the link lists: a few bytes per link), which `load` gives back without recomputing.
 Its bits are not saved, even when built: they take n / (8 d) times the points' bytes (62.5 GB
 against 32 MB for a million 4D points), and are rebuilt only by an operation that needs them.
 `keep_matrix=True` saves them too, building them first if needed.
@@ -445,8 +464,8 @@ def build(self, *, open_browser=True) -> CausalSet | None
 ```
 
 Opens the set in the causal set builder in the browser, the same as
-[`pc.build(c)`](../../functions/pycauset.build.md): a set with 2D coordinates at its points (the
-order from the light cones), any other as its Hasse diagram. Returns the set sent back from the
+[`pc.build(c)`](../../functions/pycauset.build.md): a sprinkle into the 2D `MinkowskiDiamond` at its
+points (the order from the light cones), any other as its Hasse diagram. Returns the set sent back from the
 page (a new set), or `None` when cancelled. At most 500 elements. See
 [[guides/Drawing Causal Sets|Drawing Causal Sets]].
 
@@ -491,7 +510,8 @@ In 2D the points answer through a dominance chart, faster than the bits (an eige
 product about 8 times faster at 50,000 points); in 3D and 4D rows are made from the points on
 demand, 2-3 times slower than reading bits, which is why the eigensolvers build them there.
 
-To see which route a call took, turn on the IO trace: with `pc.set_io_trace(True)`,
+To see which route a traced call took (`pc.matmul`, `pc.eigvalsh`, `pc.eigh`, ...: the
+`pycauset.<op>` functions, not operators or `CausalSet` methods), turn on the IO trace: with `pc.set_io_trace(True)`,
 `pc.last_io_trace()["kernels"]` lists `"order.route: points, dominance chart"` or
 `"order.route: points, rows"` where a call read the points (`"order.route: edges, lists"` where it
 read the lists of `L` or a layer relation), `"order.plan: ..."` where the

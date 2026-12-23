@@ -2,7 +2,8 @@
 
     python benchmarks/explicit_reads.py --file /scratch/c600k.pycauset [--rounds 3] [--ops rowsum matvec]
     python benchmarks/explicit_reads.py --n 600000 --dir /scratch          # sprinkles and saves the file first
-    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1
+    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1 winsum
+    python benchmarks/explicit_reads.py --dense 30000 --dir /scratch --ops sum --squeeze 9   # E4 site 28
 
 Each measurement runs in a fresh process that loads the saved matrix (a causal matrix, or with
 --dense a random float64 one: the reductions and element-wise families; copy-on-write, as a
@@ -11,7 +12,10 @@ times one cold pass of the operation with explicit reads switched off (`mapped`,
 or automatic (`explicit` past the memory). Routes alternate within each round, so a drift of the
 disk (a cloud disk's burst allowance) shows in both. Records the wall time, the process's CPU
 seconds, the device's bytes read during the call (machine-wide: run it on an idle machine) and
-the route the kernel log names. Linux only (Windows: benchmarks/windows_ooc.py).
+the route the kernel log names. `--squeeze GB`: the file fits when it is loaded, then the process
+takes GB of memory (a touched NumPy array) so that it does not when it is read (E4 site 28: Linux
+kept a read descriptor only for a file past the memory when mapped, so such a file was read
+through the mapping where Windows read it explicitly). Linux only (Windows: benchmarks/windows_ooc.py).
 """
 from __future__ import annotations
 
@@ -30,7 +34,7 @@ warnings.simplefilter("ignore")
 import pycauset as pc
 import numpy as np
 import psutil
-path, op, mode, tmp = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+path, op, mode, tmp, squeeze = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], float(sys.argv[5])
 pc._native._set_derived_cache(False)
 pc._native._set_explicit_reads(mode)
 fd = os.open(path, os.O_RDONLY)
@@ -38,12 +42,17 @@ os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
 pc.set_backing_dir(tmp)  # element-wise results past the memory go to files here
 C = pc.load(path)
 n = C.shape[0]
+balloon = np.ones(int(squeeze * 1e9) // 8) if squeeze else None  # (touched: taken from the free memory)
 v = pc.vector(np.random.default_rng(1).random(n))
 fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0), "count": lambda: pc.sum(C),
        "matvec": lambda: pc.materialize(C @ v), "vecmat": lambda: pc.materialize(v @ C),
        # dense files: the single-scan families (reductions, element-wise into a file past the memory)
        "sum": lambda: pc.sum(C), "max": lambda: pc.max(C), "norm": lambda: pc.norm(C),
        "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C),
+       # a narrow window of a file (its rows' runs asked for, not whole rows: catalog 551)
+       "winsum": lambda: pc.sum(C[:, : n // 8]),
+       # reductions of pending element-wise results (the made rows' walk and its inputs)
+       "sumsq": lambda: pc.sum(C * C), "maxabs": lambda: pc.max(pc.abs(C)), "nested": lambda: pc.sum((C + C) * C),
        # the payload's walks as plain bytes: save's (written into a file in tmp) and load's checksum
        "save": lambda: pc.save(C, os.path.join(tmp, "explicit_reads_save.pycauset")),
        "checksum": lambda: pc._native._payload_checksum(C)}
@@ -99,6 +108,9 @@ def main():
     ap.add_argument("--dir", help="where --n / --dense save the file")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--ops", nargs="*", default=["rowsum", "matvec"])
+    ap.add_argument("--squeeze", type=float, default=0.0,
+                    help="GB the process takes after loading the file and before the pass "
+                         "(a file that fit when mapped)")
     ap.add_argument("--disk-check", type=float, default=2.0,
                     help="GB of raw cold reads before and after each pass, to record the disk's speed (0: off)")
     add_arguments(ap)
@@ -126,14 +138,15 @@ def main():
     size = os.path.getsize(path)
     import psutil
     rec = Run("explicit_reads", a, settings={"file_bytes": size, "ram_bytes": psutil.virtual_memory().total,
-                                             "rounds": a.rounds})
+                                             "rounds": a.rounds, "squeeze_gb": a.squeeze})
     print(f"{path}: {size / 1e9:.1f} GB, RAM {psutil.virtual_memory().total / 1e9:.1f} GB")
     for op in a.ops:
         got = {"mapped": [], "explicit": []}
         before = raw_read_gbps(path, a.disk_check) if a.disk_check else None
         for r in range(a.rounds):
             for route, mode in (("mapped", 0), ("explicit", 1)):
-                child = [sys.executable, "-c", CHILD, path, op, str(mode), a.dir or str(Path(path).parent)]
+                child = [sys.executable, "-c", CHILD, path, op, str(mode), a.dir or str(Path(path).parent),
+                         str(a.squeeze)]
                 out = subprocess.run(child, env=env, check=True, capture_output=True,
                                      text=True).stdout.strip().splitlines()[-1]
                 m = json.loads(out)

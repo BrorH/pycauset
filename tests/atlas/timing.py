@@ -69,7 +69,7 @@ VIEWS = ("plain", "T", "scaled_float", "conj")
 # The R1 speed gate (documentation/dev/R1.md section 5, maintainer 2026-12-03): for the fast-tier dtypes,
 # each operation's median >= 0.9x NumPy and no cell below 0.5x unless excepted here, with the
 # reason. Storage-tier dtypes compute through a fast-tier type and have no gate.
-STORAGE_TIER = {"uint8", "uint16", "uint32", "uint64", "float16", "complex_float16"}
+STORAGE_TIER = {"uint8", "uint16", "uint32", "uint64", "float16"}
 GATE_MEDIAN, GATE_FLOOR = 0.9, 0.5
 _BOOL_PRODUCT = ("NumPy's bool @ bool is a logical OR with an early exit, PyCauset counts (the bool "
                  "arithmetic rule): different results, not comparable times")

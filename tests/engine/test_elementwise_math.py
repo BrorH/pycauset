@@ -102,12 +102,12 @@ def _specials(dtype):
     if dtype.startswith("complex"):
         z = np.empty((8, 8), np.complex128)
         z.real, z.imag = vals[:, None], vals[None, :]
-        return z.astype(np.complex128 if dtype.endswith("64") else np.complex64)
+        return z.astype(dtype)
     return np.resize(vals, (8, 8)).astype(dtype)
 
 
 @pytest.mark.parametrize("fn", PREDICATES)
-@pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float64", "int16", "uint64", "bool"])
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex128", "int16", "uint64", "bool"])
 def test_predicates_are_one_bool_pass(fn, dtype):
     # The map family writes a bool result as bits (B1): one pass, NumPy's values, for special values
     # too; signbit / isposinf / isneginf have no complex loop.
