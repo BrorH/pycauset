@@ -116,6 +116,18 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+- **Every family's entry makes one.** The linear algebra entries declare their own cost; the
+  element-wise, scan and reduce families make theirs at their one entry each
+  (`entry_plan`, src/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`, `scan::run`,
+  `reduce::run`), from the operands' storages (a pending operand by the storages it is made
+  from) and the result's class: no line per operation (E4 site 31). A call whose storages are
+  all below 1 MiB keeps the trivial plan, whose answers are the same.
+- **One record per storage (`Plan::of`: Resident or Streamed).** The plan classifies each
+  declared operand once, against the room it read less its claim, each Resident file drawing
+  that room down; a storage it did not declare is classified on its first ask and kept. A
+  nested plan's operands go to its caller's record (it inherits and only narrows). The read
+  route (core/RangeReader.cpp) reads the record: a call never re-decides halfway. With no plan,
+  the budget's room now, the same rule.
 - **Asked once a call (as built, E4).** How much of a file stays in memory between its uses is
   `Plan::keep(p, bytes, in_flight)`: under the governing plan the first answer for a range is the
   call's, so a routine that asks per panel or per operand pays one page scan of the range, not one
@@ -306,7 +318,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    The seven kernels' fractions and the two export guards take claims; RangeReader's
    "fits in memory" asks `room()`. Deletes the direct reads. (472's half.)
    *As built:* `budget::room()`, `fits(bytes, Margin)`, `derived_share()` (bits built only to
-   speed the passes after: half the room, one rule for the three sites that had it) and `Claim`
+   speed the passes after: half the room, one rule for the three sites that had it; since the
+   ratchet's leftovers, `Plan::derived_fits(bytes)`, asked by the order layer's planner itself) and `Claim`
    (the order layer's product waves, the one site that sizes working memory from the free
    memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
    baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.

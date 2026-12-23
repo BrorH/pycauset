@@ -19,7 +19,7 @@ Two kinds of count:
 2. **A per-file ratchet** (tools/memory_ratchet.json), as check_dispatch.py's: a file above its count
    (a new file: above 0) fails, a file below it fails until the ratchet is lowered in the same PR
    (`--update`), so the counts only go down. Comments are not counted.
-   - `fit_questions`: a `budget::` call (fits, room, place_in_ram, keep_resident, derived_share,
+   - `fit_questions`: a `budget::` call (fits, room, place_in_ram, keep_resident,
      Claim, ...) outside core: a decision about memory that belongs to the plan. The budget's
      setters bound for Python (`set_limit`, `limit`, `set_thread_request`, and the ledger's `hold` /
      `held` the tests set) are settings, not questions, and are not counted.
@@ -68,8 +68,9 @@ FIGURE_FILES = {"src/bindings/bind_core.cpp", "src/bindings/bind_diagnostics.cpp
 NOT_STORED_DATA = {
     # reads /proc and a library's own file to recognise OpenBLAS, no matrix storage
     "src/compute/cpu/BlasSpin.cpp": {"raw_io"},
-    # the switches of the I/O hints, bound for the tests (set_io_hints), and the sink's diagnostics
-    "src/bindings/bind_diagnostics.cpp": {"read_loops", "write_loops"},
+    # the switches of the I/O hints, bound for the tests (set_io_hints), the sink's diagnostics and the
+    # budget's room and one storage's resident pages, read by the tests (no decision is made from them)
+    "src/bindings/bind_diagnostics.cpp": {"read_loops", "write_loops", "fit_questions"},
 }
 
 # String and character literals first, so a "//" inside one ("http://...") does not hide the rest of
