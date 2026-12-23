@@ -210,7 +210,7 @@ enum class Work { Elements, Cubic };
 
 template <typename F>
 auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, Release from, F&& f,
-                      bool sized_by_operands = true, Work work = Work::Elements) {
+                      bool sized_by_operands = true, Work work = Work::Elements, bool blas = true) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
     pins.reserve(count);
     for (size_t i = 0; i < count; ++i) {
@@ -226,7 +226,7 @@ auto without_gil_over(double elements, const PersistentObject* const* operands, 
         return f();
     GilRelease release;
     std::optional<pycauset::BlasTurn> turn;  // (after release: waited for with the GIL let go)
-    if (work == Work::Cubic) turn.emplace();
+    if (work == Work::Cubic && blas) turn.emplace(elements);
     if (elements < watch_from) return f();
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {
@@ -248,9 +248,11 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f,
     return without_gil_over(0.0, operands.begin(), operands.size(), from, std::forward<F>(f));
 }
 
+// blas = false: a call sized by its work that never calls BLAS (an integer or bit product) takes no turn.
 template <typename F>
-auto without_gil(Work work, std::initializer_list<const PersistentObject*> operands, F&& f) {
-    return without_gil_over(0.0, operands.begin(), operands.size(), Release::Watched, std::forward<F>(f), true, work);
+auto without_gil(Work work, std::initializer_list<const PersistentObject*> operands, F&& f, bool blas = true) {
+    return without_gil_over(0.0, operands.begin(), operands.size(), Release::Watched, std::forward<F>(f), true, work,
+                            blas);
 }
 
 template <typename F>

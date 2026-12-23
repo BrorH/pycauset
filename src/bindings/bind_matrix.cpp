@@ -227,7 +227,11 @@ py::object export_numpy(const MatrixBase& mat) {
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     pycauset::core::OperationName name("matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    return std::shared_ptr<MatrixBase>(without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
+    // BLAS (and so the turn) only for a product with a float or complex operand: integers and bits
+    // are the engine's own kernels.
+    const bool blas = pycauset::is_blas_dtype(a.get_data_type()) || pycauset::is_blas_dtype(b.get_data_type());
+    return std::shared_ptr<MatrixBase>(
+        without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }, blas).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {

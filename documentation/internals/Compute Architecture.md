@@ -110,7 +110,13 @@ threads by size. Factorizations and products from several Python threads take tu
 (`BlasTurn`, ParallelUtils.hpp: the `Work::Cubic` calls of bindings_common.hpp, once the GIL is
 let go): four threads each calling `det` of 600 x 600 with the whole budget at once were 4.5x
 slower than the same calls in a row (catalog 680: OpenBLAS's workers taken four times over); in
-turns they take as long as in a row. Those calls let the GIL go by their work (rows x cols x
+turns they take as long as in a row. The turn is a flag under a short-held lock, not a lock held
+for the call: a call of little work (below 2^24, about a 256 x 256 factorization) takes none, so
+it never waits behind a long one (a 120 x 120 `det` beside three `eigvals` of 1,500 waited up to
+1.7 s); a call nested in its thread's turn (a Python signal handler run by a long call's Ctrl-C
+poll) runs in that turn; integer and bit products take none (no BLAS); a fork neither takes nor
+waits for it (its holder may be waiting for the GIL the forking thread holds), and the child
+makes a fresh one. Those calls let the GIL go by their work (rows x cols x
 min(rows, cols) per operand), not their elements (catalog 681: eig of 500 x 500 kept it for
 0.2 s). Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
 threads for an order of 8. Row exchanges of 4,096 elements or more go to `?laswp`, which shares

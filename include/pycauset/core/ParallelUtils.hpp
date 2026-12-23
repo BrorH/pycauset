@@ -81,10 +81,11 @@ void init_thread_budget();
 // 600 x 600 at once 4.5x slower than in a row), and a call's bits never depend on what else is
 // running (OpenBLAS splits its sums by its count, which therefore never changes: catalog 698).
 // On a budget of one thread (pycauset.set_num_threads(1)) there are no turns: the calls run at once,
-// each on one thread. Defined in BlasGuard.cpp.
+// each on one thread; nor for a call of little work (about a 256 x 256 factorization), nor for a
+// call nested in its thread's turn. Defined in BlasGuard.cpp.
 class BlasTurn {
 public:
-    BlasTurn();
+    explicit BlasTurn(double work);
     ~BlasTurn();
     BlasTurn(const BlasTurn&) = delete;
     BlasTurn& operator=(const BlasTurn&) = delete;
