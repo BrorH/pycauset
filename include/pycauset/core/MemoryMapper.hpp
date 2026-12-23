@@ -46,6 +46,10 @@ struct SectionStorage {
 // 10 GiB: a full system disk stops the whole machine). pycauset::storage_error otherwise
 // (MemoryError in Python), naming `what`; nothing when the free space cannot be read.
 void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
+// The same for `bytes` of new temporary files in the backing directory (get_storage_root), before
+// any of them exists: a call's plan asks it for the files it will write past the memory (E6d), so a
+// call that writes several refuses before the first, not at its second file, halfway through.
+void require_storage_room(uint64_t bytes, const std::string& what);
 }  // namespace pycauset
 
 // Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
