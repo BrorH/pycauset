@@ -139,3 +139,33 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)
                 np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
+
+
+@pytest.mark.parametrize("n", [1, 63, 64, 65, 1500, 2100])
+@pytest.mark.parametrize("dtype", ["float64", "int16", "complex_float64", "bool"])
+def test_a_producer_with_no_operand_writes_its_new_storage_whole_through_the_sink(n, dtype):
+    """`full`, `ones` and `fill` of a whole storage write each stored byte once through the sink
+    (W9; core/Stored.hpp's write_whole): on the explicit route for a fresh file, with the same
+    values as the mapped route. A bit matrix's padding words past its last column stay zero (its
+    fill read a 10.5 GB file back to clear them, past the memory: catalog 672)."""
+    value = True if dtype == "bool" else (2 - 3j if dtype.startswith("complex") else 7)
+    want = np.full((n, n), value, dtype={"float64": np.float64, "int16": np.int16, "complex_float64": np.complex128,
+                                         "bool": np.bool_}[dtype])
+    with _Explicit():
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: [
+            np.asarray(pc.full((n, n), value, dtype=dtype)),
+            np.asarray(pc.ones((n, 3 * n + 1), dtype=dtype)),
+            np.asarray(pc.full(n * 9, value, dtype=dtype)),
+        ])
+        for x, y in zip(on, off, strict=True):
+            assert np.array_equal(x, y)
+        np.testing.assert_array_equal(on[0], want)
+        np.testing.assert_array_equal(on[1], np.ones((n, 3 * n + 1), dtype=want.dtype))
+        np.testing.assert_array_equal(on[2], np.full(n * 9, value, dtype=want.dtype))
+        if n >= 1500:
+            assert "io.write.explicit" in log_on and bytes_on > 0
+        if dtype == "bool":  # every padding bit zero: whole-word counts see the columns only
+            B = pc.full((n, n), True, dtype="bool")
+            assert int(pc.sum(B)) == n * n and int(pc.count_nonzero(B.T)) == n * n
+            B.fill(False)
+            assert int(pc.sum(B)) == 0

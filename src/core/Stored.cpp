@@ -84,4 +84,8 @@ void Stored::done(const Span& s) {
     core::pool_release(s.p, static_cast<size_t>(s.bytes));
 }
 
+void fill_whole(MatrixBase& m, const void* value, size_t width, void (*put)(char*, uint64_t, const void*)) {
+    write_whole(m, width, [&](char* p, uint64_t, uint64_t len) { put(p, len, value); });
+}
+
 }  // namespace pycauset::io

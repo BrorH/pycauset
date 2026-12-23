@@ -61,6 +61,10 @@ void PersistentObject::ensure_unique() {
 
 void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
     if (!mapper_) return;
+    gate(runs, false);
+}
+
+void PersistentObject::gate(const std::vector<WriteRun>& runs, bool whole) {
     if (policy_ == WritePolicy::ReadOnly)
         throw std::invalid_argument(
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
@@ -76,8 +80,14 @@ void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
     if (mapper_.use_count() > 1 || !mapper_->admit_private_write(runs)) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
-    // storage has none; the old one keeps its own (its bytes do not change).
-    mapper_->bump_version();
+    // storage has none; the old one keeps its own (its bytes do not change). A whole write
+    // through the sink leaves a fresh storage fresh (a copy made here is not: it was written).
+    if (whole) mapper_->bump_version_whole(); else mapper_->bump_version();
+}
+
+void PersistentObject::ensure_unique_whole() {
+    if (!mapper_) return;
+    gate({WriteRun{0, mapper_->get_data_size(), 0, 1}}, true);
 }
 
 // Placement of a new storage: the plan's (MemoryPlan.hpp: RAM when the call's claim covers it or

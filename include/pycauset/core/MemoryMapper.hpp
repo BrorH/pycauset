@@ -106,6 +106,14 @@ public:
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
+    // The write gate of a call that writes every stored byte through the sink (PersistentObject::
+    // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh (nothing was
+    // written yet: the sink chooses the route).
+    void bump_version_whole() {
+        const bool fresh = fresh_.load(std::memory_order_acquire);
+        bump_version();
+        if (fresh) fresh_.store(true, std::memory_order_release);
+    }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a

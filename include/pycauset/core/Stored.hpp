@@ -24,9 +24,13 @@
 #include <cstring>
 #include <stdexcept>
 
+#include <algorithm>
+#include <atomic>
+#include <bit>
 #include <mutex>
 #include <unordered_map>
 
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -140,5 +144,39 @@ template <typename T>
 Rows<T> Stored::rows() {
     return Rows<T>(*this);
 }
+
+// A producer with no operand writing a storage whole (W9: `full`, `ones`, `fill`): the stored
+// bytes [0, L.bytes) in chunks, taken in order by the pool's workers (so the sink's open stripes
+// stay few: a static split spread them over the file), each put once. body(p, pos, len) writes the
+// storage's bytes [pos, pos + len) into p; every chunk starts at a multiple of `align` bytes (an
+// element, a word). The chunks are a function of the storage's size only, so the values never
+// depend on the route: about 64 of them, a power of two from 64 KiB to 8 MiB (with 1 MiB chunks the
+// first touch of a new 512 MB matrix was 1.4x slower, `full` 31 -> 44 ms; 8 MiB, the stripe, within
+// noise). The call writes every stored byte: the explicit route for a fresh file past the memory,
+// else the mapping's bytes (reported to the write-behind) or RAM's own.
+inline uint64_t whole_chunk(uint64_t total, uint64_t align) {
+    const uint64_t chunk = std::clamp<uint64_t>(std::bit_floor(std::max<uint64_t>(total / 64, 1)), uint64_t{1} << 16, uint64_t{8} << 20);
+    return (chunk + align - 1) / align * align;
+}
+template <typename F>
+void write_whole(MatrixBase& m, uint64_t align, const F& body) {
+    Stored s(m, true);
+    const uint64_t total = s.layout().bytes;
+    if (total == 0) return s.finish();
+    const uint64_t chunk = whole_chunk(total, align), count = (total + chunk - 1) / chunk;
+    auto raw = s.rows<char>();
+    std::atomic<uint64_t> next{0};
+    ParallelFor(0, static_cast<size_t>(count), [&](size_t) {
+        const uint64_t pos = next.fetch_add(1, std::memory_order_relaxed) * chunk, len = std::min(chunk, total - pos);
+        char* p = raw.flat(pos, len);
+        body(p, pos, len);
+        raw.put_flat(p, pos, len);
+    });
+    s.finish();
+}
+
+// fill_whole(m, value, width, put): every stored element of a dense storage written whole becomes
+// the `width` bytes at value, put(p, len, value) storing it over len bytes (declared in
+// matrix/DenseMatrix.hpp, whose fill() calls it with its typed store).
 
 }  // namespace pycauset::io

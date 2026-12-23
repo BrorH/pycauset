@@ -19,6 +19,13 @@
 #include <utility>
 #include <vector>
 
+namespace pycauset::io {
+// Every stored element of `m` (a dense storage written whole) becomes the `width` bytes at
+// `value`, put(p, len, value) storing it over len bytes, through m's stored-data object
+// (core/Stored.hpp; defined in Stored.cpp).
+void fill_whole(MatrixBase& m, const void* value, size_t width, void (*put)(char*, uint64_t, const void*));
+}  // namespace pycauset::io
+
 namespace pycauset {
 
 template <typename T>
@@ -123,16 +130,16 @@ public:
     // Every visible element becomes `value`: the view's factor and conjugation are dropped
         // (they applied to the old values; a scaled view kept the factor and read 2x the fill).
     void fill(T value) {
-        ensure_unique();
+        const bool full_span = row_offset() == 0 && col_offset() == 0 && !is_transposed() && rows() == base_rows() && cols() == base_cols();
+        if (full_span) ensure_unique_whole(); else ensure_unique();
         set_scalar(1.0);
         set_conjugated(false);
-        const bool full_span = row_offset() == 0 && col_offset() == 0 && !is_transposed() && rows() == base_rows() && cols() == base_cols();
-        if (full_span) {
-            T* ptr = data();
-            const uint64_t total = base_rows() * base_cols();
-            pycauset::ParallelFor(0, total, [&](size_t i) { ptr[i] = value; });
-            return;
-        }
+        if (full_span)  // through the sink (core/Stored.hpp), chunks of whole elements
+            return io::fill_whole(*this, &value, sizeof(T), [](char* p, uint64_t len, const void* v) {
+                T* o = reinterpret_cast<T*>(p);
+                const T x = *static_cast<const T*>(v);
+                for (uint64_t k = 0, e = len / sizeof(T); k < e; ++k) o[k] = x;
+            });
 
         for (uint64_t i = 0; i < rows(); ++i) {
             for (uint64_t j = 0; j < cols(); ++j) {

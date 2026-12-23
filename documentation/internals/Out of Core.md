@@ -204,6 +204,14 @@ as `io.write.explicit` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 |
 off, to the automatic rule (the default) or on for every fresh file (tests), and
 `_explicit_write_bytes()` counts the bytes written directly.
 
+A producer with no operand that writes a storage whole (`full`, `ones`, `fill` of a whole dense or
+bit storage, so a vector's too) goes through the same object: `io::write_whole(m, align, body)`
+(`core/Stored.hpp`) hands out the stored bytes in chunks taken in order by the pool's workers,
+`body` writes each, and every byte is put once; `io::fill_whole` is its form for one value. Its
+chunks depend on the storage's size only. A bit matrix's padding words past its last column are
+written as zeros in the same chunk, never in a second loop over the rows (that loop read a 10.5 GB
+result back past the memory: catalog 672).
+
 ## Keeping the machine responsive: write-behind
 
 Pages a kernel writes into a mapped result stay in the process until the OS evicts them, and
