@@ -36,10 +36,20 @@ tests after it must not depend on which test ran before.
 Pull requests do not run it: the batch benchmark (`batch-bench.yml`) calls it on r2 every 5
 merged PRs, next to CI, and a failure opens a `batch-ci-failure` issue listing those PRs. It
 does not start for a push to main that changes only prose (`documentation/`, Markdown files) or
-another workflow. In `ci.yml` a small `scope` job skips
-the Linux, Windows and C++ test jobs for a pull request that changes only `documentation/`,
-Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or `benchmarks/db/` (lint and the
-docs build still run). A newer push to a pull request cancels its older runs in every PR
+another workflow. CI has two tiers, chosen by a small `scope` job in `ci.yml`. **Every push
+to a pull request**: ruff and the other lint checks, the documentation build and, when the PR
+changes code, the build, the suites, the atlas and the RAM test on Linux and Windows. **The
+batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
+all of that, plus the read gate, the suites with lazy results disabled, the parity report and
+the C++ unit tests (together ~70 of the ~155 runner minutes a push took, when about 20 threads
+pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
+meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
+core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on
+25 of 62 open PRs and brought the old load back). The
+engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
+another branch (they run when its base becomes r2 or `main`), or for a PR changing only
+`documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or
+`benchmarks/db/`. A newer push to a pull request cancels its older runs in every PR
 workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
@@ -57,8 +67,8 @@ PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
 
-The full list, with which of them CI runs (the atlas and, on three dtypes against its snapshot, the
-read gate, since 2026-12-21) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
+The full list, with which of them CI runs (the atlas on every push; on three dtypes against its
+snapshot, the read gate, in the batch and on `full-ci` PRs) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
 other page that lists gates (Contributing, Adding Types, `CLAUDE.md`) points to it or is a part of it.
 
 **Adding a gate.** A check of the tree goes in `tools/check_<what>.py` with a row in

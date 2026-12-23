@@ -206,8 +206,8 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         const std::optional<double> unit = cl->bit_unit();
         const double k = unit.value_or(0.0);
         if (out && unit && std::abs(k) < 1073741824.0 &&
-            v.get_data_type() != DataType::COMPLEX_FLOAT16 && v.get_data_type() != DataType::COMPLEX_FLOAT32 &&
-            v.get_data_type() != DataType::COMPLEX_FLOAT64) {
+            v.get_data_type() != DataType::COMPLEX64 &&
+            v.get_data_type() != DataType::COMPLEX128) {
             debug_trace::set_last("cpu.matvec.bit_closure");
             const auto b = order::relation_of(cl->bits());
             const uint64_t n = rows;
@@ -241,7 +241,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             return r;
         };
         const DataType vt = v.get_data_type();
-        const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
+        const bool real_v = vt != DataType::COMPLEX64 && vt != DataType::COMPLEX128;
         if (const auto u = real_v ? unit() : std::nullopt) {
             const auto b = order::relation_of(*u->bits);
             const bool tr = m.is_transposed();

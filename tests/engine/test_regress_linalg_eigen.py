@@ -504,7 +504,7 @@ def test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs():
                 np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y), err_msg=f"{m} {op.__name__}")
 
 
-@pytest.mark.parametrize("dt", ["int32", "float32", "float64", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["int32", "float32", "float64", "complex64", "complex128"])
 def test_frobenius_norm_of_packed_storage(dt):
     # The norm of a triangle, a symmetric-family matrix or a diagonal read all n^2
     # logical elements (0.14-0.6x NumPy for float / complex at n = 1024); now their stored
@@ -523,7 +523,7 @@ def test_frobenius_norm_of_packed_storage(dt):
                 except A.Unavailable:  # (the Hermitian kinds: complex dtypes only)
                     continue
                 x = np.asarray(X).astype(np.complex128)
-                tol = 1e-5 if dt in ("float32", "complex_float32") else 1e-12
+                tol = 1e-5 if dt in ("float32", "complex64") else 1e-12
                 views = [(X, x), (X * 2.0, x * 2)] if dt != "int32" else [(X, x)]
                 if dt.startswith("complex"):
                     views.append((X * (1 - 2j), x * (1 - 2j)))
@@ -555,8 +555,8 @@ def test_eigvals_of_triangular_and_diagonal_are_their_diagonal():
     rng = np.random.default_rng(34)
     n = 40
     a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
-    for dt, rdt in (("float64", "complex_float64"), ("float32", "complex_float32"), ("complex64", "complex_float32"),
-                    ("complex128", "complex_float64"), ("int16", "complex_float64"), ("bool", "complex_float64")):
+    for dt, rdt in (("float64", "complex128"), ("float32", "complex64"), ("complex64", "complex64"),
+                    ("complex128", "complex128"), ("int16", "complex128"), ("bool", "complex128")):
         src = a if dt.startswith("complex") else (np.abs(a.real) > 1 if dt == "bool" else np.round(a.real * 5))
         T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
         pc._native._debug_fill(T, np.triu(src).astype(np.complex128))
@@ -729,7 +729,7 @@ def test_recursive_lu_factors_as_getrf(dtype):
     assert p[1] == 0  # row 1 of A is row 0 of L U (SciPy: P[:, 0] = [0, 1, 0])
 
 
-@pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
 def test_eigvals_of_diagonal_classes_check_only_their_diagonal(dtype):
     # eigvals of a float or complex diagonal or identity matrix read every row to look for an
     # inf or nan before taking the diagonal (0.64-1.3 ms at n = 384, NumPy 0.5-0.9; the integer
@@ -752,7 +752,7 @@ def test_eigvals_of_diagonal_classes_check_only_their_diagonal(dtype):
         # (Empty: the derived-value cache answered from an earlier view's eigenvalues.)
         assert pc._debug_last_kernel_trace() in ("eigvals.diagonal", ""), q
         ref = np.diagonal(to_np(X))
-        assert got.dtype == ("complex_float32" if "32" in dtype else "complex_float64"), q
+        assert got.dtype == ("complex64" if np.finfo(dtype).bits == 32 else "complex128"), q
         np.testing.assert_array_equal(to_np(got).ravel(), ref.astype(to_np(got).dtype), err_msg=f"view {q}")
     for bad in (float("inf"), float("nan")):
         B = pc.DiagonalMatrix(n, dtype=dtype)
@@ -796,14 +796,14 @@ def test_integer_storage_under_integer_factors_reads_by_span(dtype):
             assert pc.sum(X) == x.sum(), name
 
 
-@pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex64", "complex128"])
 def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
     # The LU hands row exchanges of 4096 elements or more to ?laswp and does smaller ones
     # itself; both must give ?getrf's factorization. A matrix with a zero diagonal exchanges
     # rows in every column (the suite's dominant matrices never do).
-    npdt = {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dtype, dtype)
+    npdt = dtype
     rng = np.random.default_rng(7)
-    tol = 2e-3 if "32" in dtype else 1e-9
+    tol = 2e-3 if np.finfo(dtype).bits == 32 else 1e-9
     for shape in ((40, 40), (150, 150), (300, 300), (260, 140), (140, 260)):
         a = rng.standard_normal(shape)
         if npdt.startswith("complex"):
@@ -1034,7 +1034,7 @@ def test_eigvals_of_single_precision_input_is_solved_in_single_precision():
     ref = np.sort_complex(np.linalg.eigvals(a.astype(np.float64)))
     w32 = pc.eigvals(pc.matrix(a))
     w64 = pc.eigvals(pc.matrix(a).astype("float64"))
-    assert w32.dtype == "complex_float32" and w64.dtype == "complex_float64"
+    assert w32.dtype == "complex64" and w64.dtype == "complex128"
     err32 = np.abs(np.sort_complex(to_np(w32).astype(complex)) - ref).max() / np.abs(ref).max()
     err64 = np.abs(np.sort_complex(to_np(w64)) - ref).max() / np.abs(ref).max()
     assert 1e-9 < err32 < 1e-4 and err64 < 1e-12
@@ -1119,7 +1119,7 @@ def test_an_exactly_singular_matrix_is_factored_as_numpy_factors_it():
 
 def test_a_single_precision_determinant_is_in_float32_range():
     # Det of a float32 matrix past float32's range was finite (1e60); NumPy's is inf.
-    for dt in ("float32", "complex_float32"):
+    for dt in ("float32", "complex64"):
         m = pc.matrix(np.eye(3) * 1e20, dtype=dt)
         assert np.isinf(abs(pc.det(m)))
         assert pc.det(pc.matrix(np.eye(3) * 1e-20, dtype=dt)) == 0.0
@@ -1158,10 +1158,10 @@ def test_cond_matrix_rank_and_norm_edges_of_tester_e():
     assert pc.norm([[3.0, 4.0]], 1) == 4.0
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_factor(dt):
+def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_factor():
     # A complex scalar times a float16 triangular / diagonal / symmetric / identity
     # matrix was a DenseMatrix (eigvals then took ?geev's order); every other dtype keeps the class.
+    dt = "float16"
     T = pc.TriangularMatrix(3, dtype=dt, has_diagonal=True)
     T[:, :] = np.triu([[1, 2, 3], [0, 5, 6], [0, 0, 9]])
     S = pc.SymmetricMatrix(2, dtype=dt)
@@ -1169,12 +1169,11 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
     D = pc.diag(pc.vector([1.0, 2.0], dtype=dt))
     I = pc.identity(2, dtype=dt)
     for X, cls in ((T, "TriangularMatrix"), (D, "DiagonalMatrix"), (S, "SymmetricMatrix"),
-                   (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
+                   (I, "DiagonalMatrix")):
         for s in (1j, 2.5 + 1j):
             R = s * X
             # float16 with a Python complex is complex64 as in NumPy (catalog 305).
-            want_dt = "complex_float32" if dt == "float16" else "complex_float16"
-            assert type(R).__name__ == cls and str(R.dtype) == want_dt
+            assert type(R).__name__ == cls and str(R.dtype) == "complex64"
             want = np.asarray(X).astype(np.complex128) * s
             np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
                                           want.astype(np.complex64).astype(np.complex128))
@@ -1226,10 +1225,10 @@ def test_pickling_an_identity_keeps_its_factor_not_its_rounded_value():
     import copy
     import pickle
 
-    cases = (1e40 * pc.identity(2, dtype="complex_float32"),
-             (pc.identity(3, dtype="complex_float32") * (1 + 2j)).conj(),
+    cases = (1e40 * pc.identity(2, dtype="complex64"),
+             (pc.identity(3, dtype="complex64") * (1 + 2j)).conj(),
              pc.identity([2, 3]) * 2.5, pc.identity(2, dtype="float16") * 1e10,
-             pc.identity(2, dtype="complex_float64") * float("inf"))
+             pc.identity(2, dtype="complex128") * float("inf"))
     for X in cases:
         for Y in (pickle.loads(pickle.dumps(X)), copy.deepcopy(X)):
             assert type(Y) is type(X) and Y.dtype == X.dtype
@@ -1242,10 +1241,10 @@ def test_norms_of_rounding_and_infinite_views_read_the_values_the_view_exports()
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         views = [pc.vector([2.0, 3.0], dtype="float16") * 65504.0, 1e-10 * pc.vector([3.0], dtype="float16"),
-                 pc.vector([1 + 2j, 3 - 1j], dtype="complex_float32") * 2.7,
+                 pc.vector([1 + 2j, 3 - 1j], dtype="complex64") * 2.7,
                  pc.vector([-np.inf, 1.0, -2.0], dtype="float16") * np.inf,
                  pc.AntiSymmetricMatrix(1, dtype="float64") * np.inf]
-        views += [pc.identity(2, dtype=dt) * np.inf for dt in ("float16", "float32", "float64", "complex_float64")]
+        views += [pc.identity(2, dtype=dt) * np.inf for dt in ("float16", "float32", "float64", "complex128")]
         for V in views:
             e = np.asarray(V)
             want = np.linalg.norm(e.astype(np.complex128 if np.iscomplexobj(e) else np.float64))
@@ -1402,19 +1401,6 @@ def test_float16_axis_sums_and_products_of_a_non_finite_factor_view_read_its_val
             assert np.array_equal(pc.to_numpy((T16 * s) @ pc.vector(v)), want, equal_nan=True), s
 
 
-def test_slogdet_of_a_scaled_complex_float16_skew_hermitian_matrix_is_its_exports():
-    # N = 2, 2.5 * K was off by 2e-3; checked since at float32
-    # precision (the half values are computed in complex64).
-    for seed in range(4):
-        rng = np.random.default_rng(seed)
-        z = rng.standard_normal((2, 2)) + 1j * rng.standard_normal((2, 2))
-        K = pc._native._pack_as(pc.matrix(z - z.conj().T, dtype="complex_float16"), "skew_hermitian", True)
-        V = 2.5 * K
-        sign, logdet = pc.slogdet(V)
-        want = np.linalg.slogdet(np.asarray(pc.to_numpy(V), dtype=np.complex128))
-        assert abs(logdet - want.logabsdet) < 1e-6 and abs(sign - want.sign) < 1e-6
-
-
 def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():
     # R1 9(c): every value eigvals_arnoldi returns for a symmetric or antisymmetric matrix is
     # checked with a fresh product; with the check disabled the suite passed. The test hook
@@ -1515,7 +1501,7 @@ def test_an_identity_with_an_infinite_factor_converts_with_structural_zeros():
         np.testing.assert_array_equal(to_np(X + 0), want + 0)
         np.testing.assert_array_equal(to_np(X.astype("int32")), want.astype(np.int32))
         Y = pc.identity(2) * np.inf
-        np.testing.assert_array_equal(to_np(Y.astype("complex_float64")), to_np(Y).astype(np.complex128))
+        np.testing.assert_array_equal(to_np(Y.astype("complex128")), to_np(Y).astype(np.complex128))
 
 
 def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
@@ -1523,7 +1509,7 @@ def test_inverting_a_singular_identity_or_diagonal_raises_at_every_position():
     diagonal) and for a diagonal with a zero at any position, the first and the last included.
     Without the checks inv(0 * I) returned an identity of factor inf (nan for complex)."""
     n = 5
-    for dt, pdt in (("float64", "float64"), ("int32", "int32"), ("complex128", "complex_float64")):
+    for dt, pdt in (("float64", "float64"), ("int32", "int32"), ("complex128", "complex128")):
         with pytest.raises(np.linalg.LinAlgError, match="singular"):
             pc.inv(pc.IdentityMatrix(n, dtype=pdt) * 0)
         for z in range(n):
@@ -1861,7 +1847,7 @@ def test_a_uint64_class_past_two_to_the_63_keeps_its_class_under_a_float_factor(
     D = pc.diag(pc.vector(u))
     for k in (0.5, 1j, np.float32(0.25), np.inf):
         r = D * k
-        assert type(r).__name__ == "DiagonalMatrix" and r.dtype == ("complex_float64" if k == 1j else "float64")
+        assert type(r).__name__ == "DiagonalMatrix" and r.dtype == ("complex128" if k == 1j else "float64")
         np.testing.assert_array_equal(np.diag(np.asarray(r)), u * k if k != 1j else u.astype(np.complex128) * k)
     assert type(D / 2).__name__ == "DiagonalMatrix"
     S = pc.symmetric(np.array([[1, 2**63], [2**63, 0]], np.uint64))
@@ -1887,7 +1873,7 @@ def test_top_k_eigenvectors_with_k():
     K = rng.standard_normal((n, n))
     K = K - K.T
     w, V = pc.eig(pc.matrix(K), k=6)
-    assert w.dtype == "complex_float64" and V.dtype == "complex_float64"
+    assert w.dtype == "complex128" and V.dtype == "complex128"
     _assert_eigenpairs(K, w, V, 6)
     Vn = np.asarray(V)
     np.testing.assert_allclose(Vn[:, 1], Vn[:, 0].conj())  # +i mu, then -i mu: conjugate vectors
@@ -2269,10 +2255,10 @@ def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
         W, V = pc.eigh(pc.matrix(x32), k=3)
         assert (W.dtype, V.dtype) == ("float32", "float32")
         W, V = pc.eig(pc.matrix(x), k=3, dtype="float32")
-        assert (W.dtype, V.dtype) == ("complex_float32", "complex_float32")  # eig: always complex
+        assert (W.dtype, V.dtype) == ("complex64", "complex64")  # eig: always complex
         assert pc.eigvals_arnoldi(pc.matrix(x32), 3).dtype == "float32"
         skew = pc.matrix(np.triu(x32, 1) - np.triu(x32, 1).T)
-        assert pc.eigvals(skew, k=4).dtype == "complex_float32"
+        assert pc.eigvals(skew, k=4).dtype == "complex64"
         np.testing.assert_allclose(np.asarray(pc.eigh(pc.matrix(x32), k=3)[0]), ref, rtol=1e-5)
     assert pc.eigvalsh(pc.matrix(x32), k=3, dtype="float64").dtype == "float64"
     with warnings.catch_warnings():
