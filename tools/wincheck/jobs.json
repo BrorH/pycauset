@@ -1,9 +1,16 @@
 [
  {
-  "name": "slab-713-both",
-  "new": "3fb7ec8c5ede5a932d8fd13d3818d4dd35d71943",
-  "old": "ad854a15fe652a9a4c2998646d76a6f83f68a0bd",
-  "timeout": 91,
-  "run": "bash \"$WC/tools/wincheck/jobs/slab713both.sh\""
+  "name": "gather-587-vs-old",
+  "new": "2e16aea3cf29c350c0345f0ce8aebb2e080a5445",
+  "old": "c3bf84f498382605505b16a4dc92a5c987ade9c5",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/gather587.sh\""
+ },
+ {
+  "name": "gather-587-vs-r2",
+  "new": "2e16aea3cf29c350c0345f0ce8aebb2e080a5445",
+  "old": "0838b9c8abab6e5b248c419c8e66e75bc4e58c7a",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/gather587.sh\""
  }
 ]
