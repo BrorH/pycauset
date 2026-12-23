@@ -1,9 +1,10 @@
 """A file read across its stored order in bands (math/Access.hpp bands): a band's run of each
 stored row is its rows' values, so in a band that holds at most 64 MB of a wide result every band
 read every page of the storage (an int8 operand into a float64 result at n = 4133: 3 reads of each
-page; about 9 at n = 100 000, where the bands keep their floor of 512 rows). A file can page:
-its bands are as tall as the runs ask where the memory budget has room. RAM keeps the 64 MB bands
-(taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
+page; about 9 at n = 100 000, where RAM's bands keep their floor of 512 rows). A file can page:
+its bands are as tall as the runs ask where the memory budget has room, and no taller than what
+they hold where it has not (catalog 712). RAM keeps the 64 MB bands (taller ones are slower there;
+the read gate's budget, tests/atlas/reads.py), or the floor's 512 rows where its claim is granted."""
 
 import pycauset as pc
 
@@ -97,4 +98,25 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
             nat._set_derived_cache(True)
     assert "access.bands: a file's" not in log, log
     np.testing.assert_array_equal(np.asarray(r), want)  # (exported outside the pinned room)
+    del r
+
+
+@pytest.mark.parametrize("place", [_in_file, _in_ram])
+def test_bands_of_wide_rows_stay_within_what_they_hold(place):
+    # 512 rows of a result 70,000 float64 wide are 287 MB: with no room for that claim a band is
+    # the 64 MB it holds (119 rows), not the floor, a file's and a matrix's in RAM (A.T.copy() of a
+    # 100,000 x 1,000 float32 file went 265 MB past a 300 MB limit, of a 60,000 x 1,000 one in
+    # RAM 231 MB: catalog 712).
+    a = np.random.default_rng(7).integers(-50, 50, (70_000, 600)).astype(np.int8)
+    file = place(lambda: pc.matrix(a))
+    with pinned_room(100 << 20):  # (half of it under 64 MB: no claim)
+        nat._set_derived_cache(False)
+        nat._debug_kernel_log_start()
+        try:
+            r = pc.materialize(file.T.astype(pc.float64))
+        finally:
+            log = nat._debug_kernel_log_stop()
+            nat._set_derived_cache(True)
+    assert "access.bands: below the floor" in log, log
+    np.testing.assert_array_equal(np.asarray(r), a.T.astype(np.float64))
     del r
