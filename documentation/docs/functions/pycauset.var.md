@@ -13,7 +13,8 @@ The variance of all elements, or of each row or column (NumPy's `var`). Also the
 `x.var(axis, ddof=...)`.
 
 `sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
-span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+span's mean and squared deviations about a value of the data, joined as Chan et al.; NumPy's
+value to rounding, also far from zero; a
 complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
 ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 
