@@ -244,9 +244,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     perturbations at rounding level. A causal matrix stored dense (nilpotent: every eigenvalue
     0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
     within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
-    exact zeros there) or keep the triangular class. For symmetric and antisymmetric `a` every
-    returned value is checked once more with a fresh product of its Ritz vector; a value that
-    fails raises RuntimeError.
+    exact zeros there) or keep the triangular class. Every returned value is checked once more
+    with a fresh product of its Ritz vector (Arnoldi's too: on a non-normal tridiagonal Toeplitz
+    it converged to values of modulus 28-30 for a matrix of norm 3.7); a value that fails raises
+    RuntimeError.
 
     Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
     the largest the method converged to, not certainly the k largest. Where many eigenvalues
@@ -273,8 +274,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of
         m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16)
         for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256,
-        2k + 64); one vector would find one copy of a repeated eigenvalue), max(2k + 1, 60) for
-        Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m,
+        2k + 64); one vector would find one copy of a repeated eigenvalue), max(4k + 20, 60) for
+        Arnoldi (non-symmetric input: on a crowded spectrum, such as a random matrix's disc, 2k + 1
+        took 1-9x the restarts at random across tol and seeds, and more often returned a value
+        just below the k-th largest). A given m,
         and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with
         blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float or None

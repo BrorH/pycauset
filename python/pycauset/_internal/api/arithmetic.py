@@ -1222,7 +1222,7 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
     axis : int
         `-1` / `1` along each row, `0` down each column (a vector's only axis is 0).
     prepend : scalar, vector, matrix or array-like, optional
-        Values joined before `a` along the axis.
+        Values joined before `a` along the axis (not when `n` is 0: `a` is returned as it is, as NumPy's).
     append : scalar, vector, matrix or array-like, optional
         Values joined after `a` along the axis.
 
@@ -1258,6 +1258,8 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
     if n < 0:
         raise ValueError(f"order must be non-negative but got {n!r}")  # NumPy's
     x, nd = _operand_2d(a)
+    if n == 0:
+        return x  # NumPy's: a as it is, before the axis or the edges are looked at
     if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
         raise TypeError(f"diff: axis must be an integer, not {type(axis).__name__}")
     if not -nd <= int(axis) < nd:
