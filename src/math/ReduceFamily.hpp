@@ -46,6 +46,8 @@
 // updates a row at a time (NumPy's own order down a column, and no transpose):
 //     using Lane = ...;                                          // a column's running value
 //     static void lanes(Lane* z, const C* x, uint64_t len);      // z[q] += x[q]
+//                                                                // (with positions: one more
+//                                                                // argument, the row of x)
 //     void absorb(const Lane& z);                                // a lane's rows into it
 //     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
 //                                                                // as one (default z += y)
@@ -75,7 +77,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -547,7 +549,7 @@ void diagonal_line(Acc& acc, uint64_t q, C v, C zero, uint64_t len) {
     if (len > 1) acc.repeat(zero, len - 1, Mirror::None);
 }
 
-// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp): the lines below
+// Whether a's bits are read from a file with explicit reads (core/ReadRoute.hpp): the lines below
 // read them through the mapping (the same values), the bit product kernels (a sum's route) by the
 // explicit reads.
 template <typename C>
@@ -1018,7 +1020,10 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 }
             }
             if constexpr (lanes_v<Acc>) {
-                for (uint64_t r = 0; r < rb - ra; ++r) Acc::lanes(z + (ca - j0), rp[r], cb - ca);
+                for (uint64_t r = 0; r < rb - ra; ++r) {
+                    if constexpr (positions_v<Acc>) Acc::lanes(z + (ca - j0), rp[r], cb - ca, ra + r);  // (a row's position)
+                    else Acc::lanes(z + (ca - j0), rp[r], cb - ca);
+                }
                 held += rb - ra;
                 if (held >= kLaneRows) absorb();
             } else {

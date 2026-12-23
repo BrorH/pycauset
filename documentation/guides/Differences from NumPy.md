@@ -26,11 +26,11 @@ the right column is the way round it:
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
 | `pc.triu(v)` of a 1-D vector (NumPy's `np.triu(v)` builds a square from it; on a PyCauset vector `np.triu` does that on an exported copy) | `ValueError` | `pc.triu(v.reshape(1, -1))` for its 1 x n row |
 | `np.where(c, x, y)` on PyCauset objects | NumPy's own, on the exported values | [`pc.where(c, x, y)`](../docs/functions/pycauset.where.md) |
-| `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.tensordot` with a result of 3 or more dimensions, `np.einsum`, ... | `ValueError`, `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 | `np.sin(M, dtype=...)`, `where=`, `casting=` of an element-wise ufunc | `TypeError` | `np.sin(M).astype(...)`, [`pc.where`](../docs/functions/pycauset.where.md) |
 
 The `pc` namespace has no `*_like` constructors, `transpose`, `squeeze`, `stack`, `tile`,
-`repeat`, `roll`, `sort`/`argsort`/`unique`, `diff`, `allclose`/`isclose`/`array_equal`,
+`repeat`, `roll`, `sort`/`argsort`/`unique`, `allclose`/`isclose`/`array_equal`,
 `median`/`percentile`/`average`, `any`/`all` (use `M.any()`, `M.all()`), `einsum`, `fft` or
 `random`. NumPy's own functions of these names take a PyCauset matrix by exporting a copy
 ([[guides/Numpy Integration|NumPy Integration]]).
@@ -112,6 +112,14 @@ DenseMatrix([[1, 2],
              [0, 1]], dtype=int32)
 ```
 
+### Operands are numbers
+
+A list, a tuple or an array operand is read as `np.asarray` reads it, and its elements must be
+numbers or booleans. A list NumPy makes an `object` or string array of (`M + [2**70]`,
+`M == ["a", "b"]`) raises `TypeError`, where NumPy computes with Python objects. An operand of
+more than two dimensions raises `ValueError`. A vector's `@` and `dot` take PyCauset objects
+and NumPy arrays only, not lists.
+
 ### Results do not share writes with their operands
 
 In NumPy `A.T`, a slice and a diagonal share memory with `A`, so a later write into `A` shows
@@ -162,23 +170,6 @@ TypeError: add: the result is a DenseMatrix of dtype float64 and shape (2, 2); t
 As with any write, a copy that shares `A`'s storage keeps its values (copy on write): `B = A.copy();
 A += 1` leaves `B` as it was. `A @= B` is `A = A @ B`, a new matrix (NumPy writes the product
 into `A`).
-
-### Operators do not take lists
-
-`+`, `-`, `*` and `/` take PyCauset objects, NumPy arrays and scalars, and raise `TypeError` for
-a list, as do the comparisons. A function such as [`pc.add`](../docs/functions/pycauset.add.md)
-takes the list, and imports it the way NumPy would:
-
-```pycon
->>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
->>> A + [1.0, 2.0]
-Traceback (most recent call last):
-    ...
-TypeError: unsupported operand type(s) for +: ... and 'list'
->>> pc.add(A, [1.0, 2.0])
-DenseMatrix([[2., 4.],
-             [4., 6.]], dtype=float64)
-```
 
 ### No floating-point warnings
 
