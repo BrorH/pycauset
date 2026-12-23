@@ -2,12 +2,28 @@
 #include "pycauset/core/StoredRows.hpp"
 
 #include "pycauset/core/IOAccelerator.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace pycauset::io {
+
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask) {
+    BandAsk out;
+    if (!L.file || (L.transposed && !L.packed()) || g.i0 >= g.i1 || g.j0 >= g.j1) return out;
+    const uint64_t r1 = std::min(g.i1, L.stored_rows());
+    if (g.i0 >= r1) return out;
+    const char* lo = L.base + (L.offset(g.i0) - L.origin);
+    const char* hi = L.base + (L.offset(r1) - L.origin);
+    if (ask) {
+        if (L.packed() || (g.j0 == 0 && g.j1 == L.cols)) core::read_soon(lo, static_cast<size_t>(hi - lo));
+        else core::read_soon_runs(L.at(g.i0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, r1 - g.i0);
+    }
+    out.scope = std::make_unique<core::AskedScope>(lo, static_cast<size_t>(hi - lo));
+    return out;
+}
+
 
 namespace {
 // I/O sizes (never value boundaries): the bytes in memory beside the kept part while a piece is
@@ -30,7 +46,7 @@ uint64_t StoredRows::keep_from() const {
     const auto& s = pieces_.starts;
     if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
     const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.front(), s.back());
-    const uint64_t k = core::budget::keep_resident(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
+    const uint64_t k = core::Plan::keep(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
     if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
     // The kept bytes are those the next walk reads first: the first rows, or a backward walk's
     // last ones. One pass: nothing is read again, all let go.
@@ -54,23 +70,34 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 }
 
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
-    return file && core::budget::keep_resident(p, bytes, kInFlight) < bytes;
+    return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
 }
 
-void StoredRows::ask(size_t p) const {
-    if (!layout_.file) return;
+void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
+    const size_t np = pieces_.starts.size() - 1;
+    if (!layout_.file || p >= np) return;
+    if (b1 > b0) {  // (a part of each row: the next piece's part is not known yet, so this piece's is asked for)
+        if (layout_.packed()) throw std::logic_error("StoredRows: a part of each row needs rows a stride apart");
+        return ask(p, b0, b1);
+    }
+    if (p == (pieces_.backward ? np - 1 : 0)) ask_first(p);
+    if (pieces_.backward ? p > 0 : p + 1 < np) ask(pieces_.backward ? p - 1 : p + 1, 0, 0);
+}
+
+void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
     const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-    const char* at = layout_.base + (layout_.offset(r0) - layout_.origin);
-    if (pieces_.run && r1 > r0)
-        core::read_soon_runs(at, static_cast<int64_t>(layout_.offset(r0 + 1) - layout_.offset(r0)), pieces_.run, r1 - r0);
+    const char* at = layout_.base + (layout_.offset(r0) - layout_.origin) + b0;
+    const uint64_t run = b1 > b0 ? b1 - b0 : pieces_.run;
+    if (run && r1 > r0)
+        core::read_soon_runs(at, static_cast<int64_t>(layout_.offset(r0 + 1) - layout_.offset(r0)), run, r1 - r0);
     else
         core::read_soon(at, layout_.offset(r1) - layout_.offset(r0));
 }
 
 void StoredRows::ask_first(size_t p) const {
-    if (!layout_.file) return;
-    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p], pieces_.starts[p + 1]);
-    if (core::resident_bytes(layout_.base + (b0 - layout_.origin), b1 - b0) + kPieceBytes < b1 - b0) ask(p);
+    const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+    const uint64_t a = begin_of(r0), z = end_of(r0, r1);
+    if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kPieceBytes < z - a) ask(p, 0, 0);
 }
 
 void StoredRows::let_go(size_t p, uint64_t keep) const {

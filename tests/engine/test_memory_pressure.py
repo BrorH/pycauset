@@ -4,8 +4,10 @@ the release of written pages, the pause and its Ctrl-C, placement under pressure
 from __future__ import annotations
 
 import _thread
+import mmap
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -188,8 +190,34 @@ def test_new_objects_go_to_files_while_memory_is_short():
     assert not _in_file(m2)  # RAM
 
 
+def _dirty(grow):
+    """The machine's unwritten data grows by 96 MB (a mapped file written, not synced): what a
+    pause lets the disk catch up on (growth of private memory alone, which a pause cannot give
+    back, does not pause: the A + A.T rule in WriteBehind.cpp). On Windows the written pages count
+    as unwritten once they leave the working set (the modified page list), so it is emptied."""
+    fd, path = tempfile.mkstemp(prefix="pycauset_dirty_")
+    os.ftruncate(fd, 96 * MIB)
+    m = mmap.mmap(fd, 96 * MIB)
+    os.close(fd)
+    m[:] = b"\1" * (96 * MIB)
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetProcessWorkingSetSize.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t)
+        k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+    grow.append((m, path))
+
+
+def _clean(grow):
+    for m, path in grow:
+        m.close()
+        os.remove(path)
+
+
 def _start_pause():
-    """A file view registered, memory "short", and PyCauset growing: the write-behind pauses."""
+    """A file view registered, memory "short", and unwritten data growing: the write-behind pauses."""
     with _NoRam():
         f = pc.zeros((512, 512), dtype=pc.float64)  # a file view keeps the write-behind running
     assert _in_file(f)
@@ -201,8 +229,8 @@ def _start_pause():
     native._set_pressure_override(2)
     grow = []
     ok = False
-    for _ in range(10):  # PyCauset's process grows (private memory) while memory is short
-        grow.append(np.ones(96 * MIB // 8))
+    for _ in range(10):  # unwritten data grows while memory is short
+        _dirty(grow)
         if _wait_for(native._write_behind_throttled, 0.6):
             ok = True
             break
@@ -217,7 +245,7 @@ def test_writers_pause_while_memory_is_short_and_pycauset_grows():
         # Memory comes back: the pause ends.
         native._set_pressure_override(0)
         assert _wait_for(lambda: not native._write_behind_throttled(), 2.0)
-        del grow
+        _clean(grow)
         np.testing.assert_array_equal(to_np(f), np.zeros((512, 512)))
     finally:
         native._set_pressure_override(-1)
@@ -235,7 +263,8 @@ def test_a_pause_lasts_while_pycauset_has_memory_to_give_back():
         assert _wait_for(lambda: not native._write_behind_throttled(), 6.0)
         held = time.monotonic() - t0
         assert held >= 1.5, held  # not an instant release: it held while the passes gave back
-        del grow, f
+        _clean(grow)
+        del f
     finally:
         native._set_pressure_override(-1)
 
@@ -256,14 +285,15 @@ def test_ctrl_c_ends_a_pause():
                     pc.materialize(a + 1.0)
                     if not native._write_behind_throttled():
                         native._set_pressure_override(2)
-                        grow.append(np.ones(96 * MIB // 8))
+                        _dirty(grow)
                         _wait_for(native._write_behind_throttled, 0.6)
         finally:
             timer.cancel()
         assert time.perf_counter() - t0 < 5.0
     finally:
         native._set_pressure_override(-1)
-    del grow, f
+    _clean(grow)
+    del f
     assert _wait_for(lambda: not native._write_behind_throttled(), 3.0)
     np.testing.assert_array_equal(to_np(pc.matrix(np.ones((4, 4))) + 1.0), np.full((4, 4), 2.0))
 

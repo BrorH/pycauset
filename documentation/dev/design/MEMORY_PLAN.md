@@ -116,6 +116,14 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+- **Asked once a call (as built, E4).** How much of a file stays in memory between its uses is
+  `Plan::keep(p, bytes, in_flight)`: under the governing plan the first answer for a range is the
+  call's, so a routine that asks per panel or per operand pays one page scan of the range, not one
+  each time (the page scan of a 16 GB file is 60 ms: `(A + A) @ v` spent 30 s of 44 asking it per
+  64 MB panel; PR 472). The stored-rows source, the slab loader and the panel product ask it.
+  A band of stored rows read by pieces is asked for once (`io::ask_band`, in
+  `src/core/StoredRows.cpp`): inside its `core::AskedScope` the pieces' own small asks are
+  skipped, so the disk reads the band's long runs (the zip square routes and `trace(A @ B)`).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
   declared ones (§7's gate).

@@ -74,6 +74,15 @@ public:
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
     static bool derived_fits(uint64_t bytes);
+    // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
+    // (budget::keep_resident), asked once per call: under the governing plan the first answer for
+    // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
+    // that asks per panel or per operand pays one page scan of the range, not one each time (the
+    // page scan of a 16 GB file is 60 ms: (A + A) @ v spent 30 s of 44 asking it per 64 MB panel).
+    // With no plan, the budget's answer now. The answer is keyed by (p, bytes, in_flight) and kept
+    // for the call: a range freed and mapped again at the same address in a long call gets the first
+    // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
+    static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();
