@@ -2,6 +2,7 @@
 build loads every revision's files with the same values, class and dtype, and `pc.info` reads
 them without loading (no fixture held the format, and #133 changed it unnoticed)."""
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pycauset as pc
@@ -32,7 +33,7 @@ def test_a_golden_file_loads_as_it_was_saved(folder, name):
     for k, v in meta["info"].items():
         assert (list(i[k]) if isinstance(i[k], tuple) else i[k]) == v, k
     assert i["attrs"] == {"fixture": name, "n": 3, "ratio": 0.5, "z": 1j}
-    assert i["writer"]["pycauset"] and i["created"].endswith("Z")
+    assert i["writer"]["pycauset"] and datetime.fromisoformat(i["created"]).tzinfo is not None  # (with its offset)
 
 
 def test_every_format_revision_has_golden_files():

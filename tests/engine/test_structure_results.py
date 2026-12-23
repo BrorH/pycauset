@@ -17,7 +17,7 @@ def _hermitian(n):
     return z + z.conj().T
 
 
-@pytest.mark.parametrize("dtype", ["complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
 @pytest.mark.parametrize("f, kind", [
     (lambda h: 1j * h, pc.SkewHermitianMatrix),
     (lambda h: h * -2j, pc.SkewHermitianMatrix),
@@ -26,7 +26,7 @@ def _hermitian(n):
     (lambda h: h * (1 + 1j), pc.DenseMatrix),
 ])
 def test_an_imaginary_factor_swaps_the_hermitian_kinds(dtype, f, kind):
-    x = _hermitian(5).astype(np.complex64 if dtype == "complex_float32" else np.complex128)
+    x = _hermitian(5).astype(np.complex64 if dtype == "complex64" else np.complex128)
     r = f(pc.hermitian(x))
     assert type(r) is kind
     np.testing.assert_allclose(pc.to_numpy(r), f(x), rtol=1e-6)
