@@ -1,1 +1,8 @@
-[{"name": "ucrt-cpow", "timeout": 20, "run": "python \"$WC/tools/wincheck/ucrt_cpow.py\""}]
+[
+ {
+  "name": "stress-disk-630",
+  "new": "10afb2967464caa5581ae8d52d7106d963917d5c",
+  "timeout": 150,
+  "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
+ }
+]
