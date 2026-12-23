@@ -38,6 +38,7 @@
 
 #include "numpy_export_guard.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 
 #include <cstdint>
@@ -227,7 +228,11 @@ py::object export_numpy(const MatrixBase& mat) {
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     pycauset::core::OperationName name("matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
+    // BLAS (and so the turn) only for a product with a float or complex operand: integers and bits
+    // are the engine's own kernels.
+    const bool blas = pycauset::is_blas_dtype(a.get_data_type()) || pycauset::is_blas_dtype(b.get_data_type());
+    return std::shared_ptr<MatrixBase>(
+        without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }, blas).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
@@ -460,13 +465,13 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def("_determinant", [](const MatrixBase& mat) -> py::object {  // pc.det
             // NumPy kinds: complex for complex matrices, float otherwise.
-            const std::complex<double> d = without_gil({&mat}, [&] { return pycauset::determinant(mat); });
+            const std::complex<double> d = without_gil(Work::Cubic, {&mat}, [&] { return pycauset::determinant(mat); });
             const DataType dt = mat.get_data_type();
             const bool cplx = is_complex_dtype(dt) || mat.get_scalar().imag() != 0.0;
             return cplx ? py::cast(d) : py::cast(d.real());
         })
         .def("_slogdet", [](const MatrixBase& mat) -> py::tuple {  // pc.slogdet
-            const auto [sign, logabs] = without_gil({&mat}, [&] { return pycauset::slogdet(mat); });
+            const auto [sign, logabs] = without_gil(Work::Cubic, {&mat}, [&] { return pycauset::slogdet(mat); });
             const DataType dt = mat.get_data_type();
             const bool cplx = is_complex_dtype(dt) || mat.get_scalar().imag() != 0.0;
             return py::make_tuple(cplx ? py::cast(sign) : py::cast(sign.real()), logabs);
@@ -848,9 +853,8 @@ void bind_matrix_classes(py::module_& m) {
                                       " bytes, " + std::to_string(want) + " expected");
             }
             if (mp && want) {
-                void* dst = mp->get_data();
                 const void* src = info.ptr;
-                without_gil(static_cast<double>(want) / 8.0, [&] { pycauset::ParallelCopy(dst, src, want); });
+                without_gil(static_cast<double>(want) / 8.0, [&] { pycauset::core::copy_into(*mp, src, want); });
             }
             if (is_conjugated) {
                 if (is_vector_object(out)) out.cast<VectorBase&>().set_conjugated(true);

@@ -1,0 +1,122 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d062c623b28d34bca5802e7983e9249b4be90d30",
+  "time": "2026-12-23T21:03:20Z",
+  "author_time": "2026-12-23T21:03:20Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "A.T[p] by position: a band's rows built in scratch, each written to its place at once; sorted rows with gaps keep the band writer"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "eigvals_k4[n=80000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eigvals_k4[n=80000,operand=A]",
+   "params": {
+    "n": 80000,
+    "operand": "A"
+   },
+   "param": "80000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1077141504,
+    "files_bytes": 0,
+    "read_bytes": 248697458688,
+    "written_bytes": 38182912,
+    "passes": 4.857,
+    "result": "max |w - c| / c = 1.12e-04 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 133.66853640000045,
+    "max": 133.66853640000045,
+    "mean": 133.66853640000045,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 133.66853640000045,
+    "iqr": 0.0,
+    "q1": 133.66853640000045,
+    "q3": 133.66853640000045,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 133.66853640000045,
+    "hd15iqr": 133.66853640000045,
+    "ops": 0.0074811921109655885,
+    "total": 133.66853640000045,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T22:01:51.101038+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--n",
+  "80000",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\eig",
+  "--ops",
+  "eigvals_k4"
+ ],
+ "profile": {
+  "name": "pc-627-eig_d577c15a",
+  "timer": "time.perf_counter",
+  "n": 80000,
+  "dtype": "float64",
+  "ram_sizes": [],
+  "balloon_gib": 0.0,
+  "ram_bytes": 34202464256,
+  "available_bytes": 28711731200,
+  "backing_dir_free_bytes": 161258188800,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_PROFILE": "pc-627-eig_d577c15a",
+   "PYCAUSET_GUARD_PID": "7000"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 134.17
+}

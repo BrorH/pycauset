@@ -46,6 +46,7 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 
 #ifdef _WIN32
 #include <windows.h>
+#include <winioctl.h>  // FSCTL_SET_SPARSE
 #include <process.h>  // _getpid
 #else
 #include <sys/mman.h>
@@ -210,6 +211,16 @@ void pycauset::require_storage_room(uint64_t bytes, const std::string& what) {
 }
 
 namespace {
+#ifdef _WIN32
+// The free and total bytes of the disk holding the directory `dir`; false when unknown.
+bool disk_room_at(const std::wstring& dir, uint64_t& free_bytes, uint64_t& disk_bytes) {
+    ULARGE_INTEGER avail{}, disk{};
+    if (!GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.c_str(), &avail, &disk, nullptr)) return false;
+    free_bytes = avail.QuadPart;
+    disk_bytes = disk.QuadPart;
+    return true;
+}
+#endif
 // The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
 bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
 #ifdef _WIN32
@@ -218,11 +229,7 @@ bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
                                                 static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
     if (len == 0 || len >= path.size()) return false;
     path.resize(len);
-    const std::wstring dir = path.substr(0, path.find_last_of(L"\\") + 1);
-    ULARGE_INTEGER avail{}, disk{};
-    if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return false;
-    free_bytes = avail.QuadPart;
-    disk_bytes = disk.QuadPart;
+    return disk_room_at(path.substr(0, path.find_last_of(L"\\") + 1), free_bytes, disk_bytes);
 #else
     struct statvfs v;
     if (fstatvfs(static_cast<int>(os_handle), &v) != 0) return false;
@@ -575,12 +582,61 @@ void* MemoryMapper::take_write_handle() {
         return nullptr;
     HANDLE h = ReOpenFile(hFile_, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
-    return h == INVALID_HANDLE_VALUE ? nullptr : h;
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    // The file becomes sparse now, as the sink starts writing it whole. A plain file sized with
+    // SetEndOfFile keeps its valid data at its first bytes, and NTFS writes zeros over the whole
+    // gap below the first write past them, synchronously: one 4 KiB write at the end of a fresh
+    // 4 GiB file took 1.7-3.7 s, and a result cost up to 1.5x its size in writes (PC, 2026-12-23,
+    // vdl_probe.py; catalog 537, 580, 594). Marked sparse after sizing, the same write takes 0.00 s,
+    // and the sink's writers may go in any order (RangeWriter's kWriters).
+    // The open's room check still holds at this point: marking sparse keeps the reserved clusters
+    // (probe H, PC: free space unchanged). The first write past the valid data gives back the
+    // clusters not written; from then on another writer taking the disk's room makes one of this
+    // sink's writes fail (ERROR_DISK_FULL: an io_error, OSError in Python; the result is dropped).
+    // A write through the mapping into a hole of a sparse file on a full disk is not an error but
+    // an access violation that ends the process (0xC0000006: probe G, CI run 51309981696), so no
+    // byte of this file is written through the mapping over a cluster that was not allocated
+    // first: the data's partial first and last 4 KiB units (the sink writes them through the
+    // mapping, RangeWriter::write) are allocated here, by one cached write each of their bytes
+    // (cached writes and the mapping see the same pages); the sink writes every other unit
+    // through `h` first (a spilled stripe and one no piece reached too: RangeWriter::spill, finish).
+    // A file system without sparse files (FAT, exFAT) keeps the mapped route.
+    DWORD ret = 0;
+    if (!DeviceIoControl(hFile_, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr)) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    constexpr uint64_t unit = 4096;
+    const uint64_t a = offset_, b = offset_ + data_size_;
+    const auto allocate = [&](uint64_t x0, uint64_t x1) {  // file bytes [x0, x1), inside one unit
+        OVERLAPPED ov{};
+        ov.Offset = static_cast<DWORD>(x0 & 0xFFFFFFFFu);
+        ov.OffsetHigh = static_cast<DWORD>(x0 >> 32);
+        DWORD done = 0;
+        const auto len = static_cast<DWORD>(x1 - x0);
+        if (WriteFile(hFile_, static_cast<const char*>(mapped_ptr_) - (a - x0), len, &done, &ov) && done == len) return;
+        const DWORD err = GetLastError();
+        CloseHandle(h);
+        throw pycauset::io_error("explicit write: allocating file bytes " + std::to_string(x0) + "-" + std::to_string(x1) +
+                                 " of " + filename_ + " failed (Windows error " + std::to_string(err) + ")");
+    };
+    const uint64_t a1 = std::min(b, (a + unit - 1) / unit * unit), b0 = std::max(a1, b / unit * unit);
+    if (a % unit) allocate(a / unit * unit, a1);
+    if (b0 < b) allocate(b0, b);
+    return h;
 #else
     if (write_fd_ < 0) return nullptr;
     const int fd = write_fd_;
     write_fd_ = -1;
     return reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);
+#endif
+}
+
+void* MemoryMapper::cached_write_handle() const {
+#ifdef _WIN32
+    return hFile_ == INVALID_HANDLE_VALUE ? nullptr : hFile_;
+#else
+    return nullptr;
 #endif
 }
 
@@ -850,14 +906,20 @@ void MemoryMapper::open_file(bool create_new) {
         if (hFile_ != INVALID_HANDLE_VALUE) {
             // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
-            // The disk reserve is kept free too (disk_reserve).
-            ULARGE_INTEGER avail{}, disk{};
-            const std::filesystem::path dir =
-                pycauset::path_from_utf8(filename_).parent_path();
-            auto too_little = [&] {
-                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr) &&
-                       static_cast<uint64_t>(total_required_size) + disk_reserve(disk.QuadPart) > avail.QuadPart;
-            };
+            // The disk reserve is kept free too (disk_reserve). The bytes the file still lacks: a
+            // section's file holds the bytes before it already. The file is plain (not sparse):
+            // SetEndOfFile reserves its clusters, so a second file is checked against the room
+            // this one left. (The explicit write route marks a fresh file sparse when it starts
+            // writing it: MemoryMapper::take_write_handle.)
+            FILE_STANDARD_INFO held{};
+            const uint64_t have = GetFileInformationByHandleEx(hFile_, FileStandardInfo, &held, sizeof(held))
+                                      ? static_cast<uint64_t>(held.AllocationSize.QuadPart)
+                                      : 0;
+            const uint64_t need = total_required_size > have ? total_required_size - have : 0;
+            // (By the file's directory, not its handle: a temporary has lost its name already.)
+            uint64_t avail = 0, disk = 0;
+            const std::wstring dir = pycauset::path_from_utf8(filename_).parent_path().wstring();
+            auto too_little = [&] { return disk_room_at(dir, avail, disk) && need + disk_reserve(disk) > avail; };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
             if (short_of_space && drain_closing_temporaries()) short_of_space = too_little();
@@ -865,7 +927,7 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
                 backing_size_failed(filename_, total_required_size, true,
-                                    "the disk has " + disk_reserve_note(avail.QuadPart, disk.QuadPart));
+                                    "the disk has " + disk_reserve_note(avail, disk));
             }
             if (!SetFilePointerEx(hFile_, liSize, NULL, FILE_BEGIN)) {
                 CloseHandle(hFile_);

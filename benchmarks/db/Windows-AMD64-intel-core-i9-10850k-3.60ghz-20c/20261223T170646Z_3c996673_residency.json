@@ -1,0 +1,342 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "3c99667362c91ae9b7e330dd385e3132ed3a7575",
+  "time": "2026-12-23T17:13:33+01:00",
+  "author_time": "2026-12-23T17:13:33+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-wcr1le",
+  "subject": "Merge r2 into the Windows PC benchmark records branch"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_writes",
+   "name": "A+1",
+   "fullname": "residency::past_ram_writes::A+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 22623420416,
+    "peak_bytes": 22669410304,
+    "written_bytes": 51200000304,
+    "read_bytes": 839892,
+    "device_written_bytes": 51273728000,
+    "device_read_bytes": 31138738176,
+    "temp_files_peak": 1,
+    "write_behind_passes": 30,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 67.26261890000023,
+    "max": 67.26261890000023,
+    "mean": 67.26261890000023,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 67.26261890000023,
+    "iqr": 0.0,
+    "q1": 67.26261890000023,
+    "q3": 67.26261890000023,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 67.26261890000023,
+    "hd15iqr": 67.26261890000023,
+    "ops": 0.014867098789101661,
+    "total": 67.26261890000023,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+1[mapped]",
+   "fullname": "residency::past_ram_writes::A+1[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 21589004288,
+    "peak_bytes": 21635772416,
+    "written_bytes": 247,
+    "read_bytes": 839892,
+    "device_written_bytes": 76008648704,
+    "device_read_bytes": 61692573184,
+    "temp_files_peak": 1,
+    "write_behind_passes": 68,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.mapped: explicit writes off": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 109.09018560000004,
+    "max": 109.09018560000004,
+    "mean": 109.09018560000004,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 109.09018560000004,
+    "iqr": 0.0,
+    "q1": 109.09018560000004,
+    "q3": 109.09018560000004,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 109.09018560000004,
+    "hd15iqr": 109.09018560000004,
+    "ops": 0.00916672746040318,
+    "total": 109.09018560000004,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()",
+   "fullname": "residency::past_ram_writes::A.T.copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 26141425664,
+    "peak_bytes": 26188144640,
+    "written_bytes": 51200000273,
+    "read_bytes": 839892,
+    "device_written_bytes": 51352588288,
+    "device_read_bytes": 46053830656,
+    "temp_files_peak": 1,
+    "write_behind_passes": 21,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1,
+     "io.write.explicit: a stripe spilled (the bound): written early, its later pieces through the mapping": 41
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 90.08929119999993,
+    "max": 90.08929119999993,
+    "mean": 90.08929119999993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 90.08929119999993,
+    "iqr": 0.0,
+    "q1": 90.08929119999993,
+    "q3": 90.08929119999993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 90.08929119999993,
+    "hd15iqr": 90.08929119999993,
+    "ops": 0.011100098432120873,
+    "total": 90.08929119999993,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()[mapped]",
+   "fullname": "residency::past_ram_writes::A.T.copy()[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14929203200,
+    "peak_bytes": 14975582208,
+    "written_bytes": 288,
+    "read_bytes": 839892,
+    "device_written_bytes": 85061283840,
+    "device_read_bytes": 47707258368,
+    "temp_files_peak": 1,
+    "write_behind_passes": 56,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.mapped: explicit writes off": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 134.47711619999973,
+    "max": 134.47711619999973,
+    "mean": 134.47711619999973,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 134.47711619999973,
+    "iqr": 0.0,
+    "q1": 134.47711619999973,
+    "q3": 134.47711619999973,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 134.47711619999973,
+    "hd15iqr": 134.47711619999973,
+    "ops": 0.007436209432932515,
+    "total": 134.47711619999973,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+A.T",
+   "fullname": "residency::past_ram_writes::A+A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 24655310848,
+    "peak_bytes": 24701558784,
+    "written_bytes": 25600320213,
+    "read_bytes": 839892,
+    "device_written_bytes": 25649168384,
+    "device_read_bytes": 43139315200,
+    "temp_files_peak": 1,
+    "write_behind_passes": 44,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1,
+     "io.write.explicit: a stripe spilled (the bound): written early, its later pieces through the mapping": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 53.60148879999997,
+    "max": 53.60148879999997,
+    "mean": 53.60148879999997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 53.60148879999997,
+    "iqr": 0.0,
+    "q1": 53.60148879999997,
+    "q3": 53.60148879999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 53.60148879999997,
+    "hd15iqr": 53.60148879999997,
+    "ops": 0.01865619822112106,
+    "total": 53.60148879999997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+A.T[mapped]",
+   "fullname": "residency::past_ram_writes::A+A.T[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 18759380992,
+    "peak_bytes": 18806231040,
+    "written_bytes": 246,
+    "read_bytes": 839892,
+    "device_written_bytes": 38234243072,
+    "device_read_bytes": 41561246208,
+    "temp_files_peak": 1,
+    "write_behind_passes": 29,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.mapped: explicit writes off": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 73.20735439999953,
+    "max": 73.20735439999953,
+    "mean": 73.20735439999953,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 73.20735439999953,
+    "iqr": 0.0,
+    "q1": 73.20735439999953,
+    "q3": 73.20735439999953,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 73.20735439999953,
+    "hd15iqr": 73.20735439999953,
+    "ops": 0.013659829783440533,
+    "total": 73.20735439999953,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T17:06:46.370275+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "past_ram_writes",
+  "--n",
+  "80000",
+  "--python",
+  "C:\\Users\\ireal\\pyc_pastram\\builds\\pr626m_ff75ab52",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\rev4",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1800"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\pyc_pastram\\builds\\pr626m_ff75ab52",
+  "measured_commit": "unknown",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 29003804672,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 80000,
+  "past_ram_file_bytes": 51200004799,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [],
+  "env": {
+   "PYCAUSET_GUARD_PID": "13392"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 548.017
+}

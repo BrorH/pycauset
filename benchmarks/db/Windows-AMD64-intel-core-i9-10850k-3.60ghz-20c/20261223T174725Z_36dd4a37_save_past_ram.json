@@ -1,0 +1,159 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "36dd4a37aef70d3bd4ea763c3936f95533130125",
+  "time": "2026-12-23T17:06:15Z",
+  "author_time": "2026-12-23T17:06:15Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-6h6ly5' into claude/project-thread-nyxqlz"
+ },
+ "benchmarks": [
+  {
+   "group": "save",
+   "name": "save[n=35355,repeat=0]",
+   "fullname": "save_past_ram::save::save[n=35355,repeat=0]",
+   "params": {
+    "n": 35355,
+    "repeat": 0
+   },
+   "param": "35355,0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 415981568,
+    "read_bytes": 7097908224,
+    "written_bytes": 10364006912,
+    "result": "69b36155b9282691"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.841087999999218,
+    "max": 10.841087999999218,
+    "mean": 10.841087999999218,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.841087999999218,
+    "iqr": 0.0,
+    "q1": 10.841087999999218,
+    "q3": 10.841087999999218,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.841087999999218,
+    "hd15iqr": 10.841087999999218,
+    "ops": 0.09224166430528671,
+    "total": 10.841087999999218,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=35355,repeat=1]",
+   "fullname": "save_past_ram::save::save[n=35355,repeat=1]",
+   "params": {
+    "n": 35355,
+    "repeat": 1
+   },
+   "param": "35355,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 226291712,
+    "read_bytes": 6958772736,
+    "written_bytes": 10018804224,
+    "result": "69b36155b9282691"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.495230999999876,
+    "max": 10.495230999999876,
+    "mean": 10.495230999999876,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.495230999999876,
+    "iqr": 0.0,
+    "q1": 10.495230999999876,
+    "q3": 10.495230999999876,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.495230999999876,
+    "hd15iqr": 10.495230999999876,
+    "ops": 0.09528137112942171,
+    "total": 10.495230999999876,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T17:47:25.480305+00:00",
+ "version": "5.1.0",
+ "suite": "save_past_ram",
+ "argv": [
+  "--n",
+  "35355",
+  "--repeat",
+  "2",
+  "--engine-limit",
+  "4G",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\save623"
+ ],
+ "profile": {
+  "name": "w3-new-win-36dd4a37",
+  "timer": "time.perf_counter",
+  "n": 35355,
+  "memory_limit_bytes": null,
+  "ram_bytes": 34202464256,
+  "engine_limit": "4G",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_PROFILE": "w3-new-win-36dd4a37",
+   "PYCAUSET_GUARD_PID": "15708"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 42.123
+}
