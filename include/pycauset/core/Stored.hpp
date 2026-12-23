@@ -61,8 +61,9 @@ class Bits;
 class Stored {
 public:
     // whole: the call made m and writes each stored byte once, through this; scattered: its pieces
-    // in no order of the storage (core::choose_write_route).
-    Stored(MatrixBase& m, bool whole, bool scattered = false);
+    // in no order of the storage (core::choose_write_route); read_back: it reads bytes it has done
+    // back (Bits::row: RangeWriter::read).
+    Stored(MatrixBase& m, bool whole, bool scattered = false, bool read_back = false);
     Stored(VectorBase& v, bool whole, bool scattered = false);  // a vector of values (not bits): n stored rows of one value
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
@@ -223,6 +224,13 @@ public:
     void put_flat(uint64_t* p, uint64_t q, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), q * 8, len * 8); }
     // The words of stored row i's values.
     uint64_t words(uint64_t i) const { return (L_.cols - L_.first(i) + 63) / 64; }
+    // Stored row i's value words, put before (a read_back storage; any thread): the storage's own
+    // words in memory, else copied into `scratch` (words(i) of them) from the sink.
+    const uint64_t* row(uint64_t i, uint64_t* scratch) {
+        if (!s_.sink_.explicit_route()) return reinterpret_cast<const uint64_t*>(L_.base + (L_.offset(i) - L_.origin));
+        s_.sink_.read(L_.offset(i), words(i) * 8, reinterpret_cast<char*>(scratch));
+        return scratch;
+    }
 
 private:
     // The byte after words [.., w1) of row i: the next row's start where they end its values.
