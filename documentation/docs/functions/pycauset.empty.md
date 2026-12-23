@@ -16,7 +16,7 @@ New storage is zeroed, so the elements are 0 (NumPy leaves them undefined).
 ## Parameters
 
 * **shape** (*int or tuple*): `n` for a vector, `(rows, cols)` for a matrix (integers; a float with a whole value such as `2.0` is taken as one, other values raise).
-* **dtype** (*str or type*): The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ... `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and Python `int`, `float`, `bool` or NumPy dtypes.
+* **dtype** (*str or type*): The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ... `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and Python `int`, `float`, `bool` or NumPy dtypes.
 * **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
 * **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
 

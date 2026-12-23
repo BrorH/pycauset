@@ -386,15 +386,13 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
 
 template <typename T>
 inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
-    constexpr bool kComplexHalf = !NumpyWire<T>::exists;  // no NumPy dtype: always a cast
     const py::dtype target_dtype = NumpyWire<T>::dtype();
-    if (!kComplexHalf && src_dtype.equal(target_dtype)) {
+    if (src_dtype.equal(target_dtype)) {
         return;
     }
 
     const auto src_name = py::str(static_cast<py::object>(src_dtype)).cast<std::string>();
-    const auto tgt_name = kComplexHalf ? std::string("complex_float16")
-                                       : py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
+    const auto tgt_name = py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
     std::string msg = "pycauset assignment: casting RHS from ";
     msg += src_name;
     msg += " to ";
@@ -817,7 +815,7 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 }
 
 // Slice / fancy-index assignment for structures without a bulk path (triangular, symmetric,
-// diagonal, complex16): element by element with NumPy semantics. Two index arrays pair up
+// diagonal): element by element with NumPy semantics. Two index arrays pair up
 // (A[[0, 1], [2, 3]] = v sets (0,2) and (1,3)); otherwise rows x cols. The value is a scalar
 // or has one entry per target element.
 
@@ -932,10 +930,8 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     if (!python_value) {
         pycauset::visit_matrix(mat, [&](auto& typed) {
             using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if (NumpyWire<E>::exists) {
-                maybe_warn_assignment_cast<E>(values.dtype());
-                values = values.attr("astype")(NumpyWire<E>::dtype());
-            }
+            maybe_warn_assignment_cast<E>(values.dtype());
+            values = values.attr("astype")(NumpyWire<E>::dtype());
         });
     }
     if (!targets.empty() && setitem_elementwise_typed(mat, targets, shape, values, python_value)) return;
@@ -1130,7 +1126,7 @@ inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, con
 }
 
 // The elements `sel` picks, in a new dense matrix or vector of the source dtype, view folded
-// in. For every class without a view-returning slice (structured, closures, complex_float16):
+// in. For every class without a view-returning slice (structured, closures):
 // whole rows through the typed row reader (math/Gather.hpp gather_rows) when the selection takes
 // a sixteenth of each row or more (B[idx], B[:, idx], B[i], B[i, 2:9]); otherwise only the
 // selected elements (a row of a causal matrix is O(n), a window O(window)), in chunks. (Rows were

@@ -134,8 +134,7 @@ def vector(
     if not isinstance(source, _np.ndarray):
         values = list(source)
         target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
-        # (complex_float16 through complex128: rounded once to half by from_array.)
-        wire = "complex128" if target == "complex_float16" else _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        wire = _matrix_api._NUMPY_DTYPE.get(target, "complex64")
         source = _np.array(values, dtype=wire)
         if source.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
@@ -410,7 +409,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -464,7 +463,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -516,7 +515,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM

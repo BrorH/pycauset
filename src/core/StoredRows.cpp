@@ -34,12 +34,21 @@ constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
 constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
 
-StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes)
-    : layout_(layout), pieces_(std::move(pieces)), passes_(passes) {
+StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made)
+    : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
     const auto& s = pieces_.starts;
     if (s.empty()) throw std::logic_error("StoredRows: a walk has at least one start (one start: no pieces)");
     if (!std::is_sorted(s.begin(), s.end()) || s.back() > layout_.stored_rows())
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
+    if (made_.make && (pieces_.backward || layout_.file))
+        throw std::logic_error("StoredRows: made rows are walked forward and are no file");
+}
+
+uint64_t StoredRows::widest() const {
+    uint64_t most = 0;
+    for (size_t p = 0; p + 1 < pieces_.starts.size(); ++p)
+        most = std::max(most, end_of(pieces_.starts[p], pieces_.starts[p + 1]) - begin_of(pieces_.starts[p]));
+    return most;
 }
 
 uint64_t StoredRows::keep_from() const {

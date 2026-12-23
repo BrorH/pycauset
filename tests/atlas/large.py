@@ -69,7 +69,7 @@ def _second_look(c, op, n, seed, outer):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = op.run(x, y)
-    single = c.dtype in ("float16", "float32", "complex_float16", "complex_float32")
+    single = c.dtype in ("float16", "float32", "complex_float32")
     ac = np.asarray(a).astype(np.complex128)
     if c.op == "eigvals":
         g = np.sort_complex(np.asarray(pc.to_numpy(got)).astype(np.complex128).ravel())
@@ -103,7 +103,7 @@ def _second_look(c, op, n, seed, outer):
             if np.isinf(abs(gv)) or (single and np.isfinite(gv)):
                 return "beyond the dtype's range: inf (or finite where NumPy's single-precision det overflows)"
         return None
-    if c.op == "dot" and c.dtype in ("float16", "complex_float16"):
+    if c.op == "dot" and c.dtype == "float16":
         exact = np.dot(np.asarray(a).astype(np.complex128), np.asarray(b).astype(np.complex128))
         scale = float(np.sum(np.abs(np.asarray(a).astype(np.complex128)) * np.abs(np.asarray(b).astype(np.complex128))))
         if abs(complex(got) - exact) <= 1e-3 * max(1.0, scale):
