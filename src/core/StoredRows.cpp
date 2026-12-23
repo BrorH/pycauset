@@ -38,6 +38,10 @@ uint64_t StoredRows::keep_from() const {
     return pieces_.backward ? b1 - k : b0 + k;
 }
 
+bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
+    return file && core::budget::keep_resident(p, bytes, kInFlight) < bytes;
+}
+
 void StoredRows::ask(size_t p) const {
     if (!layout_.file) return;
     const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
