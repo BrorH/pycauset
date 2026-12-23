@@ -126,6 +126,19 @@ inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const 
     return L;
 }
 
+// Stored rows a fixed `stride` apart from `base`, `cols` columns of `elem` bytes each (a dense
+// storage or window, a dense bit storage, a diagonal as n rows of one value); the view's
+// transposition in `transposed` (logical (i, j) at stored (j, i)).
+inline Layout strided_layout(const MatrixBase& m, uint64_t elem, uint64_t cols, uint64_t stride, const void* base,
+                             bool transposed) {
+    Layout L;
+    L.elem = elem, L.rows = m.rows(), L.cols = cols, L.stride = stride;
+    L.base = static_cast<const char*>(base);
+    L.transposed = transposed, L.file = m.is_file_backed();
+    L.bytes = (transposed ? cols : L.rows) * stride;
+    return L;
+}
+
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
 // A bit triangle (a causal matrix's storage): rows of 64-bit words from column first(r), its
@@ -138,12 +151,8 @@ inline Layout layout_of(const TriangularMatrix<bool>& m) {
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
 Layout layout_of(const DenseMatrix<T>& m) {
-    Layout L;
-    L.elem = sizeof(T), L.rows = m.rows(), L.cols = m.cols(), L.stride = m.base_cols() * sizeof(T);
-    L.base = reinterpret_cast<const char*>(m.data() + m.row_offset() * m.base_cols() + m.col_offset());
-    L.transposed = m.is_transposed(), L.file = m.is_file_backed();
-    L.bytes = (L.transposed ? L.cols : L.rows) * L.stride;
-    return L;
+    return strided_layout(m, sizeof(T), m.cols(), m.base_cols() * sizeof(T),
+                          m.data() + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
 }
 
 // The symmetric family's packed upper rows (the view's transposition is in its factor and
@@ -166,23 +175,13 @@ Layout layout_of(const TriangularMatrix<T>& m) {
 // A dense bit storage: rows of 64-bit words, stride_bytes() apart (no window: a result's storage).
 inline Layout layout_of(const DenseMatrix<bool>& m) {
     if (m.is_subview()) throw std::logic_error("access::layout_of: a window of a dense bit matrix");
-    const MemoryMapper* mp = m.require_mapper();
-    Layout L;
-    L.elem = 0, L.rows = m.rows(), L.cols = m.cols(), L.stride = m.stride_bytes();
-    L.base = static_cast<const char*>(mp->get_data());
-    L.transposed = m.is_transposed(), L.file = m.is_file_backed();
-    L.bytes = (L.transposed ? L.cols : L.rows) * L.stride;
-    return L;
+    return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(), m.is_transposed());
 }
 
 // A diagonal's n values as n stored rows of one value each (column 0 of stored row i is (i, i)).
 template <typename T>
 Layout layout_of(const DiagonalMatrix<T>& m) {
-    Layout L;
-    L.elem = sizeof(T), L.rows = m.rows(), L.cols = 1, L.stride = sizeof(T);
-    L.base = reinterpret_cast<const char*>(m.data());
-    L.file = m.is_file_backed(), L.bytes = L.rows * L.stride;
-    return L;
+    return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(), false);
 }
 
 }  // namespace

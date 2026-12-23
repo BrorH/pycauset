@@ -96,7 +96,7 @@ uint64_t derived_share();
 // what of the range is in memory now (the room counts it as used) and the write-behind's resident
 // part of it (held for it in the ledger, so not a claim against it), at most the machine's or
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
-// Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
+// Pages past it are let go first after their use (io::StoredRows), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a
 // 1.02 GB file in 1 GiB read 130 GB in 155 passes). A claim made for the range's own pages (a
 // plan's RAM route whose working memory is the operand's file: Claim's `pages`) is left out of
