@@ -13,10 +13,12 @@ cached pages out of the standby list) and reads again.
 
 Case names: <delete>-<write>-<end>, e.g. posix-map-kill.
   delete: posix (the engine's temporaries: POSIX delete right after the open), named (no delete:
-          the name stays and the parent removes it after the child is gone), doc (DELETE_ON_CLOSE)
+          the name stays and the parent removes it after the child is gone), doc (DELETE_ON_CLOSE),
+          disp (the classic delete disposition, FileDispositionInfo, right after the open)
   write:  map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
           writefile (WriteFile in 8 MiB blocks, no mapping)
-  end:    close, exit, kill
+  end:    close, exit, kill, trunc (unmap, close the section, SetEndOfFile(0), close),
+          trunc2 (unmap, SetEndOfFile(0) with the section handle open, close)
 """
 import ctypes
 import json
@@ -79,6 +81,11 @@ def child(path, gib, case):
         info = wintypes.DWORD(POSIX_DELETE)
         check(k32.SetFileInformationByHandle(d, FileDispositionInfoEx, ctypes.byref(info), 4), "POSIX delete")
         k32.CloseHandle(d)
+    if dele == "disp":
+        d = k32.ReOpenFile(h, DELETE, SHARE_ALL, 0)
+        info = wintypes.BOOLEAN(1)
+        check(k32.SetFileInformationByHandle(d, 4, ctypes.byref(info), 1), "delete disposition")
+        k32.CloseHandle(d)
     check(k32.SetFilePointerEx(h, size, None, 0), "SetFilePointerEx")
     check(k32.SetEndOfFile(h), "SetEndOfFile")
     m = v = None
@@ -99,13 +106,20 @@ def child(path, gib, case):
         if write == "mapflush":
             check(k32.FlushViewOfFile(v, 0), "FlushViewOfFile")
     print("WRITTEN", flush=True)
-    if end == "close":
+    if end in ("close", "trunc", "trunc2"):
+        t = time.perf_counter()
         if v:
             k32.UnmapViewOfFile(v)
+        if end == "trunc2":  # truncated with the section handle still open (no views)
+            ok2 = k32.SetFilePointerEx(h, 0, None, 0) and k32.SetEndOfFile(h)
+            print("TRUNC2", ok2, ctypes.get_last_error(), flush=True)
         if m:
             k32.CloseHandle(m)
+        if end == "trunc":  # truncated once the views and the section handle are gone
+            ok = k32.SetFilePointerEx(h, 0, None, 0) and k32.SetEndOfFile(h)
+            print("TRUNC", ok, ctypes.get_last_error(), flush=True)
         k32.CloseHandle(h)
-        print("CLOSED", flush=True)
+        print(f"CLOSED in {time.perf_counter() - t:.2f} s", flush=True)
         return
     if end == "exit":
         os._exit(0)
@@ -134,6 +148,7 @@ def run_case(d, gib, case):
     visible_during = os.path.exists(path)
     if case.endswith("kill"):
         p.kill()
+    rest = p.stdout.read().strip()
     p.wait()
     t_gone = time.perf_counter()
     f_gone = free(d)
@@ -154,7 +169,7 @@ def run_case(d, gib, case):
         rc = balloon()
         time.sleep(5)
         after_balloon = round((f0 - free(d)) / 2**30, 3)
-    rec = {"case": case, "gib": gib, "child_said": line, "rc": p.returncode, "write_s": round(t_written, 1),
+    rec = {"case": case, "gib": gib, "child_said": line, "child_then": rest, "rc": p.returncode, "write_s": round(t_written, 1),
            "visible_while_open": visible_during, "held_gib_written": round((f0 - f_written) / 2**30, 3),
            "held_gib_at_exit": round((f0 - f_gone) / 2**30, 3),
            "back_after_s": None if back is None else round(back, 1),
