@@ -1,0 +1,263 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4c91679b7e40e2386f9a78693f5f33c44a544349",
+  "time": "2026-12-23T01:43:55+00:00",
+  "author_time": "2026-12-23T01:43:55+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "slot4-arnoldi-m",
+  "subject": "eigvals_arnoldi page regenerated after the merge"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4[n=40000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4[n=40000,operand=S]",
+   "params": {
+    "n": 40000,
+    "operand": "S"
+   },
+   "param": "40000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 15306752,
+    "files_bytes": 40960000,
+    "read_bytes": 260212174848,
+    "written_bytes": 24608768,
+    "passes": 40.658,
+    "result": "max |w - c| / c = 1.17e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 235.73024937800074,
+    "max": 235.73024937800074,
+    "mean": 235.73024937800074,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 235.73024937800074,
+    "iqr": 0.0,
+    "q1": 235.73024937800074,
+    "q3": 235.73024937800074,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 235.73024937800074,
+    "hd15iqr": 235.73024937800074,
+    "ops": 0.004242136945252491,
+    "total": 235.73024937800074,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigh_k4[n=40000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigh_k4[n=40000,operand=S]",
+   "params": {
+    "n": 40000,
+    "operand": "S"
+   },
+   "param": "40000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 12288,
+    "files_bytes": 40960000,
+    "read_bytes": 260496654336,
+    "written_bytes": 24494080,
+    "passes": 40.703,
+    "result": "max ||M x - w x|| / |w| = 1.46e-07; max |w - c| / c = 1.17e-03 (checked in 24.2 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 243.13788494099936,
+    "max": 243.13788494099936,
+    "mean": 243.13788494099936,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 243.13788494099936,
+    "iqr": 0.0,
+    "q1": 243.13788494099936,
+    "q3": 243.13788494099936,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 243.13788494099936,
+    "hd15iqr": 243.13788494099936,
+    "ops": 0.004112892568110738,
+    "total": 243.13788494099936,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4_packed[n=40000,operand=P]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4_packed[n=40000,operand=P]",
+   "params": {
+    "n": 40000,
+    "operand": "P"
+   },
+   "param": "40000,P",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4390912,
+    "files_bytes": 40960000,
+    "read_bytes": 127967432704,
+    "written_bytes": 24485888,
+    "passes": 39.99,
+    "result": "max |w - c| / c = 1.17e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 122.67882950100102,
+    "max": 122.67882950100102,
+    "mean": 122.67882950100102,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 122.67882950100102,
+    "iqr": 0.0,
+    "q1": 122.67882950100102,
+    "q3": 122.67882950100102,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 122.67882950100102,
+    "hd15iqr": 122.67882950100102,
+    "ops": 0.008151365676274572,
+    "total": 122.67882950100102,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigh_k4_packed[n=40000,operand=P]",
+   "fullname": "eigen_past_ram::past_ram::eigh_k4_packed[n=40000,operand=P]",
+   "params": {
+    "n": 40000,
+    "operand": "P"
+   },
+   "param": "40000,P",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 172032,
+    "files_bytes": 40960000,
+    "read_bytes": 127940751360,
+    "written_bytes": 24465408,
+    "passes": 39.981,
+    "result": "max ||M x - w x|| / |w| = 2.94e-07; max |w - c| / c = 1.17e-03 (checked in 11.9 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 127.44370056500156,
+    "max": 127.44370056500156,
+    "mean": 127.44370056500156,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 127.44370056500156,
+    "iqr": 0.0,
+    "q1": 127.44370056500156,
+    "q3": 127.44370056500156,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 127.44370056500156,
+    "hd15iqr": 127.44370056500156,
+    "ops": 0.0078466020334207,
+    "total": 127.44370056500156,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:24:02.193847+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--n",
+  "40000",
+  "--dtype",
+  "float32",
+  "--balloon",
+  "12",
+  "--dir",
+  "/home/user/eigdir",
+  "--ops",
+  "eigvalsh_k4",
+  "eigh_k4",
+  "eigvalsh_k4_packed",
+  "eigh_k4_packed"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 40000,
+  "dtype": "float32",
+  "ram_sizes": [],
+  "balloon_gib": 12.0,
+  "ram_bytes": 16868503552,
+  "available_bytes": 3454808064,
+  "backing_dir_free_bytes": 56089403392,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "20914"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "4c91679b7e40"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 1279.287
+}

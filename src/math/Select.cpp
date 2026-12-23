@@ -7,6 +7,8 @@
 //               bound is weak against the matrices' dtype, bind_math's _ternary)
 //   class:      the N-operand structure rule (StructureResolver.hpp): x and y's (a, lo and hi's)
 //               zero patterns where f is 0 on them, their mirror (c's must be symmetric)
+//   orientation: run on the transposes where an operand is a transposed dense matrix or triangle
+//               (zip::runs_transposed), the result transposed back
 //   kernels:    one functor each; c read as the compute type (its truth value as 0 / 1: a causal
 //               matrix stays bits, and where(C, a, b) picks between two values per bit)
 #include <array>
@@ -90,6 +92,8 @@ DataType common_dtype(const char* name, std::initializer_list<const MatrixBase*>
 
 std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, const MatrixBase& y) {
     if (auto g = block::tilewise({&c, &x, &y}, [](const auto& t) { return where(*t[0], *t[1], *t[2]); })) return g;
+    if (zip::runs_transposed(std::array<const MatrixBase*, 3>{&c, &x, &y}, false))  // (its condition too)
+        return where(*c.transpose(), *x.transpose(), *y.transpose())->transpose();
     (void)zip::broadcast_shape(std::array<const MatrixBase*, 3>{&c, &x, &y}, "where");
     // The condition's truth value: a bool matrix as it is, else c != 0 (a NaN is true).
     std::unique_ptr<MatrixBase> truth;
@@ -128,6 +132,8 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const MatrixBase* lo, cons
     if (!lo && !hi) return clip(a, std::optional<ScalarArg>{}, std::optional<ScalarArg>{});
     if (!lo || !hi) return binary_function(a, lo ? *lo : *hi, lo ? BinaryFn::Maximum : BinaryFn::Minimum);
     if (auto g = block::tilewise({&a, lo, hi}, [](const auto& t) { return clip(*t[0], t[1], t[2]); })) return g;
+    if (zip::runs_transposed(std::array<const MatrixBase*, 3>{&a, lo, hi}, false))
+        return clip(*a.transpose(), lo->transpose().get(), hi->transpose().get())->transpose();
     (void)zip::broadcast_shape(std::array<const MatrixBase*, 3>{&a, lo, hi}, "clip");
     const DataType r = common_dtype("clip", {&a, lo, hi});
     if (r == DataType::BIT)  // bools: (a | lo) & hi

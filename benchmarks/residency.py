@@ -1429,6 +1429,26 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "bands:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "save:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
+    a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
+    loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
+    out["write_beside_view"] = ({
+        "beside A[:2,:2]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "beside A.T": (a12 + "W = A.T\n", "A[0, 0] = 1.0", None),
+        "beside 2*A": (a12 + "W = 2 * A\n", "A[0, 0] = 1.0", None),
+        "beside A[:2,:2],loaded": (loaded + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
+                        "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
+    }, 1)
+    # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
+    # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
+    # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
+    # --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    out["transposed_select"] = ({
+        "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
+        "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
     parts = {}
@@ -1490,8 +1510,8 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans",
-                "product_parts")
+                "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
+                "write_beside_view", "transposed_select")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

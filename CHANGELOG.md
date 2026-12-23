@@ -8,6 +8,11 @@ All notable changes to PyCauset are documented in this file. The project follows
 Built on the `r2` branch (Release 2).
 
 ### Added
+- Files say more about where they come from (`pc.info`): `created` is local time with its UTC offset,
+  and the writer record adds the machine's cores and RAM and the settings at the save (memory limit,
+  lazy mode, threads); nothing names the person or the machine. A causal set drawn in the builder
+  carries where (`c.drawn`: "Drawn with pc.build()" or "Drawn in the online causal set builder"),
+  through saves, loads, copies and pickles; `c.drawn = None` removes it. `c.save` takes `attrs=`.
 - `pc.kron` (NumPy's Kronecker product: one engine kernel over every dtype, structure and view,
   integers exact by their value bounds; `pc.outer` is now its case, a column times a row, and its
   own kernel is gone), `pc.inner`, `pc.tensordot` (vectors and matrices; results of at most two
