@@ -4,7 +4,7 @@
   "new": "8d9f0d21ee26625d7ea0cb825493dfa2732a8be2",
   "old": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
   "tests": true,
-  "timeout": 300,
+  "timeout": 310,
   "run": "VHDX=1 bash \"$WC/tools/wincheck/jobs/rw626.sh\""
  },
  {

@@ -6,8 +6,8 @@ SCENARIO:
   explicit  B = A + 1.5 (A int8 n x n in a file on VOL, B float64 about 1.4 GiB at 13,700) with the
             explicit write route forced and a memory limit that puts B in a file; once B's file is open,
             a second program fills VOL to ENOSPC. Wanted: B is right, or an OSError/MemoryError is
-            raised; never a crash; and no file of B left on VOL after. (The filler starts when B's file
-            appears on VOL.)
+            raised; never a crash; and no file of B left on VOL after. (The filler starts once B has taken
+            32 MiB of VOL: a temporary's name is deleted at open on Windows, so it is never listed.)
   spill     the same with B = A.T * 1.5 (a transposed producer: stripes out of file order).
 Each prints the outcome, the child's exit code (0xC0000006 = in-page error) and what is left on VOL.
 """
@@ -90,11 +90,11 @@ stop, filled = threading.Event(), [0, None]
 before = set(os.listdir(VOL))
 
 
-def filler():  # starts when B's file appears on the volume (B opened), then takes all the room
-    t0 = time.time()
-    while not stop.is_set() and not (set(os.listdir(VOL)) - before) and time.time() - t0 < 120:
-        time.sleep(0.01)
-    filled.append(f"{time.time() - t0:.2f} s after the start, when {sorted(set(os.listdir(VOL)) - before)} appeared")
+def filler():  # starts once B takes room on the volume (a temporary's name is not listed), then takes the rest
+    t0, free0 = time.time(), shutil.disk_usage(VOL).free
+    while not stop.is_set() and free0 - shutil.disk_usage(VOL).free < (32 << 20) and time.time() - t0 < 120:
+        time.sleep(0.005)
+    filled.append(f"{time.time() - t0:.2f} s after the start, {(free0 - shutil.disk_usage(VOL).free) >> 20} MiB taken")
     blk = os.urandom(4 << 20)
     try:
         with open(os.path.join(VOL, "fill.bin"), "wb") as h:
