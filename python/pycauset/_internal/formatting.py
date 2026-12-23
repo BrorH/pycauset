@@ -25,18 +25,9 @@ _np: Any | None = None
 _BOOL_PRINT = {"style": "digits", "one": "\u2588\u2588", "zero": "\u00b7 "}
 BOOL_BLOCKS = ("\u2588\u2588", "\u00b7 ")  # the default cells: a full block, a middle dot
 
-# NumPy dtypes that show PyCauset's half-precision complex values.
-_DISPLAY_DTYPE = {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}
-
-
 def configure(*, np_module: Any | None) -> None:
     global _np
     _np = np_module
-
-
-def _display_dtype(x: Any) -> str:
-    d = str(x.dtype)
-    return _DISPLAY_DTYPE.get(d, d)
 
 
 def _picks(length: int, edge: int) -> list[int]:
@@ -59,7 +50,7 @@ def _shown_values(x: Any) -> tuple[Any, bool]:
     if size <= opts["threshold"]:
         return np.asarray(x), False
     edge = int(opts["edgeitems"])
-    dt = _display_dtype(x)
+    dt = str(x.dtype)
     if len(shape) == 1:
         idx = _picks(shape[0], edge)
         return np.array([x[i] for i in idx], dtype=dt), True

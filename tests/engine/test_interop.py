@@ -257,8 +257,8 @@ def test_typed_element_accessors_honour_the_view():
 @pytest.mark.parametrize("op", ["matvec", "vecmat"])
 def test_complex_matvec_promotion(op):
     # complex64 with a float32 side stays complex64; an int32 side needs complex128 (F-034).
-    assert pc._debug_resolve_promotion(op, "complex_float32", "float32")["result_dtype"] == "complex_float32"
-    assert pc._debug_resolve_promotion(op, "complex_float32", "int32")["result_dtype"] == "complex_float64"
+    assert pc._debug_resolve_promotion(op, "complex64", "float32")["result_dtype"] == "complex64"
+    assert pc._debug_resolve_promotion(op, "complex64", "int32")["result_dtype"] == "complex128"
 
 
 def test_complex_matvec_matches_numpy():

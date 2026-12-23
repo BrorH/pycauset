@@ -18,12 +18,12 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from tests.atlas import atlas as A  # noqa: E402
 
-DTYPES = ["bool", "int8", "uint32", "int64", "float16", "float64", "complex_float32", "complex_float64"]
+DTYPES = ["bool", "int8", "uint32", "int64", "float16", "float64", "complex64", "complex128"]
 if sys.platform == "win32":
     # A save, a load and a mapping cost tens of ms on CI's Windows runner (the sweep was 3.5 of
     # its suite's minutes): there, one dtype per element width and kind, the bits, an integer,
     # a float and a complex. Linux runs every dtype; the stored form has no per-dtype code.
-    DTYPES = ["bool", "int8", "float64", "complex_float64"]
+    DTYPES = ["bool", "int8", "float64", "complex128"]
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +109,7 @@ def test_every_structure_dtype_and_view_comes_back_whole(structure, storage, tmp
 
 
 @pytest.mark.parametrize("make", [lambda: pc.identity(5, dtype="int8") * 3, lambda: pc.identity(4).T,
-                                  lambda: pc.identity(3, dtype="complex_float32")])
+                                  lambda: pc.identity(3, dtype="complex64")])
 def test_a_loaded_identity_pickles(make, tmp_path):
     """It stores nothing; loaded, it mapped the file's metadata block as their storage and
     its pickle was refused ("storage holds 676 bytes, 0 expected")."""
@@ -176,7 +176,7 @@ def test_a_block_matrix_saves_its_bit_view_leaves_as_bits(tmp_path):
     c = _bits(800)
     n = c.n
     grid = pc.BlockMatrix([[c.pauli_jordan(), pc.matrix(np.zeros((n, 2), dtype=np.complex128))],
-                           [pc.matrix(np.ones((2, n), dtype=np.complex128)), pc.identity(2, dtype="complex_float64")]])
+                           [pc.matrix(np.ones((2, n), dtype=np.complex128)), pc.identity(2, dtype="complex128")]])
     p = tmp_path / "g.pycauset"
     pc.save(grid, p)
     pc.save(c.C, tmp_path / "c.pycauset")

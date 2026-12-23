@@ -1,0 +1,135 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "234e0ba9a192b57583bdb9d01f3bee070ff3b3e9",
+  "time": "2026-12-23T00:05:43+00:00",
+  "author_time": "2026-12-23T00:05:43+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-0pzlkc",
+  "subject": "Slab LU / Cholesky: past the memory the plan takes the grouped route (review of PR 507)"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "solve (nrhs 1)[n=50000]",
+   "fullname": "linalg_past_ram::dense::solve (nrhs 1)[n=50000]",
+   "params": {
+    "n": 50000
+   },
+   "param": "50000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1593311232,
+    "files_bytes": 20000000000,
+    "read_bytes": 169950605312,
+    "written_bytes": 29874315264,
+    "passes": 8.498,
+    "result": "error 1.09e-15, residual 4.75e-18 (checked in 16.2 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 532.4427704959999,
+    "max": 532.4427704959999,
+    "mean": 532.4427704959999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 532.4427704959999,
+    "iqr": 0.0,
+    "q1": 532.4427704959999,
+    "q3": 532.4427704959999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 532.4427704959999,
+    "hd15iqr": 532.4427704959999,
+    "ops": 0.0018781361216876787,
+    "total": 532.4427704959999,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T00:05:43.380330+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "50000",
+  "--ops",
+  "solve",
+  "--mem-limit",
+  "6.7G",
+  "--dir",
+  "/home/user/lin",
+  "--profile",
+  "slab-groups"
+ ],
+ "profile": {
+  "name": "slab-groups",
+  "timer": "time.perf_counter",
+  "n": 50000,
+  "nrhs": 1,
+  "memory_limit_bytes": 7194070220,
+  "ram_bytes": 16868515840,
+  "slab_bytes": "default",
+  "engine_limit": null,
+  "backing_dir_free_bytes": 63735304192,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "2094",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a29ff4-352a-7388-9c3d-852e261504b5/claude-code-bash/pycauset-memtest-2076/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "7194070220"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "234e0ba9a192"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 638.332
+}

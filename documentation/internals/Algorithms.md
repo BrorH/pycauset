@@ -84,8 +84,12 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   operator: one vector finds one copy of a repeated eigenvalue), raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
-  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default (a
-  random n = 6000 matrix did not converge with 30), its vectors checked with fresh products too.
+  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(4k + 20, 60) by default (a
+  random n = 6000 matrix did not converge with 30 at k = 10; with 2k + 1 at k = 20-50 its restart
+  count was a lottery in tol, 37-813 restarts, and its top-k set was wrong more often: 9 of 18
+  cells against 2 of 18, benchmarks/eig_tolerance.py --general-m), every value checked with a fresh
+  product of its Ritz vector too, the values-only calls included (a non-normal tridiagonal Toeplitz
+  gave spurious values of modulus 28-30, norm 3.7, where only the vectors were checked).
   Non-convergence raises (no partial answers); float32 input with `tol` below float32's epsilon
   raises up front.
   **The dense route** (LAPACK on the whole matrix, then the k largest) is taken where the Krylov

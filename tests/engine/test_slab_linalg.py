@@ -2,8 +2,8 @@
 of more than one column slab, the same bits in memory and past it, NumPy's values to rounding.
 
 The slab size is set small (pc._native._set_slab_bytes) so that matrices of a few hundred rows
-have several slabs; the out-of-core route is forced as tests/engine/test_out_of_core.py does (a
-huge memory reserve: nothing fits in RAM, every result is a file)."""
+have several slabs; the out-of-core route is forced by the placement request of storage="disk"
+(every result a file; the routes past the memory claim their buffers from the machine's room)."""
 
 import pycauset as pc
 from pycauset import _native as native
@@ -15,14 +15,14 @@ SLAB = 96 * 1024  # bytes: at n = 300 float64, 64 columns a slab (5 slabs)
 
 
 class _NoRam:
+    """Every new storage a file (the placement request of storage="disk"); the room is the
+    machine's, so the routes that factor past the memory claim their buffers from it."""
+
     def __enter__(self):
-        self.previous = native._get_ram_safety_margin()
-        native._set_ram_safety_margin(1 << 62)
         self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
-        native._set_ram_safety_margin(self.previous)
         pc._native._set_thread_placement(self.threshold)
         return False
 
@@ -31,12 +31,8 @@ class _NoRam:
 # the earlier ones read and applied in chunks of 64 columns.
 @pytest.fixture(autouse=True, params=[SLAB, 300 * 1024], ids=["slabs", "chunks"])
 def small_slabs(request):
-    # (complex128 at 300 KB: its working set is above the 1 MiB that fits whatever the room, and
-    # its slabs are one chunk anyway.)
-    if request.param != SLAB and "complex128" in request.node.name and "lu_factor" not in request.node.name:
-        pytest.skip("one chunk a slab, and a working set the no-RAM setting refuses")
     previous = native._set_slab_bytes(request.param)
-    yield
+    yield request.param
     native._set_slab_bytes(previous)
 
 
@@ -117,6 +113,58 @@ def test_solve_det_slogdet_inv_by_slabs(dtype, rng):
     assert np.allclose(_np(i_ram), np.linalg.inv(a), rtol=tol * 10, atol=tol * 10)
 
 
+@pytest.mark.parametrize("group", [0, 2, 3])
+@pytest.mark.parametrize("shape", [(320, 1), (320, 70), (257, 3), (300, 200)])
+def test_solve_folds_its_forward_pass_into_the_factor(shape, group, rng, request):
+    """Past one slab, solve is the LU of [A | B] (B's columns L^-1 P B while the factor's slabs are in
+    memory), then U backwards: the same bits in memory and past it for every group size (B's columns
+    share a slab with A's last ones, or start one, or span several), and close to lu_solve's two
+    passes (the same bits when B starts a slab: n = 320 is 5 slabs of 64)."""
+    n, nrhs = shape
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    b = rng.standard_normal((n, nrhs))
+    previous = native._set_slab_group(group)
+    try:
+        ram, disk = _both(lambda m: pc.solve(m, pc.matrix(b)), lambda: pc.matrix(a))
+    finally:
+        native._set_slab_group(previous)
+    _same_bits(ram, disk)
+    two_pass = pc.lu_solve(pc.lu_factor(pc.matrix(a)), pc.matrix(b))
+    if n == 320 and request.node.callspec.params["small_slabs"] == SLAB:
+        _same_bits(ram, two_pass)
+    assert np.allclose(_np(ram), np.linalg.solve(a, b), rtol=1e-10, atol=1e-10)
+
+
+def test_det_without_the_fix_up_of_l_is_lu_factors_u(rng):
+    """det and slogdet past one slab factor without putting L's rows in LAPACK's order (their U and
+    interchanges are lu_factor's): lu_factor's diagonal's, the same on every route."""
+    n = 300
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    native._set_derived_cache(False)
+    try:
+        lu, piv = pc.lu_factor(pc.matrix(a))
+        d = np.diag(_np(lu))
+        sign = (-1) ** int(np.sum(_np(piv) != np.arange(n))) * np.prod(np.sign(d))
+        s_ram, l_ram = pc.slogdet(pc.matrix(a))
+        with _NoRam():
+            assert pc.slogdet(pc.matrix(a)) == (s_ram, l_ram)
+        assert s_ram == sign and np.isclose(l_ram, np.sum(np.log(np.abs(d))), rtol=1e-14, atol=0)
+    finally:
+        native._set_derived_cache(True)
+
+
+def test_solve_by_slabs_complex_b_real_a_and_singular(rng):
+    """A complex B with a real A: A read as complex through the value reader (no converted copy),
+    NumPy's values; an exact zero pivot raises LinAlgError."""
+    n = 300
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    b = _rand(rng, (n, 2), "complex128")
+    assert np.allclose(_np(pc.solve(pc.matrix(a), pc.matrix(b))), np.linalg.solve(a, b), atol=1e-10)
+    a[:, 7] = 0
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.solve(pc.matrix(a), pc.matrix(b))
+
+
 def test_disk_route_is_the_slab_route_and_writes_files(rng):
     n = 300
     a = rng.standard_normal((n, n)) + 4 * np.eye(n)
@@ -179,6 +227,79 @@ def test_cholesky_by_slabs(dtype, rng):
     assert np.allclose(_np(ram), np.linalg.cholesky(a), rtol=tol, atol=tol * np.sqrt(n))
 
 
+@pytest.mark.parametrize("group", [2, 3, 64])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_groups_of_slabs_same_bits(group, dtype, rng):
+    """Past the memory the slabs go a group at a time (SlabLu.hpp; the group from the plan's claim,
+    fixed here): the factor's bits are the RAM route's, a slab at a time, for every group size."""
+    previous = native._set_slab_group(group)
+    try:
+        for shape in [(300, 300), (340, 230), (230, 340)]:
+            ram, disk = _both(pc.lu_factor, lambda: pc.matrix(_rand(np.random.default_rng(7), shape, dtype)))
+            _same_bits(ram[0], disk[0])
+            _same_bits(ram[1], disk[1])
+        g = _rand(rng, (300, 300), dtype)
+        a = g @ g.conj().T + 300 * np.eye(300, dtype=dtype)
+        ram, disk = _both(pc.cholesky, lambda: pc.matrix(a))
+        _same_bits(ram, disk)
+    finally:
+        native._set_slab_group(previous)
+
+
+@pytest.mark.parametrize("group", [2, 3])
+def test_groups_whose_chunks_cross_a_group_boundary_same_bits(group, rng):
+    """Slabs of 576 columns, chunks of 128: groups of 3 start at column 1728, inside a chunk (the
+    Cholesky's chunk across the group's first column), and chunks cross the slabs' boundaries."""
+    n = 2000
+    native._set_slab_bytes(576 * n * 8)  # (the fixture restores it)
+    previous = native._set_slab_group(group)
+    g = rng.standard_normal((n, n))
+    a = g @ g.T / n + np.eye(n)
+
+    def on_disk(fn, x):  # every new storage a file (the working memory of 23 MB is no small one)
+        threshold = native._set_thread_placement(0)
+        try:
+            r = fn(pc.matrix(x))
+        finally:
+            native._set_thread_placement(threshold)
+        assert _file_backed(r if not isinstance(r, tuple) else r[0])
+        return r
+
+    try:
+        _same_bits(pc.cholesky(pc.matrix(a)), on_disk(pc.cholesky, a))
+        _same_bits(pc.lu_factor(pc.matrix(g))[0], on_disk(pc.lu_factor, g)[0])
+    finally:
+        native._set_slab_group(previous)
+
+
+@pytest.mark.parametrize("lower", [True, False])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_cho_solve_by_slabs(lower, dtype, rng):
+    """H18-4: cho_solve of a factor past one slab goes by its chunks as the LU's solves (it had only
+    the whole-matrix route, refused past the memory where cholesky ran): the same bits in memory and
+    past it; only c's triangle is read."""
+    n = 300
+    g = _rand(rng, (n, n), dtype)
+    a = g @ g.conj().T + n * np.eye(n, dtype=dtype)
+    b = _rand(rng, (n, 3), dtype)
+
+    def run(m):
+        c, low = pc.cho_factor(m, lower=lower)
+        native._debug_clear_kernel_trace()
+        x = pc.cho_solve((c, low), pc.matrix(b))
+        assert "slab_solve" in native._debug_last_kernel_trace()
+        return x
+
+    ram, disk = _both(run, lambda: pc.matrix(a))
+    _same_bits(ram, disk)
+    tol = _tol(dtype)
+    assert np.allclose(_np(ram), np.linalg.solve(a, b), rtol=tol * 10, atol=tol * 10)
+    # Only the factor's triangle is read: junk in the other half changes nothing.
+    c = np.linalg.cholesky(a) if lower else np.linalg.cholesky(a).conj().T
+    junk = c + (np.triu(_rand(rng, (n, n), dtype), 1) if lower else np.tril(_rand(rng, (n, n), dtype), -1))
+    _same_bits(pc.cho_solve((pc.matrix(junk), lower), pc.matrix(b)), pc.cho_solve((pc.matrix(c), lower), pc.matrix(b)))
+
+
 def test_cholesky_by_slabs_not_positive_definite(rng):
     a = rng.standard_normal((300, 300))
     a = a + a.T
@@ -203,3 +324,30 @@ def test_one_slab_is_the_kernels_call(rng):
     finally:
         native._set_slab_bytes(previous)
     _same_bits(small[0], default[0])
+
+
+def _plan_line(fn):
+    native._debug_kernel_log_start()
+    try:
+        fn()
+    finally:
+        log = native._debug_kernel_log_stop()
+    return next(line for line in log if line.startswith("plan: "))
+
+
+@pytest.mark.parametrize("n", [100, 300])  # one slab (the kernel's call), several slabs
+def test_a_factor_in_a_file_claims_the_slab_buffers(n, small_slabs, rng):
+    """Catalog 658: with the factor in a file the in-place route (F's own storage, the reader's block
+    claimed) is no candidate: the route past the memory claims the slab buffers it uses (lu_factor
+    and slogdet were OOM-killed under a 1-1.5 GB cgroup, a whole slab held beside a 67 MB claim)."""
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    with _NoRam():
+        m = pc.matrix(a)
+        line = _plan_line(lambda: pc.lu_factor(m))
+    assert "route ooc.slab_lu;" in line, line
+    claim = int(line.split("claim ")[1].split(";")[0])
+    slab = n * n * 8 if n * n * 8 <= small_slabs else small_slabs // (n * 8) // 64 * 64 * n * 8
+    assert claim >= slab, line
+    # In memory the in-place route, the factor beside it in the claim.
+    line = _plan_line(lambda: pc.lu_factor(pc.matrix(a)))
+    assert "route ram.slab_lu;" in line, line
