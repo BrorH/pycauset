@@ -727,8 +727,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # matrices (its longest make + free is the lock's cost).
     readback = ("\nimport time as _t, subprocess as _sp\n"
                 "_f = C.backing_file\n"
-                "try:\n    _x = _sp.run(['fsutil', 'file', 'queryextents', _f], capture_output=True, text=True, timeout=600)\n"
-                "    _ext = len([l for l in _x.stdout.splitlines() if l.strip().startswith('VCN')]) or _x.stdout[:80] + _x.stderr[:80]\n"
+                "try:\n    _x = _sp.run(['fsutil', 'file', 'queryextents', _f], capture_output=True, text=True,"
+                " timeout=600)\n"
+                "    _ext = len([l for l in _x.stdout.splitlines() if l.strip().startswith('VCN')])"
+                " or _x.stdout[:80] + _x.stderr[:80]\n"
                 "except Exception as _e:\n    _ext = repr(_e)[:80]\n"
                 "pc._native._set_explicit_reads(2, 0)\n"
                 "_t0 = _t.perf_counter(); s = pc.sum(C)\n"
@@ -744,7 +746,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "flush:A+1[mapped];sum[explicit]+churn": (
             big + "pc._native._set_explicit_writes(0)\n" + churn,
             "B = A + 1.0; B[0, 0]\npc._native._set_explicit_reads(2, 0)\n"
-            "_w = _th.Thread(target=_churn); _w.start(); _t0 = _t.perf_counter(); s = pc.sum(B); _ts = _t.perf_counter() - _t0\n"
+            "_w = _th.Thread(target=_churn); _w.start(); _t0 = _t.perf_counter(); s = pc.sum(B);"
+            " _ts = _t.perf_counter() - _t0\n"
             "_done[0] = True; _w.join()\n"
             "EXTRA = f'sum(B) {_ts:.1f} s; churn {_n[0]} make+free, worst {_worst[0] * 1000:.0f} ms'", None),
     }, 1)
@@ -1445,6 +1448,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
                         "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
     }, 1)
+    # The bool symmetric family read by mirror tiles (planner D2; a byte an element, it had no block
+    # reader): b92k_sym = s92k_i8.astype(bool) (4.2 GB packed, n = 92,000; s92k_i8 = A + A.T of the
+    # int8 a92k_i8 file) at --balloon 11.5.
+    bs = "B = pc.load('b92k_sym.pycauset'); B[0, 0]\n"
+    out["bool_symmetric_tiles"] = ({
+        "where(B,B,B)": (bs, "C = pc.where(B, B, B); C[0, 0]", None),
+    }, 1)
     # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
     # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
     # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
@@ -1516,7 +1526,7 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "transposed_select", "win_sparse", "win_disk_fixes")
+                "transposed_select", "bool_symmetric_tiles", "win_sparse", "win_disk_fixes")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
