@@ -281,14 +281,17 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
-// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first.
+// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first,
+// unless `ask` is false: g is one tile of a region read in parallel tiles (raw_rows), whose every tile
+// would ask for the same stored rows' pages again (a mirror piece: one madvise per stored row per
+// tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
 template <typename In, typename F>
-void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false) {
+void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true) {
     if (!p.mirror) {
-        if (L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
+        if (ask && L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
             const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
             core::read_soon(a, static_cast<size_t>(L.at(p.r1 - 1, g.j1 - 1) - a) + L.elem);
-        } else if (L.file && !L.packed()) {  // (a window's runs only: catalog 551)
+        } else if (ask && L.file && !L.packed()) {  // (a window's runs only: catalog 551)
             core::read_soon_runs(L.at(p.r0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, p.r1 - p.r0);
         }
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -301,11 +304,7 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
     const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
     const uint64_t w = p.r1 - p.r0;
-    // A file's runs asked for at once, those of a page or more: a shorter run is a part of its page
-    // that the regions beside g read too (the tiles of a parallel read, each of every stored row:
-    // one madvise per stored row per tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB
-    // limit, twice its time), and the fault's own read-around brings it.
-    if (L.file && (g.i1 - g.i0) * L.elem >= 4096) {
+    if (L.file && ask) {
         const char* starts[kWide];
         size_t sizes[kWide], count = 0;
         for (uint64_t r = p.r0; r < p.r1; ++r) {
