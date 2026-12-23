@@ -38,7 +38,7 @@ def test_a_file_of_a_dtype_pycauset_does_not_store_is_refused_as_pc_matrix_refus
 def test_a_block_whose_mirrored_pairs_disagree_is_refused_and_writes_nothing(cls, block):
     """Catalog 674: the later element of each pair was kept without a word (S[:, :] =
     [[1, 2], [3, 4]] stored 3 at (0, 1))."""
-    M = cls(2) if cls is not pc.HermitianMatrix else cls(2, dtype="complex_float64")
+    M = cls(2) if cls is not pc.HermitianMatrix else cls(2, dtype="complex128")
     before = np.asarray(M).copy()
     with pytest.raises(ValueError, match="mirrors"):
         M[:, :] = block
@@ -70,7 +70,7 @@ def test_blocks_of_the_class_and_disjoint_blocks_are_written():
     A[:, :] = [[0, 1, -2], [-1, 0, 3], [2, -3, 0]]
     A[1:3, 1:3] = 0.0
     assert np.asarray(A).tolist() == [[0, 1, -2], [-1, 0, 0], [2, 0, 0]]
-    H = pc.HermitianMatrix(2, dtype="complex_float64")
+    H = pc.HermitianMatrix(2, dtype="complex128")
     H[:, :] = [[1, 2j], [-2j, 3]]
     assert np.asarray(H)[0, 1] == 2j
 
