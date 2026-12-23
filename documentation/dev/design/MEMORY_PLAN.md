@@ -116,9 +116,10 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
-  The files a plan will write past the memory (its result where it is not claimed, its
-  temporaries) are checked against the backing directory's disk when the plan is made
-  (`require_storage_room`, E6d): a call refuses before its first file, not at its second.
+  The file a plan's result will take past the memory (where it is not claimed) is checked
+  against the backing directory's disk when the plan is made (`require_storage_room`, E6d): a
+  call refuses before its result's file, not halfway into it. Declared temporaries are a bound,
+  not a forecast, and are not checked against the disk.
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
   declared ones (§7's gate).
