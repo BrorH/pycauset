@@ -155,9 +155,11 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
     set_explicit_writes(ExplicitWrites::Always);
     const uint64_t S = RangeWriter::kStripe, size = 3 * S;
     const std::string file = pycauset::make_unique_storage_file("range_writer_resident");
+    uint64_t offset = 0;
     {
         MemoryMapper m(file, size, 0, true);
-        const uint64_t s1 = S - m.get_offset() % S;  // data position of stripe 1
+        offset = m.get_offset();
+        const uint64_t s1 = S - offset % S;  // data position of stripe 1
         const volatile char* d = static_cast<const char*>(m.get_data());
         char seen = 0;
         for (uint64_t pos = 0; pos < s1; pos += 4096) seen = static_cast<char>(seen | d[pos]);  // stripe 0 resident, zeros
@@ -186,7 +188,7 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
     }
     {
         std::ifstream in(file, std::ios::binary);  // and the file's
-        in.seekg(64);
+        in.seekg(static_cast<std::streamoff>(offset));
         std::vector<char> got(size);
         in.read(got.data(), static_cast<std::streamsize>(size));
         uint64_t wrong = 0;
