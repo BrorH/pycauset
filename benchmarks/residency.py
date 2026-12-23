@@ -1431,6 +1431,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     out["bool_symmetric_tiles"] = ({
         "where(B,B,B)": (bs, "C = pc.where(B, B, B); C[0, 0]", None),
     }, 1)
+    # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
+    # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
+    # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
+    # --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    out["transposed_select"] = ({
+        "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
+        "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
     parts = {}
@@ -1493,7 +1502,7 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "bool_symmetric_tiles")
+                "transposed_select", "bool_symmetric_tiles")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
