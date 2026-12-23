@@ -1316,7 +1316,8 @@ _PAIR_USES = {"S @ V": operator.matmul, "V @ S": lambda s, v: v @ s, "S + V": op
 @pytest.mark.parametrize("view", _PAIR_VIEWS)
 def test_a_view_of_a_bit_view_taken_before_a_write_keeps_the_old_values_everywhere(base, view, n):
     """Catalog 664 (hunt 17): S = C * 2 (a view over C's bits; C + C.T, C - C.T alike), V = S.T
-    taken before S[i, j] = x. V keeps the old values (Lazy Evaluation.md), but the write
+    taken before S[i, j] = x (or a write through V: V[j, i] = x, hunt 19). The other keeps the old
+    values (Lazy Evaluation.md), but the write
     materialized S without changing the storage it answered, C's bits, so the transpose pair and
     one-storage rules took V for S.T of the new values: S + V read the write at its mirror, S @ V
     was wrong in up to 302 entries, while V exported the old values. Every use agrees with the
@@ -1327,13 +1328,20 @@ def test_a_view_of_a_bit_view_taken_before_a_write_keeps_the_old_values_everywhe
     u[i, j] = True
     if base == "C.T * 1":  # (a lower triangle: written below its diagonal)
         i, j = j, i
-    for after in (False, True):
+    for when in ("before", "after", "through"):
         S = _BIT_BASES[base](pc.causal_matrix(u))
-        if not after:
+        if when != "after":
             V = _PAIR_VIEWS[view](S)
-        S[i, j] = -2
-        if after:
+        if when == "through":
+            if view == "conj":
+                V[i, j] = -2
+            else:
+                V[j, i] = -2
+        else:
+            S[i, j] = -2
+        if when == "after":
             V = _PAIR_VIEWS[view](S)
+        after = when
         s, v = to_np(S).astype(np.int64), to_np(V).astype(np.int64)
         for name, f in _PAIR_USES.items():
             np.testing.assert_array_equal(to_np(f(S, V)).astype(np.int64), f(s, v), err_msg=f"{name}, after={after}")
