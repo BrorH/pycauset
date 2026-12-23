@@ -14,6 +14,7 @@
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -48,6 +49,9 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <process.h>  // _getpid
 #else
 #include <sys/mman.h>
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/statvfs.h>
@@ -421,6 +425,11 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(heap_bytes_, src.heap_bytes_);
     std::swap(hRead_, src.hRead_);
     std::swap(read_why_, src.read_why_);
+#ifndef _WIN32
+    read_lazy_.store(src.read_lazy_.exchange(read_lazy_.load()));
+    std::swap(file_dev_, src.file_dev_);
+    std::swap(file_ino_, src.file_ino_);
+#endif
     std::swap(write_fd_, src.write_fd_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
@@ -692,6 +701,21 @@ bool drain_closing_temporaries() {
 }
 }  // namespace
 
+bool pycauset::core::budget::give_back() {
+    const bool closed = drain_closing_temporaries();
+    const size_t pooled = pool_held();
+    if (pooled) {
+        const size_t limit = pool_limit();
+        set_pool_limit(0);  // (frees every block at once; the limit as it was after)
+        set_pool_limit(limit);
+#ifdef __GLIBC__
+        malloc_trim(0);  // (glibc keeps freed heap blocks in the process: given back to the system)
+#endif
+    }
+    if (closed || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
+    return closed || pooled;
+}
+
 #ifdef _WIN32
 
 void MemoryMapper::open_file(bool create_new) {
@@ -879,7 +903,6 @@ void MemoryMapper::open_file(bool create_new) {
     // (CreateFileMappingA(INVALID_HANDLE_VALUE)), which commits a paging-file page on every
     // first write (several ms for an 8 MB result).
     if (hFile_ == INVALID_HANDLE_VALUE) {
-        // RAM objects from the C heap (see the POSIX branch).
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one.
         base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
@@ -1146,11 +1169,10 @@ void MemoryMapper::open_file(bool create_new) {
         return;
     }
 
-    // RAM objects come from the C heap (calloc: zeroed, 16-byte aligned). Small ones avoid an
-    // mmap + munmap per result (~20 us for a 4 x 4); large ones are reused by the
-    // allocator after a free instead of page-faulting a fresh mapping on every result (an
-    // 8 MB element-wise result spent ~0.8 ms in page faults, more than the arithmetic). calloc
-    // skips the memset for memory it gets fresh from the kernel.
+    // RAM objects come from the buffer pool: small ones from the C heap (no mmap + munmap per
+    // result, ~20 us for a 4 x 4), large ones the system's pages, reused after a free instead of
+    // page-faulting a fresh mapping on every result (an 8 MB element-wise result spent ~0.8 ms in
+    // page faults, more than the arithmetic).
     if (anonymous) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one,
         // whose pages are already set up (a fresh one faults each page on first write).
@@ -1160,8 +1182,8 @@ void MemoryMapper::open_file(bool create_new) {
         heap_bytes_ = map_size;
         mapped_ptr_ = base_ptr_;
 #ifdef __linux__
-        // Blocks of 32 MiB and more are a fresh mapping on every allocation (glibc's mmap ceiling;
-        // smaller ones are reused from the heap after a free): ask for transparent huge pages, as
+        // Blocks of 32 MiB and more (reused least: the pool keeps at most half its limit per
+        // block, and few of a size): ask for transparent huge pages, as
         // NumPy does, so writing them takes a fault per 2 MiB instead of per 4 KiB (a
         // 2048^2 import 7.5 -> 3-5 ms, `C + D` 7.5 -> 2-5 ms). Reused smaller blocks fault no
         // more and gained nothing from the hint (1024^2 `A + B` got slower with it). A
@@ -1198,7 +1220,7 @@ void MemoryMapper::open_file(bool create_new) {
     }
     writable_.store(!private_, std::memory_order_release);
 #ifdef __linux__
-    // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap
+    // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the pool
     // above (which marks blocks of 32 MiB and more); file mappings are page cache.
 #endif
     
@@ -1213,19 +1235,28 @@ void MemoryMapper::open_file(bool create_new) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }
-    // The explicit-read descriptor (core/ReadRoute.hpp), kept from now while the name is this
-    // file's (a save may rename another file over it), for a file that does not fit in memory:
-    // the mapping reads one that fits from the file cache at memory speed, and a descriptor per
-    // object hit the 1,024 limit. Plain reads through the file cache, coherent with MAP_SHARED
-    // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
+    // The explicit-read descriptor (core/ReadRoute.hpp), so that every such file has one, as on
+    // Windows, whatever fitted when it was mapped (E4 site 28: Linux kept one only for a file past
+    // the memory when mapped, so a result mapped while it fit was read through the mapping later
+    // and explicitly on Windows). A duplicate of the mapping's now for a file that does not fit
+    // (or mode Always); for one that fits, opened by name on its first use (read_handle(): one
+    // descriptor per object hit the 1,024 limit), and kept only if it is the mapped file still
+    // (its identity taken now: a save may rename another file over the name, and the mapping goes
+    // on reading the old one; that file is then read through the mapping). Plain reads through the
+    // file cache, coherent with MAP_SHARED (no flush), not O_DIRECT (measured: P16 in perf.md).
     if (base_ptr_ != MAP_FAILED && !anonymous && data_size_ >= pycauset::core::explicit_read_min_bytes()) {
+        struct stat id{};
         if (pycauset::core::explicit_reads_mode() == pycauset::core::ExplicitReads::Always ||
             !pycauset::core::budget::fits(map_size)) {
             const int r = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             hRead_ = r >= 0 ? reinterpret_cast<void*>(static_cast<intptr_t>(r) + 1) : nullptr;
             read_why_ = hRead_ ? "" : "reopen failed";
+        } else if (fstat(fd, &id) == 0) {
+            file_dev_ = static_cast<uint64_t>(id.st_dev), file_ino_ = static_cast<uint64_t>(id.st_ino);
+            read_lazy_.store(true);
+            read_why_ = "";
         } else {
-            read_why_ = "fits when mapped";
+            read_why_ = "reopen failed";
         }
     }
     close(fd);
@@ -1240,6 +1271,24 @@ void MemoryMapper::open_file(bool create_new) {
     // so an opened file's resident pages, outside the available figure (MemoryGovernor), were
     // never given back by the passes and never counted in the files still to come.
     if (!anonymous) pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
+}
+
+void MemoryMapper::open_read_handle() const {
+    std::lock_guard<std::mutex> lock(read_open_m_);
+    if (!read_lazy_.load()) return;
+    // By name (the mapping's descriptor was closed: one per object hit the 1,024 limit), checked
+    // to be the mapped file still. Plain reads through the file cache, coherent with MAP_SHARED
+    // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
+    const int r = open(filename_.c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat id{};
+    if (r >= 0 && fstat(r, &id) == 0 && static_cast<uint64_t>(id.st_dev) == file_dev_ &&
+        static_cast<uint64_t>(id.st_ino) == file_ino_) {
+        hRead_ = reinterpret_cast<void*>(static_cast<intptr_t>(r) + 1);
+    } else {
+        if (r >= 0) close(r);
+        read_why_ = r >= 0 ? "renamed since mapped" : "reopen failed";
+    }
+    read_lazy_.store(false, std::memory_order_release);  // (after hRead_: a reader that sees false sees it)
 }
 
 void MemoryMapper::close_file() {
@@ -1258,6 +1307,7 @@ void MemoryMapper::close_file() {
         close(static_cast<int>(reinterpret_cast<intptr_t>(hRead_)) - 1);
         hRead_ = nullptr;
     }
+    read_lazy_.store(false);
     if (base_ptr_) {
         const size_t granularity = get_granularity();
         const size_t adjustment = offset_ - (offset_ / granularity) * granularity;
