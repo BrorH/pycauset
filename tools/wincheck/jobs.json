@@ -1,7 +1,9 @@
 [
  {
-  "name": "leak-disp-detail",
-  "timeout": 90,
-  "run": "for g in 1 4 8; do python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" $g posix-map-close disp-map-close latedisp-map-close posix-map-close latedisp-map-close; done; python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 4 latedisp-map-kill latedisp-map-exit"
+  "name": "temp-close-old-new",
+  "new": "8a4baf39da377ae0225f536e89c2c210438b791b",
+  "old": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "timeout": 150,
+  "run": "for t in \"$OLD\" \"$NEW\"; do echo \"##### $(cat \"$t/BUILT_FROM\")\"; (cd \"$t\" && PYTHONPATH=python python benchmarks/temp_close.py --gib 1 4 8 --dir \"$WORK/tc\" --repeat 2); done; cd \"$NEW\" && PYTHONPATH=python python -m pytest -q -p no:cacheprovider tests/engine/test_storage.py tests/engine/test_regress_persistence_process.py -k \"temporary or killed or sweep or stale or live\" 2>&1 | tail -n 30"
  }
 ]
