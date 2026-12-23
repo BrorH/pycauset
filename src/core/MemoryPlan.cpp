@@ -29,6 +29,7 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    bool spill = false;  // its declared storage did not fit beside the claim: the rest goes to files
     // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
     // share outlives the plan: a file freed after the call gives its bytes back to nobody).
     std::shared_ptr<std::atomic<uint64_t>> file_room = std::make_shared<std::atomic<uint64_t>>(0);
@@ -111,6 +112,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // back once (budget::give_back) and the room read again, then refused with the numbers. A
     // route whose minimum is below budget::kSmallBytes always fits (as a small object is placed in
     // RAM whatever the room).
+    // (A route's passes at the work it would be granted: its want, or what is there past its minimum.)
     // (A route that needs its result in RAM: only where the thread's placement request lets the
     // result be in RAM (storage="disk" does not), and the result in this plan's own room, which its
     // claim then holds, not in a caller's claim, which does not place it.)
@@ -118,18 +120,23 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const bool in_ram = !cost.routes[0].result_in_ram ||
                         (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
     uint64_t room = 0, avail = 0;
+    double passes[4];
     int pick = -1;
     for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
         if (attempt && !budget::give_back()) break;
         room = budget::room();
         avail = sat_add(room, outer_claim);
+        for (int i = 0; i < cost.n_routes; ++i) {
+            const Route& r = cost.routes[i];
+            passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
+        }
         const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
         if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
                 if (!cost.routes[i].result_in_ram &&
                     (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                    (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
     }
@@ -141,10 +148,19 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
+    s.route.passes = passes[pick];
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
-    // they fit (the result's storage is then drawn from it: placed in RAM).
-    const uint64_t result_in = pick == 0 && sat_add(s.route.work_want, cost.result_bytes) <= room ? cost.result_bytes : 0;
+    // they fit (the result's storage is then drawn from it: placed in RAM), its declared
+    // temporaries too while all of it fits. When they do not, the call's storage past the claim
+    // goes to files (spill): placed one by one on the room, each new storage's pages untouched
+    // until written, every one saw the same room (an int64 split product's nine buffers, all in
+    // RAM, OOM-killed in a 300 MB container: catalog 696).
+    const uint64_t storage = sat_add(cost.result_bytes, s.route.temp_bytes);
+    const bool all_in = pick == 0 && sat_add(s.route.work_want, storage) <= room;
+    const uint64_t result_in = all_in ? storage
+                               : pick == 0 && sat_add(s.route.work_want, cost.result_bytes) <= room ? cost.result_bytes
+                                                                                                    : 0;
     const uint64_t want = sat_add(s.route.work_want, result_in);
     if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
@@ -163,6 +179,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (!outer) {
         s.governs = true;
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
+        s.spill = known && s.route.temp_bytes > 0 && !all_in;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);
@@ -230,7 +247,10 @@ bool charge(Plan::State& s, uint64_t bytes) {
 bool Plan::place(uint64_t bytes) {
     assert(!t_serves && "a placement asked on a thread that runs no operation");
     State* const s = t_governing;
-    return budget::place_in_ram(bytes, s && charge(*s, bytes));
+    const bool covered = s && charge(*s, bytes);
+    if (s && !covered && s->spill && bytes >= budget::kSmallBytes && budget::thread_request() != budget::kInRam)
+        return false;  // (the call's storage past its claim: a file, see the constructor)
+    return budget::place_in_ram(bytes, covered);
 }
 
 Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {

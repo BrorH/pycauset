@@ -115,12 +115,12 @@
     "src/core/StructureResolver.cpp": 9,
     "src/math/BlockOps.cpp": 4,
     "src/math/Conversions.cpp": 6,
-    "src/math/Decompositions.cpp": 9,
+    "src/math/Decompositions.cpp": 8,
     "src/math/Elementwise.cpp": 17,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 25,
     "src/math/LinearAlgebraShared.hpp": 3,
-    "src/math/MapFamily.hpp": 7,
+    "src/math/MapFamily.hpp": 6,
     "src/math/MatVec.cpp": 22,
     "src/math/MatrixFunctions.cpp": 1,
     "src/math/Pattern.hpp": 2,
@@ -136,6 +136,6 @@
     "src/math/VectorProducts.cpp": 3,
     "src/math/ViewReadKernels.hpp": 5,
     "src/math/ZipEntry.hpp": 8,
-    "src/math/ZipFamily.hpp": 4
+    "src/math/ZipFamily.hpp": 2
   }
 }

@@ -1,4 +1,5 @@
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 
@@ -208,15 +209,20 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
     for (uint64_t k = 0; k < n; ++k) pos[out.labels[k]] = k;
     out.matrix = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
-    const access::Layout Lo = access::layout_of(*out.matrix);
-    std::memset(Lo.writable_row(0), 0, Lo.offset(n - 1));  // row n - 1 is empty: the end of the bits
+    // Each row once, in order, through the result's sink (io::Bits; explicit past the memory).
+    io::Stored res(*out.matrix, true);
+    io::Bits words_out = res.bits();
     for (uint64_t a = 0; a < n; ++a) {
-        uint64_t* row = reinterpret_cast<uint64_t*>(Lo.writable_row(a));
+        const uint64_t words = words_out.words(a);  // (row n - 1: none, its padding only)
+        uint64_t* row = words_out.get(a, 0, words);
+        std::fill(row, row + words, uint64_t{0});
         successors(out.labels[a], [&](uint64_t w) {
             const uint64_t c = pos[w] - a - 1;  // pos[w] > a: a topological order
             row[c / 64] |= uint64_t{1} << (c % 64);
         });
+        words_out.put(row, a, 0, words);
     }
+    res.finish();
     return out;
 }
 
