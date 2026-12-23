@@ -1308,7 +1308,7 @@ _BIT_BASES = {"C + C.T": lambda C: C + C.T, "C - C.T": lambda C: C - C.T, "C * 2
               "C.T * 1": lambda C: C.T * 1}
 _PAIR_VIEWS = {"T": lambda S: S.T, "H": lambda S: S.H, "conj": lambda S: S.conj()}
 _PAIR_USES = {"S @ V": operator.matmul, "V @ S": lambda s, v: v @ s, "S + V": operator.add, "S - V": operator.sub,
-              "S * V": operator.mul}
+              "V - S": lambda s, v: v - s, "S * V": operator.mul}
 
 
 @requires_lazy
@@ -1347,6 +1347,20 @@ def test_a_view_of_a_bit_view_taken_before_a_write_keeps_the_old_values_everywhe
         for name, f in _PAIR_USES.items():
             np.testing.assert_array_equal(to_np(f(S, V)).astype(np.int64), f(s, v), err_msg=f"{name}, after={after}")
         assert int(pc.sum(S @ V)) == int((s @ v).sum())
-        # tensordot is a route into the product too (hunt 19, PR 357).
+        # tensordot is a route into the product too (hunt 19, PR 357: repro_tensordot_view_before_write.py).
         np.testing.assert_array_equal(to_np(pc.tensordot(S, V, axes=1)).astype(np.int64), np.tensordot(s, v, axes=1),
                                       err_msg=f"tensordot, after={after}")
+
+
+@requires_lazy
+@pytest.mark.parametrize("base", ["C * 2", "C + C.T", "C - C.T"])
+def test_a_write_through_the_transpose_of_a_bit_view_is_read_by_both(base):
+    """Catalog 664 (hunt 19, repro_write_through_T.py): V = S.T of a bit-view result, V[1, 0] = 0,
+    then V - S read V's old values (the write materialized S's view, which still answered C's bits)."""
+    C = pc.causal_matrix(np.array([[0, 1], [0, 0]], bool))
+    S = _BIT_BASES[base](C)
+    V = S.T
+    V[1, 0] = 0
+    s, v = to_np(S), to_np(V)
+    np.testing.assert_array_equal(to_np(V - S), v - s)
+    np.testing.assert_array_equal(to_np(V @ S), v @ s)
