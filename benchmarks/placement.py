@@ -30,16 +30,19 @@ CASES = {
 
 
 def child(case: str, repeat: int) -> None:
-    import numpy as np
-
     import pycauset as pc
+
+    import numpy as np
 
     n, dt, lim, expr = CASES[case]
     rng = np.random.default_rng(0)
-    x = rng.integers(0, 2, (n, n), dtype=np.uint8).astype(bool) if dt == "bool" else rng.integers(0, 3, (n, n)).astype(dt)
+    if dt == "bool":
+        x = rng.integers(0, 2, (n, n), dtype=np.uint8).astype(bool)
+    else:
+        x = rng.integers(0, 3, (n, n)).astype(dt)
     A = pc.matrix(x)
     del x
-    T = pc.triu(A, 1)
+    T = pc.triu(A, 1)  # noqa: F841 (the cases' expressions name it)
     pc.set_memory_limit(lim << 20)
     samples, in_ram = [], []
     for _ in range(repeat):
