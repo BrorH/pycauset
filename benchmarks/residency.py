@@ -271,9 +271,9 @@ def _raw_write(name, size, direct):
 
 
 # The cases that need the past-RAM files.
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
-             "file_bands", "pc_queue", "disk_raw")
+BIG_CASES = ("past_ram", "entry_plans", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width",
+             "hunt4_fixes", "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file",
+             "packed_windows", "file_bands", "pc_queue", "disk_raw")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -422,12 +422,12 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         th[f"inv[{where}]"] = (pre + m12, "C = pc.inv(A)", None)
     out["placement"] = (th, 3)
     out["writebehind"] = ({
-        "matmul[file]": (files + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[file]": (files + ab16, "C = pc.materialize(A @ B)", 12 * GiB),
         "matmul[file,write_behind_off]": (files + ab16 + "pc._native._set_io_hints(False, True, True)\n",
-                                          "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[ram]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+                                          "C = pc.materialize(A @ B)", 12 * GiB),
+        "matmul[ram]": (ab16, "C = pc.materialize(A @ B)", 12 * GiB),
     }, 1)
-    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
+    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = pc.materialize(A @ B)", 3 * GiB)}, 1)
     sprinkle = ("N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
                 "ones = pc.vector(np.ones(N))\n")
     out["causal_axis"] = ({
@@ -633,6 +633,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A*=B[8k]": (m8i, "A *= B", None),
         "A+=A[8k]": (m8i, "A += A", None),
     }, 3)
+    # trace(A @ A) in RAM (PR 472's review: the mirrored route's blocks, sized for the reads past
+    # RAM, made it 1.6-5x slower here; the 1,024 blocks inside the read tiles keep both speeds).
+    out["inram_trace"] = ({
+        f"trace(A@A)[{n // 1000}k]": (
+            f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
+        for n in (2000, 4000, 8000, 12000)
+    }, 5)
     full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
     out["past_ram_inplace"] = ({
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
@@ -696,7 +703,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "11:inv(A)": (big, refuse("B = pc.inv(A); B[0, 0]"), None),
         "11:eigvals_skew(PJ,4)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
                                        refuse("e = pc.eigvals_skew(P, 4)"), None),
-        "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
+        "12:A@B[ram,8k]": (m8, "C = pc.materialize(A @ B)", None),
     }
     out["scorecard"] = (sc, 1)
     # Row 3 where the 30k operands fit the RAM (the PC's 34 GB): A @ A of the big file, operand and
@@ -734,7 +741,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
-        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
+        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = pc.materialize(X.T @ X)", None)
         for n in (30000, 46000)
     }, 1)
     # Catalog 555: the 17 GB float64 file times a float32 vector (a float32 result), both sides.
@@ -1421,6 +1428,51 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # The plan at the shared entry points (E4 sites 6, 28, 31, 34-35; PRs 532-546): each family's
+    # entry past the RAM, the big file's (run with --n and --balloon so that it is past what is
+    # free): zip, map, reduce, scan, the gathers (a fancy index, a flip), a transposed read in
+    # bands, and save.
+    out["entry_plans"] = ({
+        "zip:A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "zip:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "map:abs(A)": (big, "C = pc.abs(A); C[0, 0]", None),
+        "reduce:sum(A)": (big, "s = pc.sum(A)", None),
+        "reduce:sum(A.T,axis=0)": (big, "s = pc.sum(A.T, axis=0)", None),
+        "scan:cumsum(A,axis=1)": (big, "C = pc.cumsum(A, axis=1); C[0, 0]", None),
+        "gather:A[idx]": (big + "idx = np.arange(0, N, 3)\n", "C = A[idx]; C[0, 0]", None),
+        "gather:flip(A,0)": (big, "C = pc.flip(A, 0); C[0, 0]", None),
+        "bands:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "save:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+    }, 1)
+    # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
+    a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
+    loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
+    out["write_beside_view"] = ({
+        "beside A[:2,:2]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "beside A.T": (a12 + "W = A.T\n", "A[0, 0] = 1.0", None),
+        "beside 2*A": (a12 + "W = 2 * A\n", "A[0, 0] = 1.0", None),
+        "beside A[:2,:2],loaded": (loaded + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
+                        "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
+    }, 1)
+    # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
+    # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
+    # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
+    # --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    out["transposed_select"] = ({
+        "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
+        "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
+    # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
+    # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
+    parts = {}
+    for where, lim in (("ram", None), ("1GB", GiB)):
+        parts[f"diagonal(A@B)[{where}]"] = (m8, "d = pc.diagonal(A @ B)", lim)
+        parts[f"(A@B)[i,j][{where}]"] = (m8, "x = (A @ B)[4000, 17]", lim)
+        parts[f"(A@B)[:4][{where}]"] = (m8, "W = (A @ B)[:4]; W[0, 0]", lim)
+        parts[f"(A@B)[:4,:4][{where}]"] = (m8, "W = (A @ B)[:4, :4]; W[0, 0]", lim)
+    out["product_parts"] = (parts, 1)
     return out
 
 
@@ -1465,7 +1517,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue", "disk_raw",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
@@ -1473,7 +1525,8 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner", "transposed_copy")
+                "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
+                "write_beside_view", "transposed_select", "transposed_copy")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

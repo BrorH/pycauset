@@ -237,6 +237,16 @@ triangles alike, whoever builds the layout), so no triangle is read as the folde
 (its unstored half as a mirror instead of zeros). `tests/test_access_layout.cpp` checks every
 packed layout's elements against the classes' `get()` and fails without that rule.
 
+### Known budgets: the crossed pair and a generic norm order (2026-12-22)
+
+From PR 357 (`kron`, `norm(axis=)`, `tensordot`), measured against r2's snapshot. These are budgets
+by rule in `tests/atlas/reads.py` `RULES`, not kernels of their own:
+
+| Cells | Reads | Why |
+| --- | --- | --- |
+| `tensordot_crossed` (`sum(x * y.T)`): dense, triangular, strict triangular, causal; plain, T, scaled (53 cells) | 3.2-16 | The zip family's crossed pair, where one operand is read across its stored order. `x * y.T` on its own reads the same (5.0 for float32 dense), so this belongs to the zip's square route and not to tensordot. The fix is that route's band of pieces covering both operands. |
+| `norm(x, p, axis)` of a generic p (`norm3_axis*`): bool of every structure, the 1-4 byte dense dtypes (23 cells) | 7-16 | `AbsPower`'s term is `pow(|x|, p)`, and the family's `Lane` interface is static (`lanes(z, x, len)` takes no parameter), so these columns are read by the transposed tiles. p = 1, ±inf and 2 have lanes and pass. A lane carrying its accumulator's parameters would remove the rule. |
+
 ### As built: step 3 (2026-12-21)
 
 Every caller that read a matrix whose rows are not its stored rows by 512-square tiles now reads it

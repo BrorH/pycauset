@@ -1610,6 +1610,12 @@
     }
     // The container: the 4096-byte header (preamble, slot A generation 1, slot B generation 0),
     // the payload at 4096, sections at 64-byte boundaries, the metadata block at a 16-byte one.
+    // ISO 8601 in local time with its offset from UTC, to the second (2026-12-22T18:35:05+01:00).
+    function localTime(d) {
+      const p = (x) => String(x).padStart(2, "0"), off = -d.getTimezoneOffset(), a = Math.abs(off);
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+             `${off < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+    }
     function container(payload, sections, meta) {
       let end = 4096 + payload.length;
       const parts = [];
@@ -1620,9 +1626,11 @@
         end = offset + bytes.length;
       }
       meta.payload_checksum = checksum(payload);
-      // Provenance, as every file has it (format revision 2; pc.info reads it).
+      // Provenance, as every file has it (format revision 3; pc.info reads it).
       meta.writer = { pycauset: "builder page", platform: "web browser" };
-      meta.created = new Date().toISOString().slice(0, 19) + "Z";
+      meta.created = localTime(new Date());
+      // Where it was drawn (CausalSet.drawn; pc.info's "drawn"): a debugging note, removable.
+      meta.drawn = SESSION ? "Drawn with pc.build()" : "Drawn in the online causal set builder";
       const body = new Uint8Array(encode(meta, []));
       const block = new Uint8Array(32 + body.length), bd = new DataView(block.buffer);
       block.set(te.encode("PCMB"), 0);
@@ -1630,7 +1638,7 @@
       block.set(body, 32);
       const metaOffset = align(end, 16), file = new Uint8Array(metaOffset + block.length), fd = new DataView(file.buffer);
       file.set(te.encode("PYCAUSET"), 0);
-      fd.setUint32(8, 2, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
+      fd.setUint32(8, 3, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
       for (const [at, gen] of [[16, 1], [144, 0]]) {
         [gen, 4096, payload.length, metaOffset, block.length, 0, 0].forEach((x, k) => fd.setBigUint64(at + 8 * k, BigInt(x), true));
         fd.setUint32(at + 56, crc32(file.subarray(at, at + 56)), true);
@@ -1643,7 +1651,7 @@
     function matrixMeta(n) {
       return { rows: n, cols: n, seed: 0, payload_uuid: uuid(), structure: "triangular", dtype: "bool", has_diagonal: false,
                payload_layout: { kind: "raw_triangular", params: {} },
-               view: { is_transposed: false, is_conjugated: false, scalar: scalar() } };
+               is_transposed: false, is_conjugated: false, scalar: scalar() };
     }
     // The causal matrix C (natural labelling), as pc.save(c.C, path).
     function matrix(C) { return container(triangle(C), [], matrixMeta(C.length)); }
@@ -1658,7 +1666,7 @@
         const dv = new DataView(payload.buffer);
         points.forEach(([t, x], k) => { dv.setFloat64(16 * k, t, true); dv.setFloat64(16 * k + 8, x, true); });
         meta = { rows: n, cols: 2, seed: 0, payload_uuid: uuid(), structure: "dense", dtype: "float64", representation: "points",
-                 payload_layout: { kind: "raw_dense", params: {} }, view: { is_transposed: false, is_conjugated: false, scalar: scalar() } };
+                 payload_layout: { kind: "raw_dense", params: {} }, is_transposed: false, is_conjugated: false, scalar: scalar() };
       } else {
         payload = triangle(C);
         meta = matrixMeta(n);
@@ -1719,7 +1727,7 @@
       const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
       const damaged = (what) => new Error(`the file is damaged (${what})`);
       if (b.length < 4096 || new TextDecoder().decode(b.subarray(0, 8)) !== "PYCAUSET") throw new Error("not a .pycauset file");
-      if (![1, 2].includes(dv.getUint32(8, true))) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read`);
+      if (dv.getUint32(8, true) !== 3) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read (it reads version 3)`);
       let slot = null;
       for (const at of [16, 144]) {
         if (crc32(b.subarray(at, at + 56)) !== dv.getUint32(at + 56, true)) continue;
@@ -1737,7 +1745,7 @@
       const set = meta.object_type === "CausalSet";
       const n = int(set ? meta.n : meta.rows, "size");
       if (n > 500) throw new Error(`the builder takes at most 500 elements, and this ${set ? "set" : "matrix"} has ${n}`);
-      const view = meta.view || {};
+      const view = meta;  // (the view's flags are top-level keys, as in sections)
       let C = null, points = null;
       if (set && meta.representation === "points") {
         const st = meta.spacetime || {}, dim = st.args && st.args.dimension;

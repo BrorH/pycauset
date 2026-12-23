@@ -91,7 +91,7 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         const std::string why = m.no_read_handle_reason();
         r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
                  : why == "reopen failed" ? "mapped: no read handle (reopen failed)"
-                 : why == "fits when mapped" ? "mapped: no read handle (fits when mapped)"
+                 : why == "renamed since mapped" ? "mapped: no read handle (renamed since mapped)"
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";

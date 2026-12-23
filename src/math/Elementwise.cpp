@@ -4,6 +4,8 @@
 #include "LinearAlgebraShared.hpp"
 #include "Values.hpp"
 #include "ZipEntry.hpp"
+#include "pycauset/core/StoredRows.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 namespace pycauset {
 
@@ -769,13 +771,20 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                 const char* base = static_cast<const char*>(t->require_mapper()->get_data());
                 const uint64_t total = t->require_mapper()->get_data_size();
                 const uint64_t lo = own(*t, from), hi = own(*t, to);
-                const uint64_t keep = core::budget::keep_resident(base, total, 2 * (uint64_t{64} << 20));
+                const uint64_t keep = core::Plan::keep(base, total, 2 * (uint64_t{64} << 20));  // (once a call: asked a panel)
                 if (hi > std::max(lo, keep)) core::read_done(base + std::max(lo, keep), hi - std::max(lo, keep));
             }
         } else {
             throw std::logic_error("make_rows: not a dtype of element-wise rows");
         }
     });
+}
+
+io::MadeRows made_rows(const ElementwiseRows& s) {
+    return {[](const void* c, uint64_t from, uint64_t to, void* out, uint64_t next) {
+                make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out, next);
+            },
+            &s};
 }
 
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {

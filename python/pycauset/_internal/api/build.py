@@ -20,6 +20,7 @@ _PAGE = Path(__file__).resolve().parents[2] / "_web" / "builder.html"
 _MARKER = "/*PYCAUSET_SESSION*/"
 MAX_ELEMENTS = 500  # the page recomputes everything on each edit: small sets only
 _MAX_BODY = 32 << 20
+DRAWN = "Drawn with pc.build()"  # CausalSet.drawn of a set the page drew or changed
 
 
 def _initial(c) -> dict | None:
@@ -92,7 +93,8 @@ class _Session:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         self.token = secrets.token_urlsafe(18)
-        session = {"token": self.token, "submit": "/submit", "initial": _initial(c)}
+        self.start, initial = c, _initial(c)
+        session = {"token": self.token, "submit": "/submit", "initial": initial}
         page = _PAGE.read_text(encoding="utf-8")
         if _MARKER not in page:
             raise RuntimeError(f"build: {_PAGE} has no session marker")
@@ -143,7 +145,11 @@ class _Session:
                     session_ref.done.set()
                     return self._reply(200, b"cancelled")
                 try:
-                    session_ref.result = _set_of(payload)
+                    got = _set_of(payload)
+                    # Drawn here unless sent back as it came (then it keeps its own note).
+                    same = session_ref.start is not None and _initial(got) == initial
+                    got._drawn = session_ref.start._drawn if same else DRAWN
+                    session_ref.result = got
                 except Exception as e:  # noqa: BLE001 (the page shows the reason; the session stays open)
                     return self._reply(400, str(e).encode("utf-8"))
                 session_ref.done.set()
@@ -192,8 +198,9 @@ def build(c: Any = None, *, open_browser: bool = True) -> Any:
     Parameters
     ----------
     c : CausalSet or None
-        A set to start from (at most 500 elements): one with 2D coordinates is drawn at its
-        points with the light cones, any other as its Hasse diagram in layers; labels it has
+        A set to start from (at most 500 elements): a sprinkle into the 2D
+        `MinkowskiDiamond` is drawn at its points with the light cones, any other as its Hasse
+        diagram in layers; labels it has
         (`c.labels`) are kept, and names (a poset string's) are shown on the points. None starts
         with the last set drawn in this browser (or an example).
     open_browser : bool
@@ -206,7 +213,9 @@ def build(c: Any = None, *, open_browser: bool = True) -> Any:
         The set sent from the page: drawn relations give a set built from its causal matrix
         (natural labelling: the page numbers the elements upwards), light cones a set of stored
         points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the
-        page, or the points' names, come back as `c.labels`. None when cancelled.
+        page, or the points' names, come back as `c.labels`. `c.drawn` is "Drawn with
+        pc.build()" (saved with the set; `c.drawn = None` removes it), unless the set sent back
+        is the one given, unchanged: it then keeps that set's note. None when cancelled.
 
     Notes
     -----
