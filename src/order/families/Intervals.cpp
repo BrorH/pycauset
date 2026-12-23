@@ -97,8 +97,12 @@ Columns columns_of(const Relation& m) {
 // word of each counted element's row, against one AND-popcount per word of every related pair's
 // interval in the rows and columns schedule (which reads every related pair whatever kmax: the
 // abundances to kmax = 0 of a 2D set of 150,000 took 46 s there, links() 0.2 s; catalog 640).
+// The walk needs a transitive relation (the counted elements' futures inside i's): it checks that
+// as the links walk does (Reduction.cpp), plane 1 inside row i's future, and on a violation sets
+// not_transitive and stops. Every link of i is counted (no counted element lies below it), so
+// plane 1 holds the links' futures, which is the links walk's check.
 void walk_rows(const Relation& m, uint64_t i0, uint64_t i1, uint64_t kmax, uint64_t layers, std::vector<uint64_t>& hist,
-               std::vector<EdgesBuilder::Range>& ranges) {
+               std::vector<EdgesBuilder::Range>& ranges, std::atomic<bool>& not_transitive) {
     const uint64_t n = m.rows(), nw = (n + 63) / 64 + 1, K = kmax + 1;
     const std::unique_ptr<RowCursor> rows = m.cursor(), futures = m.cursor();
     core::PoolScratch<uint64_t> planes(K * nw);  // plane k - 1 at planes + (k - 1) * nw
@@ -144,6 +148,17 @@ void walk_rows(const Relation& m, uint64_t i0, uint64_t i1, uint64_t kmax, uint6
                     for (uint64_t k = K; k > 1; --k) at[(k - 1) * nw] |= at[(k - 2) * nw] & v;
                     at[0] |= v;
                 }
+            }
+        }
+        for (uint64_t q = 0; q * 64 < nbits; ++q) {  // transitivity: plane 1 inside row i
+            const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
+            uint64_t w = U[sw] >> sh;
+            if (sh != 0) w |= U[sw + 1] << (64 - sh);
+            const uint64_t rem = nbits - q * 64;
+            if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+            if (w & ~row[q]) {
+                not_transitive.store(true, std::memory_order_relaxed);
+                return;
             }
         }
         for (uint64_t k = 0; k < layers; ++k) ranges[k].counts.push_back(static_cast<uint32_t>(found[k]));
@@ -203,15 +218,22 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
     }
     if (walk_is_cheaper(m, kmax)) {
         std::mutex merge_walk;
+        std::atomic<bool> not_transitive{false};
         ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+            if (not_transitive.load(std::memory_order_relaxed)) return;
             std::vector<uint64_t> hist(kmax + 1, 0);
             std::vector<EdgesBuilder::Range> ranges(layers);
             for (auto& r : ranges) r.i0 = i0;
-            walk_rows(m, i0, i1, kmax, layers, hist, ranges);
+            walk_rows(m, i0, i1, kmax, layers, hist, ranges, not_transitive);
+            if (not_transitive.load(std::memory_order_relaxed)) return;
             for (uint64_t k = 0; k < layers; ++k) builders[k]->add(std::move(ranges[k]));
             const std::lock_guard<std::mutex> lock(merge_walk);
             for (uint64_t k = 0; k <= kmax; ++k) out.abundances[k] += hist[k];
         }, 8);
+        if (not_transitive.load(std::memory_order_relaxed))
+            throw std::invalid_argument(
+                "interval_abundances: the causal matrix is not transitive (a relation i -> k -> j without i -> j: it was "
+                "passed with validate=False, or written into); CausalSet.validate() names one");
         for (auto& b : builders) out.layers.push_back(b->finish());
         return out;
     }
