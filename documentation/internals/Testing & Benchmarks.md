@@ -42,7 +42,7 @@ changes code, the build, the suites, the atlas and the RAM test on Linux and Win
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
 all of that, plus the read gate, the suites with lazy results disabled, the parity report and
 the C++ unit tests on Linux and Windows (together ~70 of the ~155 runner minutes a push took, when about 20 threads
-pushed to 40 PRs and runs queued for an hour). Label a PR `full-ci` before its push when it
+pushed to 40 PRs and runs queued for an hour). Label a PR `full-ci` (then push, or re-run its CI) when it
 changes what those gates measure (the read path, lazy evaluation, the core's C++ units). The
 engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
 another branch (they run when its base becomes r2 or `main`), or for a PR changing only
