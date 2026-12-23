@@ -765,6 +765,10 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
                     }
                 }
             }
+            // The storage made the view's own first (a copy, or a loaded file's private pages
+            // charged): a refused copy (no disk room) raised from the loop's first set, after the
+            // factor was cleared, and the view read its storage's old values (stress seed 302).
+            mat.ensure_unique();
             // In place, one pass: get / set read and write stored values, `stored` visits each
             // storage cell once, and the factor is the captured `s`, so each cell is read before
             // it is rewritten. (All values were collected first in a vector of tuples: 4x the

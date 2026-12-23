@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
-#include <fstream>
 #include <numeric>
 #include <random>
 #include <thread>
@@ -74,11 +73,11 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         if (spills) EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
         const uint64_t a = m.get_offset(), units = (a + size) / 4096 * 4096 - (a + 4095) / 4096 * 4096;
         EXPECT_EQ(explicit_write_bytes() - written, units);
-        std::ifstream in(file, std::ios::binary);
-        in.seekg(static_cast<std::streamoff>(m.get_offset()));
-        std::vector<char> got(size);
-        in.read(got.data(), static_cast<std::streamsize>(size));
-        ASSERT_EQ(static_cast<uint64_t>(in.gcount()), size);
+        // Read back through the mapper's own view, which sees the explicit writes on every system
+        // (a second open of the file, as an ifstream did, reads nothing on Windows while the
+        // mapper holds it: every test failed there at that read, the checks below never reached).
+        const char* got = static_cast<const char*>(m.get_data());
+        ASSERT_NE(got, nullptr);
         std::vector<char> want(size, 0);
         for (const Piece& q : pieces)
             for (uint64_t b = 0; b < q.len; ++b) want[q.pos + b] = value(q.pos + b);
