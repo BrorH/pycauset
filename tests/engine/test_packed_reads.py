@@ -178,8 +178,8 @@ def test_rows_and_columns_of_the_symmetric_family_in_any_order_are_gathered_by_m
 @pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
 def test_rows_of_a_bool_symmetric_matrix_in_any_order_are_gathered_by_tiles(file):
     # Catalog 602 for bool: rows in any other order than a run were read element by element, a
-    # byte of every stored row per selected row. They are taken sorted in chunks of a tile, with
-    # columns in any order, either way along a run, or all.
+    # byte of every stored row per selected row. They are read in the planner's pieces, taken
+    # sorted, with columns in any order, either way along a run, or all.
     n = 1300
     rng = np.random.default_rng(14)
     a = rng.random((n, n)) > 0.5
@@ -193,8 +193,7 @@ def test_rows_of_a_bool_symmetric_matrix_in_any_order_are_gathered_by_tiles(file
               np.array([n - 1, 0, 700, 700, 5])]:
         for c in [slice(None), slice(None, None, -1), slice(3, 1250)]:
             np.testing.assert_array_equal(np.asarray(B[p, c]), ref[p, c])
-            if len(p) * 16 < n:  # (a sixteenth or more with increasing columns: the whole copy)
-                assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
+            assert native._debug_last_kernel_trace() == "bit_words.pieces"
         np.testing.assert_array_equal(np.asarray(B[p][:, p]), ref[p][:, p])
 
 
@@ -202,7 +201,7 @@ def test_rows_of_a_bool_symmetric_matrix_in_any_order_are_gathered_by_tiles(file
 def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
     # Catalog 601 for bool: flip(B) of a 4.2 GB bool symmetric file past the memory read 366 GB
     # in 600 s, element by element (a byte of every stored row per selected row). Runs of rows
-    # and columns, either way, are read by 512 x 512 tiles of bytes and packed.
+    # and columns, either way, are read in the planner's pieces, as every dtype's.
     n = 1300
     rng = np.random.default_rng(13)
     a = rng.random((n, n)) > 0.6
@@ -216,7 +215,7 @@ def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
                       (B[100:1250, 7:650], ref[100:1250, 7:650]), (B[1200:30:-1, 600:3:-1], ref[1200:30:-1, 600:3:-1])):
         np.testing.assert_array_equal(np.asarray(got), want)
     pc.flip(B)
-    assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
+    assert native._debug_last_kernel_trace() == "bit_words.pieces"
 
 
 @pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])

@@ -263,7 +263,18 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
 - **Index results** (`nonzero`, `argwhere`, `flatnonzero`, `where(x)`; MaskBits'
   `nonzero_words`): a band's `!= 0` bits from the pieces, the words two pieces share OR-ed.
 - **Mask selection** (`A[mask]`; `points_pieces`): many points (at least 1/64 of the matrix)
-  sorted by row and column, read band by band; fewer points are still read one by one. Row
+  sorted by row and column, read band by band; fewer points are still read one by one.
+- **Bool gathers** (2026-12-23): a bool result is the same walk (`walk_pieces`, shared with
+  `pieces_into`), its bits put through one `BitSink` (a matrix, a vector or a reshape: any place,
+  OR-ed in atomically) instead of a row reader of int64 a row at a time. A bool symmetric matrix
+  (a byte an element: Values.hpp's tiles, PR 622) is read by the pieces; the hand-written byte
+  tiles and element reads of the bool symmetric words are deleted. A transposed bit matrix or
+  triangle has no byte pieces: its runs of rows and columns, either way, go through the 64 x 64
+  bit block transposes (`stored_bit_words`), flat results and flips included, and its masks
+  gather a band of rows as a matrix first (`bit_band_rows`). Read gate: flatten / ravel /
+  reshape / flip / fliplr / mask of these, 10-16+ reads to about 1 (37 cells). Left: `C + C.T`
+  (an int8 closure of bits, whose lower half reads C's bits down its columns: no pieces) and the
+  masks of plain bits (3 reads: the mask's positions are counted, then filled, then gathered). Row
   gathers and points share one band walk (`row_bands`: bands of `bands`' rows, a gap rule, each
   row's entries); only the scatter differs (a grid of rows x columns, or points).
 - **The zip family's square route** (comparisons, `where`, every binary or n-ary op with a
