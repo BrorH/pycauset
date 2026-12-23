@@ -80,6 +80,9 @@ def main() -> int:
     ap.add_argument("--dims", type=int, nargs="*", default=[2, 4], help="the sprinkles' dimensions")
     ap.add_argument("--tols", type=float, nargs="+", default=list(TOLS))
     ap.add_argument("--general-max", type=int, default=0, help="largest n of the random general (non-symmetric) matrix")
+    ap.add_argument("--general-m", type=str, nargs="+", default=["0"],
+                    help="Arnoldi subspace sizes for the general matrix: 0 the default, an integer, or "
+                         "'2k+1' (the old default, max(2k + 1, 60))")
     add_arguments(ap)
     a = ap.parse_args()
     rec = Run("eig_tolerance", a, settings={"tols": a.tols, "seeds": a.seeds, "full_max": a.full_max})
@@ -143,10 +146,18 @@ def main() -> int:
                 del x
                 for k in a.k:
                     for call, vec in (("eigvals", False), ("eig", True)):
-                        def f(t, k=k, vec=vec):
-                            return (pc.eig if vec else pc.eigvals)(G, k=k, tol=t)
-                        params = {"matrix": "general", "seed": seed}
-                        run(f"random general seed {seed}", call, f, n, k, reference(full, f, k, vec), params)
+                        ref = None
+                        for gm in a.general_m:
+                            m = max(2 * k + 1, 60) if gm == "2k+1" else (int(gm) or None)
+
+                            def f(t, k=k, vec=vec, m=m):
+                                return (pc.eig if vec else pc.eigvals)(G, k=k, tol=t, m=m)
+                            if ref is None:  # one reference for every m: the default m's, at tol=1e-13
+                                def g(t, k=k, vec=vec):
+                                    return (pc.eig if vec else pc.eigvals)(G, k=k, tol=t)
+                                ref = reference(full, g, k, vec)
+                            params = {"matrix": "general", "seed": seed, "m": gm}
+                            run(f"random general seed {seed} m {gm}", call, f, n, k, ref, params)
                 del G, full
         # Pauli-Jordan: iD (Hermitian, eigh / eigvalsh) and D (antisymmetric, eig / eigvals).
         for dim in a.dims:
