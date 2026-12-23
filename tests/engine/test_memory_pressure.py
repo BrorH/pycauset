@@ -357,7 +357,7 @@ def _file_pages_in_memory(m):
     resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
     count the page cache's, mapped or not), Windows its pages in the working set."""
     if not sys.platform.startswith("linux"):
-        return m._io_resident_bytes()
+        return native._io_resident_bytes(m)
     path, total, inside = os.path.realpath(m.backing_file), 0, False
     with open("/proc/self/smaps") as f:
         for line in f:
