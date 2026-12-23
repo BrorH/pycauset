@@ -126,8 +126,9 @@ small-n kernels).
 
 Since the R2 week the dense readers of a file past the memory walk it too, their values taken from
 the walk's piece (`values::Reader::from_stored` where the bytes are not the values as they are):
-the reductions' flat span (ReduceFamily.hpp `flat_parts`) and their general loop (a cursor per part:
-half precision, a complex factor), `ooc::panel_gemm` (A @ v, A @ X), the solver matvec's stored
+the reductions' flat span (ReduceFamily.hpp `flat_parts`), their general loop and the axis
+reductions (`FileRows`, a cursor per part: each_row's tiles of every dtype, each_column's parts of
+whole rows), `ooc::panel_gemm` (A @ v, A @ X), the solver matvec's stored
 panels and its blocked row reader (another dtype than the result's: pieces of whole ?gemv blocks),
 and half precision's row tiles and transposed panels (CpuMatvecHalf.cpp). Pieces never move a value:
 they are groups of the kernel's own blocks or parts.
