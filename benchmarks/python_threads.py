@@ -66,23 +66,22 @@ def at_once(f, mats, repeat):
 def gil_gap(f, m):
     """The longest time a counting thread went without running while `f(m)` ran."""
     stop = threading.Event()
-    gaps = [0.0]
+    ticks = []
 
     def tick():
-        last = time.perf_counter()
         while not stop.is_set():
-            now = time.perf_counter()
-            gaps[0] = max(gaps[0], now - last)
-            last = now
+            ticks.append(time.perf_counter())
 
     t = threading.Thread(target=tick)
     t.start()
     time.sleep(0.01)
-    gaps[0] = 0.0
+    t0 = time.perf_counter()
     f(m)
+    t1 = time.perf_counter()
     stop.set()
     t.join()
-    return gaps[0]
+    seen = [t0] + [x for x in ticks if t0 < x < t1] + [t1]
+    return max(b - a for a, b in zip(seen, seen[1:]))
 
 
 def main():
