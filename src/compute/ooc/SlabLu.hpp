@@ -37,14 +37,21 @@ class MatrixBase;
 
 namespace pycauset::ooc {
 
-// About this many bytes of F per slab (1 GiB); tests set a smaller one to see slabs on small
-// matrices. Process-wide; the setter returns the previous value (0 restores the default).
+// About this many bytes of F per slab (256 MiB); tests set a smaller one to see slabs on small
+// matrices. The slabs fix the values, so their width comes from the shape alone, never from the
+// room: 256 MiB keeps the least room of a factor past the memory near 400 MB (a slab, two
+// quarter-slab chunks, the reader's block), where 1 GiB slabs refused below about 1.6 GB (n =
+// 16,000 under a 1 GB cgroup: slogdet and cholesky refused, now 27 s and 15 s). In RAM it costs
+// nothing measurable against 1 GiB at n = 6,000-12,000, cholesky too once its updates were rank-k on
+// the diagonal block (128 MiB slabs: 15% slower), and past the
+// memory the groups (slab_group) take as many slabs as the room holds (n = 30,000 under 4 GB:
+// solve 130 -> 115 s, slogdet 125 -> 116 s, cholesky 72 -> 62 s; benchmarks/db, 2026-12-23). Process-wide; the setter returns the previous value (0 restores the default).
 uint64_t slab_bytes();
 uint64_t set_slab_bytes(uint64_t bytes);
 
 // The columns of one slab of an m x n factor of `elem`-byte elements: n (one slab) while the
-// factor is at most slab_bytes(), else slab_bytes() / (m elem) rounded down to a multiple of 64,
-// at least 64.
+// factor is at most slab_bytes(), else n shared evenly by the fewest slabs of about slab_bytes(),
+// rounded up to a multiple of 64 (at least 64).
 uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem);
 inline bool slabbed(uint64_t m, uint64_t n, uint64_t elem) { return slab_columns(m, n, elem) < n; }
 
