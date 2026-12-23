@@ -15,6 +15,8 @@ namespace pycauset {
 template <typename T>
 class IdentityMatrix : public IdentityMatrixBase {
 public:
+    // No payload: its values are its shape and factor (ObjectFactory::storage_bytes).
+    static uint64_t storage_bytes(uint64_t, uint64_t, bool = false) { return 0; }
     IdentityMatrix(uint64_t n, const std::string& backing_file = "")
         : IdentityMatrix(n, n, backing_file) {}
 
