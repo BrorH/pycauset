@@ -293,10 +293,14 @@ jobs:
           - os: ubuntu-latest
             label: Linux
             launcher: ccache
+            build-type: RelWithDebInfo
             flags: -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wno-unused-parameter"
           - os: windows-latest
             label: Windows
             launcher: sccache
+            # Release: RelWithDebInfo's /Zi writes one .pdb per target from every cl.exe (C1041
+            # under Ninja) and sccache cannot cache it; the Windows checks build Release too.
+            build-type: Release
             flags: ""
     defaults:
       run:
