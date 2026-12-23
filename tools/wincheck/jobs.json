@@ -1,8 +1,1 @@
-[
- {
-  "name": "repro-complex-power",
-  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
-  "timeout": 90,
-  "run": "bash \"$WC/tools/wincheck/jobs/repro_power.sh\""
- }
-]
+[{"name": "save-623-vs-587", "new": "88d31167b184c11ac1a10f588c6faed72600b5b6", "old": "cc0567eb51b4f35a99133d1e448fc28acb23b112", "timeout": 300, "run": "bash \"$WC/tools/wincheck/jobs/save623c.sh\""}]
