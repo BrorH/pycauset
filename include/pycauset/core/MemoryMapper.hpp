@@ -116,11 +116,12 @@ public:
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
-    // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
-    // 62.5 GB view: each of the eigensolver's 31 passes paid it), and every write to existing
-    // storage bumps the version (the write gate); a fresh result is written before anything
-    // reads it, and its first read flushes. False when pages being written held the flush off
-    // (WriteBehind.hpp): the caller reads through the mapping instead.
+    // At every route choice, not once per version: the version is bumped by the write gate
+    // *before* a write's bytes change, so a route chosen between the gate and the write's end
+    // recorded a version whose later reads skipped the flush and read the disk without those
+    // bytes. A flush of a clean view costs ~3 ms per GiB (Windows runner, 8 GiB: 25 ms; the PC
+    // once measured seconds for 62.5 GB, to re-measure). False when pages being written held the
+    // flush off (WriteBehind.hpp): the caller reads through the mapping instead.
     bool flush_for_reads() const;
     // Whether a copy-on-write (loaded) file has been written since it was mapped: its written
     // pages are private memory, not in the file, so it must be read through the mapping. Set by
@@ -327,7 +328,6 @@ private:
     mutable std::atomic<bool> read_lazy_{false};
     uint64_t file_dev_ = 0, file_ino_ = 0;
 #endif
-    mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
     std::atomic<bool> written_{false};  // written_since_mapped()
     // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
     mutable std::mutex written_pages_mutex_;
