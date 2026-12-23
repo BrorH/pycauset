@@ -135,19 +135,20 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
     const T* base = a.data() + a.row_offset() * bc + a.col_offset();
-    T* dst = out->data();
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
+    // The result's rows in bands through the shared band writer (io::write_rows): past the memory
+    // each stripe one explicit write, not dirty mapped pages.
     if (!a.is_transposed()) {
         const bool contiguous = is_run(cols);
         // A contiguous row is one memcpy: its work is its 8-byte words (int8 A[idx] of 64 rows of
         // 2,048 went to the pool as 2^17 elements: 90 us, NumPy's single-threaded copy 22).
         const uint64_t work = contiguous ? (nc * sizeof(T) + 7) / 8 : nc;
         run_loop(run, nr * nc, [&] {
-            ParallelBlocks(nr, work, [&](size_t r0, size_t r1) {
-                for (size_t r = r0; r < r1; ++r) {
+            io::write_rows<T>(*out, work, [&](uint64_t i0, uint64_t i1, T* dst) {
+                for (uint64_t r = i0; r < i1; ++r) {
                     const T* __restrict s = base + rp[r] * bc;
-                    T* __restrict d = dst + r * nc;
+                    T* __restrict d = dst + (r - i0) * nc;
                     if (contiguous) std::memcpy(d, s + cp[0], nc * sizeof(T));
                     else
                         for (uint64_t c = 0; c < nc; ++c) d[c] = s[cp[c]];
@@ -155,19 +156,21 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             });
         });
     } else {
-        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], in 32 x 32 tiles (the
-        // writes down a tile's columns stay in cache), the tiles in parallel.
+        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], a band's rows in 32 x 32
+        // tiles (the writes down a tile's columns stay in cache; a band of 32 rows at least, or a
+        // stored row's line was read a band of rows at a time).
         constexpr uint64_t kTile = 32;
-        const uint64_t tr = (nr + kTile - 1) / kTile, tc = (nc + kTile - 1) / kTile;
         run_loop(run, nr * nc, [&] {
-            ParallelBlocks(tr * tc, kTile * kTile, [&](size_t t0, size_t t1) {
-                for (size_t t = t0; t < t1; ++t) {
-                    const uint64_t r0 = (t / tc) * kTile, r1 = std::min(nr, r0 + kTile);
-                    const uint64_t c0 = (t % tc) * kTile, c1 = std::min(nc, c0 + kTile);
-                    for (uint64_t c = c0; c < c1; ++c) {
-                        const T* __restrict s = base + cp[c] * bc;
-                        T* __restrict d = dst + c;
-                        for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];
+            io::write_rows<T>(*out, nc, kTile, [&](uint64_t i0, uint64_t i1, T* dst) {
+                for (uint64_t r0 = i0; r0 < i1; r0 += kTile) {
+                    const uint64_t r1 = std::min(i1, r0 + kTile);
+                    for (uint64_t c0 = 0; c0 < nc; c0 += kTile) {
+                        const uint64_t c1 = std::min(nc, c0 + kTile);
+                        for (uint64_t c = c0; c < c1; ++c) {
+                            const T* __restrict s = base + cp[c] * bc;
+                            T* __restrict d = dst + c;
+                            for (uint64_t r = r0; r < r1; ++r) d[(r - i0) * nc] = s[rp[r]];
+                        }
                     }
                 }
             });
@@ -470,13 +473,47 @@ void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const B
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
 
+// Whether rows_into reads in the access planner's pieces (see there).
+template <typename R>
+bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
+    return reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed());
+}
+
+// Selected rows [r0, r1) of rows_into's row route, on this thread: read whole by the row reader,
+// consecutive rows as one tile, their selected columns into dst (row r0 first).
+template <typename T>
+void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
+    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    const uint64_t nc = cols.size(), sc = a.cols();
+    const uint64_t* cp = cols.data();
+    const bool contiguous = is_run(cols);
+    core::PoolScratch<R> buf(kRowTile * sc);
+    for (uint64_t r = r0; r < r1;) {
+        uint64_t e = r + 1;
+        while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
+        read_rows(a, rows[r], rows[r] + (e - r), buf.get());
+        for (uint64_t q = r; q < e; ++q) {
+            const R* s = buf.get() + (q - r) * sc;
+            T* d = dst + (q - r0) * nc;
+            if constexpr (std::is_same_v<R, T>) {
+                if (contiguous) {
+                    std::memcpy(d, s + cp[0], nc * sizeof(T));
+                    continue;
+                }
+            }
+            for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
+        }
+        r = e;
+    }
+}
+
 // Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
 // complex128 for half precision (no compute type holds it; rounded once), their selected columns
 // into dst (rows.size() x cols.size(), row-major); consecutive rows as one tile.
 template <typename T>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
-    const uint64_t nc = cols.size(), sc = a.cols();
+    const uint64_t nc = cols.size();
     const uint64_t* cp = cols.data();
     // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
     // matrix): in the access planner's pieces (read_pieces), not rows a value of every stored row
@@ -491,7 +528,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     // gate (runs of 512 values: their pages read again by the next band's tiles). Consecutive rows
     // with columns in another order are read whole as below in memory (the class's own row tiles:
     // 3x faster there), by pieces from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
-    if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
+    if (rows_by_pieces<R>(a, rows, cols)) {
         debug_trace::set_last("gather_rows.pieces");
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
@@ -515,27 +552,17 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
         });
         return;
     }
-    const bool contiguous = is_run(cols);
-    ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
-        core::PoolScratch<R> buf(kRowTile * sc);
-        for (size_t r = r0; r < r1;) {
-            size_t e = r + 1;
-            while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-            read_rows(a, rows[r], rows[r] + (e - r), buf.get());
-            for (size_t q = r; q < e; ++q) {
-                const R* s = buf.get() + (q - r) * sc;
-                T* d = dst + q * nc;
-                if constexpr (std::is_same_v<R, T>) {
-                    if (contiguous) {
-                        std::memcpy(d, s + cp[0], nc * sizeof(T));
-                        continue;
-                    }
-                }
-                for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
-            }
-            r = e;
-        }
-    });
+    ParallelBlocks(rows.size(), a.cols(), [&](size_t r0, size_t r1) { rows_band<T>(a, rows, cols, r0, r1, dst + r0 * nc); });
+}
+
+// The same into a new dense result (rows.size() x cols.size()): selected rows read in order go
+// through the shared band writer (io::write_rows: past the memory each stripe one explicit write);
+// the planner's pieces put their values anywhere in the result: through its mapping.
+template <typename T>
+void rows_into(const MatrixBase& a, Positions rows, Positions cols, DenseMatrix<T>& out) {
+    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    if (rows_by_pieces<R>(a, rows, cols)) return rows_into<T>(a, rows, cols, out.data());
+    io::write_rows<T>(out, a.cols(), [&](uint64_t i0, uint64_t i1, T* dst) { rows_band<T>(a, rows, cols, i0, i1, dst); });
 }
 
 // Points (rows[k], cols[k]) of a class whose whole rows read its storage's columns (reads_by_tiles)
@@ -919,7 +946,7 @@ std::unique_ptr<DenseMatrix<T>> rows_matrix(const MatrixBase& a, Positions rows,
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
         }
-        if (nr && nc) rows_into<T>(a, rows, cols, out->data());
+        if (nr && nc) rows_into<T>(a, rows, cols, *out);
         return out;
     }
 }

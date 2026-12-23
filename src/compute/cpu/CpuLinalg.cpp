@@ -111,30 +111,13 @@ DenseMatrix<T>& out_matrix(MatrixBase& m) {
     return d;
 }
 
-// An output the entry made, written whole through its io::Stored (core/Stored.hpp) from the
-// kernel's own buffers: fill(i0, i1, dst) writes rows [i0, i1), row i at dst + (i - i0) * cols.
-// Bands of at most 4 MiB, at least 4 per thread, in parallel: in RAM a band is the output's own
-// bytes; a file past the memory gets each stripe once, as an explicit write, never through dirty
-// mapped pages.
+// An output the entry made, written whole from the kernel's own buffers by the shared band writer
+// (io::write_rows, core/Stored.hpp): fill(i0, i1, dst) writes rows [i0, i1), row i at
+// dst + (i - i0) * cols.
 template <typename T, typename F>
 void write_rows(MatrixBase& out, F&& fill) {
     auto& d = out_matrix<T>(out);
-    const uint64_t rows = d.rows(), cols = d.cols();
-    if (rows == 0 || cols == 0) return;
-    io::Stored r(d, /*whole=*/true);
-    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-    const uint64_t band = std::max<uint64_t>(
-        1, std::min<uint64_t>((uint64_t{4} << 20) / (cols * sizeof(T)), (rows + 4 * threads - 1) / (4 * threads)));
-    const uint64_t bands = (rows + band - 1) / band;
-    ParallelBlocks(bands, band * cols, [&](size_t b0, size_t b1) {
-        for (size_t b = b0; b < b1; ++b) {
-            const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
-            const io::Span s = r.write({i0, i1});
-            fill(i0, i1, reinterpret_cast<T*>(s.p));
-            r.done(s);
-        }
-    });
-    r.finish();
+    io::write_rows<T>(d, d.cols(), fill);
 }
 
 template <typename T>

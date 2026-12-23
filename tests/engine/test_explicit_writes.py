@@ -189,3 +189,25 @@ def test_a_packed_principal_window_is_written_through_the_sink(kind):
         assert np.array_equal(on, off)
         np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
         assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex64"])
+def test_dense_gathers_are_written_through_the_sink(dtype):
+    """A[rows][:, cols] of a dense matrix and of its transpose (Gather.cpp, grid_dense) and selected
+    rows of a packed class read in order (rows_into's row route): their rows through io::write_rows,
+    the same bits on both routes, NumPy's values."""
+    n = 1500
+    rng = np.random.default_rng(5)
+    a = (rng.standard_normal((n, n)) * 50).astype(dtype)
+    rows = rng.permutation(n)[:1300]
+    cols = np.sort(rng.permutation(n)[:1100])
+    with _Explicit():
+        A = pc.matrix(a)
+        T = pc.triu(A)
+        cases = [(A, a, (rows, slice(None))), (A, a, (rows[:, None], cols)), (A.T, a.T, (rows[:, None], cols)),
+                 (A.T, a.T, (slice(100, 1400), slice(None))), (T, np.triu(a), (slice(50, 1450), slice(None)))]
+        for M, m, key in cases:
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[key]))
+            assert np.array_equal(on, off)
+            np.testing.assert_array_equal(on, m[key])
+            assert "io.write.explicit" in log_on and bytes_on > 0
