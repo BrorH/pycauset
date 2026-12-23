@@ -1,9 +1,9 @@
 [
  {
-  "name": "rw626-8d9f",
+  "name": "add626-8d9f",
   "new": "8d9f0d21ee26625d7ea0cb825493dfa2732a8be2",
-  "tests": true,
-  "timeout": 120,
-  "run": "bash \"$WC/tools/wincheck/jobs/rw626.sh\""
+  "old": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/add626.sh\""
  }
 ]
