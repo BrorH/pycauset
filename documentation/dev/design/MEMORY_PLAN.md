@@ -116,6 +116,13 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+  The file a plan's result will take past the memory (where it is not claimed) is checked
+  against the backing directory's disk when the plan is made (`require_storage_room`, E6d): a
+  call refuses before its result's file, not halfway into it. Every governing plan's result
+  that is a new file there is checked, the entry plans' too (`entry_plan`: an element-wise, map,
+  scan or gather result refuses with the same message before anything is made); save's payload,
+  written into the file being saved, is not (`Cost::result_file`). Declared temporaries are a bound,
+  not a forecast, and are not checked against the disk.
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
   (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
@@ -142,6 +149,12 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   A band of stored rows read by pieces is asked for once (`io::ask_band`, in
   `src/core/StoredRows.cpp`): inside its `core::AskedScope` the pieces' own small asks are
   skipped, so the disk reads the band's long runs (the zip square routes and `trace(A @ B)`).
+- **A new file's write route, decided once (E4 step 2).** `Plan::writes(bytes, share)`: Mapped
+  while the file fits in what is left of the room the governing plan read (less its claim), its
+  bytes drawn from that remainder and given back when the file goes; Explicit past it. The mapper
+  asks it once, when a fresh file is mapped, and keeps the answer: it pre-faults a Mapped file,
+  keeps a write handle for an Explicit one, and the sink (`RangeWriter`) writes it by the same
+  answer, on Linux and Windows alike (four budget readings before, a moment apart).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
   declared ones (§7's gate).
@@ -318,7 +331,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    The seven kernels' fractions and the two export guards take claims; RangeReader's
    "fits in memory" asks `room()`. Deletes the direct reads. (472's half.)
    *As built:* `budget::room()`, `fits(bytes, Margin)`, `derived_share()` (bits built only to
-   speed the passes after: half the room, one rule for the three sites that had it) and `Claim`
+   speed the passes after: half the room, one rule for the three sites that had it; since the
+   ratchet's leftovers, `Plan::derived_fits(bytes)`, asked by the order layer's planner itself) and `Claim`
    (the order layer's product waves, the one site that sizes working memory from the free
    memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
    baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.

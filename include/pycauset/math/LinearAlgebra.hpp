@@ -11,6 +11,10 @@
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
+namespace pycauset::io {
+struct MadeRows;
+}
+
 namespace pycauset {
 
 class MatrixBase;
@@ -97,10 +101,12 @@ std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
 // float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
 // of a BLAS dtype, dense or packed rows; null otherwise.
 std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
-// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
-// files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
+// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read. Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out);
+// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows,
+// its operands' files walked beside them (asked for ahead, let go). s must outlive the walk.
+io::MadeRows made_rows(const ElementwiseRows& s);
 
 // A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
 // transpose and window) for slices with a step other than 1 on some axis: the gather_dense
@@ -166,6 +172,10 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
 // U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a);
+// lu_factor's U (on and above the diagonal) and piv, for det and slogdet: past one slab without
+// putting L's rows in LAPACK's order (a pass over L read and written back), so its L is not
+// lu_factor's and it is not kept as lu_factor's derived value; below, lu_factor's (cached) factor.
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a);
 // SciPy's lu_solve((lu, piv), b, trans): op(A) X = B, trans 0 A, 1 A^T, 2 A^H.
 std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans = 0);
 // SciPy's cho_solve((c, lower), b): A X = B for A = L L^H (lower: c's lower triangle) or U^H U

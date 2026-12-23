@@ -22,8 +22,8 @@ from tests.conftest import to_np
 
 N = 7
 
-DTYPES = ["bool", "int8", "int16", "int32", "int64", "float32", "float64", "complex_float32", "complex_float64"]
-SPOT_DTYPES = ["uint8", "uint64", "float16", "complex_float16"]
+DTYPES = ["bool", "int8", "int16", "int32", "int64", "float32", "float64", "complex64", "complex128"]
+SPOT_DTYPES = ["uint8", "uint64", "float16"]
 
 
 class Ix(enum.IntEnum):
@@ -97,12 +97,12 @@ MATRICES.update({
     "symmetric": lambda: filled(pc.SymmetricMatrix, "float64", lambda i, j: i - j / 2),
     "symmetric int32": lambda: filled(pc.SymmetricMatrix, "int32", lambda i, j: i * j - 3),
     "antisymmetric": lambda: filled(pc.AntiSymmetricMatrix, "float64", lambda i, j: None if i == j else i + j / 4),
-    "hermitian": lambda: filled(pc.HermitianMatrix, "complex_float64",
+    "hermitian": lambda: filled(pc.HermitianMatrix, "complex128",
                                 lambda i, j: complex(i, 0 if i == j else j - i / 2)),
-    "skew-hermitian": lambda: filled(pc.SkewHermitianMatrix, "complex_float64",
+    "skew-hermitian": lambda: filled(pc.SkewHermitianMatrix, "complex128",
                                      lambda i, j: complex(0 if i == j else i - j, j / 4)),
     "diagonal int32": lambda: _diagonal("int32"),
-    "diagonal complex": lambda: _diagonal("complex_float64"),
+    "diagonal complex": lambda: _diagonal("complex128"),
     "identity": lambda: pc.IdentityMatrix(N),
     "identity int16 * 3": lambda: pc.IdentityMatrix(N, dtype="int16") * 3,
     "identity * 1j": lambda: pc.IdentityMatrix(N) * 1j,
@@ -115,9 +115,9 @@ MATRICES.update({
     "* nan": lambda: dense("float64") * np.nan,
     "int * 3": lambda: dense("int16") * 3,
     "int * -1": lambda: dense("int32") * -1,
-    "conj": lambda: dense("complex_float64").conj(),
-    "H": lambda: dense("complex_float64").H,
-    "conj * 2j": lambda: dense("complex_float64").conj() * 2j,
+    "conj": lambda: dense("complex128").conj(),
+    "H": lambda: dense("complex128").H,
+    "conj * 2j": lambda: dense("complex128").conj() * 2j,
     "window": lambda: dense("float64")[1:6, 2:7],
     "window step": lambda: dense("int32")[::2, 1::3],
     "rect window .T * 2.5": lambda: dense("float64")[0:5, 1:7].T * 2.5,
@@ -310,7 +310,7 @@ VECTORS.update({
     "v * inf": lambda: vector("float64") * np.inf,
     "v * nan": lambda: vector("float64") * np.nan,
     "int v * 3": lambda: vector("int32") * 3,
-    "conj": lambda: vector("complex_float64").conj(),
+    "conj": lambda: vector("complex128").conj(),
     "v.T": lambda: vector("float64").T,
     "v[2:7]": lambda: vector("float64")[2:7],
 })

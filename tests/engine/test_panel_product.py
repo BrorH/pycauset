@@ -230,7 +230,7 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
 
 
 @pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
     # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
     # 501). The magnitudes are measured on the product's own read; a factor that takes a value
@@ -271,7 +271,7 @@ def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
 @pytest.mark.parametrize("vt", [np.float16, np.float32, np.float64])
 @pytest.mark.parametrize("n", [1, 5, 130, 1001])
 def test_half_packed_matvec_reads_the_stored_rows(vt, n):
-    # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
+    # Catalog 588: a float16 packed matrix times a vector went through the half rows'
     # reader, a stored row and its column at a time (a 4.2 GB float16 symmetric file at 1.2x the
     # memory read 298 GB in 300 s); now the packed kernel, its rows converted as they are read.
     rng = np.random.default_rng(n)
@@ -285,18 +285,6 @@ def test_half_packed_matvec_reads_the_stored_rows(vt, n):
         for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
             np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
         assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
-    c = rng.random((n, n)) + 1j * rng.random((n, n))
-    H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
-    ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
-    if vt == np.float32:  # a complex64 vector: a complex64 result (catalog 591)
-        z = z.astype(np.complex64)
-    tol = 1e-5 if vt == np.float32 else 1e-12
-    Z = pc.vector(z)
-    for got, want in [(H @ Z, ref @ z), (H.T @ Z, ref.T @ z), (H.conj() @ Z, ref.conj() @ z), (Z @ H, z @ ref),
-                      ((H * 1j).T @ Z, (1j * ref).T @ z)]:
-        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
-    for product in (lambda: H @ Z, lambda: H.T @ Z, lambda: Z @ H):
-        assert _route(product) == "cpu.matvec.packed_half"
 
 
 @pytest.mark.parametrize("vt", [np.float32, np.float64])
@@ -324,7 +312,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
     # the rounded view out whole first; now read by its values, each rounded once, the same bits.
     rng = np.random.default_rng(shape[0])
     a = ((rng.random(shape) - 0.5) * 300).astype(np.float16)
-    z = (a + 1j * a[::-1]).astype(np.complex64)
     pc.save(pc.matrix(a), str(tmp_path / "h.pycauset"))
     for H in (pc.matrix(a), pc.load(str(tmp_path / "h.pycauset"))):
         u, v = (pc.vector(((rng.random(k) - 0.5) * 3).astype(np.float16)) for k in shape)
@@ -344,11 +331,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
             inside = np.abs(want) < 6e4  # (a float16 result past 65504 is inf)
             scale = np.abs(want[inside]).max(initial=1)
             np.testing.assert_allclose(got[inside], want[inside], rtol=2e-3, atol=2e-3 * scale)
-    Z = pc.matrix(z).astype(pc.complex_float16)
-    w = pc.vector(((rng.random(shape[1]) - 0.5) * 3).astype(np.float16)).astype(pc.complex_float16)
-    for M in (Z * 2.7182818, Z.conj() * 0.1, Z * (0.5 + 2j)):
-        assert "write_out" not in _log(lambda: M @ w)
-        assert np.array_equal(np.asarray(M @ w), np.asarray(M.copy() @ w), equal_nan=True)
 
 
 def _log(product) -> list:
@@ -412,3 +394,23 @@ def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
     A = pc.matrix(np.zeros(shape, dtype=dt))
     y = np.asarray(A.T @ pc.vector(np.zeros(0)))
     np.testing.assert_array_equal(y, np.zeros(shape[1]))
+
+
+def test_an_int64_product_past_the_exact_panels_runs_under_a_memory_limit():
+    # Catalog 696: values past the exact float64 panels take the dense kernel's digit split
+    # (float64 digits of A and B, a 128-bit accumulator), storage undeclared in matmul_cost's plan:
+    # refused under any limit ("more than its plan declared ... please report the call").
+    rng = np.random.default_rng(696)
+    n = 1500
+    a = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    b = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    A, B = pc.matrix(a), pc.matrix(b)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(300 << 20)
+    try:
+        C = pc.materialize(A @ B)
+    finally:
+        pc.set_memory_limit(old)
+    assert pc._native._debug_last_kernel_trace() == "cpu.matmul.int_split_dgemm"
+    got = np.asarray(pc.to_numpy(C[:4, :]), dtype=object)
+    assert np.array_equal(got, a[:4].astype(object) @ b.astype(object))

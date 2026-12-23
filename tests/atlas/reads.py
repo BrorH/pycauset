@@ -75,11 +75,11 @@ FAIL_READS = 2.5
 VIEWS = ("plain", "T", "scaled_float", "conj")
 # One dtype per element size and per kernel route (bits, the integer, half, float and complex
 # readers); the gate is about storage order, which the remaining dtypes share with these.
-DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex_float64")
+DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex128")
 SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
 ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
-           "uint32": 4, "float32": 4, "complex_float16": 4, "int64": 8, "uint64": 8, "float64": 8,
-           "complex_float32": 8, "complex_float64": 16}
+           "uint32": 4, "float32": 4, "int64": 8, "uint64": 8, "float64": 8,
+           "complex64": 8, "complex128": 16}
 # (op, structure, view[, dtype]) -> (allowed reads, reason): a documented budget (ACCESS_PLANNER.md
 # §4, "Known budgets"), dtype-specific entries first; RULES below covers whole groups. The planner's
 # work removes entries, it never adds one without a reason. The counts are the full gate's on one thread
@@ -123,10 +123,11 @@ RULES: list[tuple] = [
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
     (lambda c, out: ELEMENT[c.dtype] == 1 and _wider(out, c.dtype) and "_axis" not in c.op
-     and (c.structure in MIRRORED or c.view == "T"), 3.5,
+     and (c.structure in MIRRORED or c.view == "T"), lambda c, out: _ram_bands(c, out) + 0.5,
      "1-byte values read across their stored order into a wider result, in RAM: bands of rows that hold at "
      "most 64 MB of the result (math/Access.hpp bands; RAM's route left as it was), each band's run of a "
-     "stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at odd sides). "
+     "stored row under a page, so each band reads every page (the budget is the band count, + 0.5 for the "
+     "pages two bands share: 2-3 bands into float64, 4-5 into complex128). "
      "A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
     (lambda c, out: c.structure in ("dense", "triangular", "strict_triangular") and c.dtype != "bool"
      and c.op.split("_axis")[0] in ("argmax", "argmin", "var", "std", "prod")
@@ -137,6 +138,15 @@ RULES: list[tuple] = [
      "n = 4000 took 1.8x its time (benchmarks/db run 20261222T102137Z, argF0). A file reads the same "
      "split in parts 8-32 KB of a row wide: tests/engine/test_reduce_placement_bits.py"),
 ]
+
+
+def _ram_bands(c, out: str) -> int:
+    """The bands of an in-RAM read across the stored order into a result of dtype `out` at the cell's
+    side: math/Access.hpp bands (rows of at most 64 MB of the result, at least kTile = 512, at most
+    kRunBytes / element size)."""
+    n = side(c.dtype)
+    rows = max(512, min(max(512, (32 << 10) // ELEMENT[c.dtype]), (64 << 20) // (n * ELEMENT[out]), n))
+    return -(-n // rows)
 
 
 def _wider(out: str, dtype: str) -> bool:
@@ -153,7 +163,7 @@ def budget(c, out: str = "") -> tuple[float, str]:
             return KNOWN[key]
     for test, allowed, why in RULES:
         if test(c, out):
-            return allowed, why
+            return (allowed(c, out) if callable(allowed) else allowed), why
     return MAX_READS, ""
 
 

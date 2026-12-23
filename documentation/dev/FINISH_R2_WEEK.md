@@ -182,7 +182,7 @@ out first [blocks]. Each a separate PR with old-vs-new numbers.
 
 When you (or a thread) raise a new issue during the week:
 
-1. **It goes in one line into the catalog** (BUG_CATALOG.md and the mirror) with the goal tag it
+1. **It goes in one line into the catalog** (a new `documentation/dev/catalog/<number>.md`, `python tools/catalog.py new`; and the mirror) with the goal tag it
    serves, if any. The running threads keep working on their current item.
 2. **The coordinator sorts it, in one reply to you:**
    - it breaks a scorecard row, or makes a machine freeze or fill its disk: it becomes the **next**

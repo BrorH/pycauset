@@ -33,7 +33,7 @@ def _pc_sources():
             "T": native._pack_as(pc.matrix(B.astype(float)), "triangular", True),
             "S": native._pack_as(pc.matrix((B + B.T).astype(float)), "symmetric"),
             "D": pc.diag(pc.diagonal(pc.matrix(B, dtype="int32"))),
-            "Z": pc.matrix(np.arange(25).reshape(5, 5) % 3 + 1j, dtype="complex_float64")}
+            "Z": pc.matrix(np.arange(25).reshape(5, 5) % 3 + 1j, dtype="complex128")}
 
 
 def _eye(lib, x):

@@ -13,10 +13,6 @@ from tests.engine.test_explicit_writes import _Explicit, _routes
 from tests.engine.test_out_of_core import _file_backed, _NoRam
 
 native = pc._native
-def _np_name(dt: str) -> str:
-    return {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
-
-
 SCANS = [(pc.cumsum, np.cumsum), (pc.cumprod, np.cumprod), (pc.nancumsum, np.nancumsum), (pc.nancumprod, np.nancumprod)]
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16", "float32",
           "float64", "complex64", "complex128"]
@@ -41,7 +37,7 @@ def test_every_dtype_gives_numpys_values_and_dtype(pair, axis, dtype):
         a = np.where(a == 0, 1, a).astype(dtype)  # (an int product of 13 ones and twos: within int64)
     r = f(pc.matrix(a), axis=axis)
     e = g(a, axis=axis)
-    assert _np_name(str(r.dtype)) == str(e.dtype)
+    assert str(r.dtype) == str(e.dtype)
     np.testing.assert_array_equal(np.asarray(r), e)
 
 

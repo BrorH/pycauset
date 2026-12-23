@@ -219,7 +219,7 @@ def test_3_7_C13_indexing_as_numpy():
     x[::2] = -1; xn[::2] = -1
     np.testing.assert_array_equal(np.asarray(x), xn)
 
-    # Structured and complex_float16 slices are dense copies of the source dtype, view folded in.
+    # Structured slices are dense copies of the source dtype, view folded in.
     dn = np.diag([1.0, 2.0, 3.0, 4.0])
     D = pc.DiagonalMatrix(4)
     for i in range(4):
@@ -233,26 +233,12 @@ def test_3_7_C13_indexing_as_numpy():
     s = (Di * -2)[0:2, 0:3]
     assert s.dtype == "int32"
     np.testing.assert_array_equal(np.asarray(s), (np.diag([5, 6, 7]) * -2)[0:2, 0:3])
-    cn = np.array([[1 + 1j, 2], [3, 4j]])
-    C16 = pc.matrix(cn, dtype="complex_float16")
-    assert C16[0:1, 0:2].dtype == "complex_float16"
-    np.testing.assert_array_equal(np.asarray(C16.conj()[0]), cn.conj()[0])
     D[D > 1] = 7
     np.testing.assert_array_equal(np.asarray(D), np.diag([1.0, 7, 7, 7]))
     B, b = pc.matrix(a), a.copy()
     B[B > 2] = np.arange(9.0); b[b > 2] = np.arange(9.0)
     B[1] = 5; b[1] = 5
     np.testing.assert_array_equal(np.asarray(B), b)
-
-
-def test_3_7_C13_write_into_a_view_of_structured_complex_float16_keeps_imaginary_parts():
-    """viewed_element read complex_half (structured complex_float16) as real: the fold lost every imaginary part."""
-    T = pc.TriangularMatrix(3, dtype="complex_float16", has_diagonal=True)
-    T[0, 1] = 1 + 2j
-    T[1, 1] = 3j
-    V = T.conj()
-    V[2, 2] = 1
-    assert V[0, 1] == 1 - 2j and V[1, 1] == -3j and V[2, 2] == 1
 
 
 def test_3_7_C11_first_write_into_a_scale_view_folds_in_place():
@@ -426,7 +412,7 @@ def test_triangle_products_through_gemm_by_block_rows(n):
     # dense product 0.30. Every combination of diagonals, the block edges (b = 128; 192 at
     # n = 1100), real triangles below 128 through the row kernel; factors on both.
     rng = np.random.default_rng(n)
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
         cplx = np_dt.kind == "c"
         def tri(k):
@@ -440,7 +426,7 @@ def test_triangle_products_through_gemm_by_block_rows(n):
             R = X @ Y
             assert type(R).__name__ == "TriangularMatrix", (dtype, n)
             want = x.astype(np.complex128 if cplx else np.float64) @ y.astype(np.complex128 if cplx else np.float64)
-            tol = 1e-5 if dtype in ("float32", "complex_float32") else 1e-12
+            tol = 1e-5 if dtype in ("float32", "complex64") else 1e-12
             np.testing.assert_allclose(to_np(R), want, rtol=tol, atol=tol * max(1.0, np.abs(want).max()),
                                        err_msg=f"{dtype} {n}")
 
@@ -506,25 +492,19 @@ def test_principal_windows_in_bulk_and_bit_scatter_by_rows():
         np.testing.assert_array_equal(np.asarray(pc.vector(y) @ C), want)
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_half_precision_matvec_reads_rows(dt):
-    # A float16 / complex32 matrix-vector product wrote the matrix out widened (n x n
-    # float32 / complex64) through the general product (complex32 at n = 1024 0.01-0.02x NumPy's
-    # complex64); it reads blocks of rows in float64 / complex128 and rounds the n results once.
-    # Every structure, plain / T / scaled / conj, matvec and vecmat, against NumPy in 64 bits.
+def test_half_precision_matvec_reads_rows():
+    # A float16 matrix-vector product wrote the matrix out widened (n x n float32) through the
+    # general product; it reads blocks of rows in float64 and rounds the n results once.
+    # Every structure, plain / T / scaled, matvec and vecmat, against NumPy in 64 bits.
     rng = np.random.default_rng(17)
     n = 70
-    cplx = dt == "complex_float16"
-    npdt = np.complex64 if cplx else np.float32
+    dt, npdt = "float16", np.float32
 
     def rnd(*shape):
-        x = rng.standard_normal(shape)
-        return x + 1j * rng.standard_normal(shape) if cplx else x
+        return rng.standard_normal(shape)
 
     def half(x):  # the values half storage holds
-        x = np.asarray(x)
-        r = x.real.astype(np.float16).astype(np.float64)
-        return r + 1j * x.imag.astype(np.float16).astype(np.float64) if cplx else r
+        return np.asarray(x).astype(np.float16).astype(np.float64)
 
     a = rnd(n, n)
     shapes = {"dense": a, "triangular": np.triu(a), "strict_triangular": np.triu(a, 1), "diagonal": np.diag(np.diag(a)),
@@ -534,10 +514,6 @@ def test_half_precision_matvec_reads_rows(dt):
                "diagonal": lambda: pc.DiagonalMatrix(n, dtype=dt),
                "symmetric": lambda: pc.SymmetricMatrix(n, dtype=dt),
                "antisymmetric": lambda: pc.AntiSymmetricMatrix(n, dtype=dt)}
-    if cplx:
-        shapes["hermitian"] = np.triu(a) + np.triu(a, 1).conj().T
-        np.fill_diagonal(shapes["hermitian"], np.diag(a).real)
-        classes["hermitian"] = lambda: pc.HermitianMatrix(n, dtype=dt)
     x = rnd(n)
     xv = pc.vector(x.astype(npdt), dtype=dt)
     xh = half(x)
@@ -548,73 +524,11 @@ def test_half_precision_matvec_reads_rows(dt):
             pc._native._debug_fill(m, np.asarray(ref, dtype=np.complex128))
         else:
             m = pc.matrix(ref.astype(npdt), dtype=dt)
-        views = [(m, ref), (m.T, ref.T), (m * 2, ref * 2)]
-        if cplx:
-            views.append((m.conj(), ref.conj()))
-        for M, r in views:
+        for M, r in ((m, ref), (m.T, ref.T), (m * 2, ref * 2)):
             for got, want in ((M @ xv, r @ xh), (xv @ M, xh @ r)):
                 assert got.dtype == dt, (name, got.dtype)
                 g = np.asarray(got).astype(np.complex128)
                 assert np.allclose(g, want, rtol=2e-3, atol=2e-3 * np.abs(want).max()), name
-
-
-def test_complex32_elementwise_views_and_transposed_pairs():
-    # complex32 element-wise with views ran on one thread (16 tasks of 64-row tiles
-    # for n = 1024, below ParallelFor's floor of 32: tiles_and_spans now splits columns), and
-    # A.T op B.T / lower triangles excluded complex32 from the transposed rules (its dense class
-    # is the generic one now). Values against NumPy on the complex32 grid, rounded once.
-    rng = np.random.default_rng(21)
-    n = 600
-    a = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)
-    b = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)
-    X, Y = pc.matrix(a, dtype="complex_float16"), pc.matrix(b, dtype="complex_float16")
-    x, y = np.asarray(X).astype(np.complex128), np.asarray(Y).astype(np.complex128)
-    for P, Q, p, q in ((X.T, Y.T, x.T, y.T), (X.conj(), Y.conj(), x.conj(), y.conj()), (X * 2, Y * 2, x * 2, y * 2),
-                       (X.T, Y, x.T, y)):
-        for f in (lambda u, v: u + v, lambda u, v: u - v, lambda u, v: u * v):
-            got = f(P, Q)
-            assert got.dtype == "complex_float16"
-            np.testing.assert_allclose(np.asarray(got), f(p, q), rtol=2e-3, atol=2e-3)
-    T = pc.TriangularMatrix(n, dtype="complex_float16", has_diagonal=True)
-    pc._native._debug_fill(T, np.triu(x))
-    L = T.T
-    got = L + L
-    np.testing.assert_allclose(np.asarray(got), np.tril(x.T) * 2, rtol=2e-3, atol=2e-3)  # (dense: StructureResolver)
-
-
-def test_complex32_plain_elementwise_is_bit_exact():
-    # Two plain complex32 operands convert in spans (F16C where present) and compute
-    # in double as before: X + Y at n = 1024 3.7 -> 0.47 ms. Bit-exact against the same rule in
-    # NumPy (double result, rounded to float then to half per part), specials included.
-    rng = np.random.default_rng(22)
-    n = 300
-    a = (rng.standard_normal((n, n)) * 100 + 1j * rng.standard_normal((n, n))).astype(np.complex64)
-    b = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n)) * 1e-3).astype(np.complex64)
-    a[0, :4] = [np.inf, -np.inf + 1j, np.nan, 6.0e4 + 6.0e4j]
-    b[0, :4] = [1.0, np.inf, 2.0, 6.0e4 - 1j]
-    X, Y = pc.matrix(a, dtype="complex_float16"), pc.matrix(b, dtype="complex_float16")
-    x, y = np.asarray(X).astype(np.complex128), np.asarray(Y).astype(np.complex128)
-
-    def half_round(z):
-        z = z.astype(np.complex64)
-        return z.real.astype(np.float16), z.imag.astype(np.float16)
-
-    with np.errstate(all="ignore"):
-        prod = np.empty_like(x)  # parts assigned: re + 1j * im would spread a nan im into re
-        prod.real, prod.imag = x.real * y.real - x.imag * y.imag, x.real * y.imag + x.imag * y.real
-        refs = {"+": x + y, "-": x - y, "*": prod}
-    for op, ref in refs.items():
-        got = np.asarray({"+": X + Y, "-": X - Y, "*": X * Y}[op]).astype(np.complex128)
-        for g, w in zip((got.real.astype(np.float16), got.imag.astype(np.float16)), half_round(ref)):
-            assert (np.isnan(g) == np.isnan(w)).all(), op
-            np.testing.assert_array_equal(g[~np.isnan(g)].view(np.uint16), w[~np.isnan(w)].view(np.uint16), err_msg=op)
-    # Views (the strided reader: conj and factors in spans, results rounded in spans).
-    with np.errstate(all="ignore"):
-        for P, Q, p, q in ((X.conj(), Y.conj(), x.conj(), y.conj()), (X * 2, Y, x * 2, y), (X.T, Y, x.T, y)):
-            got = np.asarray(P + Q).astype(np.complex128)
-            for g, w in zip((got.real.astype(np.float16), got.imag.astype(np.float16)), half_round(p + q)):
-                assert (np.isnan(g) == np.isnan(w)).all()
-                np.testing.assert_array_equal(g[~np.isnan(g)].view(np.uint16), w[~np.isnan(w)].view(np.uint16))
 
 
 def test_packed_elementwise_with_views_matches_the_general_path():
@@ -652,21 +566,20 @@ def test_packed_elementwise_with_views_matches_the_general_path():
                     np.testing.assert_array_equal(np.asarray(got), np.asarray(want), err_msg=f"{dt} {name}")
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_half_rows_read_in_spans(dt):
+def test_half_rows_read_in_spans():
     # The typed row reader converts half-precision storage a span at a time (F16C
     # where present), then applies the view rule to the same values; sums read rows in parallel
-    # tiles (complex32 sum at n = 1024 4.5 -> 0.9 ms). Same values: a structured or viewed half
-    # matrix sums exactly as its dense copy does, and as NumPy within rounding.
+    # tiles. Same values: a structured or viewed half matrix sums exactly as its dense copy does,
+    # and as NumPy within rounding.
     rng = np.random.default_rng(31)
     n = 300
-    cplx = dt == "complex_float16"
-    a = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if cplx else 0)
+    dt = "float16"
+    a = rng.standard_normal((n, n))
     T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
     pc._native._debug_fill(T, np.triu(a).astype(np.complex128))
     S = pc.SymmetricMatrix(n, dtype=dt)
     pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
-    for V in (T, T.T, S, T * 2.5, S * -1.5) + ((T.conj(), S.conj()) if cplx else ()):
+    for V in (T, T.T, S, T * 2.5, S * -1.5):
         v = np.asarray(V)
         dense = pc.matrix(v, dtype=dt) if not (V.scalar != 1) else None
         if dense is not None:
@@ -708,81 +621,17 @@ def test_checked_int64_elementwise_product_no_int128_overflow():
     np.testing.assert_array_equal(np.asarray(pc.matrix(small_vals) * pc.matrix(small_vals)), small_vals * small_vals)
 
 
-def test_half_matvec_interleaved_and_column_kernels():
-    # complex32 / float16 A @ v reads a plain dense A in place (the interleaved complex kernel),
-    # v @ A of one by column blocks of the stored rows; views (factor, conj, transpose) and sizes
-    # off the vector width against NumPy in complex128.
+def test_half_vecmat_column_kernel():
+    # float16 v @ A of a plain dense A reads it by column blocks of the stored rows; sizes off
+    # the vector width against NumPy in float64.
     rng = np.random.default_rng(1)
     for n, m in ((1, 1), (5, 3), (37, 70), (300, 129), (260, 1024)):
-        a = (rng.standard_normal((n, m)) + 1j * rng.standard_normal((n, m))).astype(np.complex64)
-        A = pc.matrix(a).astype("complex_float16")
-        ar = np.asarray(A).astype(np.complex128)
-        X = pc.vector((rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64))
-        X = X.astype("complex_float16")
-        xr = np.asarray(X).astype(np.complex128)
-        Y = pc.vector((rng.standard_normal(m) + 1j * rng.standard_normal(m)).astype(np.complex64))
-        Y = Y.astype("complex_float16")
-        yr = np.asarray(Y).astype(np.complex128)
-        cases = [(X @ A, xr @ ar), (A @ Y, ar @ yr), ((A.T * 2.5) @ X, (ar.T * 2.5) @ xr),
-                 (A.conj().T @ X, ar.conj().T @ xr), (X @ A.conj(), xr @ ar.conj())]
-        for got, ref in cases:
-            assert got.dtype == "complex_float16"
-            g = np.asarray(got).astype(np.complex128)
-            assert np.abs(g - ref).max() <= 5e-3 * (np.abs(ref).max() + 1e-9)
-        F = pc.matrix(a.real).astype("float16")
+        a = rng.standard_normal((n, m)).astype(np.float32)
+        F = pc.matrix(a).astype("float16")
         fr = np.asarray(F).astype(np.float64)
-        fx = pc.vector(a.real[:, 0].copy()).astype("float16")
+        fx = pc.vector(a[:, 0].copy()).astype("float16")
         ref = np.asarray(fx).astype(np.float64) @ fr
         assert np.abs(np.asarray(fx @ F).astype(np.float64) - ref).max() <= 5e-3 * (np.abs(ref).max() + 1e-9) + 1e-3
-
-
-def test_complex32_structured_elementwise_keeps_structure():
-    # complex_float16 X op Y of one packed layout keeps the structure and runs over the stored
-    # halves (packed_complex16); it was a dense result through the general kernel. Views (a real
-    # or complex factor, conj; symmetric / diagonal transposes), every kind, values against NumPy.
-    rng = np.random.default_rng(3)
-    n = 37
-
-    def cz(shape):
-        return rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
-
-    def filled(cls, ref, lo=0, **kw):
-        m = cls(n, dtype="complex_float16", **kw)
-        for i in range(n):
-            for j in range(i + lo, n):
-                if cls is pc.DiagonalMatrix and i != j:
-                    continue
-                m[i, j] = complex(ref[i, j])
-        return m
-
-    kinds = []
-    for _ in range(2):
-        z = cz((n, n))
-        kinds.append([
-            ("symmetric", filled(pc.SymmetricMatrix, z)),
-            ("hermitian", filled(pc.HermitianMatrix, z + z.conj().T)),
-            ("antisymmetric", filled(pc.AntiSymmetricMatrix, z, lo=1)),
-            ("skew_hermitian", filled(pc.SkewHermitianMatrix, z - z.conj().T)),
-            ("triangular", filled(pc.TriangularMatrix, z, has_diagonal=True)),
-            ("strict", filled(pc.TriangularMatrix, z, lo=1, has_diagonal=False)),
-            ("diagonal", filled(pc.DiagonalMatrix, z)),
-        ])
-    for (name, X), (_, Y) in zip(kinds[0], kinds[1]):
-        views = [(X, Y), (X * 2.5, Y), (X, Y.conj())]
-        if name in ("symmetric", "diagonal"):
-            views += [(X.T, Y * (1 - 2j))]
-        for P, Q in views:
-            p = np.asarray(P).astype(np.complex128)
-            q = np.asarray(Q).astype(np.complex128)
-            for opname, f in (("add", lambda u, v: u + v), ("sub", lambda u, v: u - v), ("mul", lambda u, v: u * v)):
-                got = f(P, Q)
-                assert got.dtype == "complex_float16"
-                want = f(p, q)
-                np.testing.assert_allclose(np.asarray(got).astype(np.complex128), want, rtol=3e-3,
-                                           atol=3e-3 * np.abs(want).max())
-                if opname != "mul" or name in ("symmetric", "hermitian", "triangular", "strict", "diagonal"):
-                    if name not in ("antisymmetric",) or P is X and Q is Y:
-                        assert type(got).__name__ != "DenseMatrix", (name, opname)
 
 
 def test_structured_lower_reads_of_small_elements():
@@ -835,7 +684,7 @@ def test_elementwise_ops_of_symmetric_family_views_over_stored_values():
     rng = np.random.default_rng(11)
     kinds = {"symmetric": pc.SymmetricMatrix, "antisymmetric": pc.AntiSymmetricMatrix,
              "hermitian": pc.HermitianMatrix, "skew_hermitian": pc.SkewHermitianMatrix}
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         cplx = dtype.startswith("complex")
         mats = {}
         for name, cls in kinds.items():
@@ -867,7 +716,7 @@ def test_elementwise_ops_of_symmetric_family_views_over_stored_values():
                                 assert type(r) is want_cls, (dtype, ka, kb, type(r).__name__)
                             got = to_np(r)
                             want = op(to_np(p), to_np(q))
-                            tol = 1e-6 if dtype in ("float32", "complex_float32") else 1e-14
+                            tol = 1e-6 if dtype in ("float32", "complex64") else 1e-14
                             np.testing.assert_allclose(got, want.astype(got.dtype), rtol=tol, atol=0,
                                                        err_msg=f"{dtype} {ka} {kb} {op.__name__}")
 
@@ -885,7 +734,7 @@ def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
     rng = np.random.default_rng(72)
     kinds = (pc.SymmetricMatrix, pc.AntiSymmetricMatrix, pc.HermitianMatrix, pc.SkewHermitianMatrix)
     ops = (lambda v: v + 1.5, lambda v: 2 - v, lambda v: (1 + 1j) - v, lambda v: v - 0.5j)
-    for dtype in ("complex_float32", "complex_float64"):
+    for dtype in ("complex64", "complex128"):
         for cls in kinds:
             a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
             if cls is pc.HermitianMatrix:
@@ -1066,10 +915,10 @@ def test_a_refused_write_into_a_scaled_view_leaves_the_view_unchanged():
     np.testing.assert_array_equal(to_np(V), [[-2, 1 + 1j], [1 - 1j, -6]])
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+@pytest.mark.parametrize("dt", ["float16"])
 def test_half_precision_slices_take_arrays_and_matrices_of_other_dtypes(dt):
     # pybind11 has no NumPy type for the half elements: every ndarray (and every matrix of another
-    # dtype, which goes through one) assigned into a slice of a float16 / complex_float16 matrix
+    # dtype, which goes through one) assigned into a slice of a float16 matrix
     # raised "NumPy type info missing for struct pycauset::float16_t".
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1083,12 +932,8 @@ def test_half_precision_slices_take_arrays_and_matrices_of_other_dtypes(dt):
         want[0, 1:] = [7.0, 8.0]
         want[:, 0] = [3, 4]
         assert to_np(M).tolist() == want.tolist()
-        if dt == "float16":
-            M[0, :] = np.array([0.1, 0.2, 0.3])  # NumPy's rounding to half
-            assert to_np(M)[0].tolist() == np.array([0.1, 0.2, 0.3]).astype(np.float16).tolist()
-        else:
-            M[0, :] = np.array([1 + 2j, 0.5j, -3])
-            assert to_np(M)[0].tolist() == [1 + 2j, 0.5j, -3]
+        M[0, :] = np.array([0.1, 0.2, 0.3])  # NumPy's rounding to half
+        assert to_np(M)[0].tolist() == np.array([0.1, 0.2, 0.3]).astype(np.float16).tolist()
 
 
 def test_coordinates_take_element_indices():
@@ -1147,8 +992,8 @@ def test_an_empty_tuple_key_is_the_whole_matrix():
 def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
     # Vector writes went element by element (5-9x slower than now).
     rng = np.random.default_rng(5)
-    for dt in ("float64", "int32", "bool", "complex_float64", "float16"):
-        npdt = {"complex_float64": "complex128"}.get(dt, dt)
+    for dt in ("float64", "int32", "bool", "complex128", "float16"):
+        npdt = dt
         a = rng.integers(0, 9, 37).astype(npdt)
         v = pc.vector(a.copy(), dtype=dt)
         keep, T, s = v.copy(), v.T, 2 * v
@@ -1193,13 +1038,13 @@ def test_structural_zeros_of_identity_and_antisymmetric_stay_zero_against_inf_el
     # A float16 identity became dense on its way through float32 (0 * inf = nan off
     # the diagonal); an antisymmetric diagonal times inf was nan. 0 x anything is 0 there.
     X = np.full((4, 4), np.inf)
-    for dt in ("float16", "complex_float16"):
+    for dt in ("float16",):
         I = pc.IdentityMatrix(4, dtype=dt)
         g = np.asarray(I * pc.matrix(X).astype(dt))
         assert not np.isnan(g[~np.eye(4, dtype=bool)]).any(), dt
         assert np.all(g[~np.eye(4, dtype=bool)] == 0), dt
     u = np.triu(np.arange(1.0, 17.0).reshape(4, 4), 1)
-    for dt in ("float64", "float32", "float16", "complex_float64"):
+    for dt in ("float64", "float32", "float16", "complex128"):
         A = pc.antisymmetric(u - u.T).astype(dt)
         M = pc.matrix(X).astype(dt)
         for r in (A * M, M * A, (2.0 * A) * M):
@@ -1405,7 +1250,7 @@ def test_indexing_errors_have_numpys_types():
         v[np.array([[0, 1]])]
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+@pytest.mark.parametrize("dt", ["float16"])
 def test_a_half_precision_row_or_column_takes_a_vector_of_its_dtype(dt):
     # A row / column assignment from a same-dtype float16 vector raised.
     for key, n in ((1, 3), ((slice(None), 1), 3), ((1, slice(0, 2)), 2), ((slice(0, 2), 2), 2)):
@@ -1464,8 +1309,8 @@ def test_a_diagonal_times_a_dense_matrix_scales_its_rows_or_columns():
         pc.to_numpy(D8 @ pc.matrix(np.array([[2**62, 1], [1, 1]], dtype=np.int64)))
 
 
-@pytest.mark.parametrize("dt", ["float64", "float32", "float16", "complex128", "complex64", "complex_float16", "int32",
-                                "int8", "uint16", "bool"])
+@pytest.mark.parametrize("dt", ["float64", "float32", "float16", "complex128", "complex64", "int32", "int8",
+                                "uint16", "bool"])
 def test_a_row_or_column_slice_and_a_vector_slice_read_by_one_strided_copy(dt):
     # `v[1:]` of 3e7 float64 took 0.37 s (9x NumPy's copy): a position list and a
     # copy element by element; `A[0, 1:]` built a position list too. Now one strided copy.
@@ -1477,8 +1322,7 @@ def test_a_row_or_column_slice_and_a_vector_slice_read_by_one_strided_copy(dt):
         a = base + 1j * rng.integers(-3, 4, (7, 9))
     else:
         a = base
-    np_dt = {"complex_float16": "complex64"}.get(dt, dt)
-    a = a.astype(np_dt)
+    a = a.astype(dt)
     M = pc.matrix(a, dtype=dt)
     keys = [slice(None), slice(1, None), slice(None, None, -1), slice(7, 1, -2), slice(2, 3), slice(5, 2),
             slice(0, 9, 4)]
@@ -1596,7 +1440,7 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
             ("(3 * C) @ v", lambda: (3 * C) @ v, 3 * Cn @ v128),
         ]:
             r = got()
-            assert "complex_float32" in str(r.dtype) or "complex64" in str(r.dtype), name
+            assert "complex64" in str(r.dtype) or "complex64" in str(r.dtype), name
             # The exact sum rounded once: within one complex64 rounding of each part.
             np.testing.assert_allclose(to_np(r), want.astype(np.complex64), rtol=2e-7, atol=1e-6, err_msg=name)
     finally:
@@ -1627,7 +1471,7 @@ def test_floats_past_the_range_cast_to_narrow_integers_as_the_dense_class_does()
     # integer's range went through int64 (2.5e10 -> 47616 in uint16); NumPy (x86) and the dense
     # class give 0.
     a = np.array([[0, 2.5e10], [-2.5e10, 0]])
-    K = pc.SkewHermitianMatrix(2, "complex_float64")
+    K = pc.SkewHermitianMatrix(2, "complex128")
     K[0, 1] = 2.5e10 + 1j
     H = pc.hermitian(np.array([[1, 2.5e10 + 1j], [2.5e10 - 1j, 2]]))
     for M in (pc.antisymmetric(a), K, H):
@@ -1699,35 +1543,6 @@ def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather
             assert pc._native._debug_last_kernel_trace() == "gather_dense_points"
             np.testing.assert_array_equal(got, ref[key])
             assert got.dtype == ref[key].dtype
-
-
-def test_complex_float16_writes_and_list_constructors_round_float64_values_once():
-    """An array, a PyCauset vector or a list written into complex_float16 (and
-    pc.matrix / pc.vector of a list with dtype complex_float16) went through complex64 first, so a
-    float64 value just above a half midpoint was rounded twice, to the wrong neighbour:
-    14548.00048828125 gave 14544, float16 14552. astype and the NumPy-array constructor were right."""
-    x = 14548.00048828125
-    vals = np.array([x, -x, 1.0009765625 + 2**-30, 3.5, 2.0**-24 * 1.5000001, 65519.99])
-    z = vals + 1j * vals[::-1]
-    ref = vals.astype(np.float16).astype(np.float32) + 1j * vals[::-1].astype(np.float16).astype(np.float32)
-    n = len(z)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        m = pc.zeros((1, n), dtype="complex_float16")
-        m[:, :] = z.reshape(1, n)
-        v = pc.zeros(n, dtype="complex_float16")
-        v[:] = z
-        w = pc.zeros(n, dtype="complex_float16")
-        w[:] = pc.vector(z)
-        r = pc.zeros((1, n), dtype="complex_float16")
-        r[0, :] = pc.vector(z)
-        real = pc.zeros((1, n), dtype="complex_float16")
-        real[:, :] = vals.reshape(1, n)
-        got = [m, v, w, r, pc.matrix([list(z)], dtype="complex_float16"), pc.vector(list(z), dtype="complex_float16"),
-               pc.matrix(z.reshape(1, n), dtype="complex_float16")]
-    for g in got:
-        np.testing.assert_array_equal(np.asarray(g).ravel(), ref.astype(np.complex64))
-    np.testing.assert_array_equal(np.asarray(real).ravel().real, vals.astype(np.float16).astype(np.float32))
 
 
 def test_datetime_and_timedelta_values_are_refused_in_writes():

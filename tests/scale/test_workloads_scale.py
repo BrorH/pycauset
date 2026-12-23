@@ -147,7 +147,7 @@ def test_pauli_jordan_spectrum(pj):
     scale = np.abs(w).max()
     iD = 0.5j * (C - C.T)
     assert np.allclose(np.sort(to_np(pc.eigvalsh(iD)).real), w, atol=1e-10 * scale)
-    iD64 = (C - C.T).astype("complex_float32") * np.complex64(0.5j)
+    iD64 = (C - C.T).astype("complex64") * np.complex64(0.5j)
     assert np.allclose(np.sort(to_np(pc.eigvalsh(iD64)).real), w, atol=2e-4 * scale)
     vals, vecs = pc.eigh(iD)
     vals, vecs = to_np(vals), to_np(vecs)
