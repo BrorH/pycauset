@@ -190,7 +190,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
         const uint64_t n = a.rows();
         const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
-        // By slabs (ooc/SlabLu.hpp; one slab, ?potrf on the whole matrix, below 1 GiB): A read
+        // By slabs (ooc/SlabLu.hpp; one slab, ?potrf on the whole matrix, up to 256 MiB): A read
         // through the value reader, L^T packed in memory while it fits and a file past it.
         const core::Plan plan(ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
         order::build_planned(a);
@@ -214,7 +214,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
 // LU is the transposed view of the factor's column-major storage (what ?getrf and the solves
 // work on: no copy either way). A derived value, so solve / det / inv / lu / lu_solve of the same
 // matrix factor it once.
-// By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, below 1 GiB): A
+// By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, up to 256 MiB): A
 // (and rhs, solve's B: the LU of [A | B]) read through the value reader in ldt (no converted
 // copy), the factor's column-major storage (rows: A's and B's columns) in memory while it fits and
 // a file past it. Under the caller's plan (slab_lu_cost's of the m x n [A | rhs]): its claim sizes
