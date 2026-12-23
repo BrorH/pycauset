@@ -96,7 +96,7 @@ result follows NumPy's rules, with three differences:
   around, so a sum is never silently wrong. NumPy would give `-56` for `100 + 100` in `int8`.
 - A list of Python integers becomes `int32` when its values fit in it (else `int64`, or `uint64`
   for values from 2^63), where NumPy picks `int64`.
-- `float32` (or `complex_float32`) combined with a double-precision type stays single precision,
+- `float32` (or `complex64`) combined with a double-precision type stays single precision,
   where NumPy gives double, so that a large `float32` matrix does not double in size by accident. PyCauset warns when it does
   this.
 

@@ -167,7 +167,7 @@ DataType result_dtype(const FnInfo& fi, DataType da, DataType db) {
                                                                : promotion::BinaryOp::Add);
             return r == DataType::BIT ? DataType::INT8 : r;
         }
-        case Rule::FloatPower: return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+        case Rule::FloatPower: return complex ? DataType::COMPLEX128 : DataType::FLOAT64;
         case Rule::Extremum:  // (bool + bool counts in int8; the larger of two bools is a bool)
             return da == DataType::BIT && db == DataType::BIT ? DataType::BIT : promoted(promotion::BinaryOp::Add);
         case Rule::Integer:
