@@ -1,7 +1,7 @@
 #pragma once
 
 // The write half of the explicit I/O (documentation/internals/Out of Core.md, "Explicit writes";
-// the mirror of core/RangeReader.hpp): one sink every kernel writes a result through.
+// the mirror of core/ReadRoute.hpp): one sink every kernel writes a result through.
 //
 // A result written through its memory mapping past the memory ran at about half the disk's speed
 // on Windows, with up to one extra pass of reading (40 GB into a mapped file: 0.53-0.73 GB/s and
@@ -53,7 +53,7 @@ class Claim;
 
 // Off: always the mapped route. Auto: explicit for fresh results past the memory. Always:
 // explicit for every fresh result with a write handle (tests). Files of at least
-// explicit_read_min_bytes() get a write handle (RangeReader.hpp).
+// explicit_read_min_bytes() get a write handle (ReadRoute.hpp).
 enum class ExplicitWrites { Off = 0, Auto = 1, Always = 2 };
 void set_explicit_writes(ExplicitWrites mode);
 ExplicitWrites explicit_writes_mode();

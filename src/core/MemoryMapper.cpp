@@ -8,7 +8,7 @@
 #include <bit>
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
@@ -910,12 +910,12 @@ void MemoryMapper::open_file(bool create_new) {
     // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
     pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
     fresh_.store((create_new || section_) && !private_, std::memory_order_release);  // (take_write_handle)
-    // The explicit-read handle (core/RangeReader.hpp), now, while the file's name is this file.
+    // The explicit-read handle (core/ReadRoute.hpp), now, while the file's name is this file.
     // Overlapped (several workers' reads in flight at once: a synchronous handle serializes
     // them), direct (no file-cache work: a cached read of cached pages cost ~1.5 CPU-seconds per
     // GB, taken from the kernels' compute). None: the mapped route.
     if (data_size_ >= pycauset::core::explicit_read_min_bytes()) {
-        // Direct reads need requests and buffers in whole sectors: 4 KiB (RangeReader's unit)
+        // Direct reads need requests and buffers in whole sectors: 4 KiB (the stored-rows cursor's unit)
         // covers 512-byte and 4 KiB sectors; a volume with larger ones keeps the mapped route.
         FILE_STORAGE_INFO info{};
         const bool sectors_ok =
@@ -1190,7 +1190,7 @@ void MemoryMapper::open_file(bool create_new) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }
-    // The explicit-read descriptor (core/RangeReader.hpp), so that every such file has one, as on
+    // The explicit-read descriptor (core/ReadRoute.hpp), so that every such file has one, as on
     // Windows, whatever fitted when it was mapped (E4 site 28: Linux kept one only for a file past
     // the memory when mapped, so a result mapped while it fit was read through the mapping later
     // and explicitly on Windows). A duplicate of the mapping's now for a file that does not fit

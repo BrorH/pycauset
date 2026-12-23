@@ -85,7 +85,7 @@ public:
     bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
-    // Explicit reads (core/RangeReader.hpp). A file of at least core::explicit_read_min_bytes()
+    // Explicit reads (core/ReadRoute.hpp). A file of at least core::explicit_read_min_bytes()
     // has a second handle, the same on both systems whatever fitted when it was mapped. Windows:
     // on a volume of sectors up to 4 KiB, ReOpenFile on the mapping's own handle at map time, for
     // overlapped direct (unbuffered) reads. POSIX: a duplicate of the mapping's descriptor for a

@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <string>
 #include <memory>
 
 namespace pycauset::core {
@@ -62,9 +63,10 @@ public:
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
     static bool place(uint64_t bytes);
-    // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
+    // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
+    // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
-    static bool export_fits(uint64_t bytes);
+    static void require_export(const std::string& what, uint64_t bytes, const char* hint);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();
