@@ -620,6 +620,14 @@ void bind_matrix_classes(py::module_& m) {
             pycauset_bindings::g_numpy_export_max_bytes.store(v);
         },
         py::arg("limit"));
+    m.def("_numpy_export_max_bytes", []() -> py::object {
+        const int64_t v = pycauset_bindings::g_numpy_export_max_bytes.load();
+        return v < 0 ? py::object(py::none()) : py::object(py::int_(v));
+    });
+    // The one export check (numpy_export_guard.hpp), for the Python side's exports: MemoryError
+    // with the engine's text, or nothing.
+    m.def("_export_check", [](uint64_t bytes) { pycauset_bindings::ensure_numpy_export_bytes_allowed(bytes); },
+          py::arg("bytes"));
 
     // ------------------------------------------------------------------------------------
     // One Python class per structure; the dtype is an attribute.

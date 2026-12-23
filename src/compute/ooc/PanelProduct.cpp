@@ -15,6 +15,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (ElementwiseRows)
 #include "pycauset/math/Reductions.hpp"
@@ -84,19 +85,20 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         if (tr) std::fill(y, y + sc * w, T(0));
         return;
     }
-    for_each_panel(row_panels(sr, row_bytes), reinterpret_cast<const char*>(a), file_backed,
-                   [&](uint64_t i) { return i * row_bytes; }, [&](size_t, uint64_t i0, uint64_t i1) {
-                       const T* p = a + i0 * static_cast<uint64_t>(ld);
-                       panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, p, ld, f, x, w, y);
-                       if (!seen) return;
-                       std::mutex lock;
-                       ParallelForRange(0, (i1 - i0) * sc, [&](size_t q0, size_t q1) {
-                           StoredMagnitudes part;
-                           span_magnitudes(part, p + q0, q1 - q0);
-                           const std::lock_guard<std::mutex> hold(lock);
-                           merge_magnitudes(*seen, part);
-                       });
-                   }, sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0);  // a window: its runs of each row
+    const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
+    io::StoredRows(io::pitched_rows(a, sr, row_bytes, file_backed), {row_panels(sr, row_bytes), run}, io::Passes::again)
+        .for_each([&](const io::RowPiece& q) {
+            const T* p = reinterpret_cast<const T*>(q.data);
+            panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
+            if (!seen) return;
+            std::mutex lock;
+            ParallelForRange(0, (q.r1 - q.r0) * sc, [&](size_t q0, size_t q1) {
+                StoredMagnitudes part;
+                span_magnitudes(part, p + q0, q1 - q0);
+                const std::lock_guard<std::mutex> hold(lock);
+                merge_magnitudes(*seen, part);
+            });
+        });
 }
 #define PYCAUSET_PANEL_GEMM(T) \
     template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool, \
@@ -223,23 +225,20 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
         }, std::max<size_t>(1, (size_t{1} << 14) / n));
         ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
     };
-    // The selected rows read by ooc::for_each_panel (each row's selected run asked for ahead, a
-    // used panel let go past what stays resident) in storage order: a negative row step's panels
-    // are those of the rows counted from the last, walked backward, so they are the same panels
-    // in the same order (the sums' order) whatever the step's sign.
+    // The selected rows read by the stored-rows source (each row's selected run, the first piece
+    // asked for too: a backward walk's faults get no read-around, x @ A[::-2] of a file 3x the
+    // time) in storage order: a negative row step's panels are those of the rows counted from the
+    // last, walked backward, so they are the same panels in the same order (the sums' order)
+    // whatever the step's sign.
     const uint64_t m = sr.count;
     const bool up = pitch > 0;
     const char* lo = reinterpret_cast<const char*>(row_at(up ? 0 : m - 1) + c_lo);
     const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
     std::vector<uint64_t> stored(starts.size());
     for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
-    // (The first panel walked asked for here: for_each_panel asks only the ones after it, and a
-    // backward walk's faults get no read-around: x @ A[::-2] of a file 3x the time.)
-    const uint64_t f0 = up ? stored[0] : stored[stored.size() - 2], f1 = up ? stored[1] : stored.back();
-    if (src.is_file_backed()) core::read_soon_runs(lo + f0 * pb, static_cast<int64_t>(pb), span * sizeof(T), f1 - f0);
-    ooc::for_each_panel(stored, lo, src.is_file_backed(), [pb](uint64_t u) { return u * pb; },
-                        [&](size_t, uint64_t u0, uint64_t u1) { up ? compute(u0, u1) : compute(m - u1, m - u0); },
-                        span * sizeof(T), !up);
+    io::StoredRows(io::pitched_rows(lo, m, pb, src.is_file_backed()), {std::move(stored), span * sizeof(T), !up},
+                   io::Passes::again)
+        .for_each([&](const io::RowPiece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
 }
 }  // namespace
 

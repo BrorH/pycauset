@@ -161,7 +161,7 @@ matrix before it starts. Here it is lowered to 1000 bytes only to show the error
 >>> np.asarray(pc.zeros((100, 100)))
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling; pass allow_huge=True via pycauset.to_numpy(...) to override.
+MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.set_export_max_bytes(None)
 ```
 
