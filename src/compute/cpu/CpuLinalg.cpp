@@ -192,28 +192,30 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // query (blas::gesdd_lwork): the input's copy, the factors' buffers (m x k and k x n), the work
     // array LAPACKE allocates, iwork (8k) and a complex routine's rwork (its documented length).
     // (Copies measured at 3,000 claimed 4.0 then 5.4: the routine used 387 MB, its outputs in files.)
-    const bool sdd = w == LapackWork::Svd || w == LapackWork::Pinv || w == LapackWork::Svdvals;
+    const bool sdd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
     const double k = static_cast<double>(std::min(m, n));
+    // The factors' shapes: U m x uc, V^H vr x n (full_matrices: uc = m, vr = n; ?gesdd job 'A').
+    const bool full = w == LapackWork::SvdFull && m != n;
+    const double uc = full ? static_cast<double>(m) : k, vr = full ? static_cast<double>(n) : k;
     double width = 0.0, sdd_bytes = 0.0;
     if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
             using T = typename decltype(t)::type;
             width = sizeof(T);
             if (!sdd || m == 0 || n == 0) return;
-            const char job = w == LapackWork::Svdvals ? 'N' : 'S';
+            const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
             const lapack_int lwork = blas::gesdd_lwork(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n),
-                                                       static_cast<lapack_int>(std::max<uint64_t>(1, std::min(m, n))),
-                                                       static_cast<T*>(nullptr));
+                                                       static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
             // (a failed query: ?gesdd's documented largest minimum, 4k^2 + 6k + max(m, n))
             const double work = lwork > 0 ? double(lwork) : 4.0 * k * k + 6.0 * k + double(std::max(m, n));
             const double rwork = !is_complex_dtype(dt) ? 0.0
                                  : job == 'N' ? 7.0 * k : k * std::max(5.0 * k + 7.0, 2.0 * double(std::max(m, n)) + 2.0 * k + 1.0);
-            const double factors = job == 'N' ? 0.0 : static_cast<double>(m) * k + k * static_cast<double>(n);
+            const double factors = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
             sdd_bytes = (mn + factors + work) * width + 8.0 * k * sizeof(lapack_int) + rwork * (width / (is_complex_dtype(dt) ? 2 : 1));
         }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
     bytes = sdd ? sdd_bytes : bytes * width;
     static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
-                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv"};
+                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
     // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
@@ -235,8 +237,8 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
     // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
     // counting both stages at once claimed 618).
-    if (w == LapackWork::Svd || w == LapackWork::Qr || w == LapackWork::Pinv)
-        out = static_cast<double>(m) * k + k * static_cast<double>(n) + k;
+    if (w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Qr || w == LapackWork::Pinv)
+        out = static_cast<double>(m) * uc + vr * static_cast<double>(n) + k;
     if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
     // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
