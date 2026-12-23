@@ -168,6 +168,28 @@ void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::s
     }
 }
 
+void pycauset::require_storage_room(uint64_t bytes, const std::string& what) {
+    // (The directory is made with its first file: the nearest one that exists is on its disk.)
+    std::error_code ec;
+    std::filesystem::path dir = get_storage_root();
+    while (!dir.empty() && !std::filesystem::exists(dir, ec)) {
+        const auto up = dir.parent_path();
+        if (up == dir) break;
+        dir = up;
+    }
+    for (bool drained = false;; drained = true) {
+        const std::filesystem::space_info sp = std::filesystem::space(dir.empty() ? "." : dir, ec);
+        if (ec || sp.capacity == 0) return;  // cannot tell
+        if (sp.available >= bytes + disk_reserve(sp.capacity)) return;
+        if (!drained && drain_closing_temporaries()) continue;
+        throw pycauset::storage_error(what + " would write about " + std::to_string(bytes) +
+                                      " bytes of files past the memory into the backing directory " + utf8_of(dir) +
+                                      ", and its disk has " + disk_reserve_note(sp.available, sp.capacity) +
+                                      "; refused before anything was written (set_backing_dir can put the files on a "
+                                      "disk with more room)");
+    }
+}
+
 namespace {
 // The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
 bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {

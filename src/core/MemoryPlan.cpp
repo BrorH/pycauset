@@ -2,9 +2,11 @@
 #include "pycauset/core/MemoryPlan.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -103,6 +105,13 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
+    }
+    // The files it writes past the memory (the result where it is not claimed, its declared
+    // temporaries) checked against the backing directory's disk before the first is made (E6d). A
+    // plan that declares its storage (bound_storage) and writes no destination (A += x, out=).
+    if (!outer && cost.bound_storage && !Destination::open()) {
+        const uint64_t files = sat_add(result_in ? 0 : cost.result_bytes, s.route.temp_bytes);
+        if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
     }
     if (!outer) {
         s.governs = true;
