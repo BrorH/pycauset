@@ -7,11 +7,12 @@
 // the system from time to time, and the next result then pays the faults again: the same call
 // varied 2-5x, and blocks of 32 MiB and more were a fresh mapping every time (glibc's ceiling):
 // n = 2048 float64 A + B 4-5 ms with every page faulted, 1.4-1.9 ms reused. The pool keeps freed
-// blocks of at least 128 KiB and at most half its limit, grouped by size (rounded up to
-// 64 KiB), and hands the most recent one of the size to the next result. It holds at most a
+// blocks of at least 128 KiB and at most half its limit, their sizes rounded up to 64 KiB, and
+// hands the next result the most recent one of its size, else one that covers it at most twice
+// over, else one that can grow to it from at least half (a block reserves twice its size). It holds at most a
 // configurable number of bytes (`set_pool_limit`, Python `pycauset.set_memory_pool`; 0 turns it
-// off) and at most the memory budget's room (so at most half of what PyCauset may still take,
-// MemoryBudget.hpp), dropping the oldest blocks first. Blocks of the pooled sizes are the
+// off) and, above a 128 MiB floor, at most the memory budget's room (so at most half of what
+// PyCauset may still take, MemoryBudget.hpp), dropping the oldest blocks first. Blocks of the pooled sizes are the
 // system's pages (mmap, VirtualAlloc), given back whole when the pool lets them go: never the C
 // library's heap, which kept them (BufferPool.cpp). Blocks are not cleared on reuse unless the
 // caller asks for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,

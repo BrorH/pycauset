@@ -142,10 +142,12 @@ per 4 KiB on its first write, about as much as the arithmetic of an 8 MB result,
 library returns large freed blocks to the system (glibc always from 32 MiB; the Windows heap
 from 128 KiB). `MemoryMapper` takes a block with `pool_acquire(bytes, zero)` and gives it
 back with `pool_release`; the pool keeps freed blocks of at least 128 KiB and at most half
-its limit, grouped by size rounded up to 64 KiB, hands the most recent one of a size to the
-next request (cleared only when zeroed storage is asked for), and drops the oldest first
+its limit, their sizes rounded up to 64 KiB, hands the next request the most recent one of its
+size, else the smallest that covers it at most twice over, else the largest that can grow to it
+from at least half (a block reserves twice its size of address space and commits what it is
+used for; reused pages are cleared only when zeroed storage is asked for), and drops the oldest first
 beyond its limit (256 MiB by default; `pycauset.set_memory_pool`, 0 turns it off) or beyond
-the memory budget's room (`budget::room()`, which already counts what the pool holds: so at most
+the memory budget's room above a 128 MiB floor (two out-of-core panels: the I/O stripes and tile buffers of passes past the memory, where the room is near 0) (`budget::room()`, which already counts what the pool holds: so at most
 half of what PyCauset may still take, given back as the room shrinks; under a 300 MB
 `set_memory_limit` a fixed 256 MiB pool had held most of it). The pooled sizes are the
 system's pages, mapped per block and unmapped when the pool lets one go, never the C heap's:

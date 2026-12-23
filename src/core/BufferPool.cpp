@@ -8,6 +8,7 @@
 #include <iterator>
 #include <list>
 #include <mutex>
+#include <unordered_map>
 #ifdef _WIN32
 #include <malloc.h>  // _aligned_malloc
 #ifndef NOMINMAX
@@ -23,30 +24,58 @@ namespace {
 
 constexpr size_t kMinPooled = size_t{128} << 10;  // smaller blocks: the C library reuses them well
 constexpr size_t kGranule = size_t{64} << 10;      // size classes
+// What the pool may keep whatever the room (within its limit): past the memory, or under a tight
+// set_memory_limit, the room is near 0, and the I/O stripes and tile buffers of the very passes
+// that run there were fresh pages each time (8 MiB zeroed stripes, 4 threads: 0.58 -> 4.45 ms;
+// a 1 MiB tile 5 -> 752 us; `B + B.T` of a 72 MB file under a 40 MB limit 86 -> 120 ms). Two
+// panels (ooc::kPanelBytes): at 64 MiB `B.T.copy()` there still faulted 2,500 more pages a call.
+constexpr size_t kFloor = size_t{128} << 20;
 
-// Blocks of the pooled sizes are the operating system's pages, mapped for the block and unmapped
-// when it is freed, on every system: page-aligned (so also the aligned requests' blocks) and given
-// back whole. From the C library, glibc served them from its heaps once its mmap threshold had
-// grown (it rises to the largest block freed, up to 32 MiB), and kept what was freed there: a
-// researcher's hour (sprinkle, links, Pauli-Jordan, save, reload, union, delete) held 10 MB of live
-// heap but 280 MB of freed memory in the worker threads' heaps, the process 306 MB and creeping,
-// against 35 MB flat with its threshold pinned. Windows' heap gives back only its blocks from
-// about 512 KiB. Fresh pages are zero: no clear.
-void* map_pages(size_t cap) {
+// Blocks of the pooled sizes are the operating system's pages, on every system: page-aligned (so
+// also the aligned requests' blocks) and given back whole when the pool lets one go. From the C
+// library, glibc served them from its heaps once its mmap threshold had grown (it rises to the
+// largest block freed, up to 32 MiB), and kept what was freed there, out of malloc_trim's reach
+// (its heaps' tops, under a trim threshold raised with it): a researcher's hour (sprinkle, links,
+// Pauli-Jordan, save, reload, union, delete) held 10 MB of live heap but 280 MB of freed memory
+// in the worker threads' heaps, the process 306 MB and creeping, against 35 MB flat with the
+// threshold pinned. Windows' heap gives back only its blocks from about 512 KiB.
+//
+// A block reserves twice its size of address space and commits what it is used for, so a freed
+// block also serves a request of another size, its pages already set up, as glibc's heap served a
+// result a little larger than the one just freed: `A + B` over 30 sizes from n = 1500 to 2600 in
+// turn (1 GB of results, more than the pool holds) took 4.4 ms each from the heap, 7.4 ms from
+// fresh pages of the exact size, 2.0 ms so. A block's pages past `committed` are inaccessible and
+// were never written: zero when committed.
+struct Block {
+    char* base;
+    size_t reserved;   // address space
+    size_t committed;  // pages that may be resident (counted in the pool's figure while held)
+};
+
+// Address space for a block; nothing committed.
+char* reserve_pages(size_t reserved) {
 #ifdef _WIN32
-    return VirtualAlloc(nullptr, cap, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    return static_cast<char*>(VirtualAlloc(nullptr, reserved, MEM_RESERVE, PAGE_READWRITE));
 #else
-    void* p = mmap(nullptr, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? nullptr : p;
+    // Inaccessible until committed: not charged to the commit limit (strict overcommit included).
+    void* p = mmap(nullptr, reserved, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return p == MAP_FAILED ? nullptr : static_cast<char*>(p);
 #endif
 }
 
-void unmap_pages(void* p, size_t cap) {
+bool commit_pages(char* p, size_t bytes) {
 #ifdef _WIN32
-    (void)cap;
-    VirtualFree(p, 0, MEM_RELEASE);
+    return VirtualAlloc(p, bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
 #else
-    munmap(p, cap);
+    return mprotect(p, bytes, PROT_READ | PROT_WRITE) == 0;
+#endif
+}
+
+void release_pages(const Block& b) {
+#ifdef _WIN32
+    VirtualFree(b.base, 0, MEM_RELEASE);
+#else
+    munmap(b.base, b.reserved);
 #endif
 }
 
@@ -73,17 +102,13 @@ void free_small(void* p, bool aligned) {
     std::free(p);
 }
 
-struct Block {
-    size_t size;
-    void* ptr;
-};
-
 // The pool's state (one per process: defined here, not in a header), never destroyed: a matrix
 // freed during interpreter shutdown, after static destructors ran, still finds it.
 struct State {
     std::mutex mutex;
-    std::list<Block> blocks;  // in release order: the front is the oldest
-    size_t held = 0;
+    std::list<Block> blocks;                    // held, in release order: the front is the oldest
+    std::unordered_map<void*, Block> lent;      // handed out, by address
+    size_t held = 0;                            // the held blocks' committed bytes
     size_t limit = size_t{256} << 20;
 };
 
@@ -95,8 +120,8 @@ State& state() {
 // Frees the oldest blocks until at most `limit` bytes are held. The caller holds the mutex.
 void evict_locked(State& st, size_t limit) {
     while (st.held > limit && !st.blocks.empty()) {
-        st.held -= st.blocks.front().size;
-        unmap_pages(st.blocks.front().ptr, st.blocks.front().size);
+        st.held -= st.blocks.front().committed;
+        release_pages(st.blocks.front());
         st.blocks.pop_front();
     }
 }
@@ -113,53 +138,88 @@ namespace {
 void* acquire(size_t bytes, bool zero, bool aligned) {
     const size_t cap = pool_capacity(bytes);
     if (cap < kMinPooled) return allocate_small(cap, zero, aligned);
-    void* hit = nullptr;
+    State& st = state();
+    Block b{nullptr, 0, 0};
     {
-        State& st = state();
         std::lock_guard<std::mutex> lock(st.mutex);
-        for (auto it = st.blocks.rbegin(); it != st.blocks.rend(); ++it) {  // the most recent first
-            if (it->size == cap) {
-                hit = it->ptr;
-                st.held -= cap;
-                st.blocks.erase(std::next(it).base());
-                break;
+        // An exact size first (the most recent); else the smallest whose committed pages cover
+        // `cap` at most twice over (the rest lent with it); else the largest that can grow to it
+        // from at least half (its first pages already set up). A block much larger than asked for
+        // is not taken: it would hold its pages for a small object.
+        auto best = st.blocks.end();
+        int best_rank = 3;  // 0 exact, 1 covers, 2 grows
+        for (auto it = st.blocks.end(); it != st.blocks.begin();) {
+            --it;
+            const size_t c = it->committed;
+            int rank = 3;
+            if (c == cap) rank = 0;
+            else if (c > cap && c <= 2 * cap) rank = 1;
+            else if (c < cap && it->reserved >= cap && c >= cap / 2) rank = 2;
+            if (rank > best_rank || rank == 3) continue;
+            if (rank < best_rank || (rank == 1 && c < best->committed) || (rank == 2 && c > best->committed)) {
+                best = it;
+                best_rank = rank;
+                if (rank == 0) break;
             }
         }
+        if (best != st.blocks.end()) {
+            b = *best;
+            st.held -= b.committed;
+            st.blocks.erase(best);
+        }
     }
-    if (hit) {
-        if (zero) std::memset(hit, 0, cap);  // reused pages: no fault, a plain clear
-        return hit;
+    if (b.base == nullptr) {
+        b.reserved = 2 * cap;
+        b.base = reserve_pages(b.reserved);
+        if (b.base == nullptr) return nullptr;
+    } else if (zero) {
+        std::memset(b.base, 0, std::min(cap, b.committed));  // reused pages: no fault, a plain clear
     }
-    return map_pages(cap);
+    if (b.committed < cap) {
+        if (!commit_pages(b.base + b.committed, cap - b.committed)) {
+            release_pages(b);
+            return nullptr;
+        }
+        b.committed = cap;
+    }
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.lent.emplace(b.base, b);
+    }
+    return b.base;
 }
 
 void release(void* block, size_t bytes, bool aligned) {
     if (!block) return;
-    const size_t cap = pool_capacity(bytes);
-    if (cap < kMinPooled) {
+    if (pool_capacity(bytes) < kMinPooled) {
         free_small(block, aligned);
         return;
     }
-    // The pool keeps at most the memory budget's room (MemoryBudget.hpp), which already counts what
-    // it holds as taken: at most half of what PyCauset may still take, given back as the room
-    // shrinks. At a fixed 256 MiB it held most of a 300 MB set_memory_limit, which then sent every
-    // new object to a file. Without a figure from the system, the limit alone.
+    // Above kFloor the pool keeps at most the memory budget's room (MemoryBudget.hpp), which
+    // already counts what it holds as taken: at most half of what PyCauset may still take, given
+    // back as the room shrinks. At a fixed 256 MiB it held most of a 300 MB set_memory_limit, which
+    // then sent every new object to a file. Without a figure from the system, the limit alone.
     const uint64_t room = budget::known() ? budget::room() : UINT64_MAX;
     State& st = state();
+    Block b;
     {
         std::lock_guard<std::mutex> lock(st.mutex);
+        auto it = st.lent.find(block);
+        if (it == st.lent.end()) return;  // not the pool's: never happens
+        b = it->second;
+        st.lent.erase(it);
         // At most half the limit per block: one very large freed matrix goes back to the system
         // at once instead of filling the pool (and its memory staying with the process).
-        const size_t keep = static_cast<size_t>(std::min<uint64_t>(st.limit, room));
-        if (cap <= st.limit / 2 && cap <= keep) {
-            st.blocks.push_back(Block{cap, block});
-            st.held += cap;
+        const size_t keep = static_cast<size_t>(std::min<uint64_t>(st.limit, std::max<uint64_t>(room, kFloor)));
+        if (b.committed <= st.limit / 2 && b.committed <= keep) {
+            st.blocks.push_back(b);
+            st.held += b.committed;
             evict_locked(st, keep);
             return;
         }
         evict_locked(st, keep);
     }
-    unmap_pages(block, cap);
+    release_pages(b);
 }
 
 }  // namespace

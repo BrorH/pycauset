@@ -620,24 +620,31 @@ def test_tile_buffers_come_from_the_memory_pool():
 
 def test_memory_pool_keeps_at_most_the_room():
     # Bug 644: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
-    # of a 300 MB set_memory_limit (every new object then went to a file). It keeps at most the
-    # room, which already counts what it holds: here a 40 MB room, 24 freed results of 2-4 MB.
+    # of a 300 MB set_memory_limit (every new object then went to a file). Above a 128 MiB floor
+    # (the I/O stripes and tile buffers of passes past the memory) it keeps at most the room,
+    # which already counts what it holds: 20 freed 8 MiB results with no room, then with room.
     import gc
+
+    def free_twenty():
+        request = native._set_thread_placement(-2)  # in RAM whatever the room
+        try:
+            a = pc.zeros((1024, 1024))
+            rs = [pc.materialize(a + float(k)) for k in range(20)]
+        finally:
+            native._set_thread_placement(request)
+        del rs
+        gc.collect()
+        return pc.get_memory_pool()["held"]
 
     before = pc.set_memory_pool(0)
     try:
         pc.set_memory_pool(256 * 2**20)
-        with pinned_room(40 * 10**6):
-            for n in range(500, 740, 10):  # a size class each (64 KiB), 2.0-4.3 MB
-                r = pc.materialize(pc.matrix(np.ones((n, n))) + 1.0)
-                del r
-                gc.collect()
-            held = pc.get_memory_pool()["held"]
-            assert 0 < held <= 40 * 10**6
-        r = pc.materialize(pc.matrix(np.ones((900, 900))) + 1.0)  # more room: kept again
-        del r
-        gc.collect()
-        assert pc.get_memory_pool()["held"] > held
+        with pinned_room(1):
+            held = free_twenty()
+        assert 0 < held <= 128 * 2**20
+        pc.set_memory_pool(0)
+        pc.set_memory_pool(256 * 2**20)
+        assert free_twenty() >= 20 * 8 * 2**20  # room: every one kept
     finally:
         pc.set_memory_pool(before)
 
