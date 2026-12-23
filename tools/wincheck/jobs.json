@@ -1,8 +1,8 @@
 [
  {
-  "name": "causal-bytes-r2",
-  "new": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
-  "timeout": 130,
-  "run": "bash \"$WC/tools/wincheck/jobs/causal_bytes.sh\""
+  "name": "stress-disk-r2",
+  "new": "98bea0cedfa04c5e57da06fac88f5cef91cc90e1",
+  "timeout": 300,
+  "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
  }
 ]

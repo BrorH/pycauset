@@ -3,7 +3,7 @@
 # one pass run to the end. Findings: findings.md ("disk space kept after exit", "files left in the
 # backing directory", "disk space unexplained", any error other than a clean disk refusal, wrong).
 # For tools/wincheck (branch claude/project-thread-5f70qu): jobs/stress_disk.sh, with "new" = the
-# head of claude/project-thread-znhyge (PR 630: the driver; r2 0b18351 merged in).
+# driver from r2 (PR 630, merged).
 set -u
 st=0
 python -m pip install -q psutil
