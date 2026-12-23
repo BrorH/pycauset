@@ -23,7 +23,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <winioctl.h>  // FSCTL_SET_SPARSE
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -47,17 +46,12 @@ std::atomic<uint64_t> g_bound{0};     // tests: a fixed bound (0: the floor, gro
 constexpr uint64_t kHeldFloor = uint64_t{256} << 20;
 constexpr uint64_t kGrow = uint64_t{256} << 20;
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
-#ifdef _WIN32
-constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
-constexpr bool kFileOrder = true;
-#else
-constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB)
-// A POSIX file takes writes in any order (no zero fill below them): a complete stripe is queued
-// at once. Held in file order, the stripes completed past a slower earlier one stayed in memory:
-// the span of the workers' chunks (ParallelFor's: a 16th of the result) of anonymous memory, and
-// tests/scale/test_no_quadratic_ram saw 25-33 MB of it at n = 3000.
-constexpr bool kFileOrder = false;
-#endif
+// Writes in flight per sink (4 x 8 MB), in any order: a complete stripe is queued at once. A new
+// backing file is sparse on Windows (MemoryMapper's open_file), so NTFS fills no gap below a write
+// past the valid data with zeros, as POSIX files have none: Windows had one writer, in file order,
+// and held the stripes completed past a slower earlier one in memory (25-33 MB of anonymous
+// memory at n = 3000 in tests/scale/test_no_quadratic_ram; catalog 594).
+constexpr int kWriters = 4;
 constexpr size_t kQueue = 32;         // complete stripes waiting for the writers before workers wait
 
 uint64_t down(uint64_t x) { return x / kUnit * kUnit; }
@@ -138,8 +132,6 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
     stripes_ = std::vector<std::atomic<Stripe*>>(count);
     written_ = std::vector<std::atomic<uint8_t>>(count);
-    ready_.assign(count, nullptr);
-    early_.assign(count, 0);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
     pins_ = std::vector<std::atomic<int>>(count);
     // The bound's floor and the overshoot it allows (a stripe per worker past the bound, the one it
@@ -171,7 +163,6 @@ RangeWriter::~RangeWriter() {
         delete st;
     };
     for (auto& a : stripes_) drop(a.load());
-    for (Stripe* st : ready_) drop(st);
     r_.mapper->release_write_handle(r_.handle);
 }
 
@@ -257,36 +248,6 @@ void RangeWriter::make_room(uint64_t bytes) {
             if (held_.load() + bytes <= bound_.load()) return;
         }
     }
-    if (kFileOrder) {  // complete stripes waiting for an earlier one: written now, out of file order
-        std::lock_guard<std::mutex> q(m_);
-        bool any = false;
-        for (uint64_t j = next_; j < ready_.size(); ++j) {
-            Stripe* st = ready_[j];
-            if (!st) continue;
-#ifdef _WIN32
-            if (!sparse_) {  // no zero fill below a write past the valid data (NTFS)
-                sparse_ = true;
-                HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-                OVERLAPPED ov{};
-                ov.hEvent = ev;
-                DWORD ret = 0;
-                if (ev && (DeviceIoControl(static_cast<HANDLE>(r_.handle), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, &ov) ||
-                           GetLastError() == ERROR_IO_PENDING))
-                    GetOverlappedResult(static_cast<HANDLE>(r_.handle), &ov, &ret, TRUE);
-                if (ev) CloseHandle(ev);
-                debug_trace::log_only("io.write.explicit: the file marked sparse (stripes out of file order)");
-            }
-#endif
-            queue_.push_back(st);
-            ready_[j] = nullptr;
-            early_[j] = 1;
-            held_.fetch_sub(st->bytes);
-            ++queued_;
-            any = true;
-        }
-        if (any) cv_.notify_all();
-        if (held_.load() + bytes <= bound_.load()) return;
-    }
     // Open stripes in file order (a stripe is not dereferenced here: fill() may complete and queue
     // one meanwhile; spill() takes the slot before it looks).
     std::vector<uint64_t> open;
@@ -357,32 +318,12 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
-    if (kFileOrder) {
-        ready_[k] = st;  // (held until queued)
-        queue_ready();
-    } else {
-        held_.fetch_sub(st->bytes);
-        queue_.push_back(st);
-        ++queued_;
-        cv_.notify_one();
-    }
-    // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
-    // (the worker that completes the earlier one may be the one that would wait).
+    held_.fetch_sub(st->bytes);
+    queue_.push_back(st);
+    ++queued_;
+    cv_.notify_one();
     room_.wait(lk, [&] { return queued_ < queue_cap_ || failed_; });
     if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
-}
-
-void RangeWriter::queue_ready() {
-    bool any = false;
-    for (; next_ < ready_.size() && (ready_[next_] || early_[next_]); ++next_) {
-        if (!ready_[next_]) continue;  // (queued early, to make room)
-        held_.fetch_sub(ready_[next_]->bytes);
-        queue_.push_back(ready_[next_]);
-        ready_[next_] = nullptr;
-        ++queued_;
-        any = true;
-    }
-    if (any) cv_.notify_all();
 }
 
 void RangeWriter::write(Stripe& st) {
@@ -492,15 +433,10 @@ void RangeWriter::finish() {
             if (Stripe* st = stripes_[k].exchange(nullptr)) {
                 g_unfilled.fetch_add(1, std::memory_order_relaxed);
                 written_[k].store(1);
-                ready_[k] = st;
+                held_.fetch_sub(st->bytes);
+                queue_.push_back(st);  // (a stripe never opened holds the fresh file's zeros already)
+                ++queued_;
             }
-        }
-        // In file order; a stripe never opened (no byte put) holds the fresh file's zeros already.
-        for (; next_ < ready_.size(); ++next_) {
-            if (!ready_[next_]) continue;
-            queue_.push_back(ready_[next_]);
-            ready_[next_] = nullptr;
-            ++queued_;
         }
     }
     cv_.notify_all();

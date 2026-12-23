@@ -202,8 +202,8 @@ order, not a list of things left out. The freeze stands unless the maintainer li
 - **Short runs** (mirror pieces, windows): an explicit read per run may lose to the mapping. The source may gather a
   band's runs in one vectored read, or keep the mapped route for that piece kind if the measurement says so; the route
   is chosen in the source, never in a kernel.
-- **Windows writes in file order** (NTFS fills gaps with zeros): the sink keeps its one-writer rule, and products hand
-  over their tiles in an order it can bound.
+- **Windows writes in any order, as POSIX** (since 2026-12-23): new backing files are sparse, so NTFS fills no gap
+  with zeros; the sink has four writers on both systems.
 - **About thirty measured fixes sit in the loops being merged**: step 1 changes no constant and no boundary, and its
   gate is "nothing moved".
 

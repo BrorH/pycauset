@@ -205,13 +205,15 @@ factors in buffers of their own and write each output through it in bands of row
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
-- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
-  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
-  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
-  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
-  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
-  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
-  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
+- **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
+  256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
+  stripe is queued at once on every system: a new backing file is sparse on Windows
+  (`FSCTL_SET_SPARSE` before it is sized), so NTFS fills no gap below a write past the file's valid
+  data with zeros (non-sparse, one 4 KiB write at the end of a 4 GiB file took 1.7-3.7 s on the PC,
+  sparse 0.00 s; 16 GB shuffled: 0.82 GB/s and 1.00x written sparse, 0.51 GB/s and 2.00x not). A
+  sparse file reserves no clusters, so every check of the disk's room takes off what this
+  process's sparse files on that volume will still take (their size less their allocated
+  clusters). At the bound the sink makes room instead of growing: open stripes no piece is being written into are spilled into the
   mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
   write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
   only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
