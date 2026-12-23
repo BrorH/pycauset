@@ -2,9 +2,10 @@
 transposed source's tiles) of a float64 n x n matrix in a file, p a permutation (Gather.cpp,
 grid_dense; written through io::write_rows), and S[p], S[:, p] of a symmetric one (read in the
 access planner's pieces, its rows in any order through the shared writer: pieces_into, W2). Past
-the memory each stripe is one explicit write. The bool gathers (`bool_*`): flatten, flip and the
-mask B[B] of a bool symmetric matrix (a byte an element, --bool-n; the planner's pieces) and of a
-transposed bit matrix (--bits-n; 64 x 64 bit blocks), their bits through the one bit sink.
+the memory each stripe is one explicit write. The bool gathers (`bool_*`): flatten, flip, the
+mask B[B] and one row (`line`; of a transposed bit matrix a stored column) of a bool symmetric
+matrix (a byte an element, --bool-n; the planner's pieces) and of a transposed bit matrix
+(--bits-n; 64 x 64 bit blocks), their bits through the one bit sink.
 
     python benchmarks/gather_past_ram.py --n 20000 --mem-limit 2G --dir /tmp/gather
     python benchmarks/gather_past_ram.py --ops bool_sym_flatten bool_bits_flip --keep /tmp/k --mem-limit 2G --dir /tmp/g
@@ -26,7 +27,7 @@ import warnings
 from pathlib import Path
 
 OPS = ["rows", "cols", "transposed", "sym_rows", "sym_cols"]
-BOOL_OPS = [f"bool_{src}_{op}" for src in ("sym", "bits") for op in ("flatten", "flip", "mask")]
+BOOL_OPS = [f"bool_{src}_{op}" for src in ("sym", "bits") for op in ("flatten", "flip", "mask", "line")]
 
 
 def main() -> int:
@@ -182,9 +183,12 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             op = name.rsplit("_", 1)[1]
             gc.collect()
             with Measure(proc) as m:
-                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip, "mask": lambda m: m[m]}[op](X)
+                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip, "mask": lambda m: m[m],
+                     "line": lambda m: m[int(probe[0])]}[op](X)
             if op == "flatten":
                 bad = sum(not np.array_equal(np.asarray(r[int(i) * n:(int(i) + 1) * n]), rows[int(i)]) for i in probe)
+            elif op == "line":  # (a row of X: of C.T a stored column)
+                bad = int(not np.array_equal(np.asarray(r), rows[int(probe[0])]))
             elif op == "flip":
                 bad = sum(not np.array_equal(np.asarray(r[n - 1 - int(i)]), rows[int(i)][::-1]) for i in probe)
             else:

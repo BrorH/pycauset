@@ -341,22 +341,29 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
     const bool along_row = row_fixed != a.is_transposed();  // the moving axis is a storage row's bits
     uint64_t* ow = out->data();
     const uint64_t words = (count + 63) / 64;
+    // Across the stored rows of a file, each chunk's words asked for first (core::runs_ahead): a
+    // fault reads 128 KB around it, so a column of a 2.8 GB bit file (18.75 KB rows) read all of it
+    // (2.8 GB, a column; 32 of them 90 GB past a 2 GB cgroup).
+    const bool file = !along_row && a.is_file_backed();
     run_loop(run, count, [&] {
         ParallelBlocks(words, 64, [&](size_t q0, size_t q1) {
-            for (size_t q = q0; q < q1; ++q) {
-                const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
-                uint64_t v = 0;
-                if (along_row) {
-                    const uint64_t* row = sw + fixed * ss;
+            if (along_row) {
+                const uint64_t* row = sw + fixed * ss;
+                for (size_t q = q0; q < q1; ++q) {
+                    const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
+                    uint64_t v = 0;
                     for (uint64_t k = k0; k < k1; ++k)
                         v |= static_cast<uint64_t>(bit_of(row, static_cast<uint64_t>(start + static_cast<int64_t>(k) * step))) << (k - k0);
-                } else {
-                    for (uint64_t k = k0; k < k1; ++k)
-                        v |= static_cast<uint64_t>(bit_of(sw + static_cast<uint64_t>(start + static_cast<int64_t>(k) * step) * ss, fixed))
-                             << (k - k0);
+                    ow[q] = v;
                 }
-                ow[q] = v;
+                return;
             }
+            const uint64_t* const w = sw + fixed / 64;  // (the word of `fixed` in stored row 0)
+            core::runs_ahead(file, w + static_cast<int64_t>(start) * static_cast<int64_t>(ss), step * static_cast<int64_t>(ss * 8), 8,
+                             64 * q0, std::min<uint64_t>(count, 64 * q1), [&](size_t c0, size_t c1) {  // (chunks of whole words)
+                for (uint64_t k = c0; k < c1; ++k)
+                    if ((w[static_cast<uint64_t>(start + static_cast<int64_t>(k) * step) * ss] >> (fixed & 63)) & 1u) ow[k >> 6] |= uint64_t{1} << (k & 63);
+            });
         });
     });
     return out;
@@ -633,9 +640,8 @@ void put_bits(const BitSink& out, uint64_t r, const uint64_t* c, const uint64_t*
 // of each stored bit row 32 KB: access::bands).
 uint64_t bit_band_rows(const MatrixBase& a, access::Bands& held) {
     if (reads_by_tiles<int64_t>(a)) return piece_band_rows<int64_t>(a, 1, held);
-    access::Layout L;  // (elem 0: bits)
-    L.rows = a.rows(), L.cols = (a.cols() + 7) / 8, L.file = a.is_file_backed();
-    held = access::bands(L, 1);
+    // (elem 0: bits; a bit row's bytes as its columns)
+    held = access::bands(access::strided_layout(a, 0, (a.cols() + 7) / 8, 0, nullptr, false), 1);
     return held.rows;
 }
 
