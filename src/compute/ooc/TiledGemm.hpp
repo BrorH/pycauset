@@ -173,7 +173,25 @@ void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap,
         else blas::gemm(CblasRowMajor, ta, tb, r, w, K, T(1), a0, lda, b0, ldb, beta, cp, ldc);
     };
     if (!out.packed) {
-        if (!gram || j0 >= p0) block(ap, bp, out.c + static_cast<size_t>(p0) * out.ldc + j0, out.ldc, p1 - p0, j1 - j0, j0 == p0);
+        if (gram && j0 < p0) return;
+        T* const cp = out.c + static_cast<size_t>(p0) * out.ldc + j0;
+        const blas_int r = p1 - p0, w = j1 - j0;
+        const bool square = gram && j0 == p0;
+        // A block of a file C is computed in a tile, then copied in: ?gemm adds into C once per
+        // slice of K (about 100 times at K = 30,000), and the write-behind's passes, a few a
+        // second, wrote and released its pages in between, which were then read back and written
+        // again (A @ A at n = 30,000 past the memory wrote its 7.2 GB C 2.75 times).
+        if (beta == T(0) && core::write_behind_tracks(cp)) {
+            const core::PoolScratch<T> tile(static_cast<size_t>(r) * static_cast<size_t>(w));
+            block(ap, bp, tile.get(), w, r, w, square);
+            ParallelFor(0, static_cast<size_t>(r), [&](size_t i) {
+                const size_t from = square ? i : 0;  // ?syrk's upper triangle only
+                std::copy_n(tile.get() + i * static_cast<size_t>(w) + from, static_cast<size_t>(w) - from,
+                            cp + i * static_cast<size_t>(out.ldc) + from);
+            });
+            return;
+        }
+        block(ap, bp, cp, out.ldc, r, w, square);
         return;
     }
     if (beta != T(0)) throw std::logic_error("gemm_block: a packed result is not added into");
