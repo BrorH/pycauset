@@ -100,6 +100,8 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m);
 // piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
 // 25.8 ms by panels, 18.0 in one).
 bool read_by_pieces(bool file, const void* p, uint64_t bytes);
+// The same for a span of m's storage (whether m is a file is asked here).
+bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes);
 
 // Pieces of whole stored rows [r0, r1) for a walk whose values do not depend on them: at least
 // min_rows rows each (the last may be shorter), then as many as `bytes` holds (end_of: a run's

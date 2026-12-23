@@ -1,6 +1,7 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
@@ -29,7 +30,7 @@ std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* f
 }
 
 std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
-    if (m.get_structure() != Structure::DENSE || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
+    if (!cls::as<DenseMatrixBase>(m) || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
         !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
         return std::nullopt;
     const MemoryMapper& mp = *m.shared_mapper();
@@ -102,6 +103,10 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::budget::keep_resident(p, bytes, kInFlight) < bytes;
+}
+
+bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes) {
+    return read_by_pieces(m.is_file_backed(), p, bytes);
 }
 
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
