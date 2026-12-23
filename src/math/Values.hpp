@@ -382,6 +382,10 @@ public:
     // zero, zero(), outside columns [first(i), last(i)) (Pattern.hpp's stored columns), so a
     // kernel maps that value once per call instead of once per element.
     bool patterned() const { return pattern_ != Structure::DENSE; }
+    // patterned(), or a square triangle's transpose (no window): a lower pattern, row i holding
+    // zero() outside columns(i) = [0, i] ([0, i) without its diagonal). A kernel that reads only a
+    // row's stored columns maps the rest (T + T.T read T's storage down its columns: catalog 771).
+    bool zeros_known() const { return pattern_ != Structure::DENSE || lower_zeros_; }
 
     // A diagonal or an identity (no window, not transposed): every element off the diagonal is
     // zero(), so a kernel writes the diagonal's values and that one value.
@@ -476,7 +480,10 @@ public:
     // operand stored in C, no window, transpose, factor or conjugation): a kernel may treat the
     // whole matrix as one span. Null otherwise.
     const C* contiguous() const { return flat_; }
-    pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
+    pattern::Columns columns(uint64_t i) const {
+        if (lower_zeros_) return {0, std::min(a_.cols(), has_diagonal_ ? i + 1 : i)};
+        return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols());
+    }
     C zero() const { return zero_; }
 
 private:
@@ -541,6 +548,10 @@ private:
             // (A diagonal pattern is its own transpose.)
             if ((kDiag || !a_.is_transposed()) && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
+                if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
+                zero_ = rule_value_as<C>({});
+            } else if (kTri && !a_.is_subview() && a_.rows() == a_.cols() && !shifted) {  // (transposed)
+                lower_zeros_ = true;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = rule_value_as<C>({});
             }
@@ -748,8 +759,12 @@ private:
             return base + j0 * bc + i;
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                              std::is_same_v<Src, SymmetricMatrix<In>>) {
-            if (m.is_subview() || m.is_transposed()) return nullptr;
+            if (m.is_subview()) return nullptr;
             const access::Layout& L = layout_;  // (set for every source stored() reads)
+            if (m.is_transposed()) {  // (i, j0) is stored (j0, i): one element, where row j0 stores it
+                if (j1 != j0 + 1 || i < L.first(j0) || i >= L.cols) return nullptr;
+                return reinterpret_cast<const In*>(L.at(j0, i));
+            }
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
             if (ahead_ && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
@@ -861,6 +876,7 @@ private:
             if (probe_) probe_->add(p, len);
     }
     Structure pattern_ = Structure::DENSE;
+    bool lower_zeros_ = false;  // (zeros_known)
     bool has_diagonal_ = false;
     C zero_{};
 };
