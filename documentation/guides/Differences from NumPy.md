@@ -213,7 +213,7 @@ zero that is stored, such as a `False` in a causal matrix, follows NumPy.
   [`pc.inv`](../docs/functions/pycauset.inv.md),
   [`pc.eigh`](../docs/functions/pycauset.eigh.md),
   [`pc.svd`](../docs/functions/pycauset.svd.md) and the others): `float16` and `float32` in
-  `float32`, `complex_float16` and `complex_float32` (NumPy's complex64) in `complex_float32`. NumPy computes in double and rounds the result, so its
+  `float32`, `complex_float32` (NumPy's complex64) in `complex_float32`. NumPy computes in double and rounds the result, so its
   `float32` results are closer to the exact ones. Convert first, `A.astype("float64")`, for
   NumPy's digits.
 * **`eig` and `eigvals` always return complex values and vectors**, where NumPy returns

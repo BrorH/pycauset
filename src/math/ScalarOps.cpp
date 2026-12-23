@@ -109,7 +109,7 @@ struct RealTimesComplex {
 // unsigned ones too): one cast a value. Half precision: computed in single / double (`compute`),
 // then narrowed.
 static DataType conversion_compute(DataType out, DataType compute) {
-    return out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
+    return out == DataType::FLOAT16 ? compute : out;
 }
 
 std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out) {
@@ -206,7 +206,7 @@ using detail::scalar_as;
 
 bool view_rounds_values(const MatrixBase& a) {
     const DataType d = a.get_data_type();
-    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX_FLOAT16 && d != DataType::COMPLEX_FLOAT32)
+    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX_FLOAT32)
         return false;
     const std::complex<double> s = a.get_scalar();
     return s != std::complex<double>(1.0, 0.0) && s != std::complex<double>(-1.0, 0.0) && std::isfinite(s.real()) &&
@@ -299,7 +299,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
 // Value bounds, recorded: A + k, A - k, k - A and A * k map every element by the
 // same monotone function, so the result's extremes are that function of A's (exact; the values
 // never wrap). Recorded when A's are kept, so the next integer operation needs no scan.
-// A weak (Python) scalar against a float32 / float16 / complex64 / complex_float16 operand whose
+// A weak (Python) scalar against a float32 / float16 / complex64 operand whose
 // precision the result keeps: NumPy 2 first rounds it to that precision (NEP 50). The engine
 // applies it in double (Lazy Evaluation: the last digit), except where the rounding leaves the
 // range: a finite value past the dtype's largest is inf, a nonzero one below half its smallest
@@ -310,7 +310,7 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
     const DataType in = a.get_data_type();
     if (!is_real_float_dtype(in) && !is_complex_dtype(in)) return std::nullopt;
     const DataType out = promotion::resolve_scalar(op, in, s);
-    const bool half = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16;
+    const bool half = out == DataType::FLOAT16;
     const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
     if (!half && !single) return std::nullopt;
     // Half precision under any operation but `*` (a factor, applied in double): the scalar is

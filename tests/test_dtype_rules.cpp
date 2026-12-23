@@ -118,8 +118,6 @@ TEST(BoolRules, Kind) {
 
 TEST(HalfRules, StorageKinds) {
     EXPECT_EQ(Rules<pycauset::float16_t>::kind, Kind::Real);
-    EXPECT_EQ(Rules<pycauset::complex_half>::kind, Kind::Complex);
-    static_assert(std::is_same_v<Rules<pycauset::complex_half>::Real, pycauset::float16_t>);
 }
 
 }  // namespace
@@ -131,8 +129,8 @@ TEST(DtypeRules, ElementBitsMatchTheElementTypes) {
     using pycauset::DataType;
     for (DataType d : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                        DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
-                       DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16,
-                       DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
+                       DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
+                       DataType::COMPLEX_FLOAT64}) {
         const int stored = pycauset::visit_dtype(d, [](auto tag) {
             using T = typename decltype(tag)::type;
             return std::is_same_v<T, bool> ? 1 : static_cast<int>(8 * sizeof(T));
