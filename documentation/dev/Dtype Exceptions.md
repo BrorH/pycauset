@@ -9,7 +9,7 @@ and the summary in the same commit.
 
 `tools/check_dispatch.py` counts every `if constexpr (...)` whose condition names a type trait
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
-`is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
+`is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`) in `src/` and
 `include/`, outside the six home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
 `ViewValue.hpp`, `DTypeDispatch.hpp`, `ClassQuestions.hpp`). The count is 16 (`type_branches` in
 `tools/dispatch_baseline.json`).
@@ -33,7 +33,7 @@ Three facts about the checker that matter when reading the tables:
 
 - It does not count the rulebook's own member `rules::Rules<T>::is_complex` (the pattern skips
   `::is_complex`): a complex test asks it, or `rules::is_blas_v<T> && Rules<T>::is_complex` where
-  complex32 must be excluded. It still counts `is_complex_v`, `is_complex_storage_v` and the
+  the BLAS types are meant. It still counts `is_complex_v`, `is_complex_storage_v` and the
   other traits.
 - It sees only trait names inside the condition. A branch on a named constant is not counted
   (`kComplex` in `BitClosureMatrix.hpp` lines 184, 213, 236, 279; `kDirect` in
@@ -46,7 +46,7 @@ Three facts about the checker that matter when reading the tables:
 | Category | Count | Reason |
 | --- | --- | --- |
 | Kernel choice: precision / SIMD lanes | 7 | float32 and float64 take different lane types, BLAS routines, rounding steps or accumulator types. |
-| Half-precision storage | 2 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
+| Half-precision storage | 2 | float16 is stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 5 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
 | Other | 2 | Same-type copy shortcuts. |
 | Total | 16 | |
@@ -68,7 +68,7 @@ Three facts about the checker that matter when reading the tables:
 | Location | Condition | What the arms do |
 | --- | --- | --- |
 | `src/math/Gather.cpp:412` | `R` is `T` | Row gather: every dtype but the halves is read in its own type and a contiguous column run is a `memcpy`; halves are read wide (`wide_t<T>`) and narrowed per element. |
-| `src/math/VectorOps.cpp:299` | `T` is `float16_t` or `complex_half` | `diagonal_of`: the wide values are rounded to float then to halves in bulk (`floats_to_halves`); other dtypes cast per element. |
+| `src/math/VectorOps.cpp:299` | `T` is `float16_t` | `diagonal_of`: the wide values are rounded to float then to halves in bulk (`floats_to_halves`); other dtypes cast per element. |
 
 ## Integer width / exactness (5)
 
@@ -93,8 +93,6 @@ A test moves when an existing member of `rules::Rules<T>` (`is_bool`, `is_int`, 
 `is_float`, `kind`) or `rules::is_blas_v<T>` has the same value for every type the template is
 instantiated with, or when a rulebook function (`conj`, `isfinite`, `from_complex`, `mul`) does
 what both arms do. Read the instantiation set from the callers first: `Rules<T>::is_real` and
-`Rules<T>::is_float` are true for `float16_t`, and `kind == Kind::Complex` is true for
-`complex_half`, where `std::is_floating_point_v` and a test against `std::complex<double>` are
-false. Write a complex test as `rules::Rules<T>::kind == rules::Kind::Complex` (the checker's
+`Rules<T>::is_float` are true for `float16_t`, and `std::is_floating_point_v` is false for it. Write a complex test as `rules::Rules<T>::kind == rules::Kind::Complex` (the checker's
 `is_complex` pattern matches the member of that name), then lower the baseline with
 `python tools/check_dispatch.py --update` and remove the row here.

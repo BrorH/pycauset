@@ -31,6 +31,7 @@ CASES = {
     "i8": (144, 367, 157),   # A.T @ x, int8 12000 x 12000, a float64 x
     "h": (128, 346, 147),    # v @ H, float16 8000 x 8000
     "ip": (144, 700, 300),   # A @ A, int32 6000 x 6000 (catalog 695: its panels took 256 MB whatever the room)
+    "i64": (32, 700, 300),   # A @ A, int64 2000 x 2000 of values to 1e8 (catalog 696: the digit split)
 }
 
 
@@ -46,6 +47,8 @@ def make(case: str, path: Path) -> None:
         a = rng.integers(-9, 9, (12000, 12000)).astype(np.int8)
     elif case == "ip":
         a = rng.integers(-20, 21, (6000, 6000)).astype(np.int32)
+    elif case == "i64":
+        a = rng.integers(-10**8, 10**8, (2000, 2000)).astype(np.int64)
     else:
         a = rng.standard_normal((8000, 8000)).astype(np.float16)
     pc.save(pc.matrix(a), path)
@@ -68,7 +71,7 @@ def child(case: str, path: Path, repeat: int) -> None:
     elif case == "i8":
         x = pc.vector(rng.standard_normal(A.shape[0]))
         fn = lambda: A.T @ x  # noqa: E731
-    elif case == "ip":
+    elif case in ("ip", "i64"):
         fn = lambda: A @ A  # noqa: E731
     else:
         x = pc.vector(rng.standard_normal(A.shape[0]).astype(np.float16))

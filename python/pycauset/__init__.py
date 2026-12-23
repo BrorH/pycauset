@@ -313,11 +313,8 @@ bool_ = "bool"
 bit = "bit"
 
 # Complex float dtype tokens
-complex_float16 = "complex_float16"
-complex_float32 = "complex_float32"
-complex_float64 = "complex_float64"
-complex64 = "complex_float32"
-complex128 = "complex_float64"
+complex64 = "complex64"
+complex128 = "complex128"
 
 
 # `pc.debug_mode = True`: one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and

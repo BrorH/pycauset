@@ -55,7 +55,7 @@ struct Sizes {
 };
 uint64_t elems(const MatrixBase& a, uint64_t n, Sizes s) {
     const uint64_t k = a.cols();
-    const bool whole_rows = !ooc::reads_window(a) && s.kc < k;
+    const bool whole_rows = !cls::typed_window(a) && s.kc < k;
     return s.kc * n + s.mh * s.kc + s.mh * n + (whole_rows ? s.mh * k : 1);
 }
 
@@ -95,6 +95,16 @@ core::Route route(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t
     return r;
 }
 
+// The result is written through the stored-data object (core/Stored.hpp) in bands of its rows: a
+// band's k-panels add into the band's own bytes (the storage's in RAM, the sink's stripes past the
+// memory), and the band is put once, complete. Swept once per k-panel, the whole result was held
+// (memory review F11). A band is whole row blocks of A (the same blocks, so the same GEMM calls
+// and the same sums in the same order: bits unchanged), as many as the band's claim on the budget
+// grants the writer's held rows (Stored::held_rows), from one row block up to kBandBytes of the
+// result; B's k-panels are read again for each band (a result past the grant only). The band's
+// rows stay pinned in the sink's stripes until they are put: the claim counts them in its bound.
+constexpr uint64_t kBandBytes = uint64_t{256} << 20;
+
 template <typename F, typename R>
 void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t kc_max, uint64_t work) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
@@ -103,7 +113,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
     const uint64_t row = std::max<uint64_t>(n * sizeof(R), 1);
     const access::Bands claimed = res.held_rows(row, mh, std::min(m, std::max(mh, kBandBytes / row)));
     const uint64_t band = mh * std::max<uint64_t>(1, claimed.rows / mh);
-    const bool whole_rows = !ooc::reads_window(a) && kc < k;
+    const bool whole_rows = !cls::typed_window(a) && kc < k;
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n), arows(whole_rows ? mh * k : 1);
     std::vector<R*> held(std::min(band, m));  // the band's rows, where the writer put them
     auto out = res.rows<R>();

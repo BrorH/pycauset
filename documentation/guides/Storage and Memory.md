@@ -93,7 +93,7 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
 - [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.inv`](../docs/functions/pycauset.inv.md),
   [`pc.det`](../docs/functions/pycauset.det.md), `slogdet`, [`pc.lu`](../docs/functions/pycauset.lu.md),
   `lu_factor` and [`pc.cholesky`](../docs/functions/pycauset.cholesky.md): a matrix whose factor is
-  over about 1 GiB is factored a few column slabs at a time, with about 1.6 GB of RAM, and the
+  over about 256 MiB is factored a few column slabs at a time, with about 400 MB of RAM, and the
   factor goes to a file when it does not fit. A smaller one is factored whole in RAM;
 - [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md)
   (with `attrs=`, your own notes in the file; [`pc.info`](../docs/functions/pycauset.info.md) reads them and the

@@ -156,11 +156,11 @@ def test_complex_multiples_of_real_symmetric_matrices_keep_the_structure(causal)
     and 1j * S of a float64 symmetric matrix were dense."""
     c, a = causal
     k = 1j * (c - c.T)
-    assert type(k) is pc.AntiSymmetricMatrix and k.dtype == "complex_float64"
+    assert type(k) is pc.AntiSymmetricMatrix and k.dtype == "complex128"
     np.testing.assert_array_equal(to_np(k), 1j * (a - a.T))
     s = pc.symmetric(np.array([[1.0, 2.0], [2.0, -3.0]]))
     z = s * (2 - 1j)
-    assert type(z) is pc.SymmetricMatrix and z.dtype == "complex_float64"
+    assert type(z) is pc.SymmetricMatrix and z.dtype == "complex128"
     np.testing.assert_array_equal(to_np(z), np.array([[1.0, 2.0], [2.0, -3.0]]) * (2 - 1j))
     h = pc.hermitian(np.array([[1.0, 1j], [-1j, 2.0]]))
     assert type(h * 1j) is not pc.HermitianMatrix  # a Hermitian matrix times 1j is not Hermitian (3.2 C-4)
@@ -617,7 +617,7 @@ def test_complex_closures_are_views_with_the_eager_values(expr, causal):
     with eager():
         want = COMPLEX_EXPRS[expr](c)
     assert native._debug_is_closure(got) and got.is_lazy, expr
-    assert type(got) is type(want) and got.dtype == want.dtype == "complex_float64"
+    assert type(got) is type(want) and got.dtype == want.dtype == "complex128"
     assert _same_complex_bits(to_np(got), to_np(want)), expr
     assert _same_complex_bits([[got[i, j] for j in range(N)] for i in range(N)], to_np(want))
     # Materialized: the same values (the sign of a zero real part in the mirrored half depends on

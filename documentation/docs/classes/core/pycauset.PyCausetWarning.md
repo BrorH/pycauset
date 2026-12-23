@@ -15,7 +15,7 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
     solved in single precision, and the warning names `dtype="float64"` for double
     ([[guides/Linear Algebra Operations#Dtypes and precision|Dtypes and precision]]).
     *   **PyCausetDTypeWarning**: a result dtype or a cast you should know about: `float32`
-        (or `complex_float32`) with a double-precision type stays single precision, a NumPy array assigned into a matrix of another dtype is
+        (or `complex64`) with a double-precision type stays single precision, a NumPy array assigned into a matrix of another dtype is
         cast ([[guides/Differences from NumPy|Differences from NumPy]]).
     *   **PyCausetOverflowRiskWarning**: a cast that can lose values, such as float to integer
         in an assignment.

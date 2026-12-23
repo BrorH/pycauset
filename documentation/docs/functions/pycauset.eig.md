@@ -12,7 +12,7 @@ pycauset.eig(a, *, k=None, m=None, tol=None, dtype=None)
 The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
 Every dtype, structure and view, computed with integers and bool in
-float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
 complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
 eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
 Single-precision input is solved in single
@@ -27,7 +27,9 @@ faster and exact in structure. The result is kept with the matrix (a derived val
 through matrix-vector products only: `a` is never copied, so it can be larger than RAM (a
 file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
 input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
-matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
+matrix implicitly restarted Arnoldi in memory and the block solver past it (a block of
+vectors a pass: one read of the file each; see
+`eigvals_arnoldi`). Order: descending magnitude, ties by the larger real
 part, then the larger imaginary part; values and vectors complex128. For a non-normal
 matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
 its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and

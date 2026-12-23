@@ -1,0 +1,175 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d04c02fbcef07280d8d071ee26e0ce64fb3c74ca",
+  "time": "2026-12-23T14:45:36+00:00",
+  "author_time": "2026-12-23T14:45:36+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-gmztzg' of https://github.com/BrorH/pycauset into claude/project-thread-qgg19c"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "lu_factor[n=11000]",
+   "fullname": "linalg_past_ram::dense::lu_factor[n=11000]",
+   "params": {
+    "n": 11000
+   },
+   "param": "11000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 975396864,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseMatrix (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.9482618750002985,
+    "max": 4.9482618750002985,
+    "mean": 4.9482618750002985,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.9482618750002985,
+    "iqr": 0.0,
+    "q1": 4.9482618750002985,
+    "q3": 4.9482618750002985,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.9482618750002985,
+    "hd15iqr": 4.9482618750002985,
+    "ops": 0.20209116357649112,
+    "total": 4.9482618750002985,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "cholesky[n=11000]",
+   "fullname": "linalg_past_ram::dense::cholesky[n=11000]",
+   "params": {
+    "n": 11000
+   },
+   "param": "11000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1479950336,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "|L L^T v - S v| / |S v| = 8.19e-16 (checked in 0.1 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.7854978219997975,
+    "max": 2.7854978219997975,
+    "mean": 2.7854978219997975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.7854978219997975,
+    "iqr": 0.0,
+    "q1": 2.7854978219997975,
+    "q3": 2.7854978219997975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.7854978219997975,
+    "hd15iqr": 2.7854978219997975,
+    "ops": 0.3590022552170112,
+    "total": 2.7854978219997975,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T15:03:13.786867+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "11000",
+  "--ops",
+  "cholesky",
+  "lu_factor",
+  "--slab-bytes",
+  "1073741824",
+  "--dir",
+  "/tmp/lin"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 11000,
+  "nrhs": 1,
+  "memory_limit_bytes": null,
+  "ram_bytes": 16868503552,
+  "slab_bytes": 1073741824,
+  "engine_limit": null,
+  "backing_dir_free_bytes": 60453580800,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "20959"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "d04c02fbcef0-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.522
+}

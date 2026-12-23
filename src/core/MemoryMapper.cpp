@@ -74,6 +74,9 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
 #endif
       private_(private_writes && !create_new && !section && filename != ":memory:"),
       section_(section && !create_new && filename != ":memory:") {
+    // How it is written, once, before it is mapped (pre-faulted, or a write handle kept).
+    written_mapped_ = (create_new || section_) && filename_ != ":memory:" &&
+                      pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
     if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
@@ -184,6 +187,28 @@ void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::s
     }
 }
 
+void pycauset::require_storage_room(uint64_t bytes, const std::string& what) {
+    // (The directory is made with its first file: the nearest one that exists is on its disk.)
+    std::error_code ec;
+    std::filesystem::path dir = get_storage_root();
+    while (!dir.empty() && !std::filesystem::exists(dir, ec)) {
+        const auto up = dir.parent_path();
+        if (up == dir) break;
+        dir = up;
+    }
+    for (bool drained = false;; drained = true) {
+        const std::filesystem::space_info sp = std::filesystem::space(dir.empty() ? "." : dir, ec);
+        if (ec || sp.capacity == 0) return;  // cannot tell
+        if (sp.available >= bytes + disk_reserve(sp.capacity)) return;
+        if (!drained && drain_closing_temporaries()) continue;
+        throw pycauset::storage_error(what + " would write about " + std::to_string(bytes) +
+                                      " bytes of files past the memory into the backing directory " + utf8_of(dir) +
+                                      ", and its disk has " + disk_reserve_note(sp.available, sp.capacity) +
+                                      "; refused before anything was written (set_backing_dir can put the files on a "
+                                      "disk with more room)");
+    }
+}
+
 namespace {
 // The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
 bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
@@ -217,16 +242,22 @@ static std::unordered_multiset<std::string>& live_temp_names() {
 }
 
 #ifdef _WIN32
-// Removes the file's name now with POSIX semantics (NTFS, Windows 10 1709 on): the open handles,
-// the mapping and the explicit-read handle keep the data. A plain delete disposition would keep
-// the name until the last handle closed: a killed process's file stayed. Deleting takes a handle
-// with DELETE access; every open of the file shares delete. False where it cannot (a file system
-// without POSIX delete, a read-only directory): the name then stays for the destructor and sweeps.
-static bool posix_delete(HANDLE file) {
+// Marks the file for deletion now (the classic delete disposition): Windows deletes it when its
+// last handle closes, the process's own close or the system's at its exit or kill, so a killed
+// process leaves nothing, and its written pages are dropped then, not written to the file. A
+// POSIX-semantics delete (FILE_DISPOSITION_FLAG_POSIX_SEMANTICS) removed the name at once but
+// left a deleted, mapped file whose close wrote every modified page out first (windows-latest:
+// a written 6 GiB temporary 24 s to close, 0.36 s with this; benchmarks/temp_close.py). The
+// name stays listed until the close, and it cannot be opened by name again (delete pending;
+// ReOpenFile of a handle still works: the explicit read and write handles). Windows refuses the
+// disposition on a file already mapped: it is set right after CreateFileW (open_file). Deleting
+// takes a handle with DELETE access; every open of the file shares delete. False where it
+// cannot (a read-only directory): the name then stays for the destructor and sweeps.
+static bool mark_delete_pending(HANDLE file) {
     HANDLE d = ReOpenFile(file, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
     if (d == INVALID_HANDLE_VALUE) return false;
-    FILE_DISPOSITION_INFO_EX info{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
-    const bool ok = SetFileInformationByHandle(d, FileDispositionInfoEx, &info, sizeof(info)) != 0;
+    FILE_DISPOSITION_INFO info{TRUE};
+    const bool ok = SetFileInformationByHandle(d, FileDispositionInfo, &info, sizeof(info)) != 0;
     CloseHandle(d);
     return ok;
 }
@@ -252,8 +283,8 @@ void MemoryMapper::set_temporary(bool temporary) {
 #ifndef _WIN32
     if (temporary && ::unlink(filename_.c_str()) == 0) unlinked_ = true;
 #else
-    // (A new auto-named file lost its name in open_file already: posix_delete.)
-    if (temporary && !unlinked_ && hFile_ != INVALID_HANDLE_VALUE && posix_delete(hFile_)) unlinked_ = true;
+    // (A new auto-named file was marked in open_file already: mark_delete_pending.)
+    if (temporary && !unlinked_ && hFile_ != INVALID_HANDLE_VALUE && mark_delete_pending(hFile_)) unlinked_ = true;
 #endif
 }
 
@@ -431,8 +462,9 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(file_ino_, src.file_ino_);
 #endif
     std::swap(write_fd_, src.write_fd_);
+    std::swap(written_mapped_, src.written_mapped_);
+    std::swap(mapped_share_, src.mapped_share_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
-    flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
     {
         std::scoped_lock lock(written_pages_mutex_, src.written_pages_mutex_);
@@ -525,13 +557,10 @@ bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
     return true;
 }
 
-void MemoryMapper::flush_for_reads() const {
+bool MemoryMapper::flush_for_reads() const {
     ensure();
-    if (heap_ || private_ || !base_ptr_) return;
-    const uint64_t v = version();  // read before the flush: a write during it bumps past v
-    if (flushed_version_.load(std::memory_order_acquire) == v) return;
-    pycauset::core::flush_view_for_reads(base_ptr_);
-    flushed_version_.store(v, std::memory_order_release);
+    if (heap_ || private_ || !base_ptr_) return true;
+    return pycauset::core::flush_view_for_reads(base_ptr_);
 }
 
 void* MemoryMapper::take_write_handle() {
@@ -597,17 +626,17 @@ static size_t get_granularity() {
 }
 
 namespace {
-// Closing a written temporary's mapping writes its modified pages to the file, deleted as it is,
-// synchronously in CloseHandle of the section (ctypes: 6 GiB 3-6 s, with FILE_ATTRIBUTE_TEMPORARY
-// too; MEM_RESET and DiscardVirtualMemory refuse file-backed views): `del` of a 12.8 GB result
-// took 7-12 s. A temporary of kAsyncCloseBytes or more (its name already gone: no
-// one can open it again) is closed on a thread of its own and `del` returns at once. At most
-// kMaxPendingCloses wait; past that the caller closes its own (the disk is the limit either
-// way). A new file that finds too little free space waits for them first (drain_closing_temporaries).
-// Linux has the same wait, in munmap: the last mapping of a deleted file gives its page cache
-// back there (a 3.6 GB temporary: 1.5 s on its own, 4-20 s while the disk is busy), so
-// `del` of a large result, and Ctrl-C of an operation that had made one (the temporary freed
-// as the exception unwinds), waited for it on the caller's thread.
+// Closing a large temporary still takes a while: Windows unmaps and drops its pages in
+// CloseHandle (a written 6 GiB delete-pending file 0.36 s on windows-latest; it was 24 s while a
+// POSIX-semantics delete made the close write every modified page out first:
+// mark_delete_pending), and Linux gives a deleted file's page cache back in the last munmap
+// (a 3.6 GB temporary: 1.5 s on its own, 4-20 s while the disk is busy). So `del` of a large
+// result, and Ctrl-C of an operation that had made one (the temporary freed as the exception
+// unwinds), waited for it on the caller's thread. A temporary of kAsyncCloseBytes or more
+// (marked for deletion: no one can open it by name again) is closed on a thread of its own and `del`
+// returns at once. At most kMaxPendingCloses wait; past that the caller closes its own (the disk
+// is the limit either way). A new file that finds too little free space waits for them first
+// (drain_closing_temporaries).
 constexpr uint64_t kAsyncCloseBytes = uint64_t{64} << 20;
 constexpr size_t kMaxPendingCloses = 4;
 #ifdef _WIN32
@@ -747,12 +776,12 @@ void MemoryMapper::open_file(bool create_new) {
         if (hFile_ == INVALID_HANDLE_VALUE) {
             throw std::runtime_error("Failed to open file: " + filename_);
         }
-        // A new auto-named temporary (StorageUtils: <prefix>_<pid>_<n>.pycauset-tmp) loses its
-        // name at once, before it is sized, mapped and computed into: set_temporary, after the
-        // mapping, left it named for that time (5 ms for a 200 MB result, 0.45 s with the disk
-        // busy), and a process killed then left the file behind. Sizing, mapping, flushing and
-        // the explicit-read handle all work on the open handle of a deleted file.
-        if (create_new && filename_.ends_with(".pycauset-tmp") && posix_delete(hFile_)) unlinked_ = true;
+        // A new auto-named temporary (StorageUtils: <prefix>_<pid>_<n>.pycauset-tmp) is marked
+        // for deletion at once, before it is sized, mapped and computed into: set_temporary,
+        // after the mapping, left it unmarked for that time (5 ms for a 200 MB result, 0.45 s
+        // with the disk busy), and a process killed then left the file behind. Sizing, mapping,
+        // flushing and the explicit read and write handles all work on a delete-pending file.
+        if (create_new && filename_.ends_with(".pycauset-tmp") && mark_delete_pending(hFile_)) unlinked_ = true;
 
         // File Header Logic
         FileHeader header;
@@ -1198,10 +1227,10 @@ void MemoryMapper::open_file(bool create_new) {
     }
 
 #ifdef __linux__
-    // A new file is about to be written: pre-fault it, if it fits in RAM. A file larger than
-    // RAM would be faulted in whole and push the operands out before the first tile is
-    // computed.
-    if (create_new && pycauset::core::budget::fits(map_size)) {
+    // A new file is about to be written: pre-fault it, if its plan writes it through the mapping
+    // (it fits in RAM). A file larger than RAM would be faulted in whole and push the operands out
+    // before the first tile is computed.
+    if (create_new && written_mapped_) {
         map_flags |= MAP_POPULATE;
     }
 #endif
@@ -1225,13 +1254,13 @@ void MemoryMapper::open_file(bool create_new) {
 #endif
     
     const int mmap_errno = errno;
-    // A fresh result past the memory keeps a descriptor for its explicit writes (take_write_handle);
+    // A fresh result its plan writes explicitly keeps a descriptor for those writes (take_write_handle);
     // every other file keeps none (one per object hit the 1,024 limit).
     if (base_ptr_ != MAP_FAILED && !anonymous && !private_ && (create_new || section_) &&
         data_size_ >= pycauset::core::explicit_read_min_bytes() &&
         pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
         (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
-         !pycauset::core::budget::fits(map_size))) {
+         !written_mapped_)) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }

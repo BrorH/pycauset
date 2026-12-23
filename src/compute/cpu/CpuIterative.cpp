@@ -8,6 +8,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <algorithm>
@@ -228,9 +229,10 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 
 // The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
 // (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
-// (`kind`, decided exactly by the caller) -> block Krylov-Schur (block_krylov_schur,
-// CpuBlockKrylov.cpp; every value checked with a fresh product of its vector), otherwise
-// implicitly restarted Arnoldi (Spectra, complex; its vectors checked the same way here).
+// (`kind`, decided exactly by the caller), and general input the plan reads past the memory ->
+// block Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh
+// product of its vector), other general input implicitly restarted Arnoldi (Spectra, complex;
+// its values checked the same way here, a conjugate pair cut by k completed).
 // Convergence is checked against `tol`; non-convergence raises instead of returning
 // approximations. Small problems where Krylov parameters can't be satisfied use a dense
 // eigensolver. The values are multiplied by `factor` before they are ordered (i for iD = i B,
@@ -342,10 +344,15 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
 
     // Krylov constraints (the sizes from which the iteration runs; below them a dense solver):
     // k < m <= n for symmetric input, k + 2 <= m <= n otherwise (Arnoldi's; the antisymmetric
-    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(2k + 1, 60):
-    // with 30 a random n = 6000 matrix did not converge in 1000 restarts, n = 3000 took 16.8 s
-    // against 3.6 s with 60).
-    const int64_t m_given = m > 0 ? m : std::max<int64_t>(2 * static_cast<int64_t>(k) + 1, kind == TopkKind::General ? 60 : 30);
+    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(4k + 20, 60)).
+    // On a crowded spectrum (a random matrix's disc: the k-th and (k+1)-th largest moduli almost
+    // equal) a basis of 2k + 1 made the restart count a lottery in tol: n = 6000, k = 50, 1e-8 took
+    // 105-554 restarts over 5 seeds, 1e-7 more than 1e-8 on some and fewer on others; with 4k + 20
+    // it is 13-18 and grows smoothly with tol (k = 20: 2k + 1 gave 72-189, 4k + 20 21-30). With 30
+    // for k = 10 an n = 6000 matrix did not converge in 1000 restarts.
+    const int64_t kk = static_cast<int64_t>(k);
+    const int64_t m_given = m > 0 ? m : kind == TopkKind::General ? std::max<int64_t>(4 * kk + 20, 60)
+                                                                  : std::max<int64_t>(2 * kk + 1, 30);
     const int64_t min_ncv = symmetric ? k + 1 : k + 2;
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m_given, std::max<int64_t>(min_ncv, 2 * k + 1)));
     // The block solver's basis reaching n (k about n / 2 or more, or n below its default
@@ -366,15 +373,33 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
+    // General input: Spectra's Arnoldi (one vector a product) while a pass over the operand stays
+    // in memory, the block solver once the plan reads it past the memory (core::Plan::of, of the
+    // bytes the products read: a view's window, not its parent's file). In memory Arnoldi is
+    // 3-12x faster on crowded spectra (a random n = 12,000, 1.15 GB, k = 4: 37 s against 121;
+    // block passes of 4 vectors cost 2.7 single products there); past the memory a pass is a read
+    // of the file, and the block solver needs 7x fewer (n = 30,000, 7.2 GB at 2.1x the free
+    // memory: 69 passes, 441 s, against 10, 63 s; EIGEN_PAST_RAM.md). The route depends on the
+    // room, as every past-RAM route; both return the top k to tol.
+    const auto mp = a.shared_mapper();
+    const auto streamed = [&] {
+        if (!mp || mp->is_pending()) return false;
+        uint64_t bytes = mp->get_data_size();
+        if (a.is_subview())
+            bytes = std::min(bytes, (a.rows() * a.cols() * static_cast<uint64_t>(rules::element_bits(a.get_data_type())) + 7) / 8);
+        return core::Plan::of(*mp, bytes) == core::Residency::Streamed;
+    };
+    const int forced = eigen_general_route();  // (tests, A/B: 1 Arnoldi, 2 block)
+    const bool block = symmetric || skew || (forced ? forced == 2 : streamed());
     if (ncv < min_ncv || n <= 2 || dense_faster ||
-        ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
+        (block && block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
         // that reaches n comes here at any n): past RAM refused before the copy is written.
         const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
                                                        : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
         const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
-                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
+                                               skew ? DataType::COMPLEX128 : DataType::FLOAT64, {&a}));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
@@ -446,9 +471,9 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
-    if (symmetric || skew) {
+    if (block) {
         BlockVectors bv;
-        std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
+        std::vector<std::complex<double>> vals = block_krylov_schur(a, kind, k, m, tol, want ? &bv : nullptr, op);
         finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
             const uint64_t c = static_cast<uint64_t>(bv.col[j]);
             const double re = bv.X[c * bv.n + i];
@@ -475,10 +500,14 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     }
     const Eigen::VectorXcd ev = eigs.eigenvalues();  // of the scaled operator
     Eigen::MatrixXcd X;
-    if (want) {
-        // The vectors checked as the block solver's: each multiplied afresh (its real and imaginary
-        // parts, the same scaled operator), the residual within twice Spectra's own test plus the
-        // products' rounding. Arnoldi's vectors come from its basis, not from a product of their own.
+    {
+        // Every value checked as the block solver's, the values-only calls too: its Ritz vector
+        // multiplied afresh (its real and imaginary parts, the same scaled operator), the residual
+        // within twice Spectra's own test plus the products' rounding. Arnoldi's vectors come from
+        // its basis, not from a product of their own, and on a non-normal matrix its converged
+        // values can be spurious: a tridiagonal Toeplitz (2, 1.5 above, 0.2 below; norm 3.7, real
+        // eigenvalues in [0.9, 3.1]) gave values of modulus 28-30 at n = 400, 800 with no error
+        // where only the vectors were checked. 2k products, small next to the solve.
         X = eigs.eigenvectors();
         const double eps = std::numeric_limits<double>::epsilon();
         const double eps23 = std::pow(eps, 2.0 / 3.0);
@@ -504,8 +533,25 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
     }
     for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / mv.scale());
+    // The operator is real, so its values come in conjugate pairs, and Spectra may return either
+    // member of a pair cut by k (1.55 - 20.58i of a random 400 x 400 for k = 1, where the order's
+    // tie rule puts +20.58i first). The missing member is added, its vector the conjugate, so the
+    // order picks the same member as the block solver (which keeps both: k + 1).
+    std::vector<std::pair<size_t, bool>> col;  // (Ritz column, conjugated)
+    for (size_t j = 0; j < vals.size(); ++j) col.emplace_back(j, false);
+    const double tie = vals.empty() ? 0.0 : kTopkTie * std::abs(vals[0]);
+    for (size_t j = 0, got = vals.size(); j < got; ++j) {
+        if (vals[j].imag() == 0.0) continue;
+        bool paired = false;
+        for (size_t i = 0; i < got && !paired; ++i) paired = i != j && std::abs(vals[i] - std::conj(vals[j])) <= tie;
+        if (!paired) {
+            vals.push_back(std::conj(vals[j]));
+            col.emplace_back(j, true);
+        }
+    }
     finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
-        return X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+        const std::complex<double> x = X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(col[j].first));
+        return col[j].second ? std::conj(x) : x;
     });
 }
 

@@ -482,6 +482,9 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
+@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
+                    reason="the sanitizer's allocator keeps freed memory resident (its quarantine, the shadow): "
+                    "here 250 MB that nothing can give back, past the test's 100 MB room over the start")
 @pytest.mark.parametrize("case", ["closing", "pool"])
 def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
@@ -500,6 +503,7 @@ a = np.random.default_rng(0).standard_normal((n, n))
 s = (a + a.T) / 2 if case == "pool" else None
 rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
 pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+pc._native._set_slab_bytes(32 << 20)  # det past the room by slabs: one 274 MB slab would need it all (PR 555)
 A = pc.matrix(a)  # 274 MB: a file
 time.sleep(1.5)
 if case == "pool":
