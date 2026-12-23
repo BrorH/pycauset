@@ -15,7 +15,7 @@ std::string get_last();
 // one operation can run several kernels, e.g. a write-out then BLAS).
 void start_log();
 // An entry of the kernel log only (between start_log and stop_log), leaving get_last() as it was:
-// facts about a call that are not its kernel (the I/O route of an operand, core/RangeReader.hpp).
+// facts about a call that are not its kernel (the I/O route of an operand, core/ReadRoute.hpp).
 void log_only(const char* value);
 // Whether this thread is logging (a log_only entry that takes work to build is built only then).
 bool logging();
