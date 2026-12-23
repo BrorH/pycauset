@@ -1142,6 +1142,24 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     return rs.structure == Structure::DENSE ? std::move(out) : pack_as(*out, rs.structure, false);
 }
 
+// The plan of a panel product (cpu::int_panel_route, cpu::panel_route): its one route, the panel
+// buffers' working memory beside a result of `elems` elements of `t` (written into once).
+static core::Cost panel_cost(const core::Route& route, uint64_t elems, DataType t) {
+    uint64_t e = 0;
+    visit_dtype(t, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    core::Cost cost;
+    cost.op = "matmul";
+    cost.result_bytes = elems * e;
+    cost.routes[0] = route;
+    cost.routes[0].temp_bytes = ooc::kPanelBytes;
+    return cost;
+}
+
+// The integer panels' working memory under the plan: its claim on the route (less the result's part
+// when the claim holds the result too), or the route's want when a caller's claim or no limit
+// covers it.
+static uint64_t panel_work(const core::Plan& plan) { return std::min(plan.working(), plan.route().work_want); }
+
 // R5i integer products (integer or bool operands, not bool @ bool: the popcount kernels), in the
 // dtype the value bounds give: exact float GEMM panels through the shared reader
 // (cpu::int_product_panels), every class and view read a panel at a time, nothing written out
@@ -1164,8 +1182,13 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     if (!is_int_dtype(target) || !bounded_int_dtype(IntRange{std::min<int128>(sum.lo, 0), std::max<int128>(sum.hi, 0)}, target))
         return nullptr;
     auto mag = [](const IntRange& x) { return std::max<int128>(x.hi, -x.lo); };
+    const auto route = cpu::int_panel_route(a, b, mag(*ra), mag(*rb));
+    if (!route) return nullptr;
+    // The plan before the result: the panels are its working memory (catalog 695: four 64 MB
+    // buffers taken whatever the room, a 300 MB cgroup's int32 product at n = 6000 killed).
+    const core::Plan plan(panel_cost(*route, a.rows() * b.cols(), target));
     auto out = ObjectFactory::create_matrix(a.rows(), b.cols(), target, Structure::DENSE);
-    if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb))) return nullptr;
+    if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb), panel_work(plan))) return nullptr;
     return out;
 }
 
@@ -1574,6 +1597,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // stored order).
     if (is_blas_dtype(c) && n <= static_cast<uint64_t>(ooc::kThinColumns) && m > 1 && a.cols() > 1 &&
         !mm_dense_ready(a, c) && !(a.get_structure() == Structure::DENSE && a.is_transposed())) {
+        const core::Plan plan(panel_cost(cpu::panel_route(a, b, c), m * n, c));
         auto res = mm_dense_result(dest, a, b, m, n, c, Structure::DENSE);
         cpu::product_panels(a, b, *res);
         if (c != r) return convert(*res, r, Keep::Structure);

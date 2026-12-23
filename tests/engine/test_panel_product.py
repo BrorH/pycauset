@@ -414,6 +414,23 @@ def test_an_integer_product_with_no_room_holds_its_least_band():
     assert np.array_equal(pc.to_numpy(got).astype(np.int64), a.astype(np.int64) @ b.astype(np.int64))
 
 
+def test_a_thin_product_with_no_room_gives_the_same_bits():
+    # Catalog 695: the panel products' buffers are their plan's working memory, shorter with less
+    # room. A float product's k-panels are its sums' order and never depend on the room (only its
+    # row blocks do): the same bits with no room as with the default limit.
+    rng = np.random.default_rng(7)
+    a = pc.matrix(rng.integers(-1000, 1000, (3000, 2500)).astype(np.int32))
+    x = pc.matrix(rng.standard_normal((2500, 3)))
+    want = pc.to_numpy(a @ x)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room
+    try:
+        got = pc.to_numpy(a @ x)
+    finally:
+        pc.set_memory_limit(old)
+    assert np.array_equal(got, want)
+
+
 def test_an_int64_product_past_the_exact_panels_runs_under_a_memory_limit():
     # Catalog 696: values past the exact float64 panels take the dense kernel's digit split
     # (float64 digits of A and B, a 128-bit accumulator), storage undeclared in matmul_cost's plan:
