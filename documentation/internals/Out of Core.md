@@ -241,7 +241,12 @@ its writers reported, the resident parts). A background thread reads it every 20
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
   tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
-  it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
+  it holds writable files), and only while the pause can give something back: unwritten data (its
+  writers' reported bytes, or the machine's growing) or a resident part. Private memory growing with
+  nothing unwritten and nothing kept does not pause: past the memory a scan keeps the Linux level
+  high by itself (PSI counts the page cache it streams through being reclaimed), and each band of a
+  call writing through the explicit sink stood still for a second (A + A.T of a 16 GB file under a
+  10 GiB balloon: 31.0 s, 17.3 s without). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another
   program's, and PyCauset goes on at the minimal budget, pausing again when it grows. No time
   limit otherwise (the earlier five-second cap let a run with an 8 GiB reserve write until the

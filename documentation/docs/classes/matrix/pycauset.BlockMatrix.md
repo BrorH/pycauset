@@ -17,8 +17,11 @@ values are copied until one side is written): writing `A` afterwards does not ch
 ## Parameters
 
 * **blocks** (*list of lists of matrices*): the grid, row by row.
-* **dtype** (*str*, optional): the grid's dtype. Default: the engine's promotion of the blocks'
-  dtypes. Blocks of another dtype are read in the grid's dtype.
+* **dtype** (*str*, optional): the grid's dtype, one every block promotes into (`float64` blocks
+  can be read as `float32` or complex, not as `float16`, `bool` or an integer type; otherwise
+  `ValueError`). Default: the engine's promotion of the blocks' dtypes, which refuses `int64` or
+  a smaller signed type with `uint64` (no integer type holds both: convert a block first).
+  Blocks of another dtype are read in the grid's dtype.
 
 ## Attributes
 
@@ -31,7 +34,9 @@ values are copied until one side is written): writing `A` afterwards does not ch
 
 * `BM[i, j]`: one element, read from the block that holds it; `BM[i, j] = x` writes it there.
 * `BM[r0:r1, c0:c1]`: a sub-grid, itself a `BlockMatrix` (blocks cut where the slice cuts them,
-  no copy). Other selections (steps, index lists) give the selected values as a dense matrix.
+  no copy). Other selections (steps, index arrays or masks on one axis, a 2-D mask) give the
+  selected values as a dense matrix or vector; two index arrays together (`BM[rows, cols]`)
+  raise `TypeError`.
 * `BM.get_block(r, c)`: block `(r, c)` (a copy; negative indices count from the end).
 * `BM.set_block(r, c, block)`: replace a block by (a copy of) one of the same shape.
 * `BM.refine_partitions(row_partitions=..., col_partitions=...)`: the same matrix on a finer

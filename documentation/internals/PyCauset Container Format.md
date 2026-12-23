@@ -116,7 +116,10 @@ Reserved namespaces:
 - `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
-- `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
+- the saved view state, at the top level as in a section's description: `scalar` (`{real, imag}`),
+  `is_transposed`, `is_conjugated`; `has_diagonal` for a triangle; `bit_view` for a lazy view
+  over a causal matrix's bits (the payload is the bits: the view's class, dtype, sign, cells,
+  factor and flags). One record writes and reads all of them (`_internal/stored.py`)
 - provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
   checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the shared sampler version,
   `_SAMPLER_VERSION` in `spacetime.py`; one record with the benchmark database's, `_internal/provenance.py`),
@@ -223,14 +226,14 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 
 `load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
+`<path>: this file has format revision N, written by an older PyCauset; ...`, with what to do); the message is the diagnosis.
 
 Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
 introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
-the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
-still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
-reading code's tests, not by files a revision-1 build wrote. The causal set
+the format bumps `_FORMAT_VERSION` (container.py), replaces the old revision's folder with the new
+one, and deletes the reading code of the old revision: one revision is read (pre-alpha, no user
+data to carry over). The causal set
 builder (`python/pycauset/_web/builder.html`, opened by `pc.build` and served by the docs site)
 has its own JavaScript reader and writer of the format and changes with it:
 `tests/engine/test_build.py` sends files both ways between the page and the engine in a headless
