@@ -453,3 +453,15 @@ machine's noise, int8 included, where the SSE transposes had been measured again
 and not against the planner's 8-row gather). What still reads whole rows and not `tiles()`: a
 triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
 after the week).
+
+### As built: a transposed bit matrix by its plan's residency (2026-12-23)
+
+A transposed `DenseMatrix<bool>` (no window) is read by the planner's mirror pieces
+(`values::Reader::piece_bits`: a band's run of words of each stored row, transposed 64 x 64 at a
+time; PR 677) only where its call's plan has its storage **Streamed** (`core::Plan::of`). Resident,
+its rows' bit blocks (`raw_rows`) are faster: the result goes out in whole rows, not a band's
+pieces (`B.T.astype(float64)` at n = 20,000 in RAM: 480 ms against 680 ms by pieces). Past the
+memory the pieces read B about 30 times instead of 480 (`B.T.astype(int8)` at n = 60,000 under
+300 MB: 422 s to 23 s). The read gate stands in for past the memory, so a storage it covers is
+Streamed (`read_gate::covers`): the gate measures the mirror route (astype / square / argmax
+axis 1 of bool dense T: 1-2 reads).
