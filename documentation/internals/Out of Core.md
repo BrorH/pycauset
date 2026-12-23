@@ -202,10 +202,12 @@ what the call writes; the loop is the same on every route. The dense LAPACK kern
 (`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
 factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
-- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
-  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+- **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
+  written in place, its reads see each write), a call that writes only part of its result or some
+  bytes twice): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
-- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
+  destination no operand reads too: `save_npy`'s payload, `out=` into new storage): the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
   have all been put is written in one request by the sink's four writer threads (Windows: a direct,
   write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor

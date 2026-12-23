@@ -101,12 +101,11 @@ std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
 // float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
 // of a BLAS dtype, dense or packed rows; null otherwise.
 std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
-// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
-// files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
+// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read. Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
-// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows.
-// s must outlive the walk.
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out);
+// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows,
+// its operands' files walked beside them (asked for ahead, let go). s must outlive the walk.
 io::MadeRows made_rows(const ElementwiseRows& s);
 
 // A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any

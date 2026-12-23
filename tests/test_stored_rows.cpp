@@ -131,18 +131,26 @@ TEST(StoredRows, ARoutineThatOwnsItsLoopSaysWhereItIs) {
 }
 
 TEST(StoredRows, MadeRowsAreMadeAPieceAtATime) {
-    // A made walk: each piece's bytes made into one buffer (the widest piece's), the next piece's
-    // end passed for its read-ahead (0 after the last), the rows at the piece's offsets in it.
+    // A made walk: each piece's bytes made into one buffer (the widest piece's), the rows at the
+    // piece's offsets in it; its inputs' boundaries are the made boundaries, mapped.
     std::vector<uint64_t> offsets{0, 32, 56, 72};  // a packed triangle of order 4, float64
     access::Layout P;
     P.elem = 8, P.rows = P.cols = 4, P.offsets = offsets.data(), P.bytes = 80, P.zeros = true;
-    std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> calls;
     struct Ctx {
-        decltype(calls)* seen;
-    } ctx{&calls};
-    const io::MadeRows made{[](const void* c, uint64_t from, uint64_t to, void* out, uint64_t next) {
-                                static_cast<const Ctx*>(c)->seen->emplace_back(from, to, next);
+        std::vector<std::pair<uint64_t, uint64_t>> made;
+        std::vector<uint64_t> at;
+        std::vector<char> file = std::vector<char>(40);
+    } ctx;
+    const io::MadeRows made{[](const void* c, uint64_t from, uint64_t to, void* out) {
+                                const_cast<Ctx*>(static_cast<const Ctx*>(c))->made.emplace_back(from, to);
                                 for (uint64_t b = from; b < to; ++b) static_cast<char*>(out)[b - from] = static_cast<char>(b);
+                            },
+                            [](const void* c, const std::vector<uint64_t>& at) {
+                                Ctx* x = const_cast<Ctx*>(static_cast<const Ctx*>(c));
+                                x->at = at;
+                                std::vector<uint64_t> half;  // (an input of half the element size)
+                                for (uint64_t b : at) half.push_back(b / 2);
+                                return std::vector<io::MadeInput>{{io::pitched_rows(x->file.data(), 40, 1, true), half}};
                             },
                             &ctx};
     std::vector<std::pair<uint64_t, uint64_t>> pieces;
@@ -151,7 +159,8 @@ TEST(StoredRows, MadeRowsAreMadeAPieceAtATime) {
         for (uint64_t b = P.offset(q.r0); b < P.offset(q.r1); ++b) EXPECT_EQ(q.data[b - P.offset(q.r0)], static_cast<char>(b));
     });
     EXPECT_EQ(pieces, (std::vector<std::pair<uint64_t, uint64_t>>{{0, 1}, {1, 3}, {3, 4}}));
-    EXPECT_EQ(calls, (std::vector<std::tuple<uint64_t, uint64_t, uint64_t>>{{0, 32, 72}, {32, 72, 80}, {72, 80, 0}}));
+    EXPECT_EQ(ctx.made, (std::vector<std::pair<uint64_t, uint64_t>>{{0, 32}, {32, 72}, {72, 80}}));
+    EXPECT_EQ(ctx.at, (std::vector<uint64_t>{0, 32, 72, 80}));
     EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}, 0, true}, io::Passes::once, made), std::logic_error);
     P.file = true;
     EXPECT_THROW(io::StoredRows(P, io::Pieces{{0, 4}}, io::Passes::once, made), std::logic_error);

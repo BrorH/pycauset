@@ -162,6 +162,30 @@ def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_
         np.testing.assert_array_equal(np.asarray(C), a + 1.0)
 
 
+def test_a_destination_no_operand_reads_is_written_explicitly_and_one_it_reads_through_the_mapping(tmp_path):
+    """save_npy's payload (a destination nothing reads) takes the sink's explicit route, as a new
+    result does (it was written through the mapping: 1.6 times its size past the memory); a
+    destination its operand reads (A += 1 of fresh storage) stays on the mapping."""
+    n = 1100
+    x = np.random.default_rng(4).integers(-60, 60, (n, n), dtype=np.int8)
+    x = x + x.T
+    with _Explicit():
+        native._set_explicit_writes(2)
+        S = pc.symmetric(pc.matrix(x))
+        native._debug_kernel_log_start()
+        pc.save_npy(S, str(tmp_path / "s.npy"))
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(np.load(tmp_path / "s.npy"), x)
+        Z = pc.zeros((n, n))
+        native._debug_kernel_log_start()
+        Z += 1.0
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" not in log, log
+        np.testing.assert_array_equal(np.asarray(Z), np.ones((n, n)))
+        native._set_explicit_writes(1)
+
+
 def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
     F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
