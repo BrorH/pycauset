@@ -9,7 +9,7 @@
 // n = 2048 float64 A + B 4-5 ms with every page faulted, 1.4-1.9 ms reused. The pool keeps freed
 // blocks of at least 128 KiB and at most half its limit, their sizes rounded up to 64 KiB, and
 // hands the next result the most recent one of its size, else one that covers it at most twice
-// over, else one that can grow to it from at least half (a block reserves twice its size). It holds at most a
+// over, else one that can grow to it from at least half (a block of 4 MiB and more reserves twice its size). It holds at most a
 // configurable number of bytes (`set_pool_limit`, Python `pycauset.set_memory_pool`; 0 turns it
 // off) and, above a 128 MiB floor, at most the memory budget's room (so at most half of what
 // PyCauset may still take, MemoryBudget.hpp), dropping the oldest blocks first. Blocks of the pooled sizes are the

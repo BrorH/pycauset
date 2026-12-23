@@ -24,8 +24,13 @@ namespace {
 
 constexpr size_t kMinPooled = size_t{128} << 10;  // smaller blocks: the C library reuses them well
 constexpr size_t kGranule = size_t{64} << 10;      // size classes
-// What the pool may keep whatever the room (within its limit): past the memory, or under a tight
-// set_memory_limit, the room is near 0, and the I/O stripes and tile buffers of the very passes
+// Blocks from this size reserve twice their size (they can grow); smaller ones are one mapping of
+// their own size, which the kernel merges with its neighbours. A reserve is a second mapping, and
+// Linux's vm.max_map_count (65,530) stopped a process at 32,694 live 200 KB matrices.
+constexpr size_t kGrowable = size_t{4} << 20;
+// What the pool may keep whatever the room (within its limit), out of what the machine can still
+// give (budget::machine_room: never past a cgroup's or the machine's memory): past the memory, or
+// under a tight set_memory_limit, the room is near 0, and the I/O stripes and tile buffers of the very passes
 // that run there were fresh pages each time (8 MiB zeroed stripes, 4 threads: 0.58 -> 4.45 ms;
 // a 1 MiB tile 5 -> 752 us; `B + B.T` of a 72 MB file under a 40 MB limit 86 -> 120 ms). Two
 // panels (ooc::kPanelBytes): at 64 MiB `B.T.copy()` there still faulted 2,500 more pages a call.
@@ -40,7 +45,7 @@ constexpr size_t kFloor = size_t{128} << 20;
 // in the worker threads' heaps, the process 306 MB and creeping, against 35 MB flat with the
 // threshold pinned. Windows' heap gives back only its blocks from about 512 KiB.
 //
-// A block reserves twice its size of address space and commits what it is used for, so a freed
+// A block (from kGrowable) reserves twice its size of address space and commits what it is used for, so a freed
 // block also serves a request of another size, its pages already set up, as glibc's heap served a
 // result a little larger than the one just freed: `A + B` over 30 sizes from n = 1500 to 2600 in
 // turn (1 GB of results, more than the pool holds) took 4.4 ms each from the heap, 7.4 ms from
@@ -52,13 +57,16 @@ struct Block {
     size_t committed;  // pages that may be resident (counted in the pool's figure while held)
 };
 
-// Address space for a block; nothing committed.
-char* reserve_pages(size_t reserved) {
+// Address space for a block, its first `committed` bytes usable (all of it, or nothing).
+char* reserve_pages(size_t reserved, size_t committed) {
 #ifdef _WIN32
-    return static_cast<char*>(VirtualAlloc(nullptr, reserved, MEM_RESERVE, PAGE_READWRITE));
+    const DWORD how = committed ? MEM_RESERVE | MEM_COMMIT : MEM_RESERVE;
+    return static_cast<char*>(VirtualAlloc(nullptr, reserved, how, PAGE_READWRITE));
 #else
-    // Inaccessible until committed: not charged to the commit limit (strict overcommit included).
-    void* p = mmap(nullptr, reserved, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    // A reserve is inaccessible until committed: not charged to the commit limit (strict overcommit
+    // included). A block mapped whole is writable at once, one mapping with its neighbours.
+    const int prot = committed ? PROT_READ | PROT_WRITE : PROT_NONE;
+    void* p = mmap(nullptr, reserved, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     return p == MAP_FAILED ? nullptr : static_cast<char*>(p);
 #endif
 }
@@ -107,6 +115,7 @@ void free_small(void* p, bool aligned) {
 struct State {
     std::mutex mutex;
     std::list<Block> blocks;                    // held, in release order: the front is the oldest
+    std::mutex lent_mutex;                      // the lent map's own: kept out of the pool's lock
     std::unordered_map<void*, Block> lent;      // handed out, by address
     size_t held = 0;                            // the held blocks' committed bytes
     size_t limit = size_t{256} << 20;
@@ -169,8 +178,16 @@ void* acquire(size_t bytes, bool zero, bool aligned) {
         }
     }
     if (b.base == nullptr) {
-        b.reserved = 2 * cap;
-        b.base = reserve_pages(b.reserved);
+        // Fresh pages: when the machine cannot spare them beside what the pool holds, the oldest
+        // held blocks go back first (a 500 MB cgroup killed the process that kept 129 MB here).
+        if (budget::known()) {
+            const uint64_t spare = budget::machine_room();
+            std::lock_guard<std::mutex> lock(st.mutex);
+            if (st.held && spare < cap + st.held) evict_locked(st, spare > cap ? static_cast<size_t>(spare - cap) : 0);
+        }
+        b.reserved = cap >= kGrowable ? 2 * cap : cap;
+        b.committed = b.reserved == cap ? cap : 0;
+        b.base = reserve_pages(b.reserved, b.committed);
         if (b.base == nullptr) return nullptr;
     } else if (zero) {
         std::memset(b.base, 0, std::min(cap, b.committed));  // reused pages: no fault, a plain clear
@@ -183,7 +200,7 @@ void* acquire(size_t bytes, bool zero, bool aligned) {
         b.committed = cap;
     }
     {
-        std::lock_guard<std::mutex> lock(st.mutex);
+        std::lock_guard<std::mutex> lock(st.lent_mutex);
         st.lent.emplace(b.base, b);
     }
     return b.base;
@@ -195,22 +212,27 @@ void release(void* block, size_t bytes, bool aligned) {
         free_small(block, aligned);
         return;
     }
-    // Above kFloor the pool keeps at most the memory budget's room (MemoryBudget.hpp), which
+    // Above the floor the pool keeps at most the memory budget's room (MemoryBudget.hpp), which
     // already counts what it holds as taken: at most half of what PyCauset may still take, given
     // back as the room shrinks. At a fixed 256 MiB it held most of a 300 MB set_memory_limit, which
     // then sent every new object to a file. Without a figure from the system, the limit alone.
-    const uint64_t room = budget::known() ? budget::room() : UINT64_MAX;
+    const bool known = budget::known();
+    const uint64_t room = known ? budget::room() : UINT64_MAX;
+    const uint64_t floor = !known || room >= kFloor ? kFloor : std::min<uint64_t>(kFloor, budget::machine_room());
     State& st = state();
     Block b;
     {
-        std::lock_guard<std::mutex> lock(st.mutex);
+        std::lock_guard<std::mutex> lock(st.lent_mutex);
         auto it = st.lent.find(block);
         if (it == st.lent.end()) return;  // not the pool's: never happens
         b = it->second;
         st.lent.erase(it);
+    }
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
         // At most half the limit per block: one very large freed matrix goes back to the system
         // at once instead of filling the pool (and its memory staying with the process).
-        const size_t keep = static_cast<size_t>(std::min<uint64_t>(st.limit, std::max<uint64_t>(room, kFloor)));
+        const size_t keep = static_cast<size_t>(std::min<uint64_t>(st.limit, std::max(room, floor)));
         if (b.committed <= st.limit / 2 && b.committed <= keep) {
             st.blocks.push_back(b);
             st.held += b.committed;

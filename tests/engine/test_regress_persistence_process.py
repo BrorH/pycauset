@@ -619,10 +619,12 @@ def test_tile_buffers_come_from_the_memory_pool():
 
 
 def test_memory_pool_keeps_at_most_the_room():
-    # Bug 670: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
-    # of a 300 MB set_memory_limit (every new object then went to a file). Above a 128 MiB floor
-    # (the I/O stripes and tile buffers of passes past the memory) it keeps at most the room,
-    # which already counts what it holds: 20 freed 8 MiB results with no room, then with room.
+    # Bug 690: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
+    # of a 300 MB set_memory_limit (every new object then went to a file); in a 500 MB cgroup it
+    # kept 129-171 MB and the next product was killed by the kernel. Above a 128 MiB floor (the
+    # I/O stripes and tile buffers of passes past the memory) it keeps at most the room, which
+    # already counts what it holds; the floor only out of what the machine can still give.
+    # 20 freed 8 MiB results: under a limit with no room, with no room on the machine, with room.
     import gc
 
     def free_twenty():
@@ -634,24 +636,32 @@ def test_memory_pool_keeps_at_most_the_room():
             native._set_thread_placement(request)
         del rs
         gc.collect()
-        return pc.get_memory_pool()["held"]
+        held = pc.get_memory_pool()["held"]
+        pc.set_memory_pool(0)  # emptied for the next case
+        pc.set_memory_pool(256 * 2**20)
+        return held
 
     before = pc.set_memory_pool(0)
+    limit = pc.get_memory_limit()
     try:
         pc.set_memory_pool(256 * 2**20)
-        with pinned_room(1):
+        pc.set_memory_limit(1)  # the user's cap: no room, the machine's memory free
+        try:
             held = free_twenty()
+        finally:
+            pc.set_memory_limit(limit)
         assert 0 < held <= 128 * 2**20
-        pc.set_memory_pool(0)
-        pc.set_memory_pool(256 * 2**20)
+        with pinned_room(1):  # the machine (a cgroup) has none: nothing kept
+            assert free_twenty() == 0
         assert free_twenty() >= 20 * 8 * 2**20  # room: every one kept
     finally:
+        pc.set_memory_limit(limit)
         pc.set_memory_pool(before)
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
 def test_freed_ram_storage_goes_back_to_the_system():
-    # Bug 670: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
+    # Bug 690: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
     # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
     # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
     import gc
