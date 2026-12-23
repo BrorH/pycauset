@@ -215,8 +215,8 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
 // room: the write-behind, the derived cache and the result's placement see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
-// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads).
+// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 in RAM the kTile
+// floor's 512 (about 9 reads), of a file what was granted (more reads, within the memory).
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
@@ -231,7 +231,12 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
             if (held > kHeld) debug_trace::log_only("access.bands: a file's");
         }
     }
-    out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
+    // (The kTile floor where the band is in RAM only: a file's band past what it holds went past
+    // the memory limit, A.T.copy() of a 100,000 x 1,000 float32 file 512 rows of 400 KB under a
+    // 125 MB claim: +265 MB under set_memory_limit(300 MB), catalog 712.)
+    const uint64_t fit = held / row;
+    out.rows = std::max<uint64_t>(1, std::min({run, L.file ? fit : std::max(kTile, fit), L.rows}));
+    if (L.file && fit < std::min(kTile, L.rows)) debug_trace::log_only("access.bands: below the floor");
     return out;
 }
 
