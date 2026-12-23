@@ -194,7 +194,7 @@ def test_cho_solve_by_slabs(lower, dtype, rng):
         c, low = pc.cho_factor(m, lower=lower)
         native._debug_clear_kernel_trace()
         x = pc.cho_solve((c, low), pc.matrix(b))
-        assert "slab_cho_solve" in native._debug_last_kernel_trace()
+        assert "slab_solve" in native._debug_last_kernel_trace()
         return x
 
     ram, disk = _both(run, lambda: pc.matrix(a))

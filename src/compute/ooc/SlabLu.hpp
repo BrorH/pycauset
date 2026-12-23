@@ -66,17 +66,11 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 // X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
 // null for the identity: the inverse). By blocks of X's columns (slab_columns of an n x nrhs
 // matrix), each two passes over the factor's slabs. `singular_raises`: an exact zero pivot
-// raises (solve's LinAlgError).
+// raises (solve's LinAlgError). piv null: f is a Cholesky factor L (A = L L^H, only its lower
+// triangle read; cho_solve), the same chunks and blocks, L forwards and L^H backwards.
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                    bool x_file, int trans, bool singular_raises);
-
-// X = A^-1 B for A = L L^H from the Cholesky factor L (column-major n x n, L's columns at the
-// rows of its L^T storage; a file when `l_file`; only the lower triangle read): X (n x b.cols(),
-// row-major) from `b` (any class, dtype and view, read in T), by the same chunks and blocks of
-// X's columns as slab_lu_solve (cho_solve of a slabbed factor).
-template <typename T>
-void slab_cho_solve(const T* l, bool l_file, uint64_t n, const MatrixBase& b, T* x, bool x_file);
 
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
 // and U (k x n), row-major (each a file when its flag says so), and p, the m row indices of

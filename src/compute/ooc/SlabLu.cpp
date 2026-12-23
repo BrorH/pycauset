@@ -324,8 +324,8 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 }
 
 namespace {
-// The solves by the factor's chunks: slab_lu_solve's (piv: the LU's interchanges) and
-// slab_cho_solve's (piv null: f is the Cholesky factor L, A = L L^H).
+// The solves by the factor's chunks (slab_lu_solve): piv the LU's interchanges, or null: f is the
+// Cholesky factor L, A = L L^H.
 template <typename T>
 void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                      bool x_file, int trans) {
@@ -480,11 +480,6 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
 }
 
 template <typename T>
-void slab_cho_solve(const T* l, bool l_file, uint64_t n, const MatrixBase& b, T* x, bool x_file) {
-    solve_by_chunks<T>(l, l_file, n, nullptr, &b, b.cols(), x, x_file, 0);
-}
-
-template <typename T>
 void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, bool file, uint64_t n) {
     if (n == 0) return;
     const uint64_t w = slab_columns(n, n, sizeof(T));
@@ -602,7 +597,6 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
     template void slab_lu_factor<T>(const MatrixBase&, T*, bool, uint64_t, uint64_t, int32_t*);                  \
     template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
                                    int, bool);                                                         \
-    template void slab_cho_solve<T>(const T*, bool, uint64_t, const MatrixBase&, T*, bool);              \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, uint64_t);      \
     template void slab_lu_unpack<T>(const T*, bool, uint64_t, uint64_t, const int32_t*, int64_t*, T*, bool, T*, bool);
 PYCAUSET_SLAB_LU(float)
