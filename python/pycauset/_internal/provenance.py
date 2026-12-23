@@ -1,6 +1,9 @@
 """Where a result comes from: the writer record saved in every `.pycauset` file (`pc.info`) and
 in every benchmark run (benchmarks/benchdb.py): PyCauset's version (and git commit in a source
-checkout), the platform, Python, NumPy, the BLAS and the sampler's revision."""
+checkout), the platform, Python, NumPy, the BLAS, the sampler's revision and the machine's cores
+and RAM; a file's record adds the settings at its save (`settings`): the memory limit, lazy mode
+and the thread count. Nothing that names the person or the machine (no user or host name, no
+paths, no place)."""
 from __future__ import annotations
 
 import datetime
@@ -45,6 +48,8 @@ def writer() -> dict[str, Any]:
         "numpy": np.__version__,
         "blas": str(blas.get("config") or "unknown"),
         "sampler": _SAMPLER_VERSION,
+        "cores": os.cpu_count() or 0,
+        "ram": int(_native._memory_pressure()["total"]),  # the governor's reading, for the record only
     }
     commit = _git_commit()
     if commit:
@@ -52,9 +57,17 @@ def writer() -> dict[str, Any]:
     return out
 
 
+def settings() -> dict[str, Any]:
+    """The settings a result is computed under, read now (they change while a process runs):
+    the memory limit in bytes (0: none), lazy mode and the engine's thread count."""
+    return {"memory_limit": int(_native._memory_limit()), "lazy": bool(_native._get_lazy()),
+            "threads": int(_native.get_num_threads())}
+
+
 def created() -> str:
-    """Now, in UTC, as ISO 8601 to the second (`2026-12-18T14:13:49Z`)."""
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """Now, in local time with its offset from UTC, as ISO 8601 to the second
+    (`2026-12-22T18:35:05+01:00`)."""
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def user_attrs(attrs: Any) -> dict[str, Any]:

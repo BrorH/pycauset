@@ -273,6 +273,7 @@ set(PYCAUSET_SOURCES
     src/math/Decompositions.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
+    src/math/EntryPlan.cpp
     src/math/ZipArithmetic.cpp
     src/math/ZipCompare.cpp
     src/math/ZipBitwise.cpp
