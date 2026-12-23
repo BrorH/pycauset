@@ -57,8 +57,13 @@ pieces are at most a 32nd of it, and a walk whose widest piece is more than an e
 reads through the mapping (a 72 MB file past the memory). On Linux a piece is read as 4 MB preads,
 8 in flight (one 64 MB pread stream got ~1 GB/s from a cloud disk that gives many 2 GB/s). On a
 4-core cloud VM with a noisy disk (1.1-2.6 GB/s), the 18.4 GB file: `C + 1` 32.9 s mapped, 27.1 s
-explicit; `C @ v` 20.2 s, 16.1 s; `C * C` 28.5 s, 27.2 s (read 18.4 GB, write 18.4 GB). The other
-panel routines (tiled GEMM strips, the packed and half matvecs) are still on the mapped route.
+explicit; `C @ v` 20.2 s, 16.1 s; `C * C` 28.5 s, 27.2 s (read 18.4 GB, write 18.4 GB). The packed
+matvec (`S @ v` of the symmetric family or a triangle) walks on the route too, each panel's layout
+the walk's piece (a symmetric float64 n = 48,000, 9.2 GB read cold past the budget: 8.2 s mapped,
+5.5 s explicit, 1.7 GB/s). Still on the mapped route: the tiled GEMM's strips (compute-bound; an
+explicit streamed strip would add two strip buffers beyond the plan's work bytes), the half and
+transposed solver matvecs (they read through a values reader, not the walk's piece) and the packed
+substitution.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
