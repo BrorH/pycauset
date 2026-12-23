@@ -1,0 +1,342 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 9V74 80-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000018105",
+   "image": "win25-vs2026",
+   "run": "51321888811"
+  }
+ },
+ "commit_info": {
+  "id": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "time": "2026-12-23T10:36:07Z",
+  "author_time": "2026-12-23T11:36:07+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-imvfi9",
+  "subject": "Planner D2: where and clip of transposed views run on the transposes (900+ s to 13 s past RAM) (#619)"
+ },
+ "benchmarks": [
+  {
+   "group": "del",
+   "name": "del: space back[gib=1.0]",
+   "fullname": "temp_close::del::del: space back[gib=1.0]",
+   "params": {
+    "gib": 1.0
+   },
+   "param": "1.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.006,
+     0.004
+    ],
+    "disk_written_bytes": [
+     1080680448,
+     1107488768
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.626,
+    "max": 5.041,
+    "mean": 4.833500000000001,
+    "stddev": 0.29344931419241727,
+    "rounds": 2,
+    "median": 4.833500000000001,
+    "iqr": 0.20750000000000046,
+    "q1": 4.72975,
+    "q3": 4.937250000000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.626,
+    "hd15iqr": 5.041,
+    "ops": 0.2068894176062894,
+    "total": 9.667000000000002,
+    "iterations": 1,
+    "data": [
+     5.041,
+     4.626
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=1.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=1.0]",
+   "params": {
+    "gib": 1.0
+   },
+   "param": "1.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     1144848384,
+     1107603456
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.493,
+    "max": 4.88,
+    "mean": 4.6865000000000006,
+    "stddev": 0.27365032431919356,
+    "rounds": 2,
+    "median": 4.6865000000000006,
+    "iqr": 0.19350000000000023,
+    "q1": 4.58975,
+    "q3": 4.783250000000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.493,
+    "hd15iqr": 4.88,
+    "ops": 0.21337885415555316,
+    "total": 9.373000000000001,
+    "iterations": 1,
+    "data": [
+     4.88,
+     4.493
+    ]
+   }
+  },
+  {
+   "group": "del",
+   "name": "del: space back[gib=4.0]",
+   "fullname": "temp_close::del::del: space back[gib=4.0]",
+   "params": {
+    "gib": 4.0
+   },
+   "param": "4.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.006,
+     0.004
+    ],
+    "disk_written_bytes": [
+     4430678528,
+     4295979008
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.478,
+    "max": 16.811,
+    "mean": 16.6445,
+    "stddev": 0.2354665581351192,
+    "rounds": 2,
+    "median": 16.6445,
+    "iqr": 0.1664999999999992,
+    "q1": 16.56125,
+    "q3": 16.72775,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.478,
+    "hd15iqr": 16.811,
+    "ops": 0.06007990627534621,
+    "total": 33.289,
+    "iterations": 1,
+    "data": [
+     16.811,
+     16.478
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=4.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=4.0]",
+   "params": {
+    "gib": 4.0
+   },
+   "param": "4.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     4295904256,
+     4304073216
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.449,
+    "max": 17.637,
+    "mean": 17.043,
+    "stddev": 0.8400428560496176,
+    "rounds": 2,
+    "median": 17.043,
+    "iqr": 0.5939999999999976,
+    "q1": 16.746000000000002,
+    "q3": 17.34,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.449,
+    "hd15iqr": 17.637,
+    "ops": 0.05867511588335387,
+    "total": 34.086,
+    "iterations": 1,
+    "data": [
+     17.637,
+     16.449
+    ]
+   }
+  },
+  {
+   "group": "del",
+   "name": "del: space back[gib=8.0]",
+   "fullname": "temp_close::del::del: space back[gib=8.0]",
+   "params": {
+    "gib": 8.0
+   },
+   "param": "8.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     0.02,
+     0.018
+    ],
+    "disk_written_bytes": [
+     9406181376,
+     9272922112
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 33.926,
+    "max": 34.422,
+    "mean": 34.174,
+    "stddev": 0.3507249634685241,
+    "rounds": 2,
+    "median": 34.174,
+    "iqr": 0.24800000000000466,
+    "q1": 34.05,
+    "q3": 34.298,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 33.926,
+    "hd15iqr": 34.422,
+    "ops": 0.029262012055948968,
+    "total": 68.348,
+    "iterations": 1,
+    "data": [
+     34.422,
+     33.926
+    ]
+   }
+  },
+  {
+   "group": "kill",
+   "name": "kill: space back[gib=8.0]",
+   "fullname": "temp_close::kill::kill: space back[gib=8.0]",
+   "params": {
+    "gib": 8.0
+   },
+   "param": "8.0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "del_s": [
+     NaN,
+     NaN
+    ],
+    "disk_written_bytes": [
+     9258012672,
+     8591912960
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 31.932,
+    "mean": 15.966,
+    "stddev": 22.579333736848834,
+    "rounds": 2,
+    "median": 15.966,
+    "iqr": 15.965999999999998,
+    "q1": 7.983,
+    "q3": 23.948999999999998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 31.932,
+    "ops": 0.0626330953275711,
+    "total": 31.932,
+    "iterations": 1,
+    "data": [
+     0.0,
+     31.932
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T12:55:23.453770+00:00",
+ "version": "5.1.0",
+ "suite": "temp_close",
+ "argv": [
+  "--gib",
+  "1",
+  "4",
+  "8",
+  "--dir",
+  "D:/wc_work/tc",
+  "--repeat",
+  "2"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "9320"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 241.466
+}
