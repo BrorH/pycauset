@@ -1,9 +1,26 @@
 [
  {
-  "name": "matmul-720",
-  "new": "4c157bca0f1e68f4d82bea5b769789259ef9ee0e",
-  "old": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/matmul720.sh\""
+  "name": "pm-bits-0-efbd",
+  "new": "efbd8c386184af798f1c4b6b297972656ba915f5",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 0"
+ },
+ {
+  "name": "pm-bits-1-efbd",
+  "new": "efbd8c386184af798f1c4b6b297972656ba915f5",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 1"
+ },
+ {
+  "name": "pm-bits-2-efbd",
+  "new": "efbd8c386184af798f1c4b6b297972656ba915f5",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 2"
+ },
+ {
+  "name": "pm-bits-3-efbd",
+  "new": "efbd8c386184af798f1c4b6b297972656ba915f5",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 3"
  }
 ]
