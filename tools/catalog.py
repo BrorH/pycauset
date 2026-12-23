@@ -159,12 +159,27 @@ def cmd_adopt(args):
         ours = git("show", f"{args.ours}:{OUT_REL}").stdout
     else:
         if git("ls-files", "-u", "--", OUT_REL).stdout == "":
-            sys.exit(f"no conflict in {OUT_REL}: run this after `git merge origin/r2` stops on it "
-                     "(or name the versions: --base SHA --ours SHA)")
+            print(f"no conflict in {OUT_REL}: nothing to adopt")
+            return
         base, ours = git("show", f":1:{OUT_REL}").stdout, git("show", f":2:{OUT_REL}").stdout
     base_l, ours_l = base.split("\n"), ours.split("\n")
     base_rows, ours_rows = home_rows(base_l), home_rows(ours_l)
     entries = read_entries([])
+    # A number taken twice: the branch's new finding has a number r2 gave another one, or the
+    # branch wrote a second row under a number it already had. Never keep one of the pair.
+    clashes = [f"{stem}: r2 has {stem}.md for another finding:\n  r2:          {entries[stem][1][:150]}"
+               f"\n  this branch: {row[:150]}"
+               for stem, (_, row) in ours_rows.items()
+               if stem not in base_rows and stem in entries and entries[stem][1] != row]
+    base_set = set(base_l)
+    clashes += [f"{m.group(1)}: this branch adds a second row with this number:\n  {line[:150]}"
+                for i, line in enumerate(ours_l) if (m := ROW.match(line)) and line not in base_set
+                and ours_rows[m.group(1)][0] != i]
+    if clashes:
+        nxt = max([entry_key(s)[0] for s in entries] + [entry_key(s)[0] for s in ours_rows]) + 1
+        sys.exit("Numbers taken twice (nothing written; give this branch's finding the next free "
+                 f"number, {nxt} and up, in BUG_CATALOG.md's conflict and run this again):\n"
+                 + "\n".join(clashes))
     written = []
     for stem, (i, row) in ours_rows.items():
         if stem in base_rows and base_rows[stem][1] == row:

@@ -3,7 +3,8 @@ name: Bug catalog page
 # documentation/dev/BUG_CATALOG.md is built from documentation/dev/catalog/ (one file per finding;
 # tools/catalog.py). Pull requests add or change those files and never the page, so two PRs that
 # each add a finding no longer conflict; after each merge into r2 this rebuilds the page and
-# commits it to r2 ([skip ci]). The PR side of the check is in pr-rules.yml.
+# commits it to r2 ([skip ci]). It runs on r2 only, never on a PR branch; its push uses the
+# workflow's GITHUB_TOKEN, whose pushes start no workflow (so it never re-triggers itself). The PR side of the check is in pr-rules.yml.
 
 on:
   push:
