@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <atomic>
 #include <complex>
@@ -346,13 +347,15 @@ public:
     explicit Lazy(uint64_t n) : n_(n) {}
     void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
-        if (!buf_) buf_.emplace(n_);
+        if (!buf_) buf_ = std::make_unique<core::PoolScratch<T>>(n_);
         return buf_->get();
     }
 
 private:
     uint64_t n_ = 0;
-    std::optional<core::PoolScratch<T>> buf_;
+    // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
+    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 
 enum class Mode { Bits, Const, Values };
@@ -783,6 +786,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const access::Layout& L = (tiled_a ? A : B).r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
@@ -1139,6 +1143,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         const access::Layout& L = S[ref].r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
