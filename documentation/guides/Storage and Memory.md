@@ -22,7 +22,10 @@ A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says 
 ```
 
 One object can be sent to a file when it is made: `storage="disk"` always puts it in a file,
-and `max_in_ram_bytes` puts it in a file when it is larger than that many bytes. Here an 8 MB
+and `max_in_ram_bytes` puts it in a file when it is larger than that many bytes. The
+constructors [`pc.zeros`](../docs/functions/pycauset.zeros.md), `ones`, `empty`, `full`,
+[`pc.matrix`](../docs/functions/pycauset.matrix.md) and [`pc.vector`](../docs/functions/pycauset.vector.md)
+take them; for the others (`pc.symmetric`, `pc.causal_matrix`, ...) set a memory limit. Here an 8 MB
 matrix goes to a file (the files go to the folder given to
 [`pc.set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md), here the current one):
 
@@ -34,11 +37,10 @@ False
 ```
 
 The file-backed matrix gives the same results as one in RAM. Exact operations (products, sums
-and comparisons of integers and bools, and causal-set questions) give the same bits. The
-floating-point solvers on a matrix too large for RAM (solving, factorizations, eigenvalues and
-singular values) work through it in slabs, a different order of the same arithmetic, so their
-results can differ from the in-RAM ones in the last digits, within the rounding of the
-computation; the iterative eigensolvers (`k=`) agree within their tolerance
+and comparisons of integers and bools, and causal-set questions) give the same bits. Solving,
+inverting and factoring (`solve`, `inv`, `det`, `lu`, `cholesky`, ...) cut a large matrix into
+the same column slabs wherever it is stored, so they give the same bits too. The iterative
+eigensolvers (`k=`) agree within their tolerance
 ([[guides/Linear Algebra Operations.md|Linear Algebra Operations]], "Size: what needs RAM").
 
 On a machine shared with other work,
@@ -88,12 +90,17 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
 - the top `k` eigenvalues and eigenvectors, for example
   [`pc.eigvalsh(A, k=10)`](../docs/functions/pycauset.eigvalsh.md), which only need products with
   vectors;
+- [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.inv`](../docs/functions/pycauset.inv.md),
+  [`pc.det`](../docs/functions/pycauset.det.md), `slogdet`, [`pc.lu`](../docs/functions/pycauset.lu.md),
+  `lu_factor` and [`pc.cholesky`](../docs/functions/pycauset.cholesky.md): a matrix whose factor is
+  over about 1 GiB is factored a few column slabs at a time, with about 1.6 GB of RAM, and the
+  factor goes to a file when it does not fit. A smaller one is factored whole in RAM;
 - [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md).
 
-These need a copy of the whole matrix in RAM: [`pc.solve`](../docs/functions/pycauset.solve.md),
-[`pc.inv`](../docs/functions/pycauset.inv.md), [`pc.det`](../docs/functions/pycauset.det.md),
-[`pc.qr`](../docs/functions/pycauset.qr.md), [`pc.svd`](../docs/functions/pycauset.svd.md) and
-the full spectrum from [`pc.eigh`](../docs/functions/pycauset.eigh.md) or
+These need a copy of the whole matrix in RAM: [`pc.qr`](../docs/functions/pycauset.qr.md),
+[`pc.lstsq`](../docs/functions/pycauset.lstsq.md), [`pc.svd`](../docs/functions/pycauset.svd.md),
+the matrix functions (`expm`, `sqrtm`, `logm`) and the full spectrum from
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) or
 [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) (without `k`). For a spectrum of a matrix
 larger than RAM, ask for the top `k`
 ([[guides/Linear Algebra Operations|Linear Algebra Operations]]).
