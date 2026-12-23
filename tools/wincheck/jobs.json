@@ -1,8 +1,10 @@
 [
  {
-  "name": "stress-disk-630",
-  "new": "10afb2967464caa5581ae8d52d7106d963917d5c",
-  "timeout": 150,
-  "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
+  "name": "pr626-8a7f",
+  "new": "8a7f9a51e24a464914ebf7f8d7ffe1b002f657c6",
+  "old": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "tests": true,
+  "timeout": 330,
+  "run": "bash \"$WC/tools/wincheck/jobs/w626.sh\""
  }
 ]
