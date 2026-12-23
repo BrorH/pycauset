@@ -153,10 +153,11 @@ make that layer unnecessary:
   the zero block its block row and column size, an identity scaled by 0 (`shapes.zero_blocks`): no
   new class, every operation reads it as an identity (O(min(m, n)) products and reductions); a write
   into it stores that leaf. It stays one: a zero factor folds into any later factor (view_leaves_range),
-  and a map with f(0) = 0 of a zero block is a zero block (map::zero_value: `.real`, `.imag`).
-  It is a structural zero all through (`cls::zero_identity`): a product, element-wise product or
-  scalar product with it is `ObjectFactory::create_zero` of the result dtype, so 0 against inf / nan,
-  not its hidden diagonal's 0 * inf. A bool one is stored bits (a bool identity holds no factor).
+  and it is a structural zero all through, by one definition, `pattern::zero_result` (Pattern.hpp):
+  a map or conversion with f(0) = 0 (`.real`, `.imag`, `astype`, a grid's `copy()`), a scalar
+  product, an element-wise product and a matrix or vector product with it give the zero of the
+  result dtype (`ObjectFactory::create_zero`), 0 against inf / nan, not its hidden diagonal's
+  0 * inf. A bool one is stored bits (a bool identity holds no factor).
 - **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
   result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar
   directory), cached in the derived-value cache.
