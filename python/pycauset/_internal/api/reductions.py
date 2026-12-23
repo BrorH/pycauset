@@ -555,7 +555,11 @@ def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
     def whole(m: Any) -> Any:
         lo, hi = _native._extremes(m)
-        return hi - lo
+        r = hi - lo
+        if not isinstance(r, (float, complex)):
+            return r  # (an integer range: exact, a Python int)
+        # The exact difference rounded once to the dtype by the engine's cast, as ptp along an axis.
+        return _keeps_dtype(vector([r]), m, 0)[0]
 
     return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
 
@@ -688,7 +692,8 @@ def var(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False
     `x.var(axis, ddof=...)`.
 
     `sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
-    span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+    span's mean and squared deviations about a value of the data, joined as Chan et al.; NumPy's
+    value to rounding, also far from zero; a
     complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
     ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 

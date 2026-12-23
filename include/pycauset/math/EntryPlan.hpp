@@ -16,14 +16,18 @@ namespace pycauset {
 
 class MatrixBase;
 
-// The bytes of a new result's storage (a triangle's or the symmetric family's packed rows, a
-// diagonal's values, bit-packed bool dense and triangular storage, nothing for an identity).
+// The bytes of a new result's storage: the class's own size (ObjectFactory::storage_bytes), its rows'
+// padding included (the bit rows' 64 bytes, the packed rows' 64 bits). Counted without it, a bool
+// or small-element triangle's claim did not cover its placement (Plan::place), and the result went
+// to a file between one and about two results of room (PR 533).
 uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure structure);
 
 // The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
-// result of `result` bytes. The trivial plan (no state) when nothing it touches is past
+// result of `result` bytes: past the memory a file in the backing directory, checked against its
+// disk before it is made, unless `result_file` is false (save's payload, written into the saved
+// file). The trivial plan (no state) when nothing it touches is past
 // budget::kSmallBytes: every answer is RAM / Resident then by the same rule, and a small call
 // reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds).
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result);
+core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true);
 
 }  // namespace pycauset

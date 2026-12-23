@@ -211,3 +211,20 @@ def test_numpy_functions_reach_the_methods():
     same(m.ptp(axis=0), np.ptp(x, axis=0))
     same(np.any(m > 0, axis=0), np.any(x > 0, axis=0))
     same((m > 0).all(axis=1, keepdims=True), (x > 0).all(axis=1, keepdims=True))
+
+
+@pytest.mark.parametrize("dt", ["float16", "float32", "complex64"])
+def test_whole_ptp_is_rounded_to_the_dtype(dt):
+    # Catalog 710: the whole range was hi - lo in float64, half an ulp from NumPy's float32 result.
+    rng = np.random.default_rng(710)
+    x = rng.standard_normal((600, 600)) * 4
+    if dt == "complex64":
+        x = x + 1j * rng.standard_normal((600, 600)) * 4
+    x = x.astype(dt)
+    want = np.ptp(x)
+    got = pc.ptp(pc.matrix(x))
+    assert got == want, (got, want)
+    top = np.finfo("float32" if dt == "complex64" else dt).max
+    big = np.array([[top, -top / 2]], dtype=dt)  # (the range overflows: inf, as NumPy)
+    with np.errstate(over="ignore"):
+        assert pc.ptp(pc.matrix(big)) == np.ptp(big)
