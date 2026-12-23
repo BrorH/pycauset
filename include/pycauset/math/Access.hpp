@@ -237,7 +237,7 @@ inline Bands bands(const Layout& L, uint64_t out_bytes, Floor with = Floor::page
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
         const uint64_t pages = std::min({run, L.rows, std::max<uint64_t>(kTile, 8192 / std::max<uint64_t>(L.elem, 1))}) * row;
         const uint64_t floor = pages > kHeld && with == Floor::pages ? pages : 0;
-        out.claim = core::Plan::step("access.bands", floor, kHeld, want);
+        out.claim = core::Plan::step("access.bands", floor, kHeld, want, L.base, L.bytes);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
             if (debug_trace::logging())
