@@ -206,7 +206,7 @@ set(PYCAUSET_SOURCES
     src/core/MemoryPlan.cpp
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
-    src/core/RangeReader.cpp
+    src/core/ReadRoute.cpp
     src/core/StoredRows.cpp
     src/core/RangeWriter.cpp
     src/core/Stored.cpp

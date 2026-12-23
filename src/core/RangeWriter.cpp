@@ -15,7 +15,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
 #ifdef _WIN32
@@ -142,17 +142,20 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     early_.assign(count, 0);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
     pins_ = std::vector<std::atomic<int>>(count);
-    // The bound's floor and the overshoot it allows, claimed from the budget (the plan's room sees
-    // them): a stripe per worker past the bound, the one it is opening while every other open
-    // stripe is pinned (make_room spills every stripe no piece is being written into).
+    // The bound's floor and the overshoot it allows (a stripe per worker past the bound, the one it
+    // is opening while every other open stripe is pinned: make_room spills every stripe no piece is
+    // being written into), claimed from the budget so the plan's room sees them. The floor is the
+    // sink's least working set, as the queue's two stripes are: held when the claim is granted less
+    // (under high pressure a claim is granted nothing: a bound of the grant alone was one stripe,
+    // and W7's A @ A at n = 30 000 past RAM ran 857 s against 698 s, with 5 spills).
     fixed_bound_ = g_bound.load() != 0;
+    const uint64_t floor = std::min(kHeldFloor, count * kStripe);
     const uint64_t slack = std::max<size_t>(ThreadPool::get_num_threads(), 1) * kStripe;
     if (fixed_bound_) {
         bound_.store(g_bound.load());
     } else {
-        auto c = std::make_unique<budget::Claim>(0, std::min(kHeldFloor, count * kStripe) + slack, "explicit writes: held stripes");
-        bound_.store(std::max(kStripe, c->bytes() > slack ? c->bytes() - slack : 0));
-        held_claims_.push_back(std::move(c));
+        held_claims_.push_back(std::make_unique<budget::Claim>(0, floor + slack, "explicit writes: held stripes"));
+        bound_.store(std::max(floor, held_claims_.back()->bytes() > slack ? held_claims_.back()->bytes() - slack : 0));
     }
     claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe, "explicit writes");
     queue_cap_ = std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
