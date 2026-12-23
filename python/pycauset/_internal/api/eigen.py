@@ -13,7 +13,7 @@ def eigh(
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd` on NumPy's layout (a column-major copy, UPLO='L'): in double precision the
     eigenvectors are NumPy's, signs included (bit for bit with the same LAPACK build); in single
@@ -136,7 +136,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
     the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
@@ -214,7 +214,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
 
     `a` is read only through matrix-vector products, so it is never copied (a pending product
     `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-    lazy closures such as `C - C.T` read C's bits.
+    lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+    (the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+    a real copy, unless it is a closure), the values times i or 1.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
     MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -316,8 +318,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below
         float32's precision for float32 `a`.
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
-        k / m not an integer.
+        A complex matrix whose values are neither all real nor all imaginary, or k / m not an
+        integer.
 
     Examples
     --------
@@ -348,7 +350,7 @@ def eig(
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
     complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
     eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
     Single-precision input is solved in single
@@ -456,7 +458,7 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
     complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
     eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
     when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a
@@ -547,8 +549,10 @@ def eigvals_skew(a: Any, k: int) -> Any:
     faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
     under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
     double precision.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -565,7 +569,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
@@ -610,8 +615,10 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     double precision. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -629,7 +636,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that

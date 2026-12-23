@@ -162,10 +162,35 @@ def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_
         np.testing.assert_array_equal(np.asarray(C), a + 1.0)
 
 
+def test_a_destination_no_operand_reads_is_written_explicitly_and_one_it_reads_through_the_mapping(tmp_path):
+    """save_npy's payload (a destination nothing reads) takes the sink's explicit route, as a new
+    result does (it was written through the mapping: 1.6 times its size past the memory); a
+    destination its operand reads (A += 1 of fresh storage) stays on the mapping."""
+    n = 1100
+    x = np.random.default_rng(4).integers(-60, 60, (n, n), dtype=np.int8)
+    x = x + x.T
+    with _Explicit():
+        native._set_explicit_writes(2)
+        S = pc.symmetric(pc.matrix(x))
+        native._debug_kernel_log_start()
+        pc.save_npy(S, str(tmp_path / "s.npy"))
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(np.load(tmp_path / "s.npy"), x)
+        Z = pc.zeros((n, n))
+        native._debug_kernel_log_start()
+        Z += 1.0
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" not in log, log
+        np.testing.assert_array_equal(np.asarray(Z), np.ones((n, n)))
+        native._set_explicit_writes(1)
+
+
 def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
     F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
-    the first is Mapped and the second, past what is left, Explicit."""
+    the first is Mapped and the second, past what is left, Explicit. (The room is 30 MB past the
+    factor's own claim: the slab LU's buffers, 36 MB, claimed since catalog 676.)"""
     n = 1500
     a = np.random.default_rng(0).standard_normal((n, n))
     margin = native._get_ram_safety_margin()
@@ -174,7 +199,7 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
         A = pc.matrix(a)
         ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
         native._set_ram_safety_margin(16 << 20)
-        native._set_available_override((16 + 30) << 20)
+        native._set_available_override((16 + 36 + 30) << 20)
         try:
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
@@ -234,4 +259,63 @@ def test_a_packed_principal_window_is_written_through_the_sink(kind):
         (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[100:1600, 100:1600]))
         assert np.array_equal(on, off)
         np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
+        assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+@pytest.mark.parametrize("n", [5, 70, 1300, 3001])
+def test_bool_results_stored_as_bits_go_through_the_sink(n):
+    """A comparison or a predicate stored as bits (dense, a triangle) writes its words through the
+    result's sink (io::Bits: whole words a piece, a row's padding with its last), explicit past the
+    memory like every other result (through the mapping a fresh Windows file was written out of
+    order, its gaps zero filled first), every byte put, the same bits on both routes. A mirrored
+    result (two symmetric operands: its lower half mirrored in place) stays on the mapping."""
+    rng = np.random.default_rng(n)
+    a, b = rng.standard_normal((n, n)), rng.standard_normal((n, n))
+    a[rng.random((n, n)) < 0.01] = np.nan
+    wide = rng.standard_normal((3, 70000))
+    with _Explicit():
+        A, B, W = pc.matrix(a), pc.matrix(b), pc.matrix(wide)
+        T, S = pc.triu(A), A + A.T
+        C, D = pc.triu(A) > 0, pc.triu(B) > 0
+        cases = [
+            (lambda: A > 0, a > 0),
+            (lambda: A.T < B, a.T < b),  # (the square route's band pieces)
+            (lambda: T > 0, np.triu(a) > 0),
+            (lambda: np.isnan(A), np.isnan(a)),
+            (lambda: np.isnan(T), np.isnan(np.triu(a))),
+            (lambda: np.isnan(A.T), np.isnan(a.T)),  # (the map family's band pieces)
+            (lambda: np.isnan(W), np.isnan(wide)),  # (a few long rows: spans of whole words)
+            (lambda: W > 0, wide > 0),
+            (lambda: C & D, (np.triu(a) > 0) & (np.triu(b) > 0)),  # (two bit operands: whole words)
+            (lambda: C | (A > 0), (np.triu(a) > 0) | (a > 0)),
+        ]
+        for fn, want in cases:
+            unfilled = native._explicit_write_unfilled_stripes()
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: to_np(fn()))
+            np.testing.assert_array_equal(on, want)
+            np.testing.assert_array_equal(off, want)
+            assert native._explicit_write_unfilled_stripes() - unfilled <= 1
+            if want.size >= 8 * 8192:  # (bits past one page)
+                assert "io.write.explicit" in log_on and bytes_on > 0, log_on
+        (on, log_on, _), (off, _, _) = _routes(lambda: to_np(S > 0))
+        np.testing.assert_array_equal(on, a + a.T > 0)
+        np.testing.assert_array_equal(off, on)
+
+
+def test_natural_labelling_writes_its_rows_through_the_sink():
+    """pc.natural_labelling's relabelled bits: each row once, in order, through io::Bits (no zeroing
+    pass over the mapping first), the same bits on both routes."""
+    n = 2600
+    rng = np.random.default_rng(7)
+    M = np.triu(rng.random((n, n)) < 0.002, 1)
+    perm = rng.permutation(n)
+    M = M[np.ix_(perm, perm)]
+    with _Explicit():
+        def relabel():
+            C, labels = pc.natural_labelling(M)
+            return to_np(C).astype(bool), labels
+
+        (on, log_on, bytes_on), (off, _, _) = _routes(relabel)
+        np.testing.assert_array_equal(on[0], off[0])
+        np.testing.assert_array_equal(on[0], M[np.ix_(on[1], on[1])])
         assert "io.write.explicit" in log_on and bytes_on > 0

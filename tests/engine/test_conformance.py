@@ -33,7 +33,7 @@ OPS = {  # name -> (python operator, resolver op name)
     "@": (lambda a, b: a @ b, "matmul"),
 }
 
-RTOL = {"float16": 2e-3, "float32": 1e-5, "complex_float32": 1e-5}
+RTOL = {"float16": 2e-3, "float32": 1e-5, "complex64": 1e-5}
 
 
 def _operand(dtype: str, seed: int) -> np.ndarray:
@@ -74,7 +74,7 @@ def test_binary_matrix_op(op, da, db, request):
         expected_dtype, exact = value_bounds.expected(op, expected_dtype, a, b, da, db)
     native = expected_dtype  # PyCauset's dtype name
     # Export dtype: NumPy's name.
-    expected_dtype = {"complex_float32": "complex64", "complex_float64": "complex128"}.get(native, native)
+    expected_dtype = native
 
     result = fn(pc.matrix(a), pc.matrix(b))
     assert type(result).__name__ != "MatrixBase", "result without a structure class (F-032)"
