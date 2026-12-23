@@ -105,8 +105,8 @@ public:
     // (Windows: a volume with sectors above 4 KiB), "reopen failed", "renamed since mapped" (POSIX).
     const char* no_read_handle_reason() const { read_handle(); return read_why_; }
     // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
-    // (Windows: reopened from the file's own handle when it was opened, overlapped, unbuffered and
-    // write-through; POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
+    // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
+    // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
     // Given once: a fresh file (created here, shared, at least explicit_read_min_bytes()) that no
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
@@ -334,11 +334,9 @@ private:
     mutable std::mutex written_pages_mutex_;
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
-    // take_write_handle's handle, opened with the file for fresh files (Windows: before the file
-    // is marked delete pending, after which it cannot be opened again; POSIX: a descriptor, fd + 1)
-    void* write_handle_ = nullptr;
+    int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
-    // hit the 1,024 limit): only write_handle_ (fresh files past the memory) and the read handle once asked.
+    // hit the 1,024 limit): only write_fd_ (fresh files past the memory) and the read handle once asked.
     bool private_ = false;
     bool section_ = false;  // a section of an existing file being written (SectionStorage)
     // A private mapping's writes: open once the write gate has passed (make_writable). Windows
@@ -358,10 +356,6 @@ private:
 
     void open_file(bool create_new);
     void close_file();
-#ifdef _WIN32
-    void open_direct_handles(bool fresh);  // hRead_ and write_handle_ (MemoryMapper.cpp)
-    void close_direct_handles();
-#endif
 
     struct PendingTag {};
     explicit MemoryMapper(PendingTag);

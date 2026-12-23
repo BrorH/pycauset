@@ -434,7 +434,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(file_dev_, src.file_dev_);
     std::swap(file_ino_, src.file_ino_);
 #endif
-    std::swap(write_handle_, src.write_handle_);
+    std::swap(write_fd_, src.write_fd_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
@@ -542,9 +542,21 @@ void* MemoryMapper::take_write_handle() {
     ensure();
     if (heap_ || private_ || !base_ptr_ || data_size_ < pycauset::core::explicit_read_min_bytes()) return nullptr;
     if (!fresh_.exchange(false, std::memory_order_acq_rel)) return nullptr;
-    void* h = write_handle_;  // (opened with the file: open_file)
-    write_handle_ = nullptr;
-    return h;
+#ifdef _WIN32
+    // Direct writes need requests and buffers in whole 4 KiB units (RangeWriter's), as the reads do.
+    FILE_STORAGE_INFO info{};
+    if (!GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) || info.LogicalBytesPerSector > 4096 ||
+        info.PhysicalBytesPerSectorForPerformance > 4096)
+        return nullptr;
+    HANDLE h = ReOpenFile(hFile_, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
+    return h == INVALID_HANDLE_VALUE ? nullptr : h;
+#else
+    if (write_fd_ < 0) return nullptr;
+    const int fd = write_fd_;
+    write_fd_ = -1;
+    return reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);
+#endif
 }
 
 void MemoryMapper::release_write_handle(void* handle) {
@@ -711,14 +723,6 @@ bool pycauset::core::budget::give_back() {
 #ifdef _WIN32
 
 void MemoryMapper::open_file(bool create_new) {
-    // The direct handles are closed again if the open fails past them (a refusal for lack of
-    // room, a failed mapping): a delete-pending file lives as long as any handle of it.
-    struct Direct {
-        MemoryMapper* m;
-        bool keep = false;
-        ~Direct() { if (!keep) m->close_direct_handles(); }
-    } direct{this};
-    bool direct_opened = false;
     if (filename_ == ":memory:") {
         hFile_ = INVALID_HANDLE_VALUE;
         offset_ = 0; // Ignore offset for memory-only
@@ -752,10 +756,6 @@ void MemoryMapper::open_file(bool create_new) {
         // after the mapping, left it unmarked for that time (5 ms for a 200 MB result, 0.45 s
         // with the disk busy), and a process killed then left the file behind. Sizing, mapping,
         // flushing and the explicit read and write handles all work on a delete-pending file.
-        if (create_new && !private_) {
-            open_direct_handles(true);
-            direct_opened = true;
-        }
         if (create_new && filename_.ends_with(".pycauset-tmp") && mark_delete_pending(hFile_)) unlinked_ = true;
 
         // File Header Logic
@@ -956,42 +956,26 @@ void MemoryMapper::open_file(bool create_new) {
     // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
     pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
     fresh_.store((create_new || section_) && !private_, std::memory_order_release);  // (take_write_handle)
-    if (!direct_opened) open_direct_handles((create_new || section_) && !private_);
-    direct.keep = true;
-}
-
-// The explicit-read handle (core/ReadRoute.hpp), and for a fresh shared file the explicit-write
-// handle (take_write_handle), reopened from the file's own: overlapped (several workers' I/O in
-// flight at once: a synchronous handle serializes them), direct (no file-cache work: a cached
-// read of cached pages cost ~1.5 CPU-seconds per GB, taken from the kernels' compute). None: the
-// mapped route. Opened while the file can still be opened: before mark_delete_pending, after
-// which no open of it succeeds, ReOpenFile included.
-void MemoryMapper::open_direct_handles(bool fresh) {
-    if (data_size_ < pycauset::core::explicit_read_min_bytes()) return;
-    // Direct I/O needs requests and buffers in whole sectors: 4 KiB (the stored-rows cursor's and
-    // RangeWriter's unit) covers 512-byte and 4 KiB sectors; a volume with larger ones keeps the
-    // mapped route.
-    FILE_STORAGE_INFO info{};
-    if (!GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) ||
-        info.LogicalBytesPerSector > 4096 || info.PhysicalBytesPerSectorForPerformance > 4096) {
-        read_why_ = "sector size";
-        return;
+    // The explicit-read handle (core/ReadRoute.hpp), now, while the file's name is this file.
+    // Overlapped (several workers' reads in flight at once: a synchronous handle serializes
+    // them), direct (no file-cache work: a cached read of cached pages cost ~1.5 CPU-seconds per
+    // GB, taken from the kernels' compute). None: the mapped route.
+    if (data_size_ >= pycauset::core::explicit_read_min_bytes()) {
+        // Direct reads need requests and buffers in whole sectors: 4 KiB (the stored-rows cursor's unit)
+        // covers 512-byte and 4 KiB sectors; a volume with larger ones keeps the mapped route.
+        FILE_STORAGE_INFO info{};
+        const bool sectors_ok =
+            GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) &&
+            info.LogicalBytesPerSector <= 4096 && info.PhysicalBytesPerSectorForPerformance <= 4096;
+        if (sectors_ok) {
+            HANDLE r = ReOpenFile(hFile_, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
+            hRead_ = r == INVALID_HANDLE_VALUE ? nullptr : r;
+            read_why_ = hRead_ ? "" : "reopen failed";
+        } else {
+            read_why_ = "sector size";
+        }
     }
-    auto reopen = [&](DWORD access, DWORD flags) -> void* {
-        HANDLE h = ReOpenFile(hFile_, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING | flags);
-        return h == INVALID_HANDLE_VALUE ? nullptr : h;
-    };
-    hRead_ = reopen(GENERIC_READ, 0);
-    read_why_ = hRead_ ? "" : "reopen failed";
-    if (fresh) write_handle_ = reopen(GENERIC_WRITE, FILE_FLAG_WRITE_THROUGH);
-}
-
-void MemoryMapper::close_direct_handles() {
-    if (hRead_) CloseHandle(hRead_);
-    if (write_handle_) CloseHandle(write_handle_);
-    hRead_ = nullptr;
-    write_handle_ = nullptr;
 }
 
 void MemoryMapper::close_file() {
@@ -1006,10 +990,6 @@ void MemoryMapper::close_file() {
                      // early return, which left it mapped)
         UnmapViewOfFile(ro_view_);
         ro_view_ = nullptr;
-    }
-    if (write_handle_) {  // (never taken)
-        CloseHandle(write_handle_);
-        write_handle_ = nullptr;
     }
     if (base_ptr_ && unlinked_ && data_size_ >= kAsyncCloseBytes) {  // (see Closer)
         pycauset::core::write_behind_unregister(base_ptr_);
@@ -1028,7 +1008,10 @@ void MemoryMapper::close_file() {
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
     }
-    close_direct_handles();
+    if (hRead_) {
+        CloseHandle(hRead_);
+        hRead_ = nullptr;
+    }
     if (hMapping_) {
         CloseHandle(hMapping_);
         hMapping_ = NULL;
@@ -1253,9 +1236,8 @@ void MemoryMapper::open_file(bool create_new) {
         pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
         (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
          !pycauset::core::budget::fits(map_size))) {
-        const int w = fcntl(fd, F_DUPFD_CLOEXEC, 0);
-        write_handle_ = w >= 0 ? reinterpret_cast<void*>(static_cast<intptr_t>(w) + 1) : nullptr;
-        fresh_.store(write_handle_ != nullptr, std::memory_order_release);
+        write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }
     // The explicit-read descriptor (core/ReadRoute.hpp), so that every such file has one, as on
     // Windows, whatever fitted when it was mapped (E4 site 28: Linux kept one only for a file past
@@ -1321,9 +1303,9 @@ void MemoryMapper::close_file() {
         heap_ = false;
         return;
     }
-    if (write_handle_) {
-        release_write_handle(write_handle_);
-        write_handle_ = nullptr;
+    if (write_fd_ >= 0) {
+        close(write_fd_);
+        write_fd_ = -1;
     }
     if (hRead_) {
         close(static_cast<int>(reinterpret_cast<intptr_t>(hRead_)) - 1);
