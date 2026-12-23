@@ -184,8 +184,9 @@ DenseMatrix([[5.        , 4.12310563],
 ```
 
 Dtypes are NumPy's: the float functions give a float for integer input (float16 for int8 and
-uint8, as `np.hypot` does) and refuse complex input; `float_power` is float64 (`complex128`
-for complex input); `gcd` and `lcm` take integers only; `ldexp(x, k)` needs an integer `k`; the
+uint8, as `np.hypot` does; a bool matrix with a Python int gives float64, as NumPy's) and refuse
+complex input; `float_power` is float64 (`complex128` for complex input); `gcd` and `lcm`
+take integers only; `ldexp(x, k)` needs an integer `k`; the
 logical functions give bool for any input, `maximum` and `minimum` keep the operands' promoted
 dtype. `gcd` and `lcm` never wrap: `gcd(-128, 0)` of two int8 matrices is 128 in int16, where
 NumPy's is -128 ([[guides/Value Bounds.md|Value Bounds]]). A triangle or diagonal keeps its class

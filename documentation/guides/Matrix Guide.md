@@ -281,7 +281,10 @@ DenseMatrix([[0., 2., 3.],
 
 A value that does not fit raises: writing 300 into an `int8` matrix raises `OverflowError`, a
 Python complex into a real matrix `TypeError`, and a non-zero value outside the stored part of
-a structured matrix `ValueError`. A NumPy array is converted with NumPy's own casting rules (as `astype` does), with a
+a structured matrix `ValueError`. A block written into a symmetric, antisymmetric, Hermitian or
+skew-Hermitian matrix that sets both `(i, j)` and `(j, i)` must give them mirrored values
+(`S[:, :] = [[1, 2], [3, 4]]` raises `ValueError` and writes nothing, as `pc.symmetric` of that data
+does). A NumPy array is converted with NumPy's own casting rules (as `astype` does), with a
 [`PyCausetDTypeWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) when the cast
 narrows ([[guides/Value Bounds|Value Bounds]]).
 
