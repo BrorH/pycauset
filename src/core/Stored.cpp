@@ -39,7 +39,7 @@ Stored::~Stored() {
     for (const auto& [p, bytes] : buffers_) core::pool_release(p, static_cast<size_t>(bytes));
 }
 
-Span Stored::write(Piece q) {
+Span Stored::write(Part q) {
     Span s{nullptr, q, 0, false};
     if (q.r1 <= q.r0 || q.b1 <= q.b0) return s;
     const uint64_t n = L_.stored_rows();
@@ -67,7 +67,7 @@ Span Stored::write(Piece q) {
 }
 
 void Stored::done(const Span& s) {
-    const Piece& q = s.piece;
+    const Part& q = s.part;
     if (!s.p) return;
     if (!s.scattered) return sink_.put(s.p, L_.offset(q.r0) + q.b0, s.bytes);
     const uint64_t w = q.b1 - q.b0;
