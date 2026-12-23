@@ -29,8 +29,8 @@ flowchart LR
 | `CpuSolverMatvec.cpp` | matrix-vector products: the dispatch, dense BLAS gemv, bits (the rules, then the order layer's products and counts families), lazy closures, diagonals, the blocked row reader |
 | `CpuMatvecPacked.cpp` | the packed matrix-vector kernel: triangular, diagonal and mirrored storage, gather and scatter in one pass (see below) |
 | `CpuMatvecHalf.cpp` | float16 / complex32 storage times a narrow vector, rows converted to float in L1-sized pieces |
-| `CpuIterative.cpp` | `cpu::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
-| `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
+| `CpuIterative.cpp` | `cpu::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input below 1 GB stored), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
+| `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input and general input of 1 GB stored or more (a symmetric, antisymmetric or general projection), which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |
 
