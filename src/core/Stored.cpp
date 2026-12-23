@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -33,8 +34,11 @@ access::Layout stored_rows_of(const MatrixBase& m) {
 
 // A vector's n values as n stored rows of one value each (a diagonal's layout).
 access::Layout stored_values_of(const VectorBase& v) {
-    if (v.get_data_type() == DataType::BIT) throw std::logic_error("io::Stored: a bit vector (its words keep the mapping)");
-    const uint64_t elem = visit_dtype(v.get_data_type(), [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
+    const uint64_t elem = visit_dtype(v.get_data_type(), [](auto tag) -> uint64_t {
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_same_v<T, bool>) throw std::logic_error("io::Stored: a bit vector (its words keep the mapping)");
+        else return sizeof(T);
+    });
     const MemoryMapper* mp = v.require_mapper();
     access::Layout L;
     L.elem = elem, L.rows = v.size(), L.cols = 1, L.stride = elem;
