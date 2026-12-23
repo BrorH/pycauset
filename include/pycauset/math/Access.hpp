@@ -301,7 +301,11 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
     const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file) {
+    // A file's runs asked for at once, those of a page or more: a shorter run is a part of its page
+    // that the regions beside g read too (the tiles of a parallel read, each of every stored row:
+    // one madvise per stored row per tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB
+    // limit, twice its time), and the fault's own read-around brings it.
+    if (L.file && (g.i1 - g.i0) * L.elem >= 4096) {
         const char* starts[kWide];
         size_t sizes[kWide], count = 0;
         for (uint64_t r = p.r0; r < p.r1; ++r) {
