@@ -208,12 +208,10 @@ factors in buffers of their own and write each output through it in bands of row
 - **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
   256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
   stripe is queued at once on every system: a new backing file is sparse on Windows
-  (`FSCTL_SET_SPARSE` before it is sized), so NTFS fills no gap below a write past the file's valid
+  (`FSCTL_SET_SPARSE` before it is sized, then its clusters reserved with `FileAllocationInfo`, so a
+  mapped write never finds the disk full), so NTFS fills no gap below a write past the file's valid
   data with zeros (non-sparse, one 4 KiB write at the end of a 4 GiB file took 1.7-3.7 s on the PC,
-  sparse 0.00 s; 16 GB shuffled: 0.82 GB/s and 1.00x written sparse, 0.51 GB/s and 2.00x not). A
-  sparse file reserves no clusters, so every check of the disk's room takes off what this
-  process's sparse files on that volume will still take (their size less their allocated
-  clusters). At the bound the sink makes room instead of growing: open stripes no piece is being written into are spilled into the
+  sparse 0.00 s; 16 GB shuffled: 0.82 GB/s and 1.00x written sparse, 0.51 GB/s and 2.00x not). At the bound the sink makes room instead of growing: open stripes no piece is being written into are spilled into the
   mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
   write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
   only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;

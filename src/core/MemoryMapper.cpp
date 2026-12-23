@@ -187,61 +187,16 @@ void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::s
 
 #ifdef _WIN32
 namespace {
-// New backing files are sparse (open_file): NTFS reserves no clusters for them, so the free space a
-// later check reads does not yet count the bytes they will take. Their unwritten bytes (size less
-// the clusters allocated so far) are kept here, per volume, and taken off the free space by every
-// check of the disk's room (open_file's, require_disk_room's): two files that fit only one between
-// them are refused before anything is written, as when SetEndOfFile reserved their clusters.
-struct SparseFile {
-    HANDLE file;
-    DWORD volume;  // the volume's serial number
-    uint64_t size;
-};
-std::mutex g_sparse_m;
-std::vector<SparseFile>& sparse_files() {
-    static auto* files = new std::vector<SparseFile>();  // never destroyed: mappers outlive statics at exit
-    return *files;
-}
-bool volume_of(HANDLE file, DWORD& serial) {
-    return GetVolumeInformationByHandleW(file, nullptr, 0, &serial, nullptr, nullptr, nullptr, 0) != 0;
-}
 uint64_t allocated_bytes(HANDLE file) {
     FILE_STANDARD_INFO info{};
     if (!GetFileInformationByHandleEx(file, FileStandardInfo, &info, sizeof(info))) return 0;
     return static_cast<uint64_t>(info.AllocationSize.QuadPart);
-}
-// The bytes this process's sparse files on `volume` will still take.
-uint64_t sparse_unwritten(DWORD volume) {
-    std::lock_guard<std::mutex> lk(g_sparse_m);
-    uint64_t total = 0;
-    for (const SparseFile& f : sparse_files()) {
-        if (f.volume != volume) continue;
-        const uint64_t a = allocated_bytes(f.file);
-        total += f.size > a ? f.size - a : 0;
-    }
-    return total;
-}
-void sparse_register(HANDLE file, DWORD volume, uint64_t size) {
-    std::lock_guard<std::mutex> lk(g_sparse_m);
-    sparse_files().push_back({file, volume, size});
-}
-void sparse_unregister(HANDLE file) {
-    if (file == INVALID_HANDLE_VALUE) return;
-    std::lock_guard<std::mutex> lk(g_sparse_m);
-    auto& v = sparse_files();
-    for (auto it = v.begin(); it != v.end(); ++it) {
-        if (it->file == file) {
-            v.erase(it);
-            return;
-        }
-    }
 }
 }  // namespace
 #endif
 
 namespace {
 // The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
-// Windows: less what this process's sparse files there will still take (sparse_unwritten).
 bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
 #ifdef _WIN32
     std::wstring path(32768, L'\0');
@@ -252,9 +207,7 @@ bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
     const std::wstring dir = path.substr(0, path.find_last_of(L"\\") + 1);
     ULARGE_INTEGER avail{}, disk{};
     if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return false;
-    DWORD volume = 0;
-    const uint64_t owed = volume_of(reinterpret_cast<HANDLE>(static_cast<intptr_t>(os_handle)), volume) ? sparse_unwritten(volume) : 0;
-    free_bytes = avail.QuadPart - std::min<uint64_t>(avail.QuadPart, owed);
+    free_bytes = avail.QuadPart;
     disk_bytes = disk.QuadPart;
 #else
     struct statvfs v;
@@ -876,35 +829,30 @@ void MemoryMapper::open_file(bool create_new) {
 
     if (create_new || section_) {  // (a section: the file extended to its end, as a new file is sized)
         if (hFile_ != INVALID_HANDLE_VALUE) {
-            // Sparse (FSCTL_SET_SPARSE), before it is sized: a non-sparse file sized with SetEndOfFile
-            // keeps its valid data at its first bytes, and NTFS writes zeros over the whole gap below
-            // the first write past them, synchronously (PC, 2026-12-23, vdl_probe.py: one 4 KiB write
-            // at the end of a 4 GiB file 1.7-3.7 s mapped or direct, 0.00 s sparse; catalog 537's
-            // 1.5x and 580's slow writes past the memory). The mapping's pages reach the disk in the
-            // system's order, not the file's, and the explicit sink writes stripes as they complete.
-            // Sparse, the file reserves no clusters: its unwritten bytes are counted by the room's
-            // checks instead (sparse_files). A file system without sparse files (FAT, exFAT) keeps
-            // the reserved size and the fill.
-            DWORD volume = 0;
+            // Sparse (FSCTL_SET_SPARSE), before it is sized, then its clusters reserved
+            // (FileAllocationInfo): a non-sparse file sized with SetEndOfFile keeps its valid data at
+            // its first bytes, and NTFS writes zeros over the whole gap below the first write past
+            // them, synchronously (PC, 2026-12-23, vdl_probe.py: one 4 KiB write at the end of a 4 GiB
+            // file 1.7-3.7 s mapped or direct, 0.00 s sparse; catalog 537's 1.5x and 580's slow writes
+            // past the memory). The mapping's pages reach the disk in the system's order, not the
+            // file's, and the explicit sink writes stripes as they complete. The reservation keeps
+            // what a plain file had: the space is the file's once it is open, so a mapped write never
+            // finds the disk full (EXCEPTION_IN_PAGE_ERROR; Linux reserves with fallocate for the same
+            // reason). A file system without sparse files (FAT, exFAT) keeps the plain file and the fill.
             DWORD ret = 0;
-            const bool sparse = volume_of(hFile_, volume) &&
-                                DeviceIoControl(hFile_, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr) != 0;
+            const bool sparse = DeviceIoControl(hFile_, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr) != 0;
             // The bytes the file still needs (a section's file holds the bytes before it already).
             const uint64_t have = allocated_bytes(hFile_);
             const uint64_t need = total_required_size > have ? total_required_size - have : 0;
             // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
-            // The disk reserve is kept free too (disk_reserve), and what this process's other
-            // sparse files will still take.
+            // The disk reserve is kept free too (disk_reserve).
             ULARGE_INTEGER avail{}, disk{};
             const std::filesystem::path dir =
                 pycauset::path_from_utf8(filename_).parent_path();
-            uint64_t room = 0;
             auto too_little = [&] {
-                if (!GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr)) return false;
-                const uint64_t owed = sparse ? sparse_unwritten(volume) : 0;
-                room = avail.QuadPart - std::min<uint64_t>(avail.QuadPart, owed);
-                return need + disk_reserve(disk.QuadPart) > room;
+                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr) &&
+                       need + disk_reserve(disk.QuadPart) > avail.QuadPart;
             };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
@@ -913,7 +861,7 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
                 backing_size_failed(filename_, total_required_size, true,
-                                    "the disk has " + disk_reserve_note(room, disk.QuadPart));
+                                    "the disk has " + disk_reserve_note(avail.QuadPart, disk.QuadPart));
             }
             if (!SetFilePointerEx(hFile_, liSize, NULL, FILE_BEGIN)) {
                 CloseHandle(hFile_);
@@ -933,7 +881,19 @@ void MemoryMapper::open_file(bool create_new) {
                                     : too_big ? std::string("past the file system's largest file")
                                               : "Windows error " + std::to_string(err));
             }
-            if (sparse) sparse_register(hFile_, volume, total_required_size);
+            if (sparse) {
+                FILE_ALLOCATION_INFO alloc{};
+                alloc.AllocationSize.QuadPart = static_cast<LONGLONG>(total_required_size);
+                if (!SetFileInformationByHandle(hFile_, FileAllocationInfo, &alloc, sizeof(alloc))) {
+                    const DWORD err = GetLastError();
+                    CloseHandle(hFile_);
+                    hFile_ = INVALID_HANDLE_VALUE;
+                    const bool full = err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
+                    backing_size_failed(filename_, total_required_size, full,
+                                        full ? std::string("the disk is full")
+                                             : "reserving its clusters: Windows error " + std::to_string(err));
+                }
+            }
             // No SetFileValidData: in an elevated process it marked the new file valid without
             // zeroing it, so the file showed whatever was on the disk (other files' deleted
             // data), and every reader of fresh storage (pc.zeros, results written in part) saw
@@ -1001,7 +961,7 @@ void MemoryMapper::open_file(bool create_new) {
     );
 
     if (hMapping_ == NULL) {
-        if (hFile_ != INVALID_HANDLE_VALUE) { sparse_unregister(hFile_); CloseHandle(hFile_); }
+        if (hFile_ != INVALID_HANDLE_VALUE) CloseHandle(hFile_);
         throw std::runtime_error("Failed to create file mapping");
     }
 
@@ -1020,7 +980,7 @@ void MemoryMapper::open_file(bool create_new) {
     if (base_ptr_ == NULL) {
         const DWORD err = GetLastError();
         CloseHandle(hMapping_);
-        if (hFile_ != INVALID_HANDLE_VALUE) { sparse_unregister(hFile_); CloseHandle(hFile_); }
+        if (hFile_ != INVALID_HANDLE_VALUE) CloseHandle(hFile_);
         throw std::runtime_error(map_view_error(filename_, map_size, err));
     }
     writable_.store(!private_, std::memory_order_release);
@@ -1061,7 +1021,6 @@ void MemoryMapper::close_file() {
         heap_ = false;
         return;
     }
-    sparse_unregister(hFile_);  // (before the handle goes: to the Closer or closed here)
     if (ro_view_) {  // (unregistered when the copy-on-write view replaced it; before the Closer's
                      // early return, which left it mapped)
         UnmapViewOfFile(ro_view_);
