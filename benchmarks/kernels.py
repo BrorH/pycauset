@@ -18,6 +18,9 @@ Groups (``--only``):
   stepped selection's products (``A[::2, ::-3] @ x``, ``x @ A[::-2, 1::2]``, dense float64 6000 x
   6000), the tiled GEMM (6000 x 600 @ 600 x 6000 from files), ``A.T @ x`` of int8 12000 x 12000
   with a float64 x (the stored panels) and ``v @ H`` of float16 8000 x 8000.
+* ``int_product``: ``A @ B`` of int8 operands into int32 (the exact float panels), n = 4000 and 9000,
+  in RAM; ``int_product_past_ram`` (not default) the same at n = 24,000 from files in ``--dir``,
+  beside a balloon (a 2.3 GB result).
   Each row prints a hash of its result's bytes (a refactor must leave them all unchanged).
 
 Compare two builds on one machine with nothing else running:
@@ -187,7 +190,55 @@ def panels_rows() -> None:
         del H
 
 
-GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "products": products_rows, "panels": panels_rows}
+def int_product_rows() -> None:
+    # The integer product's exact float panels (cpu::int_product_panels): int8 @ int8 into an
+    # int32 result, one band of result rows (n = 4000: 64 MB) and two (n = 9000: 324 MB), in RAM.
+    import hashlib
+    rng = np.random.default_rng(3)
+    for n in (4000, 9000):
+        A = pc.matrix(rng.integers(-3, 4, (n, n)).astype(np.int8))
+        B = pc.matrix(rng.integers(-3, 4, (n, n)).astype(np.int8))
+
+        def run(A=A, B=B):
+            C = A @ B
+            C[0, 0]
+            return C
+        sha = hashlib.sha1(np.ascontiguousarray(pc.to_numpy(run(), allow_huge=True)).tobytes()).hexdigest()[:12]
+        row("int_product", "A @ B int8", run, n=n, where="ram", sha=sha)
+        del A, B
+
+
+def int_product_past_ram_rows() -> None:
+    # The same product past the memory: int8 n = 24,000 operands (576 MB files in --dir, made once)
+    # into a 2.3 GB int32 result. Run it beside a balloon that leaves about 3 GB (on the cloud:
+    # 10 GiB held by another process, as benchmarks/residency.py --balloon 10).
+    import hashlib
+    import os
+    n, d = 24000, DIR or "."
+    paths = [os.path.join(d, f"int8_{n}_{k}.pycauset") for k in "ab"]
+    rng = np.random.default_rng(5)
+    for p in paths:
+        if not os.path.exists(p):
+            pc.save(pc.matrix(rng.integers(-3, 4, (n, n)).astype(np.int8)), p)
+    A, B = pc.load(paths[0]), pc.load(paths[1])
+    out = {}
+
+    def run():
+        C = A @ B
+        C[0, 0]
+        out["C"] = C
+    t = min(REC.time(run, 1, "A @ B int8", group="int_product", params={"n": n, "where": "past ram"}))
+    h = hashlib.sha1()
+    for r0 in range(0, n, 2000):
+        h.update(np.ascontiguousarray(pc.to_numpy(out["C"][r0:r0 + 2000, :], allow_huge=True)).tobytes())
+    print(json.dumps({"group": "int_product", "op": "A @ B int8", "n": n, "where": "past ram",
+                      "sha": h.hexdigest()[:12], "ms": round(t * 1e3, 3)}), flush=True)
+
+
+GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "products": products_rows, "panels": panels_rows,
+          "int_product": int_product_rows,
+          "int_product_past_ram": int_product_past_ram_rows}
+DIR = None
 
 
 def main() -> None:
@@ -195,15 +246,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", default=[], help="groups: " + " ".join(GROUPS))
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--dir", default=None, help="int_product_past_ram: where its operand files are made")
     ap.add_argument("--threads", type=int, default=0, help="PyCauset's thread count (0: its default)")
     add_arguments(ap)
     args = ap.parse_args()
     REPEAT = args.repeat
+    global DIR
+    DIR = args.dir
     if args.threads:
         pc.set_num_threads(args.threads)
     REC = Run("kernels", args, settings={"repeat": args.repeat, "threads": args.threads or pc.get_num_threads()})
     for name, fn in GROUPS.items():
-        if not args.only or name in args.only:
+        if (not args.only and name != "int_product_past_ram") or name in args.only:
             fn()
     REC.save()
 
