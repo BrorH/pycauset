@@ -1,0 +1,200 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "265a5dfa5a30567dc958482e25596b864d846300",
+  "time": "2026-12-23T18:10:10Z",
+  "author_time": "2026-12-23T18:10:10Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Band floor: bounded by the pages the step reads and the write-behind's held pages, not every file page of the process"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "rows[n=40000]",
+   "fullname": "gather_past_ram::gather::rows[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 924962816,
+    "files_bytes": 12800000000,
+    "read_bytes": 5091328,
+    "written_bytes": 12822175744,
+    "passes": 0.0,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.340266900000643,
+    "max": 10.340266900000643,
+    "mean": 10.340266900000643,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.340266900000643,
+    "iqr": 0.0,
+    "q1": 10.340266900000643,
+    "q3": 10.340266900000643,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.340266900000643,
+    "hd15iqr": 10.340266900000643,
+    "ops": 0.0967093025422717,
+    "total": 10.340266900000643,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "cols[n=40000]",
+   "fullname": "gather_past_ram::gather::cols[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 823857152,
+    "files_bytes": 12800000000,
+    "read_bytes": 778240,
+    "written_bytes": 12818923520,
+    "passes": 0.0,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.282599399999526,
+    "max": 11.282599399999526,
+    "mean": 11.282599399999526,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.282599399999526,
+    "iqr": 0.0,
+    "q1": 11.282599399999526,
+    "q3": 11.282599399999526,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.282599399999526,
+    "hd15iqr": 11.282599399999526,
+    "ops": 0.08863205760899762,
+    "total": 11.282599399999526,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "transposed[n=40000]",
+   "fullname": "gather_past_ram::gather::transposed[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 611270656,
+    "files_bytes": 12800000000,
+    "read_bytes": 24174080,
+    "written_bytes": 13068570624,
+    "passes": 0.002,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 148.11411100000078,
+    "max": 148.11411100000078,
+    "mean": 148.11411100000078,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 148.11411100000078,
+    "iqr": 0.0,
+    "q1": 148.11411100000078,
+    "q3": 148.11411100000078,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 148.11411100000078,
+    "hd15iqr": 148.11411100000078,
+    "ops": 0.006751551173945842,
+    "total": 148.11411100000078,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T18:26:45.339421+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram",
+ "argv": [
+  "--n",
+  "40000",
+  "--engine-limit",
+  "4G",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\gather"
+ ],
+ "profile": {
+  "name": "pc-gather-s623_c3bf84f4",
+  "timer": "time.perf_counter",
+  "n": 40000,
+  "memory_limit_bytes": null,
+  "ram_bytes": 34202464256,
+  "engine_limit": "4G",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_PROFILE": "pc-gather-s623_c3bf84f4",
+   "PYCAUSET_GUARD_PID": "2696"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 188.626
+}
