@@ -357,7 +357,7 @@ def _file_pages_in_memory(m):
     resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
     count the page cache's, mapped or not), Windows its pages in the working set."""
     if not sys.platform.startswith("linux"):
-        return m._io_resident_bytes()
+        return native._io_resident_bytes(m)
     path, total, inside = os.path.realpath(m.backing_file), 0, False
     with open("/proc/self/smaps") as f:
         for line in f:
@@ -537,3 +537,20 @@ print(pc.load(p).n)
     r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True,
                        timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("50000"), r.stderr[-2000:]
+
+
+def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
+    # E4 site 24: the refusal said "the N PyCauset holds" for the whole process's private memory
+    # (Python, NumPy and every library in it): the limit counts the whole process, and the text
+    # says how much of it is PyCauset's.
+    rng = np.random.default_rng(0)
+    a, b = pc.matrix(rng.standard_normal((400, 400))), pc.matrix(rng.standard_normal((400, 2)))
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a LAPACK solve (in RAM only) is refused
+    try:
+        with pytest.raises(MemoryError) as e:
+            pc.solve(a, b)
+    finally:
+        pc.set_memory_limit(limit)
+    msg = str(e.value)
+    assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg

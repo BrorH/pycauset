@@ -898,7 +898,6 @@ void MemoryMapper::open_file(bool create_new) {
     // (CreateFileMappingA(INVALID_HANDLE_VALUE)), which commits a paging-file page on every
     // first write (several ms for an 8 MB result).
     if (hFile_ == INVALID_HANDLE_VALUE) {
-        // RAM objects from the C heap (see the POSIX branch).
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one.
         base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
@@ -1165,11 +1164,10 @@ void MemoryMapper::open_file(bool create_new) {
         return;
     }
 
-    // RAM objects come from the C heap (calloc: zeroed, 16-byte aligned). Small ones avoid an
-    // mmap + munmap per result (~20 us for a 4 x 4); large ones are reused by the
-    // allocator after a free instead of page-faulting a fresh mapping on every result (an
-    // 8 MB element-wise result spent ~0.8 ms in page faults, more than the arithmetic). calloc
-    // skips the memset for memory it gets fresh from the kernel.
+    // RAM objects come from the buffer pool: small ones from the C heap (no mmap + munmap per
+    // result, ~20 us for a 4 x 4), large ones the system's pages, reused after a free instead of
+    // page-faulting a fresh mapping on every result (an 8 MB element-wise result spent ~0.8 ms in
+    // page faults, more than the arithmetic).
     if (anonymous) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one,
         // whose pages are already set up (a fresh one faults each page on first write).
@@ -1179,8 +1177,8 @@ void MemoryMapper::open_file(bool create_new) {
         heap_bytes_ = map_size;
         mapped_ptr_ = base_ptr_;
 #ifdef __linux__
-        // Blocks of 32 MiB and more are a fresh mapping on every allocation (glibc's mmap ceiling;
-        // smaller ones are reused from the heap after a free): ask for transparent huge pages, as
+        // Blocks of 32 MiB and more (reused least: the pool keeps at most half its limit per
+        // block, and few of a size): ask for transparent huge pages, as
         // NumPy does, so writing them takes a fault per 2 MiB instead of per 4 KiB (a
         // 2048^2 import 7.5 -> 3-5 ms, `C + D` 7.5 -> 2-5 ms). Reused smaller blocks fault no
         // more and gained nothing from the hint (1024^2 `A + B` got slower with it). A
@@ -1217,7 +1215,7 @@ void MemoryMapper::open_file(bool create_new) {
     }
     writable_.store(!private_, std::memory_order_release);
 #ifdef __linux__
-    // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap
+    // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the pool
     // above (which marks blocks of 32 MiB and more); file mappings are page cache.
 #endif
     
