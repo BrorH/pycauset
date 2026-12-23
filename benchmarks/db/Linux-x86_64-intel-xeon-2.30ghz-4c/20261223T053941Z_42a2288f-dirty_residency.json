@@ -1,0 +1,118 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2288faf129bd8a584a92325a6f3c1aee432e6",
+  "time": "2026-12-23T03:23:33+00:00",
+  "author_time": "2026-12-23T03:23:33+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "combo",
+  "subject": "Merge remote-tracking branch 'origin/claude/project-thread-10j7xu-disk' into combo"
+ },
+ "benchmarks": [
+  {
+   "group": "entry_plans",
+   "name": "reduce:sum(A)",
+   "fullname": "residency::entry_plans::reduce:sum(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3481919488,
+    "peak_bytes": 3525156864,
+    "written_bytes": 0,
+    "read_bytes": 7201718272,
+    "device_written_bytes": 0,
+    "device_read_bytes": 7201718272,
+    "temp_files_peak": 0,
+    "write_behind_passes": 51,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.726468246000024,
+    "max": 10.726468246000024,
+    "mean": 10.726468246000024,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.726468246000024,
+    "iqr": 0.0,
+    "q1": 10.726468246000024,
+    "q3": 10.726468246000024,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.726468246000024,
+    "hd15iqr": 10.726468246000024,
+    "ops": 0.09322733047505241,
+    "total": 10.726468246000024,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:39:41.403469+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "entry_plans",
+  "--only",
+  "reduce:sum(A)",
+  "--n",
+  "30000",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--python",
+  "/home/user/pycauset/python",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/pycauset/python",
+  "measured_commit": "42a2288faf129bd8a584a92325a6f3c1aee432e6",
+  "past_ram_n": 30000,
+  "past_ram_file_bytes": 7200004795,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5681426432,
+  "env": {
+   "PYCAUSET_GUARD_PID": "1774"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 11.137
+}

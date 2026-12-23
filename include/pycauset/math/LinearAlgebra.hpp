@@ -175,6 +175,10 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
 // U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a);
+// lu_factor's U (on and above the diagonal) and piv, for det and slogdet: past one slab without
+// putting L's rows in LAPACK's order (a pass over L read and written back), so its L is not
+// lu_factor's and it is not kept as lu_factor's derived value; below, lu_factor's (cached) factor.
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a);
 // SciPy's lu_solve((lu, piv), b, trans): op(A) X = B, trans 0 A, 1 A^T, 2 A^H.
 std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans = 0);
 // SciPy's cho_solve((c, lower), b): A X = B for A = L L^H (lower: c's lower triangle) or U^H U
@@ -244,6 +248,11 @@ uint64_t set_block_width(uint64_t w);
 // Process-wide; returns the previous setting.
 double set_eigen_check_offset(double offset);
 double eigen_check_offset();
+// The route of general (not symmetric or antisymmetric) top-k input (tests, A/B measurements):
+// 0 the default (the block solver where the plan reads the operand past the memory, else
+// Arnoldi: CpuIterative.cpp), 1 Arnoldi, 2 the block solver. Process-wide; returns the previous setting.
+int set_eigen_general_route(int route);
+int eigen_general_route();
 
 }
 

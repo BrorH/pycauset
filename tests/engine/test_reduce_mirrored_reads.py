@@ -213,3 +213,24 @@ def test_a_file_reads_the_stored_rows_at_every_size(kind, op, axis, view):
         np.testing.assert_allclose(got, want, rtol=1e-12)
     else:
         np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
+@pytest.mark.parametrize("kind", ["hermitian", "skew_hermitian", "antisymmetric"])
+def test_the_stored_magnitudes_of_a_packed_kind_read_its_upper_half_once(kind):
+    # A scaled view's next factor folds where the stored magnitudes allow (view_leaves_range): their
+    # scan read a Hermitian kind's lower half down its stored columns (5.7 reads here, 43-73 s for a
+    # 4.1 GB file past the memory against 2.8-3.0 s: benchmarks/residency.py hermitian_magnitudes).
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((1024, 1024)) + 1j * rng.standard_normal((1024, 1024))
+    h = pc.hermitian(a + a.conj().T)
+    m = {"hermitian": h, "skew_hermitian": pc.materialize(h * 1j), "antisymmetric": pc.antisymmetric(a - a.T)}[kind]
+    ref = np.asarray(m)
+    s = m * 0.5
+    nat._debug_read_gate_start([m], 1 / 8, 16)
+    try:
+        x = s * 2
+    finally:
+        g = nat._debug_read_gate_stop()
+    assert g["faults"] <= 1.1 * g["stored_pages"], g
+    np.testing.assert_array_equal(np.asarray(x), ref)

@@ -60,10 +60,17 @@ import pycauset as pc  # before NumPy
 import numpy as np
 
 MIB = 1 << 20
-DTYPES = ["float64", "float32", "int32", "int64", "int16", "bool", "complex_float64"]
-NP = {"bool": np.bool_, "complex_float64": np.complex128, "complex_float32": np.complex64}
+DTYPES = ["float64", "float32", "int32", "int64", "int16", "bool", "complex128"]
+NP = {"bool": np.bool_, "complex128": np.complex128, "complex64": np.complex64}
 STRUCTURES = ["dense", "dense", "dense", "symmetric", "triangular", "diagonal", "causal"]
 MAX_SLOTS = 8
+
+
+def _drop_cache(f) -> None:
+    """Drop a reference file's pages from the page cache where the system has the call (Linux);
+    Windows has no per-file equivalent, so its pages stay cached (the reference is only read)."""
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
 
 
 def npdt(dtype: str):
@@ -216,6 +223,7 @@ class Wrong(Exception):
     pass
 
 
+_unlinks: list[str] = []  # dropped mirrors not deleted yet (still mapped somewhere, Windows)
 MIRRORS = None  # the directory of the NumPy mirrors: files, so they do not count as the process's memory
 
 
@@ -244,7 +252,7 @@ class Slot:
             np.save(f, np.ascontiguousarray(value))
             f.flush()
             os.fsync(f.fileno())
-            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            _drop_cache(f)
         self.drop_mirror()
         self._ref, self._path = np.load(path, mmap_mode="r"), path
 
@@ -252,8 +260,16 @@ class Slot:
         old = getattr(self, "_path", None)
         self._ref = None
         if old:
-            os.unlink(old)
+            _unlinks.append(old)
             self._path = None
+        # Windows refuses to delete a file while a view of it is open (a NumPy array taken from the
+        # old mirror may still be alive): such a file is deleted at a later drop, once it is free.
+        for path in list(_unlinks):
+            try:
+                os.unlink(path)
+            except PermissionError:
+                continue
+            _unlinks.remove(path)
 
     @property
     def dtype(self) -> str:
@@ -267,7 +283,7 @@ def to_np(x):
 
 
 def tolerance(dtype: str, scale: float) -> float:
-    if dtype in ("float32", "complex_float32"):
+    if dtype in ("float32", "complex64"):
         return 2e-4 * scale
     if dtype in ("float16", "complex_float16"):
         return 5e-2 * scale
@@ -380,7 +396,7 @@ def save_clean(path, a):
         np.save(f, a)
         f.flush()
         os.fsync(f.fileno())
-        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        _drop_cache(f)
 
 
 def int_matmul(a, b):
