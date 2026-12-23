@@ -269,6 +269,7 @@ set(PYCAUSET_SOURCES
     src/math/Elementwise.cpp
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
+    src/math/Kron.cpp
     src/math/Decompositions.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
@@ -457,6 +458,11 @@ if(BUILD_TESTS)
     target_include_directories(test_stored PRIVATE include)
     target_link_libraries(test_stored PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME StoredTests COMMAND test_stored)
+    # The write sink's bound (any piece order within it)
+    add_executable(test_range_writer tests/test_range_writer.cpp)
+    target_include_directories(test_range_writer PRIVATE include)
+    target_link_libraries(test_range_writer PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME RangeWriterTests COMMAND test_range_writer)
 
     # CoW Tests
     add_executable(test_cow tests/test_cow.cpp)

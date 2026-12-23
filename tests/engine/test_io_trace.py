@@ -169,7 +169,7 @@ def test_the_trace_records_the_plan_made_at_the_entry():
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)  # no room
     try:
-        with pytest.raises(MemoryError, match=r"set_memory_limit\(.*\) less the .* PyCauset holds bounds it"):
+        with pytest.raises(MemoryError, match=r"set_memory_limit\(.*\) less the .* the process holds bounds it"):
             pc.solve(A, b)
         # Below 1 MiB of working memory nothing is refused, as a small object is placed in RAM
         # whatever the room: a 16 x 16 solve, det, eigvalsh and the export of its result.

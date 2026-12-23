@@ -33,6 +33,21 @@ void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count);
 void read_soon_runs(const char* const* starts, size_t bytes, size_t count);
 void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count);
 inline constexpr size_t kRunsAhead = 1024;
+// A range a routine has asked for whole (a band of stored rows it then reads in narrow pieces): on
+// this thread, while the scope lives, read_soon and read_soon_runs leave out what lies inside it.
+// Each piece's own asks were runs of 1-5 KB of every row of the band: A + A.T of a 16 GB file made
+// 9 million read-ahead calls, and the disk read it in 4-7 KB requests at 20% of its speed. Up to 4
+// at once on a thread (more are not recorded: their runs are asked as before).
+class AskedScope {
+public:
+    AskedScope(const void* p, size_t bytes);
+    ~AskedScope();
+    AskedScope(const AskedScope&) = delete;
+    AskedScope& operator=(const AskedScope&) = delete;
+
+private:
+    bool pushed_ = false;
+};
 // f(k0, k1) over the runs [q0, q1) of such a walk (run k at p + k * stride) in chunks of
 // kRunsAhead, each chunk's runs asked for first when the storage is a mapped file (`file`).
 template <typename F>

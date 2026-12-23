@@ -419,12 +419,38 @@ def test_3_9_C3_saved_derived_values_are_checked_against_the_payload(tmp_path):
     del mm
     with pytest.raises(ValueError, match="does not match its checksum"):  # verified when asked
         pc.load(p, verify=True)
-    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):  # the default: unverified,
-        B = pc.load(p)  # but its saved derived values are checked all the same (dropped here)
+    with warnings.catch_warnings():  # the default: unverified, and load reads none of the payload
+        warnings.simplefilter("error")
+        B = pc.load(p)
     a[0, 0] = 1000.0
+    hits = pc._native._derived_cache_stats()[0]
+    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):  # but its saved derived
+        assert pc.det(B) == pytest.approx(np.linalg.det(a))  # values are checked at first use (dropped)
+    assert pc._native._derived_cache_stats()[0] == hits
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert pc.det(B) == pytest.approx(np.linalg.det(a))
+        assert pc.det(B) == pytest.approx(np.linalg.det(a))  # (the recomputed value, once)
+
+
+def test_E6e_a_loaded_file_saved_again_keeps_only_checked_values(tmp_path):
+    """Load no longer checks saved derived values (their first use does): a save before that use
+    must not carry them over unchecked, under the new file's checksum."""
+    a = np.random.default_rng(1).random((6, 6))
+    A = pc.matrix(a)
+    pc.det(A)
+    p, q = tmp_path / "x.pycauset", tmp_path / "y.pycauset"
+    pc.save(A, p)
+    mm = np.memmap(p, dtype=np.float64, mode="r+", offset=4096, shape=(6, 6))
+    mm[0, 0] = 1000.0
+    mm.flush()
+    del mm
+    B = pc.load(p)
+    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):
+        pc.save(B, q)
+    a[0, 0] = 1000.0
+    hits = pc._native._derived_cache_stats()[0]
+    assert pc.det(pc.load(q)) == pytest.approx(np.linalg.det(a))
+    assert pc._native._derived_cache_stats()[0] == hits  # recomputed: nothing stale was saved
 
 
 def test_3_4_C5_kernels_release_the_gil_and_threads_agree():
@@ -1130,14 +1156,15 @@ def test_float_axis_sums_are_the_same_for_any_thread_count():
 
 
 def test_save_keeps_a_plain_view_and_saves_a_closure_view_or_slice_as_its_values(tmp_path):
-    # The save / load pages said the view is saved; a closure view ((C - C.T).T) and
-    # a slice of a transposed view are saved as their values (class kept, factor 1, not
-    # transposed). The pages say so now; a plain view (factor, transpose) is kept.
+    # The save / load pages said the view is saved; a slice of a transposed view is saved as
+    # its values (class kept, factor 1, not transposed). The pages say so now; a plain view
+    # (factor, transpose) is kept, and so is a closure view over a causal matrix's bits
+    # ((C - C.T).T: its bits and the view, catalog 651; under PYCAUSET_LAZY=0 a plain view).
     C = pc.causal_matrix(6, seed=1)
     A = pc.matrix(np.arange(16.0).reshape(4, 4))
     p = tmp_path / "x.pycauset"
-    closure = (C - C.T).T  # computed at once under PYCAUSET_LAZY=0: then a plain view, kept
-    for M, kept in ((closure, not pc._native._debug_is_closure(closure)), (A.T[0:2, 0:2], False), (2 * A.T, True)):
+    closure = (C - C.T).T
+    for M, kept in ((closure, True), (A.T[0:2, 0:2], False), (2 * A.T, True)):
         pc.save(M, p)
         L = pc.load(p)
         assert type(L) is type(M) and np.array_equal(pc.to_numpy(L), pc.to_numpy(M))
