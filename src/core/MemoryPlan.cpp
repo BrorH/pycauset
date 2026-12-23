@@ -2,6 +2,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -105,11 +106,18 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
 
     // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
-    // passes among the routes whose minimum fits (the result then goes where the room puts it, a
-    // file past it); none: what is held by choice given back once (budget::give_back) and the
-    // room read again, then refused with the numbers. A route whose minimum is below
-    // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
+    // passes among the routes whose minimum fits and that work with the result in a file (the
+    // result then goes where the room puts it, a file past it); none: what is held by choice given
+    // back once (budget::give_back) and the room read again, then refused with the numbers. A
+    // route whose minimum is below budget::kSmallBytes always fits (as a small object is placed in
+    // RAM whatever the room).
     // (A route's passes at the work it would be granted: its want, or what is there past its minimum.)
+    // (A route that needs its result in RAM: only where the thread's placement request lets the
+    // result be in RAM (storage="disk" does not), and the result in this plan's own room, which its
+    // claim then holds, not in a caller's claim, which does not place it.)
+    const int64_t request = budget::thread_request();
+    const bool in_ram = !cost.routes[0].result_in_ram ||
+                        (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
     uint64_t room = 0, avail = 0;
     double passes[4];
     int pick = -1;
@@ -121,17 +129,21 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             const Route& r = cost.routes[i];
             passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
         }
-        if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
+        const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
+        if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
-                if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                if (!cost.routes[i].result_in_ram &&
+                    (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
                     (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
     }
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
-        for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
+        for (int i = 0; i < cost.n_routes; ++i)
+            if (!cost.routes[i].result_in_ram) need = std::min(need, cost.routes[i].work_min);
+        if (need == std::numeric_limits<uint64_t>::max()) need = sat_add(cost.routes[0].work_want, cost.result_bytes);
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
@@ -144,6 +156,16 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
+    }
+    // The result's file past the memory (where it is not claimed) checked against the backing
+    // directory's disk before it is made (E6d). A plan that declares its storage (bound_storage)
+    // and writes no destination (A += x, out=). Not its declared temporaries: they bound what the
+    // route may write (a matvec allows twice its operands), not what it writes, and a bound
+    // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
+    // matvec, on a 26 GB disk).
+    if (!outer && cost.bound_storage && !Destination::open()) {
+        const uint64_t files = result_in ? 0 : cost.result_bytes;
+        if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
     }
     if (!outer) {
         s.governs = true;

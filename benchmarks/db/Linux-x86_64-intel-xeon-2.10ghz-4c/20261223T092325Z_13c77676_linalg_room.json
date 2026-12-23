@@ -1,0 +1,127 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "13c77676937189310a935c453da5a9a1c57c36c3",
+  "time": "2026-12-23T08:26:23+00:00",
+  "author_time": "2026-12-23T08:26:23+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-rh0d2j",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-rh0d2j"
+ },
+ "benchmarks": [
+  {
+   "group": "linalg",
+   "name": "lu[n=6000,limit_mb=none,slab_mb=24]",
+   "fullname": "linalg_room::linalg::lu[n=6000,limit_mb=none,slab_mb=24]",
+   "params": {
+    "n": 6000,
+    "limit_mb": "none",
+    "slab_mb": 24
+   },
+   "param": "6000,none,24",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-lucheck"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.0105262779998156,
+    "max": 3.5598818189992016,
+    "mean": 3.227902265333493,
+    "stddev": 0.2920588308349831,
+    "rounds": 3,
+    "median": 3.1132986990014615,
+    "iqr": 0.274677770499693,
+    "q1": 3.0619124885006386,
+    "q3": 3.3365902590003316,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 3.0105262779998156,
+    "hd15iqr": 3.5598818189992016,
+    "ops": 0.30979872307152534,
+    "total": 9.683706796000479,
+    "iterations": 1,
+    "data": [
+     3.1132986990014615,
+     3.5598818189992016,
+     3.0105262779998156
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T09:23:25.370209+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_room",
+ "argv": [
+  "head-lucheck",
+  "0",
+  "24",
+  "lu"
+ ],
+ "profile": {
+  "name": "linalg-room",
+  "timer": "time.perf_counter",
+  "build": "head-lucheck",
+  "slab_mb": 24,
+  "memory_limit_mb": "none",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "27698"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "5f18da334f43"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 10.713
+}

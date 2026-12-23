@@ -57,6 +57,10 @@ struct Route {
     // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
     // the budget nothing. None: `passes` at any work.
     std::function<double(uint64_t work)> passes_at = nullptr;
+    // The route works only with its result in RAM (the result's storage is its working memory: the
+    // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
+    // takes a route that claims the buffers it then needs (catalog 658).
+    bool result_in_ram = false;
 };
 
 struct Cost {

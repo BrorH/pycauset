@@ -517,7 +517,7 @@ void bind_vector_classes(py::module_& m) {
         .def_property_readonly(
             "dtype",
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
-            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
+            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.")
         .def("__getitem__", &vector_getitem, py::arg("key"))
         .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
         .def("fill", [](VectorBase& v, const py::object& value) {
