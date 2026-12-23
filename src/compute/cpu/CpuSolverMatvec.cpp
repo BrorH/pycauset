@@ -274,18 +274,25 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
             const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
             // The panels by the stored-rows source: a whole file's next panel asked for ahead, a
-            // used one let go past what stays resident (a window's panels: read as they come).
+            // used one let go past what stays resident, or on the explicit route (a file past the
+            // memory) read into the walk's buffer and taken from there (a window's panels: read
+            // as they come).
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) starts.push_back(p0);
             starts.push_back(cols);  // (no columns: the one start, no panel)
             const bool file = cols > 0 && st->is_file_backed() && !st->is_subview() && !st->shared_mapper()->is_pending();
+            const bool stored = file && reader.reads_stored();  // (its pieces' bytes: the panel's values)
             const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
             const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;
-            io::StoredRows(io::pitched_rows(base, cols, row_bytes, file), {std::move(starts)}, io::Passes::again)
+            const std::optional<core::ReadRoute> route = stored ? io::explicit_route(st.get(), base) : std::nullopt;
+            io::StoredRows(io::pitched_rows(base, cols, row_bytes, file), {std::move(starts)}, io::Passes::again, {},
+                           route ? &*route : nullptr)
                 .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
-                reader.read(p0, p1, buf.get());
-                blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
+                const W* panel = buf.get();
+                if (stored) panel = reader.from_stored(p0, p1, q.data, buf.get());
+                else reader.read(p0, p1, buf.get());
+                blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), panel,
                            static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
             });
             out->set_scalar(1.0);
