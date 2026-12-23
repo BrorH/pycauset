@@ -14,6 +14,7 @@
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -48,6 +49,9 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <process.h>  // _getpid
 #else
 #include <sys/mman.h>
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/statvfs.h>
@@ -675,7 +679,11 @@ bool pycauset::core::budget::give_back() {
         const size_t limit = pool_limit();
         set_pool_limit(0);  // (frees every block at once; the limit as it was after)
         set_pool_limit(limit);
+#ifdef __GLIBC__
+        malloc_trim(0);  // (glibc keeps freed heap blocks in the process: given back to the system)
+#endif
     }
+    if (closed || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
     return closed || pooled;
 }
 

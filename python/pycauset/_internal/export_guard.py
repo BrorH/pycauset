@@ -8,17 +8,12 @@ import numpy as np
 from . import dtypes as _dtypes
 from .coercion import safe_rows_cols
 
-_EXPORT_MAX_BYTES: int | None = None
-
-
-def set_max_bytes(limit: int | None) -> None:
-    """Set global export ceiling in bytes (None disables size check)."""
-    global _EXPORT_MAX_BYTES
-    _EXPORT_MAX_BYTES = limit
-
 
 def get_max_bytes() -> int | None:
-    return _EXPORT_MAX_BYTES
+    """The set_export_max_bytes ceiling the engine holds (None: none)."""
+    from .. import _pycauset  # loaded with the package
+
+    return _pycauset._numpy_export_max_bytes()
 
 
 def _safe_shape(obj: Any) -> tuple[int, int] | None:
@@ -51,30 +46,22 @@ def estimate_materialized_bytes(obj: Any) -> int | None:
     return int(math.ceil(total_bytes))
 
 
-def ensure_export_allowed(obj: Any, *, allow_huge: bool, ceiling_bytes: int | None) -> None:
+def ensure_export_allowed(obj: Any, *, allow_huge: bool) -> None:
     if allow_huge:
         return
-
-    # By size only, as the engine's guard (numpy_export_guard.hpp): RAM or file backing
-    # does not matter. With a ceiling, above it raises; without one, not fitting in free RAM.
+    # By size only, as every export: RAM or file backing does not matter.
     est = estimate_materialized_bytes(obj)
     if est is None:
         return
-    _check_size(est, ceiling_bytes)
+    _check_size(est)
 
 
-def _check_size(est: int, ceiling_bytes: int | None) -> None:
-    # MemoryError, NumPy's class for an array it cannot allocate, as the engine's guard.
-    hint = "; pass allow_huge=True via pycauset.to_numpy(...) to override."
-    if ceiling_bytes is not None:
-        if est > ceiling_bytes:
-            raise MemoryError(f"Export to NumPy ({est} bytes) exceeds the set_export_max_bytes ceiling{hint}")
-        return
+def _check_size(est: int) -> None:
     from .. import _pycauset  # loaded with the package
 
-    # The engine's one export check (MemoryPlan.hpp: the free memory less half the reserve).
-    if not _pycauset._export_fits(est):
-        raise MemoryError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
+    # The engine's one export check and text (numpy_export_guard.hpp): the ceiling, then the
+    # free memory; MemoryError, NumPy's class for an array it cannot allocate.
+    _pycauset._export_check(min(est, 2**64 - 1))  # (past 64 bits: refused as the largest)
 
 
 # Number of exports since import. The operation atlas (tests/atlas) reads it around an
@@ -112,13 +99,13 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
         shape = _safe_shape(obj)
         if shape is not None:
             converted = shape[0] * shape[1] * target.itemsize
-            _check_size((estimate_materialized_bytes(obj) or 0) + converted, _EXPORT_MAX_BYTES)
+            _check_size((estimate_materialized_bytes(obj) or 0) + converted)
 
     fast_export = getattr(obj, "_to_numpy_fast", None)
     if callable(fast_export):
         arr = fast_export(allow_huge=allow_huge)  # the engine applies the guard (numpy_export_guard.hpp)
     else:
-        ensure_export_allowed(obj, allow_huge=allow_huge, ceiling_bytes=_EXPORT_MAX_BYTES)
+        ensure_export_allowed(obj, allow_huge=allow_huge)
         arr = np.asarray(obj)
     if target is not None:
         return arr.astype(target, copy=False)

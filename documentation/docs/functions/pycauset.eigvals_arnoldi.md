@@ -52,23 +52,21 @@ can return a slightly smaller one in place of a larger (n = 1025, k <= 10: about
 7; SciPy's ARPACK `eigs` 1 in 3). No residual test detects a value that was never found; a
 larger m makes it rarer, and `eigvals` finds every eigenvalue where n allows.
 
-Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it multiplies
-vectors in a pass (one start vector spans one direction of each eigenspace), so with one
-product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
-distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
-NumPy 5, 5). The 4-vector passes see up to 4 copies. More copies can come back, depending on
-k and the matrix (the subspace grows with k, and rounding separates the copies). Eigenvalues
-closer together than `tol` resolves behave the same way: ten within 1e-9 of 1 among 390
-values in [-0.5, 0.5] gave nine 1s and then -0.5 for k = 10. Each returned value is an
-eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `eigvals_skew`.
+Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it has start
+vectors (one start vector spans one direction of each eigenspace). The symmetric and
+antisymmetric solver starts from blocks of 4, and when a converged value shows as many
+copies as its start vectors it adds 4 fresh random directions and goes on, so every copy
+among the k largest comes back (5 to 12 copies of one value; ten within 1e-9 of 1 among 390
+values in [-0.5, 0.5], k = 10: ten 1s). Arnoldi (general `a`) starts from one vector and
+can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n allows.
 
 ## Parameters
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30) for one product per pass (from product counts on 4D Pauli-Jordan matrices: benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes, max(2k + 1, 60) for Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
+* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16) for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256, 2k + 64); one vector would find one copy of a repeated eigenvalue), max(2k + 1, 60) for Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
 * **tol** (*float or None*): (None: 1e-10, 1e-6 in single precision.) The relative residual each eigenvalue w must reach for its unit Ritz vector x: symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1 the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`, an absolute floor (a matrix of norm below about 1e-5 is better scaled up first). In (0, 1). For symmetric and other normal `a`, the relative accuracy of each eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are rescaled by powers of two, exactly); below that the products themselves lose digits (subnormal numbers), and the solver raises rather than return them.
-* **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input) solves in double precision, reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own gives none.
+* **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input raises TypeError, as it would drop the imaginary parts) solves in double precision, reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own gives none.
 
 ## Returns
 

@@ -466,7 +466,9 @@ void write_behind_unregister(void* view) {
     s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
                   s.views.end());
     hold_resident(s);
-    if (s.writable_views.load() == 0) budget::hold(budget::Held::dirty, 0);
+    // (Held at once: with another writable view left, the freed file's unwritten bytes stayed held
+    // until the next pass, ~1 s, and a call under the limit right after was refused: catalog 660.)
+    budget::hold(budget::Held::dirty, s.writable_views.load() > 0 ? std::min(s.pending.load(), s.budget.load()) : 0);
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
