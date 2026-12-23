@@ -1,7 +1,8 @@
-"""A + 1 past the RAM: time and the disk's bytes written (system-wide counters: a mapped file's
+"""A + 1 (or A.copy(), or load_npy(mmap_mode=None) of A's .npy: --op) past the RAM or a limit:
+time and the disk's bytes written (system-wide counters: a mapped file's
 page writes are paging I/O, outside the process's counters), against the result's size.
 
-    python add_bytes.py TREE --dir D --n 48000 [--limit BYTES]      (cwd: anywhere)
+    python add_bytes.py TREE --dir D --n 48000 [--limit BYTES] [--op add|copy|load_npy]  (cwd: anywhere)
 Prints one RESULT line: seconds, GB written / result GB, GB read, and the process's own I/O counters
 (its explicit writes; mapped page writes are not in them).
 """
@@ -16,6 +17,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("tree")
 ap.add_argument("--dir", required=True)
 ap.add_argument("--n", type=int, default=48000)
+ap.add_argument("--op", choices=["add", "copy", "load_npy"], default="add")
 ap.add_argument("--limit", type=float, default=0, help="pc.set_memory_limit (bytes), 0: none")
 a = ap.parse_args()
 sys.path.insert(0, os.path.join(os.path.abspath(a.tree), "python"))
@@ -40,14 +42,25 @@ for r0 in range(0, n, panel):
     ) % np.uint64(1000)
 pc._native._write_behind_flush_now()
 print(f"A {8 * n * n / 1e9:.1f} GB made in {time.perf_counter() - t:.0f} s", flush=True)
+npy = os.path.join(a.dir, "A.npy")
+if a.op == "load_npy":
+    pc.save_npy(A, npy)
+    del A
+    pc._native._write_behind_flush_now()
 time.sleep(5)
 d0, p0 = psutil.disk_io_counters(), psutil.Process().io_counters()
 t = time.perf_counter()
-B = pc.materialize(A + 1)
+if a.op == "add":
+    B = pc.materialize(A + 1)
+elif a.op == "copy":
+    B = A.copy()
+else:
+    B = pc.load_npy(npy, mmap_mode=None)
 pc._native._write_behind_flush_now()
 secs = time.perf_counter() - t
 d1, p1 = psutil.disk_io_counters(), psutil.Process().io_counters()
 res = {
+    "op": a.op,
     "n": n,
     "result_GB": round(8 * n * n / 1e9, 2),
     "seconds": round(secs, 1),
