@@ -80,17 +80,21 @@ def _gated(x, ref, n, name):
 
 
 @pytest.mark.parametrize("name", ["symmetric", "dense.T", "causal.T"])
-def test_a_files_bool_mask_is_read_by_pieces_and_a_ram_ones_by_points(name, tmp_path):
+def test_a_streamed_bool_mask_is_read_by_pieces_and_a_resident_ones_by_points(name, tmp_path):
     """x[x] of a bool reading across its storage: in the planner's pieces, a band of rows at a time,
-    on a file (one pass of its pages past the memory: gather_past_ram.py); in RAM the point reader,
-    the pieces' bands up to 1.6x slower there (C.T at n = 1024: 1.42 ms against 0.88)."""
+    when the plan streams it (one pass of its pages past the memory: gather_past_ram.py); resident,
+    the point reader, the pieces' bands up to 1.6x slower there (C.T at n = 1024: 1.42 ms against 0.88)."""
     n = 203
     x, ref = _operands(n, 3)[name]
-    nat._debug_kernel_log_start()
-    np.testing.assert_array_equal(np.asarray(x[x]), ref[ref])
-    assert "gather_points.pieces" not in nat._debug_kernel_log_stop()
     pc.save(x, tmp_path / "x.pycauset")
     f = pc.load(tmp_path / "x.pycauset")
-    nat._debug_kernel_log_start()
-    np.testing.assert_array_equal(np.asarray(f[f]), ref[ref])
-    assert "gather_points.pieces" in nat._debug_kernel_log_stop()
+    for streamed in (False, True):
+        old = pc.get_memory_limit()
+        if streamed:
+            pc.set_memory_limit(1 << 12)  # (the file past the room: the plan streams it)
+        try:
+            nat._debug_kernel_log_start()
+            np.testing.assert_array_equal(np.asarray(f[f]), ref[ref])
+            assert ("gather_points.pieces" in nat._debug_kernel_log_stop()) == streamed
+        finally:
+            pc.set_memory_limit(old)
