@@ -34,7 +34,8 @@
 // per worker past the bound, the stripe a worker opens while every other open stripe has a piece
 // being written into it; the floor is held even when the claim is granted less, as the queue's
 // least two stripes are). At the bound the sink makes room: the open stripes not being written are
-// spilled, in file order: written at once, as they are, and every later piece of a spilled stripe
+// spilled, in file order: written at once, as they are, through the file cache (coherent with the
+// mapping: Windows writes them with the file's own handle), and every later piece of a spilled stripe
 // is the mapping's own bytes over them, reported to the write-behind. So a producer's order
 // changes its speed only, never its bytes or whether it succeeds.
 // No byte goes through the mapping over a unit the sink did not write (or allocate) first: on a
@@ -132,7 +133,9 @@ private:
     void make_room(uint64_t bytes);  // the held bytes kept under the bound with `bytes` more
     bool spill(uint64_t s);          // open stripe s written early, if no piece is being written to it
     void to_mapping(const char* src, uint64_t pos, uint64_t len);  // data bytes through the mapping
-    void write(Stripe& st);                 // the stripe to its file range (a writer thread)
+    // The stripe to its file range (a writer thread): through `handle`, the write handle, or a
+    // spill's handle through the file cache (spill()).
+    void write(Stripe& st, void* handle);
     void writer();
     void stop();
     uint64_t stripe_begin(uint64_t s) const;  // data bytes of stripe s: [stripe_begin(s), stripe_begin(s + 1))

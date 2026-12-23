@@ -603,6 +603,14 @@ void* MemoryMapper::take_write_handle() {
 #endif
 }
 
+void* MemoryMapper::cached_write_handle() const {
+#ifdef _WIN32
+    return hFile_ == INVALID_HANDLE_VALUE ? nullptr : hFile_;
+#else
+    return nullptr;
+#endif
+}
+
 void MemoryMapper::release_write_handle(void* handle) {
     if (!handle) return;
 #ifdef _WIN32

@@ -111,6 +111,10 @@ public:
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
     void* take_write_handle();
+    // A handle that writes the file through the file cache, coherent with the mapping (Windows: the
+    // file's own; POSIX: none, the write handle's writes are cached already): a spilled stripe's
+    // writes (RangeWriter::spill), whose later pieces go into the mapping.
+    void* cached_write_handle() const;
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }

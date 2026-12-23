@@ -143,3 +143,57 @@ TEST(RangeWriterBound, StripesNoPieceReachedAreWritten) {
     }
     write_and_check(size, pieces, 64 * RangeWriter::kStripe, 4, false);
 }
+
+// A stripe spilled while pages of it are in the mapping already (read as zeros before the call;
+// a stripe the writers write direct has none: nothing reads a fresh result before it is written):
+// its bytes go through the file cache, so those pages take them and the later pieces (into the
+// mapping) keep them. Written direct, a resident page stays zeros and is read so, or written back
+// over the bytes (the review of PR 626). One worker, a bound of one stripe: opening stripe 1 spills
+// stripe 0 with half of its bytes put.
+TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
+    set_explicit_reads(ExplicitReads::Always, kMiB);
+    set_explicit_writes(ExplicitWrites::Always);
+    const uint64_t S = RangeWriter::kStripe, size = 3 * S;
+    const std::string file = pycauset::make_unique_storage_file("range_writer_resident");
+    {
+        MemoryMapper m(file, size, 0, true);
+        const uint64_t s1 = S - m.get_offset() % S;  // data position of stripe 1
+        const volatile char* d = static_cast<const char*>(m.get_data());
+        char seen = 0;
+        for (uint64_t pos = 0; pos < s1; pos += 4096) seen = static_cast<char>(seen | d[pos]);  // stripe 0 resident, zeros
+        ASSERT_EQ(seen, 0);
+        set_explicit_write_bound(S);
+        const uint64_t spilled = explicit_write_spilled_stripes();
+        RangeWriter w(m, true);
+        ASSERT_TRUE(w.explicit_route()) << w.route().reason;
+        const auto put = [&](uint64_t lo, uint64_t hi) {
+            for (uint64_t at = lo; at < hi; at += 64 * 1024) {
+                const uint64_t len = std::min<uint64_t>(64 * 1024, hi - at);
+                char* p = w.get(at, len);
+                for (uint64_t b = 0; b < len; ++b) p[b] = value(at + b);
+                w.put(p, at, len);
+            }
+        };
+        put(0, s1 / 2);
+        put(s1, s1 + S / 2);  // opens stripe 1: stripe 0 is spilled
+        put(s1 / 2, s1);      // into the mapping, over resident pages
+        put(s1 + S / 2, size);
+        w.finish();
+        EXPECT_GT(explicit_write_spilled_stripes(), spilled);
+        uint64_t wrong = 0;
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += d[pos] != value(pos);  // the mapping's view
+        EXPECT_EQ(wrong, 0u);
+    }
+    {
+        std::ifstream in(file, std::ios::binary);  // and the file's
+        in.seekg(64);
+        std::vector<char> got(size);
+        in.read(got.data(), static_cast<std::streamsize>(size));
+        uint64_t wrong = 0;
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != value(pos);
+        EXPECT_EQ(wrong, 0u);
+    }
+    set_explicit_write_bound(0);
+    set_explicit_writes(ExplicitWrites::Auto);
+    std::filesystem::remove(file);
+}

@@ -221,13 +221,15 @@ bool RangeWriter::spill(uint64_t k) {
         stripes_[k].store(st, std::memory_order_release);
         return false;
     }
-    // Written now, through the write handle (bytes no piece put are the fresh file's zeros); its
+    // Written now, through the file cache (bytes no piece put are the fresh file's zeros); its
     // later pieces go into the mapping, over the clusters this write allocated: on a sparse file
     // (Windows) a write through the mapping into a hole on a full disk ends the process
-    // (MemoryMapper::take_write_handle). Its pages are not in the mapping before (nothing reads a
-    // fresh result's unwritten part through it), so the mapping reads these bytes back.
+    // (MemoryMapper::take_write_handle). Cached, not direct: a page of the stripe already in the
+    // mapping (read as zeros) takes these bytes, where a direct write leaves it stale, and its
+    // later write-back (a piece into the same page) would put zeros back over them.
     try {
-        write(*st);
+        void* cached = r_.mapper->cached_write_handle();
+        write(*st, cached ? cached : r_.handle);
     } catch (...) {  // the stripe stays open (its pieces never reach the mapping); the sink has failed
         stripes_[k].store(st, std::memory_order_release);
         std::lock_guard<std::mutex> q(m_);
@@ -337,7 +339,7 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
 }
 
-void RangeWriter::write(Stripe& st) {
+void RangeWriter::write(Stripe& st, void* handle) {
     const uint64_t s0 = st.s * kStripe;
     const uint64_t lo = std::max(s0, r_.file_offset), hi = r_.file_offset + stripe_begin(st.s - first_ + 1);
     // Whole units straight to the file; the data's partial first and last units through the mapping.
@@ -360,8 +362,8 @@ void RangeWriter::write(Stripe& st) {
     ov.OffsetHigh = static_cast<DWORD>(da >> 32);
     ov.hEvent = ev;
     DWORD done = 0;
-    BOOL ok = WriteFile(static_cast<HANDLE>(r_.handle), src, static_cast<DWORD>(len), nullptr, &ov);
-    if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(static_cast<HANDLE>(r_.handle), &ov, &done, TRUE);
+    BOOL ok = WriteFile(static_cast<HANDLE>(handle), src, static_cast<DWORD>(len), nullptr, &ov);
+    if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(static_cast<HANDLE>(handle), &ov, &done, TRUE);
     const DWORD err = ok ? 0 : GetLastError();
     CloseHandle(ev);
     if (!ok || done != len)
@@ -369,7 +371,7 @@ void RangeWriter::write(Stripe& st) {
                                  std::to_string(da) + " failed (error " + std::to_string(err) + ", " +
                                  std::to_string(done) + " written)");
 #else
-    const int fd = static_cast<int>(reinterpret_cast<intptr_t>(r_.handle)) - 1;
+    const int fd = static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1;
     for (uint64_t off = 0; off < len;) {
         const ssize_t w = pwrite(fd, src + off, static_cast<size_t>(len - off), static_cast<off_t>(da + off));
         if (w < 0 && errno == EINTR) continue;
@@ -407,7 +409,7 @@ void RangeWriter::writer() {
         }
         std::exception_ptr err;
         try {
-            if (!failed_) write(*st);
+            if (!failed_) write(*st, r_.handle);
         } catch (...) {
             err = std::current_exception();
         }

@@ -208,7 +208,8 @@ factors in buffers of their own and write each output through it in bands of row
 - **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
   256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
   stripe is queued at once on every system. At the bound the sink makes room instead of growing:
-  open stripes no piece is being written into are spilled, written at once as they are, and every
+  open stripes no piece is being written into are spilled, written at once as they are through the
+  file cache (coherent with the mapping; on Windows the file's own handle, not the direct one), and every
   later piece of a spilled stripe goes into the mapping over those bytes, on the write-behind's
   budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
   bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
