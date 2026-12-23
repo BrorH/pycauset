@@ -1,33 +1,30 @@
 [
  {
-  "name": "gather-587",
-  "new": "982046d2a13d5a37570144fde286c499dbb0c349",
-  "old": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 300,
-  "run": "bash \"$WC/tools/wincheck/jobs/gather587.sh\""
+  "name": "sc-rows-1-2",
+  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "timeout": 345,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '1:A@v' '1:A.T@v' '1:sum(A)' '1:sum(A,axis=0)' '1:sum(A.T,axis=0)' '1:A+1' '2:A@X4' '2:A@X64'"
  },
  {
-  "name": "pm-bits-0",
+  "name": "sc-rows-4-7-8-9",
   "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 0"
+  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "timeout": 345,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '4:symmetric(A)' '7:save(A)' '7:save_npy(A)' '8:A+=1' '9:(A+A)@v' '9:sum(C,axis=1)[150k]' '9:(C+2C)@v[100k]'"
  },
  {
-  "name": "pm-bits-1",
+  "name": "sc-rows-3-6",
   "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 1"
+  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "timeout": 345,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '3:A@A[30k]' '6:trace(A@A)'"
  },
  {
-  "name": "pm-bits-2",
+  "name": "sc-rows-5-11-12",
   "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 2"
- },
- {
-  "name": "pm-bits-3",
-  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 3"
+  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "timeout": 345,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '5:eigvalsh_k4(S)' '11:det(A)' '11:solve(A,v)' '11:inv(A)' '11:eigvals_skew(PJ,4)[50k]' '12:A@B[ram,8k]'"
  }
 ]
