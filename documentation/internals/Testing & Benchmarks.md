@@ -42,8 +42,10 @@ changes code, the build, the suites, the atlas and the RAM test on Linux and Win
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
 all of that, plus the read gate, the suites with lazy results disabled, the parity report and
 the C++ unit tests (together ~70 of the ~155 runner minutes a push took, when about 20 threads
-pushed to 40 PRs and runs queued for an hour). Label a PR `full-ci` before its push when it
-changes what those gates measure (the read path, lazy evaluation, the core's C++ units). The
+pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
+meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
+core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on
+25 of 62 open PRs and brought the old load back). The
 engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
 another branch (they run when its base becomes r2 or `main`), or for a PR changing only
 `documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or

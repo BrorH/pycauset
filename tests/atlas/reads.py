@@ -75,11 +75,11 @@ FAIL_READS = 2.5
 VIEWS = ("plain", "T", "scaled_float", "conj")
 # One dtype per element size and per kernel route (bits, the integer, half, float and complex
 # readers); the gate is about storage order, which the remaining dtypes share with these.
-DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex_float64")
+DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex128")
 SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
 ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
            "uint32": 4, "float32": 4, "int64": 8, "uint64": 8, "float64": 8,
-           "complex_float32": 8, "complex_float64": 16}
+           "complex64": 8, "complex128": 16}
 # (op, structure, view[, dtype]) -> (allowed reads, reason): a documented budget (ACCESS_PLANNER.md
 # §4, "Known budgets"), dtype-specific entries first; RULES below covers whole groups. The planner's
 # work removes entries, it never adds one without a reason. The counts are the full gate's on one thread
