@@ -1222,7 +1222,7 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
     axis : int
         `-1` / `1` along each row, `0` down each column (a vector's only axis is 0).
     prepend : scalar, vector, matrix or array-like, optional
-        Values joined before `a` along the axis.
+        Values joined before `a` along the axis (not when `n` is 0: `a` is returned as it is, as NumPy's).
     append : scalar, vector, matrix or array-like, optional
         Values joined after `a` along the axis.
 
@@ -1263,7 +1263,7 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
     if not -nd <= int(axis) < nd:
         raise _np.exceptions.AxisError(int(axis), nd)
     ax = int(axis) % nd
-    if prepend is not None or append is not None:
+    if n > 0 and (prepend is not None or append is not None):  # NumPy: n == 0 returns a as it is
         from .shapes import concatenate as _concatenate
 
         def edge(v: Any) -> Any:
