@@ -4,6 +4,7 @@ the release of written pages, the pause and its Ctrl-C, placement under pressure
 from __future__ import annotations
 
 import _thread
+import mmap
 import os
 import sys
 import tempfile
@@ -190,17 +191,28 @@ def test_new_objects_go_to_files_while_memory_is_short():
 
 
 def _dirty(grow):
-    """The machine's unwritten data grows by 96 MB (a file written, not synced): what a pause lets
-    the disk catch up on (growth of private memory alone, which a pause cannot give back, does
-    not pause: the A + A.T rule in WriteBehind.cpp)."""
+    """The machine's unwritten data grows by 96 MB (a mapped file written, not synced): what a
+    pause lets the disk catch up on (growth of private memory alone, which a pause cannot give
+    back, does not pause: the A + A.T rule in WriteBehind.cpp). On Windows the written pages count
+    as unwritten once they leave the working set (the modified page list), so it is emptied."""
     fd, path = tempfile.mkstemp(prefix="pycauset_dirty_")
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(b"\1" * (96 * MIB))
-    grow.append(path)
+    os.ftruncate(fd, 96 * MIB)
+    m = mmap.mmap(fd, 96 * MIB)
+    os.close(fd)
+    m[:] = b"\1" * (96 * MIB)
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetProcessWorkingSetSize.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t)
+        k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+    grow.append((m, path))
 
 
 def _clean(grow):
-    for path in grow:
+    for m, path in grow:
+        m.close()
         os.remove(path)
 
 
