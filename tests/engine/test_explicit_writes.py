@@ -281,6 +281,7 @@ def test_dense_gathers_are_written_through_the_sink(dtype):
         cases = [(A, a, lambda m: m[rows], explicit), (A, a, lambda m: m[:, cols], explicit),
                  (A.T, a.T, lambda m: m[rows], mapped), (A.T, a.T, lambda m: m[np.repeat(rows[:40], 3)], mapped),
                  (A.T, a.T, lambda m: m[100:1400], explicit), (A.T, a.T, lambda m: m[1400:100:-1], explicit),
+                 (A.T, a.T, lambda m: m[::2], explicit), (A.T, a.T, lambda m: m[::-3], explicit),
                  (T, np.triu(a), lambda m: m[50:1450], explicit)]
         for M, m, key, route in cases:
             (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(key(M)))
