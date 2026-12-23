@@ -210,10 +210,15 @@ rows goes through the one band writer on top of it, `io::write_rows<T>(out, row_
 (same header): bands of at most 4 MiB, at least 4 per thread, filled in parallel, a matrix's rows or
 a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg.cpp`: eigenvectors,
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
-(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
-selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
-planner's pieces, a bit result's words) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit,
-`A[p]` went from 6.0 to 4.7 s and `A.T[p]` wrote its 3.2 GB once, not 5.6 (benchmarks/gather_past_ram.py).
+(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, a transpose's rows in order (`A.T[a:b]`), a dense
+line or point set, any class's selected rows read in order, `ravel` and `reshape`). The gathers whose
+values land in any order (the planner's pieces, a bit result's words, a transpose's rows in no order
+of its stored columns: `A.T[p]`, taken by position so that a band of 32 rows reads one run of each
+stored row) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit, `A[p]` went from 6.0 to
+4.7 s (benchmarks/gather_past_ram.py). `A.T[p]` in selection order read a value of every stored
+row's page a row, each value its own page walk: at n = 40,000 920 s on one thread and 150 s on 20
+(Windows); by position, at n = 28,000 under a 2 GB limit (Linux, 4 threads), 100-266 s of CPU-bound
+time went to 8-10 s.
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
   written in place, its reads see each write), a call that writes only part of its result or some

@@ -139,6 +139,8 @@ PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, const uint64_
     }
 }
 
+std::vector<uint64_t> by_position(Positions p);
+
 // get(i, j) reads storage (row_offset + i, col_offset + j), swapped when transposed: base points
 // at (row_offset, col_offset), `bc` storage columns a row.
 template <typename T>
@@ -174,6 +176,33 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
                         for (uint64_t c = 0; c < nc; ++c) d[c] = s[cp[c]];
                 }
             });
+        });
+    } else if (run_step(rows) == 0) {
+        // Rows in no order of the storage's columns (A.T[p], p a permutation): taken by position, so
+        // a band's 32 rows are 32 neighbouring stored columns, read as one run of each stored row
+        // (in selection order a band read a value of every stored row's page a row: each value
+        // its own page walk, A.T[p] at n = 40,000 920 s on one thread, 150 s on 20). Its rows go
+        // where the selection puts them, in no order of the result: the mapped route.
+        constexpr uint64_t kTile = 32;
+        const std::vector<uint64_t> o = by_position(rows);
+        run_loop(run, nr * nc, [&] {
+            io::Stored s(*out, /*whole=*/false);
+            io::Rows<T> w = s.rows<T>();
+            const uint64_t bands = (nr + kTile - 1) / kTile;
+            ParallelBlocks(bands, kTile * nc, [&](size_t b0, size_t b1) {
+                T* d[kTile];
+                uint64_t at[kTile];
+                for (size_t b = b0; b < b1; ++b) {
+                    const uint64_t q0 = b * kTile, q1 = std::min(nr, q0 + kTile);
+                    for (uint64_t q = q0; q < q1; ++q) d[q - q0] = w.span(o[q], nc), at[q - q0] = rp[o[q]];
+                    for (uint64_t c = 0; c < nc; ++c) {
+                        const T* __restrict src = base + cp[c] * bc;
+                        for (uint64_t q = 0; q < q1 - q0; ++q) d[q][c] = src[at[q]];
+                    }
+                    for (uint64_t q = q0; q < q1; ++q) w.put_span(d[q - q0], o[q], nc);
+                }
+            });
+            s.finish();
         });
     } else {
         // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], a band's rows in 32 x 32
