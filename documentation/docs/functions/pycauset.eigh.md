@@ -13,7 +13,7 @@ The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix
 
 Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+float16 (which NumPy's linalg refuses) / float32 in float32, complex64
 in complex64, complex128 as is. LAPACK `?syevd` /
 `?heevd` on NumPy's layout (a column-major copy, UPLO='L'): in double precision the
 eigenvectors are NumPy's, signs included (bit for bit with the same LAPACK build); in single

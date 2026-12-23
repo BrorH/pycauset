@@ -344,7 +344,7 @@ void run(State& s) {
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
         // Only the part of the mappings not yet in memory can still fill it: the resident pages
         // are already outside `available` (Windows' available list; MemoryGovernor takes them off
-        // Linux's MemAvailable and a cgroup's inactive cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // Linux's MemAvailable and a cgroup's clean cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
         // One reading on every system (MemoryGovernor): Linux statm's shared pages, Windows the
@@ -625,22 +625,51 @@ uint64_t write_behind_keep(const void* base) {
     return 0;
 }
 
-void flush_view_for_reads(const void* base) {
-    State& s = state();
-    std::lock_guard<std::mutex> lk(s.m);
-    for (const View& v : s.views) {
-        if (v.p != base) continue;
-        if (!v.writable) return;
+bool flush_view_for_reads(const void* base) {
 #ifdef _WIN32
-        auto* p = static_cast<char*>(v.p);
-        for (size_t off = 0; off < v.n; off += kSlice) {
-            unsigned long err = 0;
-            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+    // The view found under the list lock, flushed outside it: held for the flush, every storage
+    // made or freed meanwhile (write_behind_register / unregister) and every pass waited for the
+    // whole write of the view's dirty pages (seconds for a few GB). The caller's storage keeps the
+    // view mapped for the call; a pass may flush the same pages at the same time (each then sees
+    // the other's lock, ERROR_LOCK_VIOLATION, and retries).
+    State& s = state();
+    char* p = nullptr;
+    size_t n = 0;
+    {
+        std::lock_guard<std::mutex> lk(s.m);
+        for (const View& v : s.views) {
+            if (v.p != base) continue;
+            if (!v.writable) return true;
+            p = static_cast<char*>(v.p);
+            n = v.n;
+            break;
         }
-#endif
-        return;
     }
+    if (!p) return true;
+    // Pages being written now (workers writing this file while it is read) hold the flush off: it
+    // is retried while the waits for locked pages add up to less than kFlushWait, then the reader
+    // is told to read through the mapping, which sees those writes (10,000 retries of a 1 ms Sleep
+    // per 256 MB slice, up to 15.6 ms each at the default timer resolution, then OSError: a read
+    // Linux never refuses). Only the waits count: the flushes' own writing time does not (a large
+    // dirty view takes longer than kFlushWait to write and is still flushed).
+    constexpr auto kFlushWait = std::chrono::seconds(1);
+    std::chrono::steady_clock::duration waited{};
+    for (size_t off = 0; off < n; off += kSlice) {
+        for (;;) {
+            unsigned long err = 0;
+            if (flush_range(p + off, std::min(kSlice, n - off), 0, err)) break;
+            if (err != ERROR_LOCK_VIOLATION)
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+            if (waited >= kFlushWait) return false;
+            const auto t0 = std::chrono::steady_clock::now();
+            Sleep(1);
+            waited += std::chrono::steady_clock::now() - t0;
+        }
+    }
+#else
+    (void)base;  // (explicit reads go through the file cache, coherent with the mapping)
+#endif
+    return true;
 }
 
 uint64_t resident_bytes() {

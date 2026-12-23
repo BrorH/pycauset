@@ -83,10 +83,6 @@ void bind_core(py::module_& m) {
         return before;
     }, py::arg("bytes"));
     m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
-    // The memory budget's room and claims (core/MemoryBudget.hpp).
-    m.def("_memory_budget", []() {
-        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
-    });
     m.def("_set_memory_limit", &pycauset::core::budget::set_limit, py::arg("bytes"));
     m.def("_memory_limit", &pycauset::core::budget::limit);
     // The calling thread's placement request: files above `bytes` (0: every object; -1: none).

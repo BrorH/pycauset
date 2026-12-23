@@ -300,7 +300,6 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
 // precision R.
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 
 // Whether a line's leading structural zeros scan to 0 (so a triangle's empty part stays empty).
 template <typename R, typename F>
@@ -316,7 +315,11 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
     std::unique_ptr<MatrixBase> out;
     const auto one = [&](auto tag) {
         using Out = typename decltype(tag)::type;
-        if (lines == Lines::Columns) return columns<R, Out>(a, f, dt, name);
+        const MatrixBase* const in[] = {&a};
+        if (lines == Lines::Columns) {
+            const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), dt, Structure::DENSE));
+            return columns<R, Out>(a, f, dt, name);
+        }
         // An upper triangle or a diagonal (the reader's pattern) along its rows: the leading zeros
         // stay zeros where they scan to 0; a diagonal's row i is then d_i from column i on.
         Structure st = Structure::DENSE;
@@ -328,6 +331,9 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
                 diag = a.get_structure() == Structure::TRIANGULAR ? pattern::has_diagonal(a) : true;
             }
         }
+        // The plan once the result's class is known: a triangle's rows, not a dense result's (twice
+        // its size: with PR 632 that estimate also decides a disk refusal).
+        const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), dt, st));
         return rows<R, Out>(a, f, lines == Lines::Flat, st, diag, dt, name);
     };
     ((dt == MatrixTraits<Outs>::data_type ? (out = one(type_tag<Outs>{}), true) : false) || ...);
@@ -342,8 +348,7 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
 template <typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Lines lines, DataType compute, DataType result, const F& f,
                                  const char* name) {
-    const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), result, Structure::DENSE));
+    // (The plan is made where the result's class is known: run_stored.)
     if (lines != Lines::Flat) {
         const Structure s = a.get_structure();
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))

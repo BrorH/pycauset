@@ -91,12 +91,13 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         const std::string why = m.no_read_handle_reason();
         r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
                  : why == "reopen failed" ? "mapped: no read handle (reopen failed)"
-                 : why == "fits when mapped" ? "mapped: no read handle (fits when mapped)"
+                 : why == "renamed since mapped" ? "mapped: no read handle (renamed since mapped)"
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
+    } else if (!m.flush_for_reads()) {  // direct reads see the file, not the mapping's dirty pages
+        r.reason = "mapped: being written (flush held off)";
     } else {
-        m.flush_for_reads();  // direct reads see the file, not the mapping's dirty pages
         r.handle = m.read_handle();
         r.file_offset = m.get_offset();
         r.resident = m.resident_data_bytes();

@@ -151,8 +151,8 @@ def test_ndarray_methods_as_numpy():
         if a.ndim == 2:
             np.testing.assert_allclose(to_np(m.sum(axis=0)), a.sum(axis=0))
             np.testing.assert_allclose(to_np(m.mean(axis=1)), a.mean(axis=1))
-        for dt, np_dt in (("float32", np.float32), ("bool", bool), ("complex_float64", np.complex128)):
-            if np.iscomplexobj(a) and dt != "complex_float64":
+        for dt, np_dt in (("float32", np.float32), ("bool", bool), ("complex128", np.complex128)):
+            if np.iscomplexobj(a) and dt != "complex128":
                 continue
             r = m.astype(dt)
             assert to_np(r).dtype == np_dt
@@ -191,8 +191,8 @@ def test_max_min_and_value_bounds_as_numpy():
     rng = np.random.default_rng(13)
     pack = pc._native._pack_as
     for dt in ("bool", "int8", "int16", "int32", "int64", "uint8", "uint64", "float16", "float32", "float64",
-               "complex_float32", "complex_float64"):
-        npdt = {"complex_float32": np.complex64, "complex_float64": np.complex128}.get(dt, dt)
+               "complex64", "complex128"):
+        npdt = {"complex64": np.complex64, "complex128": np.complex128}.get(dt, dt)
         x = rng.integers(-50, 50, (7, 7))
         if dt == "bool":
             x = x > 0
@@ -405,52 +405,42 @@ def test_trace_and_diagonal_read_packed_row_starts(dt):
             np.testing.assert_array_equal(np.asarray(M.diagonal()), np.diagonal(r))
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_half_scalar_ops_from_any_operand_in_tiles(dt):
+def test_half_scalar_ops_from_any_operand_in_tiles():
     # A dense half-precision result from a view or a triangle / diagonal under an op
-    # that does not keep zeros reads tiles of rows in float64 / complex128 and rounds in spans
-    # (it wrote an n x n complex128 intermediate: complex32 triangle + 3 at n = 1024 12.5 -> 2.6
-    # ms). Bit-exact against the rule: the double result rounded to float, then to half.
+    # that does not keep zeros reads tiles of rows in float64 and rounds in spans (it wrote an
+    # n x n intermediate). Bit-exact against the rule: the double result rounded to float, then
+    # to half.
     rng = np.random.default_rng(30)
     n = 90
-    cplx = dt == "complex_float16"
+    dt = "float16"
     a = rng.standard_normal((n, n)) * 50
-    if cplx:
-        a = a + 1j * rng.standard_normal((n, n)) * 50
     T = pc.TriangularMatrix(n, dtype=dt, has_diagonal=True)
     pc._native._debug_fill(T, np.triu(a).astype(np.complex128))
     D = pc.DiagonalMatrix(n, dtype=dt)
     pc._native._debug_fill(D, np.diag(np.diag(a)).astype(np.complex128))
-    M = pc.matrix(a.astype(np.complex64 if cplx else np.float32), dtype=dt)
-    wide = np.complex128 if cplx else np.float64
-    t, d, m = (np.asarray(X).astype(wide) for X in (T, D, M))
+    M = pc.matrix(a.astype(np.float32), dtype=dt)
+    t, d, m = (np.asarray(X).astype(np.float64) for X in (T, D, M))
     # (view, its values: the stored values through the factor, rounded to the storage's half
     # precision as every route reads a view)
     def r(z):
-        z = np.asarray(z)
-        h = lambda p: p.astype(np.float32).astype(np.float16).astype(np.float64)  # noqa: E731
-        return h(z.real) + 1j * h(z.imag) if cplx else h(z)
+        return np.asarray(z).astype(np.float32).astype(np.float16).astype(np.float64)
 
     views = [(T, t), (T.T, t.T), (T * 2.5, r(t * 2.5)), (D, d), (D * -1.5, r(d * -1.5)), (M.T, m.T),
              (M * 3, r(m * 3)), (pc.IdentityMatrix(n, dtype=dt) * 2, np.eye(n) * 2)]
     S = pc.SymmetricMatrix(n, dtype=dt)
     pc._native._debug_fill(S, (np.triu(a) + np.triu(a, 1).T).astype(np.complex128))
-    sv = np.asarray(S).astype(wide)
+    sv = np.asarray(S).astype(np.float64)
     views += [(S, sv), (S.T, sv), (S * 2.5, r(sv * 2.5))]
-    if cplx:
-        views += [(T.conj(), t.conj()), (M.conj(), m.conj()), (D.conj(), d.conj()), (S.conj(), sv.conj())]
 
-    def halves(z):
-        z = np.asarray(z)
-        parts = (z.real, z.imag) if cplx else (z,)
-        return [p.astype(np.float32).astype(np.float16) for p in parts]
+    def half(z):
+        return np.asarray(z).astype(np.float32).astype(np.float16)
 
     for V, v in views:
-        for k in (3, -1.25) + (((2 - 1j),) if cplx else ()):
+        for k in (3, -1.25):
             for got, want in ((V + k, v + k), (k - V, k - v)):
                 assert got.dtype == dt
-                for g, w in zip(halves(np.asarray(got).astype(np.complex128 if cplx else np.float64)), halves(want)):
-                    np.testing.assert_array_equal(g.view(np.uint16), w.view(np.uint16))
+                np.testing.assert_array_equal(half(np.asarray(got).astype(np.float64)).view(np.uint16),
+                                              half(want).view(np.uint16))
 
 
 def test_bulk_sum_reuses_its_tile_buffers():
@@ -475,7 +465,7 @@ def test_bulk_sum_reuses_its_tile_buffers():
 
 def test_diagonal_and_trace_fast_readers():
     # Diagonals and traces read bit words (dense bits, bit triangles, cast views of causal bits),
-    # a DiagonalMatrix's stored values, and round float16 / complex32 results in bulk; the trace
+    # a DiagonalMatrix's stored values, and round float16 results in bulk; the trace
     # sums with four accumulators. Every offset, transposes and factors against NumPy.
     rng = np.random.default_rng(7)
     n = 70
@@ -493,15 +483,13 @@ def test_diagonal_and_trace_fast_readers():
     D16 = pc.DiagonalMatrix(n, dtype="float16")
     for i in range(n):
         D16[i, i] = rng.standard_normal()
-    Z = pc.matrix((rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(np.complex64)).astype(
-        "complex_float16")
     views = []
-    for M in (C, B, T, D16, Z):
+    for M in (C, B, T, D16):
         views += [M, M.T, M * 2.5, M.T * -3]
     views += [C + pc.identity(n), (C - 2 * pc.identity(n)).T, C * 2]
     for X in views:
         a = np.asarray(X)
-        tol = 2e-3 if X.dtype in ("float16", "complex_float16") else 1e-12
+        tol = 2e-3 if X.dtype == "float16" else 1e-12
         for k in (-3, -1, 0, 1, 2, 5):
             got = np.asarray(pc.diagonal(X, k))
             np.testing.assert_allclose(got, np.diagonal(a, k), rtol=tol, atol=tol)
@@ -563,14 +551,14 @@ def test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles():
                     T[i, j] = True
             t = np.asarray(T)
             assert bool(pc.max(T)) == bool(t.max()) and bool(pc.min(T)) == bool(t.min())
-    for dt, npdt in (("complex_float16", np.complex64), ("complex_float32", np.complex64),
-                     ("complex_float64", np.complex128), ("float16", np.float32)):
+    for dt, npdt in (("complex64", np.complex64),
+                     ("complex128", np.complex128), ("float16", np.float32)):
         for n in (1, 4095, 4097, 20000):
             x = rng.standard_normal(n) + (1j * rng.standard_normal(n) if dt.startswith("complex") else 0)
             v = pc.vector(x.astype(npdt)).astype(dt)
             ref = np.asarray(v).astype(np.complex128)
             # (a scaled single-precision view holds the rounded products)
-            tol = 2e-3 if "16" in dt else 1e-6 if dt == "complex_float32" else 1e-9
+            tol = 2e-3 if "16" in dt else 1e-6 if dt == "complex64" else 1e-9
             for V, r in ((v, ref.sum()), (v * 2.5, 2.5 * ref.sum()), (v.conj(), np.conj(ref).sum())):
                 assert abs(complex(pc.sum(V)) - r) <= tol * (np.abs(ref).sum() + 1)
     for dt, npdt in (("uint8", np.uint8), ("int8", np.int8), ("int16", np.int16)):
@@ -728,10 +716,9 @@ def test_axis_reductions_of_a_transposed_or_empty_vector_follow_numpy():
         M.all(axis=1.0)
 
 
-@pytest.mark.parametrize("dt", ["complex_float16", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["complex64", "complex128"])
 def test_complex_axis_sums_add_so_inf_and_nan_stay_in_their_part(dt):
-    # An axis sum was a product with ones: 0 * inf made inf + 0i nan + nan i
-    # (complex_float16 kept that route after 86 fixed the others).
+    # An axis sum was a product with ones: 0 * inf made inf + 0i nan + nan i.
     a = np.array([[np.inf + 0j, 1], [2, 3]])
     M = pc.matrix(a, dtype=dt)
     for axis in (0, 1):
@@ -764,8 +751,6 @@ def test_reductions_products_and_wider_operations_of_a_scaled_half_or_single_vie
     assert np.asarray(h * pc.vector(np.ones(1)))[0] == 415.0
     H = pc.matrix(np.array([[138.4]], np.float16)) * 3
     assert np.asarray(H + pc.matrix(np.zeros((1, 1), np.float32)))[0, 0] == 415.0
-    o = pc.vector(np.array([30000.0 + 0j], np.complex64), dtype="complex_float16") * 3
-    assert np.isinf(np.asarray(o + pc.vector(np.zeros(1)))[0].real) and np.isinf(o.sum().real)
 
 
 def test_a_scaled_half_view_sums_its_rounded_values_and_means_add_in_float32():
@@ -782,15 +767,6 @@ def test_a_scaled_half_view_sums_its_rounded_values_and_means_add_in_float32():
                         assert got.dtype == exp.dtype, (k, f, ax)
                         np.testing.assert_allclose(got.astype(float), exp.astype(float), rtol=2e-3,
                                                    err_msg=f"{k} {f} {ax}")
-
-
-def test_a_complex_half_mean_along_an_axis_adds_in_single_precision():
-    # Summed in complex_float16, a row of 66 values of 1000 was inf + nan j.
-    a = np.full((2, 66), 1000.0)
-    M = pc.matrix(a + 0j, dtype="complex_float16")
-    for axis in (0, 1):
-        r = M.mean(axis=axis)
-        assert r.dtype == "complex_float16" and np.asarray(r).tolist() == [1000.0 + 0j] * a.shape[1 - axis]
 
 
 def test_a_vector_with_inf_or_nan_meets_every_matrix_by_numpys_rule_and_the_structural_zero():
@@ -1219,3 +1195,26 @@ def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
     for f, g in [(pc.argmax, np.argmax), (pc.argmin, np.argmin)]:
         assert f(s) == g(ref)
         assert f(s * -1) == g(-ref)
+
+
+@pytest.mark.parametrize("n", [700, 3001])
+def test_a_product_with_a_zero_is_zero_on_every_route_when_its_other_factors_overflow(n):
+    """Catalog 628: prod of a line with a zero whose other factors overflow (every element finite)
+    was 0 or nan by how the route cut the line into parts (a part that overflowed before its zero
+    read nan, and the zero was lost): dense axis 0 all 0, axis 1 mostly nan, symmetric nan. The
+    zero settles it on every route; an element that is not finite still makes it nan."""
+    rng = np.random.default_rng(7)
+    a = rng.integers(-100, 100, size=(n, n), endpoint=True).astype(np.int8)
+    a[np.arange(n), (np.arange(n) * 3) % n] = 0  # a zero in every row and column
+    ref = np.triu(a) + np.triu(a, 1).T
+    np.fill_diagonal(ref, 0)
+    for m in (pc.matrix(a), pc.symmetric(ref)):
+        v = m * 2.5
+        for axis in (0, 1):
+            assert np.array_equal(np.asarray(pc.prod(v, axis=axis)), np.zeros(n)), (type(m).__name__, axis)
+        assert float(pc.prod(v)) == 0.0
+    b = a.astype(np.float64) * 2.5
+    b[0, 1] = np.inf
+    with np.errstate(all="ignore"):
+        got = np.asarray(pc.prod(pc.matrix(b), axis=1))
+    assert np.isnan(got[0]) and np.array_equal(got[1:], np.zeros(n - 1))

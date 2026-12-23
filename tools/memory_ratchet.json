@@ -1,11 +1,5 @@
 {
-  "fit_questions": {
-    "src/bindings/bind_core.cpp": 2,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
-    "src/math/CausalMatrix.cpp": 2,
-    "src/math/LinearAlgebra.cpp": 1,
-    "src/order/families/Products.cpp": 1
-  },
+  "fit_questions": {},
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
     "include/pycauset/math/RawRows.hpp": 1,
@@ -13,8 +7,8 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
-    "src/math/Decompositions.cpp": 10,
-    "src/math/Elementwise.cpp": 2,
+    "src/math/Decompositions.cpp": 9,
+    "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
     "src/math/MatVec.cpp": 1,
@@ -28,10 +22,8 @@
   },
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
-    "src/bindings/bind_matrix.cpp": 1,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
-    "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 2
   },
   "shared_layer": {
@@ -39,6 +31,7 @@
     "include/pycauset/core/PersistentObject.hpp": 1,
     "include/pycauset/core/RangeWriter.hpp": 1,
     "include/pycauset/core/WriteBehind.hpp": 1,
+    "src/core/BufferPool.cpp": 1,
     "src/core/IOAccelerator.cpp": 1,
     "src/core/LongRun.cpp": 1,
     "src/core/MemoryBudget.cpp": 1,

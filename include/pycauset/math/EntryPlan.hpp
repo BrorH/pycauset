@@ -21,9 +21,11 @@ class MatrixBase;
 uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure structure);
 
 // The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
-// result of `result` bytes. The trivial plan (no state) when nothing it touches is past
+// result of `result` bytes: past the memory a file in the backing directory, checked against its
+// disk before it is made, unless `result_file` is false (save's payload, written into the saved
+// file). The trivial plan (no state) when nothing it touches is past
 // budget::kSmallBytes: every answer is RAM / Resident then by the same rule, and a small call
 // reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds).
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result);
+core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true);
 
 }  // namespace pycauset

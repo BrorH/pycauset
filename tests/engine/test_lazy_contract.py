@@ -16,7 +16,7 @@ import pytest
 native = pc._native
 BASE = np.triu(np.arange(1, 26).reshape(5, 5) % 3 + 1)
 STRUCTURES = ["dense", "triangular", "diagonal", "symmetric", "antisymmetric", "identity", "causal"]
-DTYPES = ["bool", "int8", "int32", "uint8", "float32", "float64", "complex_float32", "complex_float64"]
+DTYPES = ["bool", "int8", "int32", "uint8", "float32", "float64", "complex64", "complex128"]
 OPS = {
     "2*A": lambda a: 2 * a, "0.5*A": lambda a: 0.5 * a, "1j*A": lambda a: 1j * a, "-A": lambda a: -a,
     "A+1": lambda a: a + 1, "A/2": lambda a: a / 2, "A.T": lambda a: a.T, "A.conj()": lambda a: a.conj(),
