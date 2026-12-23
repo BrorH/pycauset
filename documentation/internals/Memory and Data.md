@@ -124,7 +124,10 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   creation and removal); otherwise the size must fit the budget's `room()`: the available
   figure less the reserve, less the working memory running calls have claimed, and, when a
   memory limit is set (`pycauset.set_memory_limit`, `PYCAUSET_MEMORY_LIMIT`), at most the
-  limit less the process's private memory less those claims. While the pressure is rising
+  limit less the process's private memory less those claims, each claim counted past what the
+  running calls have taken from the pool since they began (taken, it is in the private memory
+  already: counted twice, a call's files had no room and the write-behind dropped its operand's
+  pages at every pass). While the pressure is rising
   twice the reserve is kept free; while it is high only objects up to 64 MB go to RAM. There
   is no registry: the OS's figure already counts PyCauset's own memory. Nothing already
   allocated is spilled: a running kernel holds raw pointers into its operands, and spilling
