@@ -576,12 +576,16 @@ def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand()
     native._set_pressure_override(0)
     try:
         time.sleep(0.1)  # (past the kept reading's 50 ms)
-        pc.set_memory_limit(native._memory_pressure()["process_private"] + 768 * MIB)
+        # (A limit about the operand's size: its resident part, 3/4 of the room but at most the
+        # file, then leaves less than the slab LU's route needs, as at n = 16,000 under 1 GB.)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 352 * MIB)
         A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
         for r0 in range(0, n, 1000):
             A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
         held = native._memory_pressure()["held_resident"]
-        assert held >= 256 * MIB, held  # (the case: the operand's resident part holds the room)
+        assert held >= 200 * MIB, held  # (the case: the operand's resident part holds the room)
+        room = native._memory_budget()[0]
+        assert room < 200 * MIB, (room, held)  # (below the ~230 MB the slab LU needs, until it is given back)
         sign, logdet = pc.slogdet(A)
         assert sign == expected[0]
         assert abs(logdet - expected[1]) <= 1e-9 * abs(expected[1])
