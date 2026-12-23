@@ -2182,6 +2182,68 @@ def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
         pc.inv(pc.antisymmetric(a - a.T))
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("view", ["stored", "window"])
+def test_topk_finds_every_copy_of_a_repeated_eigenvalue(dtype, view):
+    # Catalog 641: an operator without a block product (float32, a window, a small closure) ran
+    # the top-k solver from one start vector, whose Krylov space holds one direction of each
+    # eigenspace: of 10, 10, -10, 7, -6 it returned 10, -10, 7 for k = 3. Blocks of 4 everywhere.
+    warnings.simplefilter("ignore", pc.PyCausetWarning)
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        n = 401
+        d = np.concatenate([[10, 10, -10, 7, -6.0], rng.uniform(-1.8, 1.8, n - 5)])
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        a = (q * d) @ q.T
+        a = ((a + a.T) / 2).astype(dtype)
+        m = pc.matrix(a)
+        if view == "window":
+            pad = np.zeros((n + 1, n + 1), dtype)
+            pad[1:, 1:] = a
+            m = pc.matrix(pad)[1:, 1:]
+        for k, want in ((2, [10, 10]), (3, [10, 10, -10]), (4, [10, 10, -10, 7])):
+            got = np.asarray(to_np(pc.eigvalsh(m, k=k)), float)
+            np.testing.assert_allclose(got, want, rtol=0, atol=1e-3)
+
+
+def test_topk_finds_more_copies_than_its_block_sees():
+    # Catalog 641 / 258: blocks of 4 see 4 copies; a value with 4 converged copies gets 4 fresh
+    # directions (a probe), until fewer copies than the block sees show. 5, 6 and 9 copies; ten
+    # values within 1e-9 of each other; iD of a product order (pairs of multiplicity 2).
+    warnings.simplefilter("ignore", pc.PyCausetWarning)
+    rng = np.random.default_rng(7)
+    n = 300
+    q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    for top in ([10.0] * 5, [10.0] * 6, [-10.0] * 9, list(1 + rng.uniform(-1e-9, 1e-9, 10))):
+        d = np.concatenate([top, [0.7], rng.uniform(-0.5, 0.5, n - len(top) - 1)])
+        a = (q * d) @ q.T
+        got = np.asarray(to_np(pc.eigvalsh(pc.matrix((a + a.T) / 2), k=len(top))), float)
+        np.testing.assert_allclose(np.sort(got), np.sort(top), rtol=0, atol=1e-6)
+    # A cluster wider than the block next to other clusters (the review of PR 425): 5 or 9 copies
+    # of -10 with a repeated +-9 filling the cut gave four -10s and 9 for k = 5, until a probe
+    # had to grow as deep as the first solve before the cut counted as complete.
+    for n2, copies, near, k in ((300, 5, 2, 5), (300, 9, 5, 5), (300, 9, 5, 9), (120, 6, 3, 7)):
+        for seed in range(3):
+            r2 = np.random.default_rng(seed)
+            lam = r2.uniform(-5, 5, n2)
+            lam[:copies] = -10
+            lam[copies:copies + near] = 9
+            lam[copies + near:copies + 2 * near] = -9
+            q2, _ = np.linalg.qr(r2.standard_normal((n2, n2)))
+            b = (q2 * lam) @ q2.T
+            for dt in ("float64", "float32"):
+                got = np.sort(np.asarray(to_np(pc.eigvalsh(pc.matrix(((b + b.T) / 2).astype(dt)), k=k)), float))
+                want = np.sort(lam[np.argsort(-np.abs(lam), kind="stable")][:k])
+                assert np.sum(np.isclose(got, -10, atol=1e-3)) == min(k, copies), (n2, copies, near, k, seed, dt, got)
+                np.testing.assert_allclose(np.sort(np.abs(got)), np.sort(np.abs(want)), atol=1e-3)
+    C = pc.synthetic.product_order([12, 12, 12]).C
+    D = 0.5 * (C - C.T)
+    ref = np.linalg.eigvalsh(0.5j * (to_np(C).astype(float) - to_np(C).astype(float).T))
+    want = ref[np.argsort(-np.abs(ref), kind="stable")][:6]
+    got = np.asarray(to_np(pc.eigvals(1j * D, k=6))).real
+    np.testing.assert_allclose(np.sort(got), np.sort(want), rtol=1e-8)
+
+
 def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
     # Bror (2026-12-22): float32 in, float32 work (no silent promotion); dtype= asks for more,
     # and a single-precision top-k solve says so once (a PyCausetWarning naming dtype=). The
@@ -2245,3 +2307,38 @@ def test_top_k_dtype_computes_the_cast_once_also_past_the_room():
         pc.set_memory_limit(old)
     assert "cpu.block.gemm" in log and "cpu.block.pending_rows" not in log
     np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("fn", ["eigvalsh", "eigh", "eigvals", "eig"])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("k", [None, 1])
+def test_real_dtype_for_complex_input_raises(fn, dtype, k):
+    # Catalog 656: dtype="float64" on a complex Hermitian matrix took the real part silently, so
+    # [[2, 1j], [-1j, 3]] gave 2, 3 (NumPy: 1.382, 3.618). A real dtype is refused for complex input.
+    h = pc.matrix(np.array([[2, 1j], [-1j, 3]], dtype=np.complex64))
+    kw = {} if k is None else {"k": k}
+    with pytest.raises(TypeError, match="imaginary"):
+        getattr(pc, fn)(h, dtype=dtype, **kw)
+    if k is not None:  # top-k takes complex input whose values are all real or all imaginary only
+        return
+    w = getattr(pc, fn)(h, dtype="complex128")
+    w = np.asarray(to_np(w[0] if isinstance(w, tuple) else w))
+    want = np.linalg.eigvalsh(np.array([[2, 1j], [-1j, 3]]))
+    assert np.all(np.min(np.abs(w[:, None] - want[None, :]), axis=1) < 1e-9)
+
+
+def test_eigvals_arnoldi_real_dtype_for_complex_input_raises():
+    with pytest.raises(TypeError, match="imaginary"):
+        pc.eigvals_arnoldi(pc.matrix(np.array([[2, 1j], [-1j, 3]])), 1, dtype="float64")
+
+
+def test_astype_complex_to_real_warns_as_numpy():
+    # Catalog 656: NumPy's astype from complex to a real dtype gives ComplexWarning; it was silent.
+    for x in (pc.matrix([[1j, 2]]), pc.vector([1j, 2])):
+        with pytest.warns(np.exceptions.ComplexWarning):
+            out = x.astype("float64")
+        np.testing.assert_array_equal(to_np(out).ravel(), [0.0, 2.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pc.matrix([[1j, 2]]).astype("complex64")
+        pc.matrix([[1j, 0]]).astype("bool")  # NumPy: no warning to bool
