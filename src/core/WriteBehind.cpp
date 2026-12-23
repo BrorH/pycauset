@@ -736,10 +736,9 @@ bool write_behind_give_back() {
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
     if (s.views.empty()) return false;
-    // Every view's pages, its resident part too (regrown a slice at a time when memory is not
-    // short): written, unmapped, and out of the page cache where they are clean.
-    for (View& v : s.views) v.keep = 0;
-    hold_resident(s);
+    // Every view's pages, its resident part too (the held step's release, regrown a slice at a
+    // time when memory is not short): written, unmapped, and out of the page cache where clean.
+    release_resident_locked(s);
     pass_locked(s, true, true, true);
     return true;
 }
