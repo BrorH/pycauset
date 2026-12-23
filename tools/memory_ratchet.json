@@ -12,7 +12,7 @@
     "src/order/families/Products.cpp": 1
   },
   "placement_questions": {
-    "include/pycauset/math/Access.hpp": 4,
+    "include/pycauset/math/Access.hpp": 2,
     "include/pycauset/math/RawRows.hpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 2,
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
