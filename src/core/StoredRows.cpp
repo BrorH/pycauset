@@ -34,6 +34,13 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
     // one 64 MB piece and one of 8: +68 MB; tests/scale/test_no_quadratic_ram.py).
     if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
+    // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
+    // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
+    // buffers no claim counted).
+    if (explicit_walk()) {
+        claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
+        if (claim_->bytes() < 2 * widest()) claim_.reset(), route_.reset();
+    }
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
