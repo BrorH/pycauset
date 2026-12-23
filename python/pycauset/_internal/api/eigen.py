@@ -13,7 +13,7 @@ def eigh(
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd` on NumPy's layout (a column-major copy, UPLO='L'): in double precision the
     eigenvectors are NumPy's, signs included (bit for bit with the same LAPACK build); in single
@@ -136,7 +136,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
     the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
@@ -351,7 +351,7 @@ def eig(
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
     complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
     eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
     Single-precision input is solved in single
@@ -459,7 +459,7 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
     complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
     eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
     when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a

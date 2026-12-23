@@ -105,39 +105,29 @@ inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, b
 template <typename C, typename In>
 PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t stride, C* __restrict out,
                                                uint64_t len, std::complex<double> s, bool conj) {
-    constexpr bool kHalf = std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>;
+    constexpr bool kHalf = std::is_same_v<In, float16_t>;
     constexpr bool kComplexIn = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
     if constexpr (kHalf) {
-        constexpr bool kC = std::is_same_v<In, complex_half>;
-        constexpr uint64_t per = kC ? 2 : 1, kChunk = 256;
-        float f[per * kChunk];
-        uint16_t h[per * kChunk];
+        constexpr uint64_t kChunk = 256;
+        float f[kChunk];
+        uint16_t h[kChunk];
         const auto* raw = reinterpret_cast<const uint16_t*>(src);
         for (uint64_t c0 = 0; c0 < len; c0 += kChunk) {
             const uint64_t n = std::min(kChunk, len - c0);
-            const uint16_t* hp = raw + per * c0;
+            const uint16_t* hp = raw + c0;
             if (stride != 1) {
-                for (uint64_t q = 0; q < n; ++q)
-                    for (uint64_t p = 0; p < per; ++p) h[per * q + p] = raw[per * (c0 + q) * stride + p];
+                for (uint64_t q = 0; q < n; ++q) h[q] = raw[(c0 + q) * stride];
                 hp = h;
             }
-            cpu_detail::halves_to_floats(hp, f, per * n);
+            cpu_detail::halves_to_floats(hp, f, n);
             if (s == std::complex<double>(1.0, 0.0) && !conj) {  // the value itself
-                for (uint64_t q = 0; q < n; ++q) {
-                    if constexpr (kC && is_complex_v<C>) out[c0 + q] = C(f[2 * q], f[2 * q + 1]);
-                    else if constexpr (kC) out[c0 + q] = static_cast<C>(f[2 * q]);
-                    else out[c0 + q] = static_cast<C>(f[q]);
-                }
+                for (uint64_t q = 0; q < n; ++q) out[c0 + q] = static_cast<C>(f[q]);
                 continue;
             }
             for (uint64_t q = 0; q < n; ++q) {
                 // The rule on the widened values, rounded back to half precision as the rule does
                 // for half storage itself (ViewValue.hpp, round_to_storage).
-                if constexpr (kC)
-                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(
-                        view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj)));
-                else
-                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
+                out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
             }
         }
     } else if constexpr (kComplexIn && is_complex_v<C>) {
@@ -513,10 +503,8 @@ private:
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
-        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
+        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)  // (a bool one too: a byte an element)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>, mirror_kind_ = typed.kind();
-        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && !has_raw_rows_v<In, Src>)
-            layout_ = access::layout_of(typed), mirror_kind_ = typed.kind();  // (stored()'s rows; no tiles)
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;

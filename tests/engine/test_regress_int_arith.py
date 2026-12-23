@@ -301,8 +301,7 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
         np.testing.assert_allclose(to_np(got), np.linalg.lstsq(A, B, rcond=None)[0], rtol=1e-4, atol=1e-5)
 
 
-@pytest.mark.parametrize("dt", ["float16", "float32", "float64", "complex_float16", "complex64", "complex128", "int16",
-                                "uint64"])
+@pytest.mark.parametrize("dt", ["float16", "float32", "float64", "complex64", "complex128", "int16", "uint64"])
 def test_long_vectors_in_parallel_spans(dt):
     # A vector is one long row, and the row-parallel
     # kernels (element-wise with a view, the row readers, comparisons, bool counts, the exact
@@ -312,12 +311,11 @@ def test_long_vectors_in_parallel_spans(dt):
     n = 600_001
     rng = np.random.default_rng(7)
     cplx = dt.startswith("complex")
-    np_dt = {"complex_float16": np.complex64}.get(dt, dt)
-    a = rng.integers(1, 9, n).astype(np_dt)
-    b = rng.integers(1, 9, n).astype(np_dt)
+    a = rng.integers(1, 9, n).astype(dt)
+    b = rng.integers(1, 9, n).astype(dt)
     if cplx:
-        a = (a + 1j * rng.integers(1, 9, n)).astype(np_dt)
-        b = (b + 1j * rng.integers(1, 9, n)).astype(np_dt)
+        a = (a + 1j * rng.integers(1, 9, n)).astype(dt)
+        b = (b + 1j * rng.integers(1, 9, n)).astype(dt)
     X, Y = pc.vector(a, dtype=dt), pc.vector(b, dtype=dt)
     views = [(X, a, Y, b)]
     if dt not in ("int16", "uint64"):
@@ -738,7 +736,7 @@ def test_bool_arguments_are_bools():
 
 
 @pytest.mark.parametrize("target", ["bool", "int8", "int16", "int64", "uint8", "float16", "float32", "float64",
-                                    "complex_float16", "complex_float32", "complex_float64"])
+                                    "complex_float32", "complex_float64"])
 def test_astype_keeps_the_class_where_the_target_dtype_has_it(target):
     """Astype dropped the class where the target dtype has it (complex triangle /
     diagonal / symmetric to a real dtype, symmetric to bool, a transposed triangle to bool or
@@ -830,7 +828,6 @@ def test_asarray_of_a_list_with_a_dtype_checks_the_values_as_numpy():
     with pytest.raises(TypeError):
         pc.asarray([[1 + 2j, 1.0]], dtype="float64")
     assert np.asarray(pc.asarray(np.array([300]), dtype="int8")).tolist() == [44]  # an array: astype's rule
-    assert pc.asarray([[1, 2]], dtype="complex_float16").dtype == "complex_float16"
 
 
 def test_buffers_keep_their_dtype():

@@ -700,7 +700,7 @@ def test_packed_matrices_written_out_dense_by_tiles(cls, n):
     # 32 x 32 tiles, in parallel from 2 MiB (n = 400 complex128). Every class, orientation and
     # tile edge; the mirror's signed zeros (IEEE negation).
     rng = np.random.default_rng(n)
-    dtypes = ("int8", "int64", "float32", "float64", "complex_float32", "complex_float64", "float16", "complex_float16")
+    dtypes = ("int8", "int64", "float32", "float64", "complex_float32", "complex_float64", "float16")
     for dtype in dtypes if n < 400 else ("float64", "complex_float64"):
         np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
         cplx = np_dt.kind == "c"
@@ -876,11 +876,11 @@ def test_antisymmetric_constructor_refuses_the_value_without_a_negative(dtype):
     np.testing.assert_array_equal(to_np(pc.antisymmetric(b)), b)
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float16", "complex_float32", "complex_float64"])
 def test_copy_and_astype_of_a_view_of_a_packed_class_keep_the_class(dt):
     # convert(Keep::Structure), behind copy(), materialize() and astype(), wrote the complex and
     # half-precision views of the packed classes out dense (2 * D of a complex diagonal, T.T of a
-    # complex_float16 triangle, every view of a Hermitian matrix).
+    # float16 triangle, every view of a Hermitian matrix).
     D = pc.diag(pc.vector(np.array([1, 2, 3]))).astype(dt)
     T = pc.TriangularMatrix(3, dtype=dt)
     T[0, 1], T[1, 2] = 1, 3
@@ -900,7 +900,7 @@ def test_copy_and_astype_of_a_view_of_a_packed_class_keep_the_class(dt):
                 assert to_np(c).tolist() == to_np(Y).tolist()
     if dt.startswith("complex"):
         Y = 2 * D
-        for other in ("complex_float16", "complex_float32", "complex_float64"):
+        for other in ("complex_float32", "complex_float64"):
             c = Y.astype(other)
             assert type(c) is type(Y) and str(c.dtype) == other
 

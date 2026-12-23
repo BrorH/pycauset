@@ -24,7 +24,7 @@ size-guarded: an array that would not fit in free RAM, or is above the
 
 ## Returns
 
-* **numpy.ndarray**: The values (a complex_float16 object exports as complex64; NumPy has no complex32).
+* **numpy.ndarray**: The values.
 
 ## Raises
 
