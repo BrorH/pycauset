@@ -1,0 +1,364 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "7af2bfea",
+  "time": "2026-12-23T17:45:57+00:00",
+  "author_time": "2026-12-23T17:45:56+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "pr679-first",
+  "subject": "Benchmark database: batch run at a3adff00 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "review16_past_ram_session",
+   "name": "A@B",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::A@B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 15.58,
+    "max": 16.35,
+    "mean": 15.980000000000002,
+    "stddev": 0.38587562763149547,
+    "rounds": 3,
+    "median": 16.01,
+    "iqr": 0.384999999999998,
+    "q1": 15.795000000000002,
+    "q3": 16.18,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 15.58,
+    "hd15iqr": 16.35,
+    "ops": 0.06257822277847308,
+    "total": 47.940000000000005,
+    "iterations": 1,
+    "data": [
+     16.01,
+     15.58,
+     16.35
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "A+B.T",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::A+B.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.97,
+    "max": 3.32,
+    "mean": 3.15,
+    "stddev": 0.17521415467935214,
+    "rounds": 3,
+    "median": 3.16,
+    "iqr": 0.17499999999999982,
+    "q1": 3.0650000000000004,
+    "q3": 3.24,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 2.97,
+    "hd15iqr": 3.32,
+    "ops": 0.31746031746031744,
+    "total": 9.45,
+    "iterations": 1,
+    "data": [
+     3.32,
+     3.16,
+     2.97
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "sum(A*2,0)",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::sum(A*2,0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.36,
+    "max": 0.39,
+    "mean": 0.37666666666666665,
+    "stddev": 0.01527525231651948,
+    "rounds": 3,
+    "median": 0.38,
+    "iqr": 0.015000000000000013,
+    "q1": 0.37,
+    "q3": 0.385,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.36,
+    "hd15iqr": 0.39,
+    "ops": 2.6548672566371683,
+    "total": 1.13,
+    "iterations": 1,
+    "data": [
+     0.38,
+     0.36,
+     0.39
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "A.T.copy",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::A.T.copy",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.45,
+    "max": 0.54,
+    "mean": 0.48,
+    "stddev": 0.05196152422706633,
+    "rounds": 3,
+    "median": 0.45,
+    "iqr": 0.044999999999999984,
+    "q1": 0.45,
+    "q3": 0.495,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.45,
+    "hd15iqr": 0.54,
+    "ops": 2.0833333333333335,
+    "total": 1.44,
+    "iterations": 1,
+    "data": [
+     0.54,
+     0.45,
+     0.45
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "A-B",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::A-B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.13,
+    "max": 1.32,
+    "mean": 1.21,
+    "stddev": 0.09848857801796114,
+    "rounds": 3,
+    "median": 1.18,
+    "iqr": 0.0950000000000002,
+    "q1": 1.1549999999999998,
+    "q3": 1.25,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.13,
+    "hd15iqr": 1.32,
+    "ops": 0.8264462809917356,
+    "total": 3.63,
+    "iterations": 1,
+    "data": [
+     1.32,
+     1.13,
+     1.18
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "sum(A+B.T,0)",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::sum(A+B.T,0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.06,
+    "max": 2.22,
+    "mean": 2.143333333333333,
+    "stddev": 0.08020806277010649,
+    "rounds": 3,
+    "median": 2.15,
+    "iqr": 0.08000000000000007,
+    "q1": 2.105,
+    "q3": 2.185,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 2.06,
+    "hd15iqr": 2.22,
+    "ops": 0.46656298600311047,
+    "total": 6.43,
+    "iterations": 1,
+    "data": [
+     2.22,
+     2.15,
+     2.06
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "A@B again",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::A@B again",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 15.87,
+    "max": 16.72,
+    "mean": 16.323333333333334,
+    "stddev": 0.42782395133200896,
+    "rounds": 3,
+    "median": 16.38,
+    "iqr": 0.42499999999999716,
+    "q1": 16.125,
+    "q3": 16.549999999999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 15.87,
+    "hd15iqr": 16.72,
+    "ops": 0.0612619971411068,
+    "total": 48.97,
+    "iterations": 1,
+    "data": [
+     16.38,
+     15.87,
+     16.72
+    ]
+   }
+  },
+  {
+   "group": "review16_past_ram_session",
+   "name": "session",
+   "fullname": "review16_past_ram_session::review16_past_ram_session::session",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 38.7,
+    "max": 40.2,
+    "mean": 39.666666666666664,
+    "stddev": 0.8386497083606079,
+    "rounds": 3,
+    "median": 40.1,
+    "iqr": 0.75,
+    "q1": 39.400000000000006,
+    "q3": 40.150000000000006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 38.7,
+    "hd15iqr": 40.2,
+    "ops": 0.025210084033613446,
+    "total": 119.0,
+    "iterations": 1,
+    "data": [
+     40.2,
+     38.7,
+     40.1
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T18:37:16.733006+00:00",
+ "version": "5.1.0",
+ "suite": "review16_past_ram_session",
+ "argv": [
+  "(review part 16; scripts in project files handoff/review-part16)"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "label": "pr679-first",
+  "files": "two 9000^2 float64 (648 MB)",
+  "cgroup_MB": 1536,
+  "env": {
+   "PYCAUSET_GUARD_PID": "11729"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.288
+}
