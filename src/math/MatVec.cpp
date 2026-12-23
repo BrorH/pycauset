@@ -177,7 +177,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
 static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, const VectorBase& v) {
     using Z = std::complex<double>;
     const BitClosureMatrix* cc = cls::lazy_closure(m);
-    if (!cc || m.get_data_type() != DataType::COMPLEX_FLOAT64 || m.is_subview()) return nullptr;
+    if (!cc || m.get_data_type() != DataType::COMPLEX128 || m.is_subview()) return nullptr;
     const BitView::Cells cells = cc->cells();  // complex128: exact
     if (cells.zero != Z(0.0, 0.0)) return nullptr;
     const Z L = view_value(cells.one, cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
@@ -225,7 +225,7 @@ static bool bit_view_single_exact(const MatrixBase& m) {
 // as an n x n matrix. left: v @ M. Null: not this case.
 static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType md = m.get_data_type(), vd = v.get_data_type();
-    if (md == DataType::FLOAT64 && vd != DataType::COMPLEX_FLOAT64 && !bit_view_single_exact(m)) return nullptr;
+    if (md == DataType::FLOAT64 && vd != DataType::COMPLEX128 && !bit_view_single_exact(m)) return nullptr;
     if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0) return nullptr;
     const BitView* bv = cls::bit_view(m);
     const bool causal = m.get_data_type() == DataType::BIT && m.get_structure() == Structure::TRIANGULAR;
@@ -235,8 +235,8 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     const std::complex<double> f = m.get_scalar();
     if (f.imag() != 0.0 || !std::isfinite(f.real())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
-    if (rd != DataType::FLOAT32 && rd != DataType::COMPLEX_FLOAT32 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
-    if (vd != DataType::FLOAT32 && vd != DataType::COMPLEX_FLOAT32 && vd != DataType::COMPLEX_FLOAT64) return nullptr;
+    if (rd != DataType::FLOAT32 && rd != DataType::COMPLEX64 && rd != DataType::COMPLEX128) return nullptr;
+    if (vd != DataType::FLOAT32 && vd != DataType::COMPLEX64 && vd != DataType::COMPLEX128) return nullptr;
     const bool cplx = is_complex_dtype(vd);
     if (!cplx && causal) return nullptr;  // the bit kernel takes float32
     const uint64_t n = v.size();
@@ -630,10 +630,10 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     const DataType md = m.get_data_type(), vd = v.get_data_type();
     const Structure st = m.get_structure();
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
-    if ((vd != DataType::COMPLEX_FLOAT64 && vd != DataType::COMPLEX_FLOAT32) || is_complex_dtype(md) ||
+    if ((vd != DataType::COMPLEX128 && vd != DataType::COMPLEX64) || is_complex_dtype(md) ||
         m.get_scalar().imag() != 0.0 || st == Structure::DENSE || st == Structure::IDENTITY ||
         cls::closure(m) != nullptr || v.size() == 0 || m.rows() == 0 || m.cols() == 0 ||
-        (rd != DataType::COMPLEX_FLOAT64 && rd != DataType::COMPLEX_FLOAT32))
+        (rd != DataType::COMPLEX128 && rd != DataType::COMPLEX64))
         return nullptr;
     const uint64_t n = v.size();
     std::vector<std::complex<double>> x(n);
@@ -645,7 +645,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     auto part = [&](bool imag) -> std::unique_ptr<VectorBase> {
         auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
         for (uint64_t k = 0; k < n; ++k) row->data()[k] = imag ? x[k].imag() : x[k].real();
-        if (vd == DataType::COMPLEX_FLOAT32) return as_vector(convert(*row, DataType::FLOAT32));
+        if (vd == DataType::COMPLEX64) return as_vector(convert(*row, DataType::FLOAT32));
         return as_vector(std::move(row));
     };
     const auto xr = part(false), xi = part(true);
@@ -656,7 +656,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     read_rows(*as_row_matrix(*yr), 0, 1, pr.data());
     read_rows(*as_row_matrix(*yi), 0, 1, pi.data());
     std::unique_ptr<VectorBase> out;
-    if (rd == DataType::COMPLEX_FLOAT64) {
+    if (rd == DataType::COMPLEX128) {
         auto o = std::make_unique<DenseVector<std::complex<double>>>(ny, std::string());
         for (uint64_t k = 0; k < ny; ++k) o->data()[k] = std::complex<double>(pr[k], pi[k]);
         out = std::move(o);
@@ -680,8 +680,8 @@ std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const Vec
 // Null: nothing to round.
 std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
-    auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
-    auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
+    auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX64; };
+    auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX128; };
     if (!((single(dm) && dbl(dv)) || (dbl(dm) && single(dv)))) return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
     // (A dense matrix is read in single precision a block of rows at a time by the matrix-vector
@@ -802,7 +802,7 @@ static bool carried_factor(const MatrixBase& m) {
 static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) {
     const DataType rd = y.get_data_type();
     double low = std::numeric_limits<double>::min();
-    if (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) low = std::numeric_limits<float>::min();
+    if (rd == DataType::FLOAT32 || rd == DataType::COMPLEX64) low = std::numeric_limits<float>::min();
     else if (rd == DataType::FLOAT16) low = 6.103515625e-05;
     const double tiny = low * std::max(std::abs(f.real()) + std::abs(f.imag()), 1.0);
     auto bad = [tiny](double x) { return !std::isfinite(x) || (x != 0.0 && std::abs(x) < tiny); };
@@ -1050,7 +1050,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
         const DataType vt = v.get_data_type();
         const std::optional<double> k = cl->bit_unit();
-        const bool real_v = vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
+        const bool real_v = vt != DataType::COMPLEX64 && vt != DataType::COMPLEX128;
         if (real_v && k && std::abs(*k) < 1073741824.0 &&
             promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), vt).result_dtype == DataType::FLOAT64) {
             auto out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
@@ -1072,7 +1072,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // written out to an n x n dense matrix first, nor read by full rows (catalog 591, 592).
         const DataType md = m.get_data_type();
         const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT));
-        const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) && !m.is_subview() &&
+        const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX64) && !m.is_subview() &&
                             single_storage && !cls::bit_view(m) &&
                             (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || is_symmetric_family(st));
         // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
@@ -1082,15 +1082,15 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // the complex copy's ?gemv; real x complex products are real ?gemv's, still to come.)
         const bool dense_other = st == Structure::DENSE && m.get_data_type() != rd &&
                                  (rd == DataType::FLOAT64 || rd == DataType::FLOAT32 ||
-                                  ((rd == DataType::COMPLEX_FLOAT64 || rd == DataType::COMPLEX_FLOAT32) &&
+                                  ((rd == DataType::COMPLEX128 || rd == DataType::COMPLEX64) &&
                                    is_complex_dtype(m.get_data_type())));
         if (((st != Structure::DENSE && st != Structure::IDENTITY &&
-              (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single)) || dense_other) &&
+              (rd == DataType::FLOAT64 || rd == DataType::COMPLEX128 || single)) || dense_other) &&
             m.rows() > 0 && cls::closure(m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
-            else if (rd == DataType::COMPLEX_FLOAT32) out = std::make_unique<DenseVector<std::complex<float>>>(m.rows(), std::string());
+            else if (rd == DataType::COMPLEX64) out = std::make_unique<DenseVector<std::complex<float>>>(m.rows(), std::string());
             else out = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
             cpu::matrix_vector_multiply(m, v, *out);
             return out;
@@ -1100,7 +1100,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // in complex128 (integer values are exact there), the n results rounded once to complex64
         // (as the half-precision results below). The general product would write the matrix out
         // as a dense complex64 matrix, 8 bytes an element (320 GB at n = 200,000).
-        if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY &&
+        if (rd == DataType::COMPLEX64 && m.rows() > 0 && st != Structure::IDENTITY &&
             (m.get_data_type() == DataType::BIT || is_int_dtype(m.get_data_type())) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             cls::closure(m) == nullptr) {
@@ -1277,7 +1277,7 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     // (Two integer or bit operands have an integer product, and some pairs none: int8 and uint64.)
     if (is_integer_or_bit(a.get_data_type()) && is_integer_or_bit(b.get_data_type())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
-    if (rd != DataType::FLOAT64 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
+    if (rd != DataType::FLOAT64 && rd != DataType::COMPLEX128) return nullptr;
     // M as L times a unit operator U whose products take one pass over the bits.
     Z L(1.0, 0.0);
     std::optional<BitClosure<double>> own;
@@ -1289,7 +1289,7 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
         L = bm.L;
         if (rd == DataType::FLOAT64 && L.imag() != 0.0) return nullptr;
     } else if (!closure_product_rule(m)) {
-        if (m.get_data_type() != DataType::COMPLEX_FLOAT64) return nullptr;
+        if (m.get_data_type() != DataType::COMPLEX128) return nullptr;
         const BitView::Cells cells = cl->cells();
         if (cells.zero != Z(0.0, 0.0)) return nullptr;
         L = view_value(cells.one, cl->get_scalar(), cl->is_conjugated());
@@ -1437,8 +1437,8 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         const bool mixed = st == Structure::DENSE && m.get_data_type() != v.get_data_type();
         if (((st != Structure::DENSE && st != Structure::IDENTITY) || ((half || mixed) && st == Structure::DENSE)) &&
             m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || rd == DataType::FLOAT32 ||
-             rd == DataType::COMPLEX_FLOAT32 || half) &&
+            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX128 || rd == DataType::FLOAT32 ||
+             rd == DataType::COMPLEX64 || half) &&
             cls::closure(m) == nullptr) {
             auto out = matrix_vector_multiply(*m.transpose(), v);
             return out;

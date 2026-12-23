@@ -91,8 +91,8 @@ Where NumPy would widen to `float64`, PyCauset stays in the smaller type, which 
 single-precision matrix from doubling in size, and issues a `PyCausetDTypeWarning`
 ([`PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md)) saying so. This
 happens when a single-precision operand meets a double-precision one: `float32` with `float64`
-gives `float32`, and `float32` or `complex_float32` with `complex_float64`, or `complex_float32`
-with `float64`, gives `complex_float32` (NumPy: `complex128`). It also happens for the division
+gives `float32`, and `float32` or `complex64` with `complex128`, or `complex64`
+with `float64`, gives `complex64` (NumPy: `complex128`). It also happens for the division
 of two integers of 8 or 16 bits, which gives `float32` (it holds both exactly). A NumPy `float32`
 scalar counts too: `A * np.float32(0.5)` of a float64 `A` is float32; use a Python float or
 `np.float64`. Cast one operand with `.astype("float64")` to get NumPy's result.
@@ -220,7 +220,7 @@ from `pc.zeros` is stored and follows NumPy.
   [`pc.inv`](../docs/functions/pycauset.inv.md),
   [`pc.eigh`](../docs/functions/pycauset.eigh.md),
   [`pc.svd`](../docs/functions/pycauset.svd.md) and the others): `float16` and `float32` in
-  `float32`, `complex_float32` (NumPy's complex64) in `complex_float32`. NumPy computes in double and rounds the result, so its
+  `float32`, `complex64` (NumPy's complex64) in `complex64`. NumPy computes in double and rounds the result, so its
   `float32` results are closer to the exact ones. Convert first, `A.astype("float64")`, for
   NumPy's digits.
 * **`eig` and `eigvals` always return complex values and vectors**, where NumPy returns
@@ -233,7 +233,7 @@ from `pc.zeros` is stored and follows NumPy.
 ```pycon
 >>> w = pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
 >>> w
-DenseVector([2.+0.j, 3.+0.j], dtype=complex_float64)
+DenseVector([2.+0.j, 3.+0.j], dtype=complex128)
 >>> np.asarray(w).real
 array([2., 3.])
 ```

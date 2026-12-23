@@ -194,8 +194,8 @@ struct Rules {
 constexpr int float_part_bits(DataType d) {
     switch (d) {
         case DataType::FLOAT16: return 16;
-        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 32;
-        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 64;
+        case DataType::FLOAT32: case DataType::COMPLEX64: return 32;
+        case DataType::FLOAT64: case DataType::COMPLEX128: return 64;
         default: return 0;
     }
 }
@@ -235,8 +235,8 @@ constexpr DataType int_dtype(bool is_signed, int bits) {
 // float64 / complex128).
 constexpr DataType float_dtype(int bits, bool complex) {
     if (bits <= 16 && !complex) return DataType::FLOAT16;
-    if (bits <= 32) return complex ? DataType::COMPLEX_FLOAT32 : DataType::FLOAT32;
-    return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+    if (bits <= 32) return complex ? DataType::COMPLEX64 : DataType::FLOAT32;
+    return complex ? DataType::COMPLEX128 : DataType::FLOAT64;
 }
 
 // The dtype a storage-tier dtype computes in (documentation/dev/design/TIERS.md): an unsigned
