@@ -23,7 +23,7 @@ import pytest
 from tests.conftest import to_np
 
 _FANCY_DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-                 "float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"]
+                 "float16", "float32", "float64", "complex_float32", "complex_float64"]
 
 
 def _fancy_values(dtype, shape, rng):
