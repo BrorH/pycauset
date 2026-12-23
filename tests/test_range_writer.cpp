@@ -56,8 +56,8 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
             });
         for (auto& t : threads) t.join();
         w.finish();
-        // At most the bound, and a stripe or two per worker writing into it past the bound.
-        EXPECT_LE(explicit_write_held_peak(), bound + 2 * workers * RangeWriter::kStripe);
+        // At most the bound, and one stripe per worker past it (RangeWriter.hpp: the overshoot).
+        EXPECT_LE(explicit_write_held_peak(), bound + workers * RangeWriter::kStripe);
         EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
         std::ifstream in(file, std::ios::binary);
         in.seekg(static_cast<std::streamoff>(m.get_offset()));

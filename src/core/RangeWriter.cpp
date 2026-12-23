@@ -14,6 +14,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
@@ -141,8 +142,18 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     early_.assign(count, 0);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
     pins_ = std::vector<std::atomic<int>>(count);
+    // The bound's floor and the overshoot it allows, claimed from the budget (the plan's room sees
+    // them): a stripe per worker past the bound, the one it is opening while every other open
+    // stripe is pinned (make_room spills every stripe no piece is being written into).
     fixed_bound_ = g_bound.load() != 0;
-    bound_.store(fixed_bound_ ? g_bound.load() : kHeldFloor);
+    const uint64_t slack = std::max<size_t>(ThreadPool::get_num_threads(), 1) * kStripe;
+    if (fixed_bound_) {
+        bound_.store(g_bound.load());
+    } else {
+        auto c = std::make_unique<budget::Claim>(0, std::min(kHeldFloor, count * kStripe) + slack, "explicit writes: held stripes");
+        bound_.store(std::max(kStripe, c->bytes() > slack ? c->bytes() - slack : 0));
+        held_claims_.push_back(std::move(c));
+    }
     claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe, "explicit writes");
     queue_cap_ = std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });
