@@ -1,7 +1,7 @@
 [
  {
-  "name": "stress-disk-r2",
-  "new": "98bea0cedfa04c5e57da06fac88f5cef91cc90e1",
+  "name": "stress-disk-r2b",
+  "new": "1fe1a924cb61805c6ad9a488fb0e6893b452cdfc",
   "timeout": 300,
   "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
  }
