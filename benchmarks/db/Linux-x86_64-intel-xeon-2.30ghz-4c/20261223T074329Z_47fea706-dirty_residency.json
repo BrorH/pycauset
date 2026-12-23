@@ -1,0 +1,158 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "47fea706a72b2e1344d98bff200ccceb49f29388",
+  "time": "2026-12-23T07:06:47+00:00",
+  "author_time": "2026-12-23T08:06:47+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-npjrzv",
+  "subject": "Lazy Evaluation: an element or window of a product that is one BLAS call computes it (docs test, r2 cf6a860) (#600)"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_select",
+   "name": "where(A.T>0,A.T,0)",
+   "fullname": "residency::transposed_select::where(A.T>0,A.T,0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1862819840,
+    "peak_bytes": 1906487296,
+    "written_bytes": 9524617216,
+    "read_bytes": 18014154752,
+    "device_written_bytes": 9525383168,
+    "device_read_bytes": 18016837632,
+    "temp_files_peak": 2,
+    "write_behind_passes": 50,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1,
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.403612775000056,
+    "max": 13.403612775000056,
+    "mean": 13.403612775000056,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13.403612775000056,
+    "iqr": 0.0,
+    "q1": 13.403612775000056,
+    "q3": 13.403612775000056,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.403612775000056,
+    "hd15iqr": 13.403612775000056,
+    "ops": 0.07460675093995289,
+    "total": 13.403612775000056,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_select",
+   "name": "where(A.T,A.T,1)",
+   "fullname": "residency::transposed_select::where(A.T,A.T,1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1853984768,
+    "peak_bytes": 1897566208,
+    "written_bytes": 9524514816,
+    "read_bytes": 18014650368,
+    "device_written_bytes": 9525366784,
+    "device_read_bytes": 18015952896,
+    "temp_files_peak": 2,
+    "write_behind_passes": 49,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1,
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.057801697000059,
+    "max": 13.057801697000059,
+    "mean": 13.057801697000059,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13.057801697000059,
+    "iqr": 0.0,
+    "q1": 13.057801697000059,
+    "q3": 13.057801697000059,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.057801697000059,
+    "hd15iqr": 13.057801697000059,
+    "ops": 0.07658256904221046,
+    "total": 13.057801697000059,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T07:43:29.208403+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_select",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--timeout",
+  "900"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4014772224,
+  "env": {
+   "PYCAUSET_GUARD_PID": "7795"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 30.043
+}

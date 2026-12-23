@@ -43,7 +43,7 @@ _PAYLOAD_LAYOUT = {
 _ELEMENT_BITS = {
     "bool": 1, "int8": 8, "uint8": 8, "int16": 16, "uint16": 16, "int32": 32, "uint32": 32,
     "int64": 64, "uint64": 64, "float16": 16, "float32": 32, "float64": 64,
-    "complex_float16": 32, "complex_float32": 64, "complex_float64": 128,
+    "complex_float32": 64, "complex_float64": 128,
 }
 
 

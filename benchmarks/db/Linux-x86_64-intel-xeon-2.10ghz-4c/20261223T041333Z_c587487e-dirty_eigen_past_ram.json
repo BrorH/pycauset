@@ -1,0 +1,583 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c587487e2d76303eafa6d61d2186637f3e5100f3",
+  "time": "2026-12-23T02:00:48+00:00",
+  "author_time": "2026-12-23T00:10:35+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "gbk",
+  "subject": "Eigen past RAM: baseline benchmark and design note (draft, numbers to be recorded)"
+ },
+ "benchmarks": [
+  {
+   "group": "dense_in_ram",
+   "name": "eigvalsh[ram 2000][n=2000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvalsh[ram 2000][n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 95920128,
+    "files_bytes": 0,
+    "read_bytes": 970752,
+    "written_bytes": 0,
+    "passes": 0.03,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3418227010006376,
+    "max": 0.3418227010006376,
+    "mean": 0.3418227010006376,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.3418227010006376,
+    "iqr": 0.0,
+    "q1": 0.3418227010006376,
+    "q3": 0.3418227010006376,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.3418227010006376,
+    "hd15iqr": 0.3418227010006376,
+    "ops": 2.9254932369109525,
+    "total": 0.3418227010006376,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigh[ram 2000][n=2000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigh[ram 2000][n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 98426880,
+    "files_bytes": 0,
+    "read_bytes": 258048,
+    "written_bytes": 0,
+    "passes": 0.008,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6187070949999907,
+    "max": 0.6187070949999907,
+    "mean": 0.6187070949999907,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6187070949999907,
+    "iqr": 0.0,
+    "q1": 0.6187070949999907,
+    "q3": 0.6187070949999907,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6187070949999907,
+    "hd15iqr": 0.6187070949999907,
+    "ops": 1.6162736908650046,
+    "total": 0.6187070949999907,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigvals[ram 2000][n=2000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvals[ram 2000][n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 32477184,
+    "files_bytes": 0,
+    "read_bytes": 503808,
+    "written_bytes": 0,
+    "passes": 0.016,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.9893759909991786,
+    "max": 1.9893759909991786,
+    "mean": 1.9893759909991786,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.9893759909991786,
+    "iqr": 0.0,
+    "q1": 1.9893759909991786,
+    "q3": 1.9893759909991786,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.9893759909991786,
+    "hd15iqr": 1.9893759909991786,
+    "ops": 0.5026701862918044,
+    "total": 1.9893759909991786,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "svdvals[ram 2000][n=2000]",
+   "fullname": "eigen_past_ram::dense_in_ram::svdvals[ram 2000][n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 32768,
+    "files_bytes": 0,
+    "read_bytes": 16384,
+    "written_bytes": 0,
+    "passes": 0.001,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1455459600001632,
+    "max": 1.1455459600001632,
+    "mean": 1.1455459600001632,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1455459600001632,
+    "iqr": 0.0,
+    "q1": 1.1455459600001632,
+    "q3": 1.1455459600001632,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1455459600001632,
+    "hd15iqr": 1.1455459600001632,
+    "ops": 0.8729462063659651,
+    "total": 1.1455459600001632,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigvalsh[ram 4000][n=4000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvalsh[ram 4000][n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 256020480,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.0458984679989953,
+    "max": 2.0458984679989953,
+    "mean": 2.0458984679989953,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.0458984679989953,
+    "iqr": 0.0,
+    "q1": 2.0458984679989953,
+    "q3": 2.0458984679989953,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.0458984679989953,
+    "hd15iqr": 2.0458984679989953,
+    "ops": 0.48878280894264353,
+    "total": 2.0458984679989953,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigh[ram 4000][n=4000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigh[ram 4000][n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 389214208,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.9289888299990707,
+    "max": 3.9289888299990707,
+    "mean": 3.9289888299990707,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.9289888299990707,
+    "iqr": 0.0,
+    "q1": 3.9289888299990707,
+    "q3": 3.9289888299990707,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.9289888299990707,
+    "hd15iqr": 3.9289888299990707,
+    "ops": 0.2545184125657686,
+    "total": 3.9289888299990707,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigvals[ram 4000][n=4000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvals[ram 4000][n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 256028672,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.62481714400019,
+    "max": 9.62481714400019,
+    "mean": 9.62481714400019,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.62481714400019,
+    "iqr": 0.0,
+    "q1": 9.62481714400019,
+    "q3": 9.62481714400019,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.62481714400019,
+    "hd15iqr": 9.62481714400019,
+    "ops": 0.10389807775448168,
+    "total": 9.62481714400019,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "svdvals[ram 4000][n=4000]",
+   "fullname": "eigen_past_ram::dense_in_ram::svdvals[ram 4000][n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 128008192,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.577722313000777,
+    "max": 7.577722313000777,
+    "mean": 7.577722313000777,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.577722313000777,
+    "iqr": 0.0,
+    "q1": 7.577722313000777,
+    "q3": 7.577722313000777,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.577722313000777,
+    "hd15iqr": 7.577722313000777,
+    "ops": 0.13196577529429157,
+    "total": 7.577722313000777,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigvalsh[ram 8000][n=8000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvalsh[ram 8000][n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1024438272,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.07982580299904,
+    "max": 14.07982580299904,
+    "mean": 14.07982580299904,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14.07982580299904,
+    "iqr": 0.0,
+    "q1": 14.07982580299904,
+    "q3": 14.07982580299904,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.07982580299904,
+    "hd15iqr": 14.07982580299904,
+    "ops": 0.07102360597295156,
+    "total": 14.07982580299904,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigh[ram 8000][n=8000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigh[ram 8000][n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 2058354688,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.270740637999552,
+    "max": 26.270740637999552,
+    "mean": 26.270740637999552,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.270740637999552,
+    "iqr": 0.0,
+    "q1": 26.270740637999552,
+    "q3": 26.270740637999552,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.270740637999552,
+    "hd15iqr": 26.270740637999552,
+    "ops": 0.03806516206678775,
+    "total": 26.270740637999552,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "eigvals[ram 8000][n=8000]",
+   "fullname": "eigen_past_ram::dense_in_ram::eigvals[ram 8000][n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1024032768,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 67.36838671000078,
+    "max": 67.36838671000078,
+    "mean": 67.36838671000078,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 67.36838671000078,
+    "iqr": 0.0,
+    "q1": 67.36838671000078,
+    "q3": 67.36838671000078,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 67.36838671000078,
+    "hd15iqr": 67.36838671000078,
+    "ops": 0.014843757566953148,
+    "total": 67.36838671000078,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_in_ram",
+   "name": "svdvals[ram 8000][n=8000]",
+   "fullname": "eigen_past_ram::dense_in_ram::svdvals[ram 8000][n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 512008192,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "ok (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 64.55646282499947,
+    "max": 64.55646282499947,
+    "mean": 64.55646282499947,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 64.55646282499947,
+    "iqr": 0.0,
+    "q1": 64.55646282499947,
+    "q3": 64.55646282499947,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 64.55646282499947,
+    "hd15iqr": 64.55646282499947,
+    "ops": 0.015490315860564007,
+    "total": 64.55646282499947,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:13:33.319879+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--ram-sizes",
+  "2000",
+  "4000",
+  "8000",
+  "--dir",
+  "/home/user/eigdir"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 30000,
+  "ram_sizes": [
+   2000,
+   4000,
+   8000
+  ],
+  "balloon_gib": 0.0,
+  "ram_bytes": 16868503552,
+  "available_bytes": 16342200320,
+  "backing_dir_free_bytes": 45289504768,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "19158"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "c587487e2d76-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 201.987
+}
