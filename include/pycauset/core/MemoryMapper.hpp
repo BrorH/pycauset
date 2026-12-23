@@ -187,8 +187,10 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files). Windows deletes it in the destructor, and
-    // the import's sweep deletes a dead process's.
+    // (a killed run left 40-60 GB files). Windows marks a temporary delete pending as it is
+    // created (open_file: Windows refuses once the file is mapped): the system deletes it with
+    // its last handle, however the process ends, and drops its written pages unwritten. Where
+    // that fails, the destructor deletes it and the import's sweep a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
@@ -358,7 +360,7 @@ private:
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     long owner_pid_ = 0;   // POSIX: the process that mapped a file shared (0: RAM, private, Windows)
     uint64_t fork_generation_ = 0;  // POSIX: the forks this process had made when it mapped it
-    bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
+    bool unlinked_ = false;  // deleted already: POSIX unlinked, Windows delete pending
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 
