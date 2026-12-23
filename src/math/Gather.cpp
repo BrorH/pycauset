@@ -33,6 +33,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -161,19 +162,44 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         // Bands of 32 output rows instead read one value of every stored row each: A.T[p] of a
         // 3.2 GB file under 2 GB read 330-413 GB in 458-544 s (catalog 677).
         constexpr uint64_t kTile = 32, kBand = std::max<uint64_t>(kTile, 4096 / sizeof(T)) / kTile * kTile;
-        const uint64_t tr = (nr + kTile - 1) / kTile, bands = (nc + kBand - 1) / kBand;
-        run_loop(run, nr * nc, [&] {
+        const uint64_t tr = (nr + kTile - 1) / kTile;
+        // Output columns [c0, c1), stored row cols[c] at s0 + (cols[c] - cols[c0]) * bc (a run) or
+        // at base + cols[c] * bc (s0 null).
+        auto columns = [&](uint64_t c0, uint64_t c1, const T* s0) {
+            const uint64_t bands = (c1 - c0 + kBand - 1) / kBand;
             ParallelBlocks(bands * tr, kTile * kBand, [&](size_t u0, size_t u1) {
                 for (size_t u = u0; u < u1; ++u) {
                     const uint64_t r0 = (u % tr) * kTile, r1 = std::min(nr, r0 + kTile);
-                    const uint64_t b0 = (u / tr) * kBand, b1 = std::min(nc, b0 + kBand);
+                    const uint64_t b0 = c0 + (u / tr) * kBand, b1 = std::min(c1, b0 + kBand);
                     for (uint64_t c = b0; c < b1; ++c) {
-                        const T* __restrict s = base + cp[c] * bc;
+                        const T* __restrict s = s0 ? s0 + (cp[c] - cp[c0]) * bc : base + cp[c] * bc;
                         T* __restrict d = dst + c;
                         for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];
                     }
                 }
             });
+        };
+        // A run of stored rows of a file that does not stay in memory (A.T[p] of a file): by the
+        // stored-rows source in 16 MB pieces, on the explicit route read into the walk's buffer,
+        // else the next one asked for and the used ones let go. Read through the mapping, the
+        // whole file stayed mapped after the call and counted as used: the next 14 MB export in a
+        // 500 MB cgroup was refused (catalog 711). RAM, or a file that stays: in place at once.
+        const MemoryMapper* mp = pin.get();
+        const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
+        const bool walk = is_run(cols) && mp && !mp->is_pending() && pitch > 0;
+        const std::optional<core::ReadRoute> route = walk ? io::explicit_route(&a, a.data()) : std::nullopt;
+        run_loop(run, nr * nc, [&] {
+            if (route || (walk && io::read_by_pieces(a, base + cp[0] * bc, nc * pitch))) {
+                const access::Layout L = io::pitched_rows(a.data(), mp->get_data_size() / pitch, pitch, true);
+                io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
+                               route ? &*route : nullptr)
+                    .for_each([&](const io::RowPiece& q) {
+                        columns(q.r0 - first, q.r1 - first,
+                                reinterpret_cast<const T*>(q.data) + a.col_offset());
+                    });
+            } else {
+                columns(0, nc, nullptr);
+            }
         });
     }
     return out;
