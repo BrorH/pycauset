@@ -18,7 +18,7 @@ from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
 from ..context import native as _native
-from .construct import _allocate_like, _placement, asarray, ones, vector
+from .construct import _allocate_like, _placement, asarray, identity, ones, vector
 from .ufuncs import floor as _floor
 
 IdentityMatrix = _native.IdentityMatrix
@@ -770,6 +770,33 @@ def fliplr(m: Any) -> Any:
 
 # ---------------------------------------------------------------- joins
 
+def zero_blocks(rows: list[list[Any]], is_zero: Any) -> list[list[Any]]:
+    """A grid's zero blocks (each place where `is_zero(x)`) made matrices: the zero matrix of the
+    height its block row and the width its block column give, held as an identity scaled by 0 (no
+    storage; every operation reads it as that class). Its dtype is a neighbour's in its row, else
+    in its column. A block row or column of zero blocks only has no size: ValueError."""
+    if not any(is_zero(x) for row in rows for x in row):
+        return rows
+    def known(xs: list[Any]) -> Any:
+        return next((x for x in xs if not is_zero(x)), None)
+    width = max(len(r) for r in rows)
+    cols = [[row[j] for row in rows if j < len(row)] for j in range(width)]
+    out = []
+    for i, row in enumerate(rows):
+        h = known(row)
+        new = []
+        for j, x in enumerate(row):
+            if is_zero(x):
+                w = known(cols[j])
+                if h is None or w is None:
+                    raise ValueError(f"block ({i}, {j}): a zero block takes its size from the other blocks of its "
+                                     f"{'row' if h is None else 'column'}, and they are all zero blocks")
+                x = identity((h.shape[0], w.shape[1]), dtype=(h if h is not None else w).dtype) * 0
+            new.append(x)
+        out.append(new)
+    return out
+
+
 def _grid(rows: list[list[Any]], dtype: Any) -> Any:
     """A BlockMatrix of the given leaves (a grid of one leaf is still a grid: O(1), no copy)."""
     dt = None if dtype is None else _matrix_api.dtype_or_raise(dtype)
@@ -1008,7 +1035,8 @@ def block(arrays: Any) -> Any:
         return hstack([_as_matrix(x) for x in leaves])
     if depth != 2:
         raise ValueError(f"block: PyCauset has matrices only, not {depth} levels of lists")
-    rows = [[_as_matrix(_leaf(x)) for x in row] for row in arrays]
+    rows = [[None if x is None else _as_matrix(_leaf(x)) for x in row] for row in arrays]
+    rows = zero_blocks(rows, lambda x: x is None)
     for row in rows:
         _check_joinable(row, 1)
     widths = [[x.cols() for x in row] for row in rows]

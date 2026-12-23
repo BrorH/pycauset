@@ -339,6 +339,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             def _is_matrix_obj(x: Any) -> bool:
                 return isinstance(x, _native.MatrixBase)
 
+            # A zero block among matrices: None, or the number 0 (not False), sized by its block row
+            # and column (shapes.zero_blocks: the zero matrix, no storage).
+            def _is_zero_block(x: Any) -> bool:
+                return x is None or (type(x) in (int, float, complex) and x == 0)
+
             any_matrix = False
             all_matrix = True
             for row in source:
@@ -357,7 +362,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                         raise TypeError("array(...) expects 1-D or 2-D input")
                     is_m = _is_matrix_obj(item)
                     any_matrix = any_matrix or is_m
-                    all_matrix = all_matrix and is_m
+                    all_matrix = all_matrix and (is_m or _is_zero_block(item))
 
             if any_matrix and not all_matrix:
                 raise TypeError(
@@ -368,7 +373,9 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if all_matrix and any_matrix:  # (vacuously all for [ [] ], which is a 1 x 0 matrix)
                 if dtype is not None or kwargs:
                     raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
-                return _native.BlockMatrix([list(row) for row in source])
+                from .shapes import zero_blocks
+
+                return _native.BlockMatrix(zero_blocks([list(row) for row in source], _is_zero_block))
 
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)
