@@ -255,8 +255,11 @@ def _check(got, ref, what: str, scale: float = 1.0, dtype: str | None = None):
         if r.ndim == 0:
             g, rr = to_np(got), r
         else:
+            t0 = time.monotonic()  # the export is the engine's work (a lazy result is computed here)
             part = got[i:i + rows] if not isinstance(got, np.ndarray) else got[i:i + rows]
-            g, rr = to_np(part), np.asarray(r[i:i + rows])
+            g = to_np(part)
+            ORACLE_SECONDS[0] -= time.monotonic() - t0
+            rr = np.asarray(r[i:i + rows])
         if g.shape != rr.shape:
             raise Wrong(f"{what}: rows {i}: shape {g.shape}, NumPy {rr.shape}")
         if exact and g.dtype.kind in "biu":
