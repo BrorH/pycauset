@@ -90,6 +90,11 @@ Built on the `r2` branch (Release 2).
   128 MB). The file format is revision 3 (one record for the view, at the top level as in
   sections), and only revision 3 is read: **files of earlier versions no longer load**; they are
   refused with a message saying to open them with that version and save them again.
+- The complex dtypes take NumPy's names: `complex64` and `complex128` (they were
+  `complex_float32` and `complex_float64`, with the NumPy names as aliases). The old names are gone,
+  with no aliases, and files saved under them no longer load. Every dtype's name is now its NumPy
+  dtype's, so the Python layer's name maps are gone. The file format is revision 4 (the
+  dtype names are in every file).
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).
@@ -441,6 +446,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the int32 accumulator notices are removed.
 
 ### Removed
+- The complex32 dtype (`pycauset.complex_float16`, the `"complex16"` name): NumPy has no
+  half-precision complex, no BLAS routine takes it and no hardware computes in it, so it only
+  saved memory and the oracle could not check it. Files saved with it no longer load.
 - `pycauset.MemoryHint`, `pycauset.AccessPattern` and `A.hint(...)`: three of the five patterns did
   nothing and nothing in the engine issued hints. `A.get(i, j)` / `A.set(i, j, v)`,
   `v.get(i)` / `v.set(i, x)`, `D.get_diagonal(i)` / `D.set_diagonal(i, x)` and

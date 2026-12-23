@@ -72,7 +72,7 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -616,15 +616,6 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     if (S.bits || a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     const Structure s = a.get_structure();
     if (s == Structure::SYMMETRIC) return Mirror::Same;
-    if constexpr (rules::Rules<C>::is_complex) {
-        // A complex factor other than +-1 multiplies (ViewValue.hpp): k * mirror(x) is the
-        // logical value, and mirror(k * x) differs from it in the sign of a zero part (2.5 times
-        // an antisymmetric 0j). mirrored_lines mirrors the stored values and then applies the
-        // view (complex64 / complex128 storage; complex32's through the reader's whole rows).
-        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 &&
-            pycauset::visit_dtype_in<pycauset::complex_half>(a.get_data_type(), [](auto) {}))
-            return Mirror::None;
-    }
     if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
     if constexpr (rules::Rules<C>::is_complex) {
         if (a.get_scalar().imag() == 0.0) {  // (k conj(x) is not conj(k x) for a complex k)

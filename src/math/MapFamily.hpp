@@ -9,8 +9,8 @@
 // A functor is a struct with
 //     template <typename C> static constexpr bool accepts;   // the compute types it has a loop for
 //     template <typename C> R operator()(C x) const;          // R is C, or C's real type
-// The result is stored as R, or narrowed to half precision when the result dtype asks (float16 /
-// complex32 results are computed in float32 / complex64, as NumPy computes float16).
+// The result is stored as R, or narrowed to half precision when the result dtype asks (float16
+// results are computed in float32, as NumPy computes them).
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
@@ -211,7 +211,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     // The destination's storage where there is one (A += x, out=), else new storage.
     const MatrixBase* operand = &a;
     std::unique_ptr<MatrixBase> out = core::Destination::take(rows, n, out_dt, st, opts.has_diagonal, !zeroed, {&operand, 1});
-    const bool created = !out;
     if (!out && zeroed) {
         out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
     } else if (!out) {
@@ -323,8 +322,10 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     const bool diagonal = st == Structure::DIAGONAL || (st == Structure::DENSE && reader.diagonal_pattern());
     const bool scattered = !packed && diagonal && (constant || reader.reads_diagonal());
     // The result's values go through one sink (a bool result's words, written word by word, and a
-    // dense diagonal pattern, filled then written on its diagonal, through the mapping).
-    io::Stored result_io(*out, created && !zeroed && !packed && !scattered);
+    // dense diagonal pattern, filled then written on its diagonal, through the mapping). A
+    // destination is written whole too (Destination::take: written_whole); one an operand reads is
+    // no longer fresh there, so the sink writes it through the mapping.
+    io::Stored result_io(*out, !zeroed && !packed && !scattered);
     auto dst = result_io.rows<Out>();
     // Row i's stored columns within [j0, j1), written by body(o) (o[j] is (i, j)) into the sink.
     const auto through = [&](uint64_t i, uint64_t j0, uint64_t j1, const auto& body) {
@@ -507,8 +508,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
-template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
 template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };

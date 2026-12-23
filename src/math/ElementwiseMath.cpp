@@ -238,7 +238,7 @@ std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
 }
 
 DataType real_of_complex(DataType d) {
-    return d == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16 : d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
+    return d == DataType::COMPLEX64 ? DataType::FLOAT32 : DataType::FLOAT64;
 }
 
 [[noreturn]] void no_loop(MathFn f, DataType d) {
