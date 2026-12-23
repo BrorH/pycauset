@@ -229,7 +229,7 @@ template <typename T>
 void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, T* s) {
     const uint64_t ld = r1 - r0;
     if (j1 == j0 || ld == 0) return;
-    if (a.get_structure() == Structure::DENSE && !a.is_transposed() && reads_window(a)) {
+    if (!a.is_transposed() && reads_window(a)) {  // (reads_window: dense storage)
         const uint64_t w = j1 - j0;
         const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (w * sizeof(T)), 1, ld);
         const core::PoolScratch<T> buf(band * w);
