@@ -311,7 +311,11 @@ def test_natural_labelling_writes_its_rows_through_the_sink():
     perm = rng.permutation(n)
     M = M[np.ix_(perm, perm)]
     with _Explicit():
-        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: (lambda r: (to_np(r[0]).astype(bool), r[1]))(pc.natural_labelling(M)))
+        def relabel():
+            C, labels = pc.natural_labelling(M)
+            return to_np(C).astype(bool), labels
+
+        (on, log_on, bytes_on), (off, _, _) = _routes(relabel)
         np.testing.assert_array_equal(on[0], off[0])
         np.testing.assert_array_equal(on[0], M[np.ix_(on[1], on[1])])
         assert "io.write.explicit" in log_on and bytes_on > 0
