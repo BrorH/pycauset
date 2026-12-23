@@ -275,7 +275,7 @@ private:
     }
     static T conj_of(T v) {
         if constexpr (kComplex) {
-            using std::conj;  // std::complex; complex_half's conj is found by argument lookup
+            using std::conj;
             return T(conj(v));
         } else {
             return v;
