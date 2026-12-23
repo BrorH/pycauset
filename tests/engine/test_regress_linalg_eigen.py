@@ -2298,6 +2298,24 @@ def test_top_k_dtype_computes_the_cast_once_also_past_the_room():
     np.testing.assert_array_equal(got, want)
 
 
+@pytest.mark.parametrize("n", [400, 800])
+def test_arnoldi_values_only_are_checked_like_the_vectors(n):
+    # A non-normal tridiagonal Toeplitz (2 on the diagonal, 1.5 above, 0.2 below; norm 3.7, real
+    # eigenvalues in [0.9, 3.1]): eigvals(B, k=4) and eigvals_arnoldi(B, 4) returned Spectra's
+    # converged values of modulus 28-30 with no error, where eig(B, k) refused them (its vectors'
+    # fresh products were checked, the values-only calls' were not). Every value is checked now.
+    b = np.diag(np.full(n, 2.0)) + np.diag(np.full(n - 1, 1.5), 1) + np.diag(np.full(n - 1, 0.2), -1)
+    B = pc.matrix(b)
+    norm = np.linalg.norm(b, 2)
+    for call in (lambda: pc.eigvals(B, k=4), lambda: pc.eigvals_arnoldi(B, 4)):
+        try:
+            w = np.asarray(to_np(call()))
+        except RuntimeError as e:
+            assert "residual" in str(e)
+        else:
+            assert np.abs(w).max() <= norm * (1 + 1e-9)
+
+
 @pytest.mark.parametrize("fn", ["eigvalsh", "eigh", "eigvals", "eig"])
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 @pytest.mark.parametrize("k", [None, 1])
