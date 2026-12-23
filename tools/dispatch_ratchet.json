@@ -126,7 +126,7 @@
     "src/math/ReduceFamily.hpp": 7,
     "src/math/Reductions.cpp": 3,
     "src/math/ReductionsAxis.cpp": 1,
-    "src/math/ScalarOps.cpp": 13,
+    "src/math/ScalarOps.cpp": 12,
     "src/math/ScanFamily.hpp": 1,
     "src/math/Select.cpp": 2,
     "src/math/StructureChecks.cpp": 1,
