@@ -523,3 +523,19 @@ def test_560_an_exported_view_owns_its_written_out_values(budget, backing_dir):
         assert p.flags.owndata
     finally:
         pc.set_memory_limit(old)
+
+
+@pytest.mark.parametrize("call", ["I + 1", "abs(I + 1)", "flip(I + 1)", "cumsum(I)", "(I + 1)[rows]"])
+def test_entry_point_result_past_the_disk_refused_before_its_file(backing_dir, call):
+    # An element-wise, map, gather or scan result past the memory whose file the backing
+    # directory's disk cannot hold is refused by the entry's plan, before any file, with the plan's
+    # one message (E6d): it failed at the file's sizing, each entry with its own text.
+    N = 10_000_000  # a dense float64 result of 800 TB
+    I = pc.identity(N)
+    rows = [0, 1, 2] * 100_000
+    env = {"I": I, "abs": abs, "flip": lambda a, k: pc.flip(a, k), "cumsum": lambda a: pc.cumsum(a, axis=1),
+           "rows": rows}
+    expr = call.replace("flip(I + 1)", "flip(I + 1, 0)")
+    with pytest.raises(MemoryError, match="would write about .* into the backing directory"):
+        pc.materialize(eval(expr, env))
+    assert not list(backing_dir.rglob("*.pycauset-tmp"))
