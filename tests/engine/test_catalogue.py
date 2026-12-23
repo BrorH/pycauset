@@ -15,8 +15,8 @@ import pytest
 from tests.conftest import to_np
 
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-          "float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"]
-COMPLEX = {"complex_float16", "complex_float32", "complex_float64"}
+          "float16", "float32", "float64", "complex64", "complex128"]
+COMPLEX = {"complex64", "complex128"}
 SIGNED = set(DTYPES) - {"bool", "uint8", "uint16", "uint32", "uint64"}
 
 CLASSES = {
@@ -60,7 +60,7 @@ def test_catalogue(structure, dtype, tmp_path):
 
 
 def _hermitian_pair():
-    h = pc.HermitianMatrix(3, dtype="complex_float64")
+    h = pc.HermitianMatrix(3, dtype="complex128")
     h[0, 0] = 2.0
     h[0, 1] = 1 + 2j
     h[2, 1] = 3 - 1j  # set through the lower triangle: stored as its conjugate
@@ -77,7 +77,7 @@ def test_hermitian_reads_and_views():
 
 
 def test_skew_hermitian_reads_and_views():
-    k = pc.SkewHermitianMatrix(3, dtype="complex_float32")
+    k = pc.SkewHermitianMatrix(3, dtype="complex64")
     k[0, 0] = 3j
     k[0, 2] = 2 + 1j
     b = to_np(k)
@@ -87,7 +87,7 @@ def test_skew_hermitian_reads_and_views():
 
 
 def test_complex_symmetric_is_not_hermitian():
-    s = pc.SymmetricMatrix(2, dtype="complex_float64")
+    s = pc.SymmetricMatrix(2, dtype="complex128")
     s[0, 1] = 1 + 2j
     a = to_np(s)
     assert a[1, 0] == 1 + 2j  # A == A^T, not A^H
@@ -100,7 +100,7 @@ def test_complex_symmetric_is_not_hermitian():
     (pc.AntiSymmetricMatrix, 1.0, "zero"),
 ])
 def test_diagonal_rules(cls, value, message):
-    m = cls(2, dtype="complex_float64")
+    m = cls(2, dtype="complex128")
     with pytest.raises(ValueError, match=message):
         m[1, 1] = value
 
