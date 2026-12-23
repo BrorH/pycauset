@@ -79,7 +79,9 @@ public:
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
     // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
-    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    // the thread's placement request decide (budget::place_in_ram). A plan whose declared storage
+    // (result and temporaries) did not fit beside its claim places what its claim does not cover
+    // in files (from 1 MiB; a thread's in-RAM request still wins). Not on a service thread.
     static bool place(uint64_t bytes);
     // Where `storage` is for the call (Residency): the governing plan's record, made when the plan
     // was (its declared operands, against the room it read less its claim, each Resident one
