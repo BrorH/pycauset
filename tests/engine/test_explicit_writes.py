@@ -267,19 +267,19 @@ def test_dense_gathers_are_written_through_the_sink(dtype):
     """A[rows][:, cols] of a dense matrix and of its transpose (Gather.cpp, grid_dense) and selected
     rows of a packed class read in order (rows_into's row route): their rows through io::write_rows,
     the same bits on both routes, NumPy's values. A transpose's rows in no order of its stored
-    columns (A.T[p]) are taken by position, a band one run of each stored row, and put where the
-    selection puts them: the mapped route."""
+    columns (A.T[p]) go out in file order too, in tall bands whose rows are taken by position (a
+    band one run of each stored row)."""
     n = 1500
     rng = np.random.default_rng(5)
     a = (rng.standard_normal((n, n)) * 50).astype(dtype)
     rows = rng.permutation(n)[:1300]
     cols = np.sort(rng.permutation(n)[:1100])
-    explicit, mapped = "io.write.explicit", "io.write.mapped: written in part"
+    explicit = "io.write.explicit"
     with _Explicit():
         A = pc.matrix(a)
         T = pc.triu(A)
         cases = [(A, a, lambda m: m[rows], explicit), (A, a, lambda m: m[:, cols], explicit),
-                 (A.T, a.T, lambda m: m[rows], mapped), (A.T, a.T, lambda m: m[np.repeat(rows[:40], 3)], mapped),
+                 (A.T, a.T, lambda m: m[rows], explicit), (A.T, a.T, lambda m: m[np.repeat(rows[:40], 3)], explicit),
                  (A.T, a.T, lambda m: m[100:1400], explicit), (A.T, a.T, lambda m: m[1400:100:-1], explicit),
                  (A.T, a.T, lambda m: m[::2], explicit), (A.T, a.T, lambda m: m[::-3], explicit),
                  (T, np.triu(a), lambda m: m[50:1450], explicit)]
@@ -287,7 +287,7 @@ def test_dense_gathers_are_written_through_the_sink(dtype):
             (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(key(M)))
             assert np.array_equal(on, off)
             np.testing.assert_array_equal(on, key(m))
-            assert route in log_on and (bytes_on > 0) == (route == explicit), (route, log_on)
+            assert route in log_on and bytes_on > 0, (route, log_on)
 
 
 @pytest.mark.parametrize("dtype", ["float64", "int32", "complex64"])
