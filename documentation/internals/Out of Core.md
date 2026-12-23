@@ -68,7 +68,9 @@ routines they replaced are deleted): left-looking by column **slabs** of the fac
 each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
-copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
+and turned into the slab's columns in memory; another class or a transposed view as rows of its
+transposed view), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -76,7 +78,9 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity.
+the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
+L's columns, which it writes out dense first: only the factor's triangle is read).
 
 The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
 factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each
@@ -139,7 +143,7 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
 | `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
-| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), one that fitted in memory when it was mapped (`fits when mapped`, Linux: a descriptor per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), a file that fitted when it was mapped and was renamed over since (`renamed since mapped`, Linux, whose descriptor for such a file is opened by name on its first explicit read: one kept per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
 | `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
 | `explicit` | otherwise (out of core, Windows and Linux) |
 
@@ -158,7 +162,10 @@ first pass). At most 24 reads are in flight in the process. A read that fails or
 raises `OSError` naming the file offset, never stale bytes and never a change of route.
 
 On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
-descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
+descriptor for a file that did not fit when it was mapped; for one that did, on a descriptor opened
+by name on its first explicit read, kept only if it is still the mapped file (its device and inode,
+taken at map time: a save may rename another file over the name). So every file of 64 MiB or more
+is read the same way on both systems, whatever fitted when it was mapped (E4 site 28). They are coherent with a shared mapping, so
 nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
 kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker

@@ -132,7 +132,10 @@ for w float64 vectors, **column c bit for bit `matrix_vector_multiply(a, X[:, c]
   direction of each eigenspace, so a repeated eigenvalue came back once (10, 10, -10 gave 10,
   -10, 7 on float32, on any window, on a small closure). A block of w finds up to w copies, so
   there is no width 1. It cost 1.3-1.6x on float32 (n = 2,000-5,000, k = 10), nothing on a
-  float64 window, 1.4x on a small closure (milliseconds). (`matrix_block_width`.)
+  float64 window, 1.4x on a small closure (milliseconds). (`matrix_block_width`.) float32
+  storage (dense, triangle, symmetric, antisymmetric) now has its block product, in single
+  precision (X rounded to float32, one ?sgemm a panel or the packed kernel in float32): past the
+  memory 40 passes became 10 (3.3-4.3x, EIGEN_PAST_RAM.md); in RAM 5-7% (n = 2,000-5,000).
 
 ### 4.4 The independent residual check, and the threshold
 
