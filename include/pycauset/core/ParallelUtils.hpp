@@ -73,8 +73,19 @@ private:
 // One thread budget: pycauset.set_num_threads caps the pool and OpenBLAS
 // (products, every LAPACK kernel). Defined in compute/cpu/BlasGuard.cpp (the BLAS process state).
 void set_num_threads(size_t n);
-// Called once when the extension loads: OpenBLAS gets blas_threads() (one count for every call).
+// Called once when the extension loads: OpenBLAS gets blas_threads().
 void init_thread_budget();
+// An engine call on a Python thread with the GIL released (bindings_common.hpp's GilRelease)
+// counts itself while it runs: calls running at once share OpenBLAS's threads, blas_threads() /
+// calls each (at least one), so four Python threads each calling det take the cores once, not
+// four times over (bug catalog 680: 4 x det of 600 x 600 at once 8.8x slower than in a row,
+// NumPy's inv 3.8x). Defined in BlasGuard.cpp.
+struct SharedBudget {
+    SharedBudget();
+    ~SharedBudget();
+    SharedBudget(const SharedBudget&) = delete;
+    SharedBudget& operator=(const SharedBudget&) = delete;
+};
 // Physical cores among the CPUs this process may run on (hyperthread siblings counted once);
 // the logical count where the topology cannot be read.
 size_t physical_cores();

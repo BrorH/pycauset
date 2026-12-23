@@ -126,12 +126,12 @@ def test_3_4_C6_blas_threads_follow_the_budget():
     assert out == ["1", "2", "2"]
 
 
-def test_6_2_blas_thread_count_is_set_once():
-    """A float64 GEMM raised OpenBLAS's process-wide thread count around each
-    call and LAPACK defaulted to 8 threads; with the GIL released, another Python thread could be
-    inside OpenBLAS while the count changed, which OpenBLAS does not support. The count is the
-    budget now, for every call (capped at the physical cores), and
-    only set_num_threads changes it."""
+def test_6_2_blas_thread_count_is_the_shared_budget():
+    """A float64 GEMM raised OpenBLAS's process-wide thread count around each call and LAPACK
+    defaulted to 8 threads. The count is the budget (capped at the physical cores), shared by the
+    engine calls running at once (catalog 680: four Python threads each taking the whole budget
+    ran det 8.8x slower than in a row): never above the budget, below it while threads compute
+    together, and the budget again once they are done."""
     import os
     import subprocess
     import sys
@@ -151,12 +151,12 @@ def test_6_2_blas_thread_count_is_set_once():
         "[t.start() for t in ts]\n"
         "while any(t.is_alive() for t in ts): seen.add(get())\n"
         "want = pc._native._blas_threads()\n"
-        "print(sorted(seen) == [want], get() == want)\n"
+        "print(max(seen) <= want, min(seen) >= 1, want == 1 or min(seen) < want, get() == want)\n"
     )
     env = {k: v for k, v in os.environ.items() if k not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")}
     env["PYTHONPATH"] = str(Path(pc.__file__).parent.parent)
     out = subprocess.run([sys.executable, "-c", code], env=env, check=True, capture_output=True, text=True)
-    assert out.stdout.split() == ["True", "True"], out.stdout + out.stderr
+    assert out.stdout.split() == ["True"] * 4, out.stdout + out.stderr
 
 
 def test_6_2_no_openmp_runtime():

@@ -1,5 +1,6 @@
 #pragma once
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include <optional>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
@@ -174,6 +175,7 @@ public:
 
 private:
     PyThreadState* state_;
+    pycauset::SharedBudget budget_;  // (after state_: counted with the GIL released)
 };
 
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
@@ -194,19 +196,25 @@ private:
 // operations, reductions: Release::Early) let the GIL go too: releasing and pinning cost about
 // as much as `a + b` of a small matrix. Same values either way; their loops are ParallelFor's,
 // which poll Ctrl-C and draw progress themselves (long_run_tick) below the watch threshold.
+// Work::Cubic sizes a call by its work instead (bug catalog 681): each operand counts rows x cols x
+// min(rows, cols), the order of a factorization's or a product's work. Counted by elements, eig of
+// 500 x 500 (0.2 s) kept the GIL, and det / inv / svd below 512 x 512 ran one Python thread at a time.
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 enum class Release { Watched, Early };
+enum class Work { Elements, Cubic };
 
 template <typename F>
 auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, Release from, F&& f,
-                      bool sized_by_operands = true) {
+                      bool sized_by_operands = true, Work work = Work::Elements) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
     pins.reserve(count);
     for (size_t i = 0; i < count; ++i) {
         const PersistentObject* o = operands[i];
         if (o == nullptr) continue;
         pins.push_back(o->shared_mapper());
-        if (sized_by_operands) elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
+        if (!sized_by_operands) continue;
+        const double r = static_cast<double>(o->get_rows()), c = static_cast<double>(o->get_cols());
+        elements += work == Work::Cubic ? r * c * std::min(r, c) : r * c;
     }
     const double watch_from = pycauset::core::watch_from_elements();
     if (elements < (from == Release::Early ? std::min(watch_from, static_cast<double>(kGilFreeElements)) : watch_from))
@@ -223,13 +231,19 @@ auto without_gil_over(double elements, const PersistentObject* const* operands, 
     }
 }
 
-// The one adapter, in three forms: over engine objects (pinned and sized by their elements), over
+// The one adapter, in four forms: over engine objects (pinned and sized by their elements, or by
+// their work: Work::Cubic), over
 // work given by its size alone (no operands to pin), or over engine objects pinned but sized by the
 // work (a selection of a few elements of a large matrix: C[[1, 2]] keeps the GIL). `watched(...)` below is the same for a
 // binding whose whole body is engine work.
 template <typename F>
 auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f, Release from = Release::Watched) {
     return without_gil_over(0.0, operands.begin(), operands.size(), from, std::forward<F>(f));
+}
+
+template <typename F>
+auto without_gil(Work work, std::initializer_list<const PersistentObject*> operands, F&& f) {
+    return without_gil_over(0.0, operands.begin(), operands.size(), Release::Watched, std::forward<F>(f), true, work);
 }
 
 template <typename F>

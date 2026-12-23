@@ -262,7 +262,7 @@ py::object export_numpy(const MatrixBase& mat) {
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     pycauset::core::OperationName name("matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
+    return std::shared_ptr<MatrixBase>(without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
@@ -503,13 +503,13 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def("_determinant", [](const MatrixBase& mat) -> py::object {  // pc.det
             // NumPy kinds: complex for complex matrices, float otherwise.
-            const std::complex<double> d = without_gil({&mat}, [&] { return pycauset::determinant(mat); });
+            const std::complex<double> d = without_gil(Work::Cubic, {&mat}, [&] { return pycauset::determinant(mat); });
             const DataType dt = mat.get_data_type();
             const bool cplx = is_complex_dtype(dt) || mat.get_scalar().imag() != 0.0;
             return cplx ? py::cast(d) : py::cast(d.real());
         })
         .def("_slogdet", [](const MatrixBase& mat) -> py::tuple {  // pc.slogdet
-            const auto [sign, logabs] = without_gil({&mat}, [&] { return pycauset::slogdet(mat); });
+            const auto [sign, logabs] = without_gil(Work::Cubic, {&mat}, [&] { return pycauset::slogdet(mat); });
             const DataType dt = mat.get_data_type();
             const bool cplx = is_complex_dtype(dt) || mat.get_scalar().imag() != 0.0;
             return py::make_tuple(cplx ? py::cast(sign) : py::cast(sign.real()), logabs);
