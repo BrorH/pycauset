@@ -169,7 +169,7 @@ def test_the_trace_records_the_plan_made_at_the_entry():
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)  # no room
     try:
-        with pytest.raises(MemoryError, match=r"set_memory_limit\(.*\) less the .* PyCauset holds bounds it"):
+        with pytest.raises(MemoryError, match=r"set_memory_limit\(.*\) less the .* the process holds bounds it"):
             pc.solve(A, b)
         # Below 1 MiB of working memory nothing is refused, as a small object is placed in RAM
         # whatever the room: a 16 x 16 solve, det, eigvalsh and the export of its result.
@@ -180,6 +180,28 @@ def test_the_trace_records_the_plan_made_at_the_entry():
     finally:
         pc.set_memory_limit(old)
 
+
+def test_every_family_entry_makes_a_plan():
+    # E4 site 31: the element-wise, scan and reduce families make their plan at their one entry
+    # (src/math/EntryPlan.hpp), so nothing below them asks the budget about their operands. A call
+    # whose storages are all below 1 MiB keeps the trivial plan (hence n = 600: 2.9 MB).
+    A = pc.matrix(np.random.default_rng(0).standard_normal((600, 600)))
+    calls = {"zip": lambda: A + A, "map": lambda: abs(A), "reduce": lambda: pc.sum(A),
+             "scan": lambda: pc.cumsum(A, axis=1)}
+    for name, fn in calls.items():
+        native._debug_kernel_log_start()
+        try:
+            pc.materialize(fn()) if name != "reduce" else fn()
+        finally:
+            log = list(native._debug_kernel_log_stop())
+        assert any(k.startswith("plan: ") and "; route rows;" in k for k in log), (name, log[:8])
+    small = pc.matrix(np.ones((8, 8)))
+    native._debug_kernel_log_start()
+    try:
+        pc.materialize(small + small)
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    assert not any(k.startswith("plan: ") for k in log), log
 
 def test_a_refusal_for_ram_is_one_text_naming_its_bound():
     """G4 (EXPLICIT_IO.md): every "does not fit" is the budget's one text: what the call needs,

@@ -24,7 +24,7 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
     *   **PyCausetLinAlgWarning**: a linear-algebra result that may be inaccurate, as SciPy's
         `LinAlgWarning`: the square root (`pc.sqrtm`) of a singular matrix.
     *   **PyCausetStorageWarning**: files and memory, such as objects left in an old directory
-        after `pc.set_backing_dir`, or the saved derived values (determinant, norms) that `pc.load` drops because the file's payload changed after it was saved.
+        after `pc.set_backing_dir`, or saved derived values (determinant, norms) dropped at their first use after `pc.load` because the file's payload changed after it was saved.
 
 All six are attributes of `pycauset` (`pc.PyCausetDTypeWarning`).
 

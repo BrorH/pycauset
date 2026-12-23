@@ -4,6 +4,7 @@
 #include "LinearAlgebraShared.hpp"
 #include "Values.hpp"
 #include "ZipEntry.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 namespace pycauset {
@@ -593,7 +594,7 @@ bool plain_view(const MatrixBase& x) {
 bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt, bool cast = false) {
     const Structure sx = x.get_structure(), sl = like.get_structure();
     const DataType dx = x.get_data_type();
-    const bool holds = cast ? dx != DataType::BIT && dx != DataType::COMPLEX_FLOAT16 && lazy_float(dt) &&
+    const bool holds = cast ? dx != DataType::BIT && lazy_float(dt) &&
                                   (!is_complex_dtype(dx) || is_complex_dtype(dt))
                             : dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
                                   (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||
@@ -777,6 +778,13 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
             throw std::logic_error("make_rows: not a dtype of element-wise rows");
         }
     });
+}
+
+io::MadeRows made_rows(const ElementwiseRows& s) {
+    return {[](const void* c, uint64_t from, uint64_t to, void* out, uint64_t next) {
+                make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out, next);
+            },
+            &s};
 }
 
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {

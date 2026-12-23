@@ -94,17 +94,6 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
                max_in_ram_bytes: int | None = None) -> Any:
     """A 1-D or 2-D ndarray as a native vector / matrix of dtype `target` (None: the array's).
     The one import path of `matrix` and `vector`."""
-    if target == "complex_float16":
-        # No NumPy dtype: import as complex64, then the engine's one conversion (setting
-        # element by element from Python takes 0.8 s for 10^6 elements). Double-precision input as
-        # complex128, so its values are rounded once to half precision (through complex64 they
-        # would be rounded twice).
-        wide = data.dtype in (np.float64, np.complex128)
-        c = np.ascontiguousarray(data.astype(np.complex128 if wide else np.complex64, copy=False))
-        row = c.reshape(1, -1) if c.ndim == 1 else c
-        with _placement(storage, max_in_ram_bytes, int(c.nbytes // (4 if wide else 2))):
-            out = _native._cast(_native._asarray(row), "complex_float16")
-            return out[0] if c.ndim == 1 else out
     if target is not None and data.dtype != np.dtype(_NUMPY_DTYPE[target]):
         data = data.astype(_NUMPY_DTYPE[target])
     with _placement(storage, max_in_ram_bytes, int(data.nbytes)):
@@ -144,9 +133,7 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
         if rows and len({len(r) for r in rows}) != 1:
             raise ValueError("matrix() requires rows of equal length")
         inferred = target or _infer_sequence_dtype([v for row in rows for v in row], np_module=np)
-        # complex_float16 through complex128: from_array rounds it once to half (through complex64
-        # a value near a half midpoint was rounded twice, to the wrong neighbour).
-        np_dtype = "complex128" if inferred == "complex_float16" else _NUMPY_DTYPE.get(inferred, "complex64")
+        np_dtype = _NUMPY_DTYPE.get(inferred, "complex64")
         data = np.array(rows, dtype=np_dtype).reshape(len(rows), len(rows[0]) if rows else 0)
         target = inferred
     elif data.ndim != 2:

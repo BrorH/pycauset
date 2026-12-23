@@ -97,6 +97,25 @@ A sprinkled set whose points you moved (`c.coordinates()` is writable) is no lon
 its seed describes, so it is saved, and comes back, with its points and spacetime but without a
 seed.
 
+## Notes in a file
+
+`pc.save(obj, path, attrs={...})` keeps your own notes in the file: the run's parameters, where
+the data came from, anything you would otherwise write in a separate notes file that can drift
+from the data. [`pc.info`](../docs/functions/pycauset.info.md) reads them back without loading
+the values, beside what PyCauset records itself (its version, the machine and the settings, the
+date):
+
+```pycon
+>>> pc.save(c, "c.pycauset", attrs={"note": "first sprinkle", "run": 12})
+>>> pc.info("c.pycauset")["attrs"]
+{'note': 'first sprinkle', 'run': 12}
+```
+
+A causal set drawn in the causal set builder carries a note of where it was drawn
+(`c.drawn`: "Drawn with pc.build()", or "Drawn in the online causal set builder"), kept
+through saves, loads and copies and shown as `pc.info(path)["drawn"]`, apart from your attrs.
+`c.drawn = None` removes it before a save.
+
 ## Computed results come back
 
 PyCauset remembers results such as the determinant, norms, eigenvalues and factorisations of a
@@ -182,7 +201,6 @@ A NumPy file holds the values and nothing else:
 |---|---|
 | a symmetric or other structured matrix | it comes back as a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md); build the class again with [`pc.symmetric`](../docs/functions/pycauset.symmetric.md) |
 | a transposed or scaled matrix, a seed, computed results | they are not stored |
-| `complex_float16` | NumPy has no such type: it is written as `complex64` and reads back as `complex_float32` |
 | a causal set | it is not an array: write its causal matrix with [`pc.save_npy(c.C, path)`](../docs/functions/pycauset.save_npy.md) |
 
 Writing a NumPy file streams the values into it a panel of rows at a time, so a matrix larger
