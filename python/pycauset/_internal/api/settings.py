@@ -669,7 +669,9 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     Records are kept only while the trace is on (`set_io_trace(True)`; off by default). Traced
     calls are the `pycauset.<op>(...)` functions (`matmul`, `inv`, `solve`, the
     decompositions and norms, `trace`, `determinant`, the bitwise functions, ...); operators such
-    as `a @ b` are not traced. A traced call that calls another one records only the outer call.
+    as `a @ b` are not traced, and neither are reductions (`sum`, `max`, ...), element-wise
+    functions, `kron`, `expm`, `save` and `load`. A traced call that calls another one records
+    only the outer call.
 
     Parameters
     ----------
