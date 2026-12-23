@@ -1055,6 +1055,14 @@ def child(args):
             used = volume_used(vol) - vol_base
             visible = visible_bytes(vol)
             held = unlinked_held(vol)
+            # A file whose last mapping just went gives its blocks back over a moment (a 1 GB
+            # temporary closed off the caller's thread: about 1 GB "unexplained" for one step, gone
+            # by the next): the gap counts only if it outlasts two seconds.
+            settle = time.monotonic()
+            while used - visible - held > args.vol_slack and time.monotonic() - settle < 2.0:
+                time.sleep(0.1)
+                used, visible, held = volume_used(vol) - vol_base, visible_bytes(vol), unlinked_held(vol)
+            rec["vol_settle_s"] = round(time.monotonic() - settle, 2)
             rec["vol_used_mib"] = round(used / MIB, 1)
             rec["vol_visible_mib"] = round(visible / MIB, 1)
             rec["vol_unlinked_mib"] = round(held / MIB, 1)

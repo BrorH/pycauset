@@ -263,8 +263,9 @@ class BigSequence:
         f = lambda I, J, g=a.f: g(J, I)
         shape = a.shape[::-1]
         self.check(obj, f, shape, f"{a.hist}.T.copy()", rng)
+        kind = type(a.obj).__name__
         self.add(k, obj, f, shape, f"Tcopy({a.hist})")
-        return f"copyT {a.dtype} {type(a.obj).__name__}"
+        return f"copyT {a.dtype} {kind}"
 
     def do_saveload(self, k, rng):
         a = self.pick(rng)
@@ -278,8 +279,9 @@ class BigSequence:
             pc.save_npy(a.obj, path)
             obj = pc.load_npy(path, mmap_mode=None) if how == "npy_r" else pc.load_npy(path)
         self.check(obj, a.f, a.shape, f"load(save {how}({a.hist}))", rng)
+        kind = type(a.obj).__name__
         self.add(k, obj, a.f, a.shape, f"load({a.hist})", [path])
-        return f"saveload {how} {a.dtype} {type(a.obj).__name__}"
+        return f"saveload {how} {a.dtype} {kind}"
 
     def do_inplace(self, k, rng):
         a = self.pick(rng, lambda s: type(s.obj).__name__ == "DenseMatrix" and self.numeric(s))
