@@ -13,7 +13,6 @@
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/RangeWriter.hpp"
 
 PersistentObject::PersistentObject() = default;
 
@@ -123,7 +122,7 @@ void PersistentObject::copy_storage_now() {
     if (!use_ram) copy->set_temporary(true);
     // On the pool's threads (one memcpy on one thread took 0.33 s for 1.15 GB in RAM, 0.11 s so:
     // catalog 538). Empty: null pointers.
-    pycauset::core::copy_into(*copy, mapper_->get_data(), size);
+    if (size > 0) pycauset::ParallelCopy(copy->get_data(), mapper_->get_data(), size);
     mapper_ = std::move(copy);
     accelerator_.reset();
 }
