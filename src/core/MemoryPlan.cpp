@@ -35,12 +35,7 @@ uint64_t sat_add(uint64_t a, uint64_t b) {
     return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
 }
 
-std::string human(double b) {
-    char out[32];
-    if (b >= 1e9) std::snprintf(out, sizeof out, "%.1f GB", b / 1e9);
-    else std::snprintf(out, sizeof out, "%.0f MB", b / 1e6);
-    return out;
-}
+using budget::human;
 
 const char* name_of(const Cost& c) {
     const char* name = operation_name();  // the call's own name (inv runs solve's entry: "inverse")
@@ -88,12 +83,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
         for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
-        std::string msg = std::string(s.op) + ": needs about " + human(static_cast<double>(need)) + " of RAM";
-        if (*cost.why) msg += std::string(" (") + cost.why + ")";
-        msg += ", and about " + human(static_cast<double>(avail)) +
-               " are free above the memory reserve; refused rather than swap the machine (nothing was allocated)";
-        if (*cost.hint) msg += std::string(". ") + cost.hint;
-        throw pycauset::storage_error(msg);
+        budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
 
@@ -163,7 +153,11 @@ bool Plan::place(uint64_t bytes) {
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
 }
 
-bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
+void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
+    const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
+    if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
+        budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+}
 
 void Plan::serve_only() { t_serves = true; }
 
