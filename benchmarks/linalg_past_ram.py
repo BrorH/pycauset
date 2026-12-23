@@ -50,6 +50,10 @@ def main() -> int:
     ap.add_argument("--mem-limit", help="run inside a memory cgroup (4G, 512M)")
     ap.add_argument("--engine-limit", help="pc.set_memory_limit (Windows, no cgroup): 24G")
     ap.add_argument("--slab-bytes", type=int, help="the slab size (default the engine's, 256 MiB)")
+    ap.add_argument("--show-room", action="store_true",
+                    help="print the engine's room, claims and memory reading before each call, a refusal's text")
+    ap.add_argument("--no-resident", action="store_true",
+                    help="no write-behind resident parts (Windows): what the operands' kept pages cost the room")
     ap.add_argument("--dir", required=True, help="backing directory for the memory-mapped files")
     add_arguments(ap)
     a = ap.parse_args()
@@ -78,6 +82,8 @@ def main() -> int:
         pc.set_memory_limit(_parse_bytes(a.engine_limit))
     if a.slab_bytes:
         pc._native._set_slab_bytes(a.slab_bytes)
+    if a.no_resident:
+        pc._native._set_io_hints(True, True, False)
     Measure._native = pc._native
     proc = psutil.Process()
     n = a.n
@@ -97,14 +103,27 @@ def main() -> int:
 
     DB = 8 * n * n
 
+    def show_room(when):
+        room, claimed = pc._native._memory_budget()
+        p = pc._native._memory_pressure()
+        keys = ("level", "available", "commit_room", "floor", "process_private", "process_file_resident", "resident",
+                "held_dirty", "held_resident", "held_closing", "pending", "budget")
+        print(f"  [{when}] room {room / 2**20:.0f} MiB, claimed {claimed / 2**20:.0f} MiB; " +
+              ", ".join(f"{k} {p[k] / 2**20:.0f} MiB" if k != "level" else f"level {p[k]}" for k in keys), flush=True)
+
     def run(name, fn, check):
         gc.collect()
+        if a.show_room:
+            show_room(f"before {name}")
         with Measure(proc) as m:
             try:
                 r = fn()
                 result = None
             except MemoryError as e:
                 r, result = None, f"MemoryError ({str(e)[:60]}...)"
+                if a.show_room:
+                    print(f"  [{name} refused] {e}", flush=True)
+                    show_room(f"after {name}")
         if result is None:
             t0 = time.perf_counter()
             result = check(r)
