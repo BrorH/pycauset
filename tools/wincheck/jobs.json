@@ -1,8 +1,9 @@
 [
  {
-  "name": "creep-map",
-  "new": "0a1b8e311a436edce64c8042fbc27d8680eff835",
-  "timeout": 150,
-  "run": "bash \"$WC/tools/wincheck/jobs/creep.sh\""
+  "name": "linalg-slab",
+  "new": "d2f5eb8e9d7f6f69fc8825830328d3c09e30a655",
+  "old": "0b18351dd09d0f8318ef5cb7680f3c186b9e0fdc",
+  "timeout": 330,
+  "run": "bash \"$WC/tools/wincheck/jobs/linalg.sh\""
  }
 ]
