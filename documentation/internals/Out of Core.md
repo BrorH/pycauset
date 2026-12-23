@@ -231,17 +231,31 @@ factors in buffers of their own and write each output through it in bands of row
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
-- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
-  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
-  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
-  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
-  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
-  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
-  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
-  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
-  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
-  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+- **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
+  256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
+  stripe is queued at once on every system. At the bound the sink makes room instead of growing:
+  open stripes no piece is being written into are spilled, written at once as they are through the
+  file cache (coherent with the mapping; on Windows the file's own handle, not the direct one), and every
+  later piece of a spilled stripe goes into the mapping over those bytes, on the write-behind's
+  budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
+  bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
   `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
+- **Windows: sparse from the explicit pick on.** Backing files are plain: `SetEndOfFile` reserves
+  their clusters, so the open's room check (and the next file's) counts them. But NTFS keeps a
+  plain file's valid data at its first bytes and writes zeros over the whole gap below the first
+  write past them, synchronously (PC: one 4 KiB write at the end of a fresh 4 GiB file 1.7-3.7 s;
+  16 GB shuffled 0.51 GB/s and 2.00x written). So when the explicit route is picked (a fresh file
+  written whole, nothing written yet) `take_write_handle` marks the file sparse (`FSCTL_SET_SPARSE`:
+  0.00 s for that write; 0.82 GB/s and 1.00x shuffled). Marking keeps the reservation until the
+  first write past the valid data, which gives back the clusters not written (probe H): from then
+  on, another writer filling the disk makes one of the sink's writes fail, an `OSError`, and the
+  result is dropped. A write through the mapping into a hole of a sparse file on a full disk is no
+  error but an access violation that ends the process (0xC0000006, probe G), so no byte of such a
+  file goes through the mapping over a unit not written first: `take_write_handle` allocates the
+  data's partial first and last units (one cached `WriteFile` of their bytes each), a spilled
+  stripe is written before its later pieces go into the mapping, and `finish()` writes every stripe
+  no piece reached. Every other writer (the mapped route) keeps the plain, reserved file and pays
+  the zero fill until it moves onto the sink.
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <numeric>
 #include <random>
 #include <thread>
@@ -22,6 +23,14 @@ namespace {
 
 constexpr uint64_t kMiB = uint64_t{1} << 20;
 
+// A new storage file the test reads back through a handle of its own: not a temporary's name (a
+// ".pycauset-tmp" file loses its name at open on Windows, and a second open then read nothing:
+// every test here failed at its read there and checked nothing).
+std::string test_file(const char* prefix) {
+    std::filesystem::path p = pycauset::make_unique_storage_file(prefix);
+    return p.replace_extension(".bin").string();
+}
+
 // Byte `pos` of the result.
 char value(uint64_t pos) { return static_cast<char>((pos * 2654435761u) >> 13); }
 
@@ -30,15 +39,20 @@ struct Piece {
 };
 
 // Writes `size` bytes in `pieces` (each once) from `workers` threads through a fresh file's sink
-// under a bound of `bound` bytes; checks the file and the sink's held peak.
-void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4) {
+// under a bound of `bound` bytes; checks the file (bytes no piece covers are zeros), the sink's
+// held peak and that every whole 4 KiB unit of the data went through the write handle, once (a
+// spilled stripe and one no piece reached too: no hole for a write through the mapping on a sparse
+// file, RangeWriter.hpp).
+void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4,
+                     bool spills = true) {
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     set_explicit_write_bound(bound);
-    const std::string file = pycauset::make_unique_storage_file("range_writer");
+    const std::string file = test_file("range_writer");
     {
         MemoryMapper m(file, size, 0, true);
         const uint64_t spilled = explicit_write_spilled_stripes();
+        const uint64_t written = explicit_write_bytes();
         explicit_write_held_peak();
         RangeWriter w(m, true);
         ASSERT_TRUE(w.explicit_route()) << w.route().reason;
@@ -57,14 +71,19 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         w.finish();
         // At most the bound, and one stripe per worker past it (RangeWriter.hpp: the overshoot).
         EXPECT_LE(explicit_write_held_peak(), bound + workers * RangeWriter::kStripe);
-        EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
+        if (spills) EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
+        const uint64_t a = m.get_offset(), units = (a + size) / 4096 * 4096 - (a + 4095) / 4096 * 4096;
+        EXPECT_EQ(explicit_write_bytes() - written, units);
         // Read back through the mapper's own view, which sees the explicit writes on every system
         // (a second open of the file, as an ifstream did, reads nothing on Windows while the
         // mapper holds it: every test failed there at that read, the checks below never reached).
         const char* got = static_cast<const char*>(m.get_data());
         ASSERT_NE(got, nullptr);
+        std::vector<char> want(size, 0);
+        for (const Piece& q : pieces)
+            for (uint64_t b = 0; b < q.len; ++b) want[q.pos + b] = value(q.pos + b);
         uint64_t wrong = 0;
-        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != value(pos);
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != want[pos];
         EXPECT_EQ(wrong, 0u);
     }
     set_explicit_write_bound(0);
@@ -118,4 +137,73 @@ TEST(RangeWriterBound, ReviewStressSpillsRacePins) {
         std::shuffle(pieces.begin(), pieces.end(), rng);
         write_and_check(size, pieces, RangeWriter::kStripe);
     }
+}
+
+// Pieces that leave two whole stripes and some of a third untouched (a producer that skips zeros):
+// finish() writes them all, so the file has no hole (RangeWriter.hpp), and they read as zeros.
+TEST(RangeWriterBound, StripesNoPieceReachedAreWritten) {
+    const uint64_t size = 40 * kMiB + 777, len = 64 * 1024;
+    std::vector<Piece> pieces;
+    for (uint64_t pos = 0; pos < size; pos += len) {
+        const uint64_t s = pos / RangeWriter::kStripe;
+        if (s == 1 || s == 3 || (s == 2 && pos % (2 * len) == 0)) continue;
+        pieces.push_back({pos, std::min(len, size - pos)});
+    }
+    write_and_check(size, pieces, 64 * RangeWriter::kStripe, 4, false);
+}
+
+// A stripe spilled while pages of it are in the mapping already (read as zeros before the call;
+// a stripe the writers write direct has none: nothing reads a fresh result before it is written):
+// its bytes go through the file cache, so those pages take them and the later pieces (into the
+// mapping) keep them. Written direct, a resident page stays zeros and is read so, or written back
+// over the bytes (the review of PR 626). One worker, a bound of one stripe: opening stripe 1 spills
+// stripe 0 with half of its bytes put.
+TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
+    set_explicit_reads(ExplicitReads::Always, kMiB);
+    set_explicit_writes(ExplicitWrites::Always);
+    const uint64_t S = RangeWriter::kStripe, size = 3 * S;
+    const std::string file = test_file("range_writer_resident");
+    uint64_t offset = 0;
+    {
+        MemoryMapper m(file, size, 0, true);
+        offset = m.get_offset();
+        const uint64_t s1 = S - offset % S;  // data position of stripe 1
+        const volatile char* d = static_cast<const char*>(m.get_data());
+        char seen = 0;
+        for (uint64_t pos = 0; pos < s1; pos += 4096) seen = static_cast<char>(seen | d[pos]);  // stripe 0 resident, zeros
+        ASSERT_EQ(seen, 0);
+        set_explicit_write_bound(S);
+        const uint64_t spilled = explicit_write_spilled_stripes();
+        RangeWriter w(m, true);
+        ASSERT_TRUE(w.explicit_route()) << w.route().reason;
+        const auto put = [&](uint64_t lo, uint64_t hi) {
+            for (uint64_t at = lo; at < hi; at += 64 * 1024) {
+                const uint64_t len = std::min<uint64_t>(64 * 1024, hi - at);
+                char* p = w.get(at, len);
+                for (uint64_t b = 0; b < len; ++b) p[b] = value(at + b);
+                w.put(p, at, len);
+            }
+        };
+        put(0, s1 / 2);
+        put(s1, s1 + S / 2);  // opens stripe 1: stripe 0 is spilled
+        put(s1 / 2, s1);      // into the mapping, over resident pages
+        put(s1 + S / 2, size);
+        w.finish();
+        EXPECT_GT(explicit_write_spilled_stripes(), spilled);
+        uint64_t wrong = 0;
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += d[pos] != value(pos);  // the mapping's view
+        EXPECT_EQ(wrong, 0u);
+    }
+    {
+        std::ifstream in(file, std::ios::binary);  // and the file's
+        in.seekg(static_cast<std::streamoff>(offset));
+        std::vector<char> got(size);
+        in.read(got.data(), static_cast<std::streamsize>(size));
+        uint64_t wrong = 0;
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != value(pos);
+        EXPECT_EQ(wrong, 0u);
+    }
+    set_explicit_write_bound(0);
+    set_explicit_writes(ExplicitWrites::Auto);
+    std::filesystem::remove(file);
 }
