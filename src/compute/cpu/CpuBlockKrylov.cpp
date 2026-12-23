@@ -1,6 +1,5 @@
-// CPU kernels: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
-// cpu::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
-// Arnoldi, to keep the compile time of each down.
+// CPU kernels: block Krylov-Schur for real operators (symmetric, antisymmetric and general), the
+// solver cpu::eig_topk (CpuIterative.cpp) calls for every top-k problem that iterates.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -28,13 +27,15 @@
 namespace pycauset {
 using namespace cpu_detail;
 
-// ---- Block Krylov-Schur for symmetric and antisymmetric real operators -------------------------
-// (documentation/dev/design/BLOCK_EIGENSOLVER.md). A basis V (n x c, orthonormal) and W = A V, both from
-// real products: the projection H = V^T W, made exactly symmetric or antisymmetric, gives the Ritz
-// values; a Ritz vector x = V y has the residual W y - theta V y, computed from W, not from a
-// recurrence. A restart keeps the leading Ritz directions (V Y, W Y: no product); the next block
-// is the residual of the kept part (rank <= w). Antisymmetric A: H's eigenvalues are i mu, from
-// the Hermitian -iH, and a pair +-i mu keeps the real plane (Re y, Im y), so everything stays real.
+// ---- Block Krylov-Schur for real operators ---------------------------------------------------
+// (documentation/dev/design/BLOCK_EIGENSOLVER.md; the general kind: EIGEN_PAST_RAM.md §3a). A basis V
+// (n x c, orthonormal) and W = A V, both from real products: the projection H = V^T W (made exactly
+// symmetric or antisymmetric for those kinds, as it is for a general A) gives the Ritz values; a
+// Ritz vector x = V y has the residual W y - theta V y, computed from W, not from a recurrence. A
+// restart keeps the leading Ritz directions (V Y, W Y: no product); the next block is the residual
+// of the kept part (rank <= w). A complex Ritz value (antisymmetric A: i mu, from the Hermitian -iH;
+// general A: a conjugate pair a +- ib of H's real eigensolver) keeps the real plane (Re y, Im y) of
+// its vector, so everything stays real.
 // The products go through matrix_block_multiply (w vectors a pass for a lazy closure C - C^T or
 // C + C^T, its bits summed on one digit a value, else one at a time). Eigen's products run on one thread: the same values on any
 // thread count.
@@ -124,11 +125,13 @@ std::string tol_str(double tol) {
     return b;
 }
 
-// A Ritz item: one value (symmetric; antisymmetric mu near 0) or a pair +-i mu (mu > 0), and its
-// real basis columns in Y (cols x 1 or cols x 2: Re y, Im y).
+// A Ritz item: one value (symmetric; antisymmetric mu near 0; a real value of a general A) or a
+// conjugate pair z, conj(z) (antisymmetric: +-i mu, mu > 0; general: a +- ib, b > 0), and its real
+// basis columns in Y (cols x 1: y; cols x 2: Re y, Im y of the vector of z).
 struct RitzItem {
-    double mu;      // theta (symmetric) or mu (antisymmetric: the value is i mu)
-    bool pair;      // antisymmetric, mu > 0: the values +i mu and -i mu
+    double mu;      // theta (symmetric), mu (antisymmetric: the value is i mu), |z| (general)
+    bool pair;      // the values z and conj(z)
+    std::complex<double> z;  // the value (the pair's member with the positive imaginary part)
     Eigen::Index col;  // first of its columns in the item matrix
     Eigen::Index ncols;
 };
@@ -170,8 +173,8 @@ void snap_ties(Ritz& r, size_t count, const std::vector<double>& res, double tie
 
 class BlockKrylov {
 public:
-    BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
-        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap),
+    BlockKrylov(const MatrixBase& a, cpu::TopkKind kind, uint64_t w, uint64_t mcap, const std::string& op)
+        : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap),
           basis_(std::make_unique<DenseMatrix<double>>(2 * mcap, n_, std::string())),
           V_(basis_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
           W_(basis_->data() + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
@@ -248,12 +251,15 @@ public:
         H_.block(0, c, c + q, q) = par_tmul(V_.leftCols(c + q), AQ);
         if (c) H_.block(c, 0, q, c) = par_tmul(Q, W_.leftCols(c));
         cols_ += static_cast<uint64_t>(q);
+        if (kind_ == cpu::TopkKind::General)  // ||A q|| of a unit q: a lower bound of ||A|| (scale_)
+            for (Eigen::Index j = 0; j < q; ++j) scale_ = std::max(scale_, safe_norm(AQ.col(j)));
     }
 
     Ritz ritz() const {
         const Eigen::Index c = static_cast<Eigen::Index>(cols_);
         Ritz r;
-        if (!skew_) {
+        if (kind_ == cpu::TopkKind::General) return ritz_general(c);
+        if (kind_ == cpu::TopkKind::Symmetric) {
             const Mat Hs = 0.5 * (H_.topLeftCorner(c, c) + H_.topLeftCorner(c, c).transpose());
             Eigen::SelfAdjointEigenSolver<Mat> es(Hs);
             if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
@@ -267,7 +273,8 @@ public:
             r.Yr.resize(c, c);
             for (Eigen::Index t = 0; t < c; ++t) {
                 r.Yr.col(t) = es.eigenvectors().col(idx[static_cast<size_t>(t)]);
-                r.items.push_back({th(idx[static_cast<size_t>(t)]), false, t, 1});
+                const double v = th(idx[static_cast<size_t>(t)]);
+                r.items.push_back({v, false, {v, 0.0}, t, 1});
             }
             return r;
         }
@@ -291,8 +298,39 @@ public:
         for (Eigen::Index j : idx) {
             r.Yr.col(col) = es.eigenvectors().col(j).real();
             r.Yr.col(col + 1) = es.eigenvectors().col(j).imag();
-            r.items.push_back({mu(j), mu(j) > tiny, col, 2});
+            r.items.push_back({mu(j), mu(j) > tiny, {0.0, mu(j)}, col, 2});
             col += 2;
+        }
+        return r;
+    }
+
+    // A general A: H's eigenvalues by the real Schur form (exactly real values, exact conjugate
+    // pairs). A real value keeps its (real) vector; a pair a +- ib the plane (Re y, Im y) of the
+    // vector of a + ib, a unit y. Order: |value| descending, ties by the larger real part.
+    Ritz ritz_general(Eigen::Index c) const {
+        Ritz r;
+        Eigen::EigenSolver<Mat> es(H_.topLeftCorner(c, c));
+        if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
+        const Eigen::VectorXcd z = es.eigenvalues();
+        std::vector<Eigen::Index> idx;
+        for (Eigen::Index j = 0; j < c; ++j)
+            if (z(j).imag() >= 0.0) idx.push_back(j);  // one member of each pair (its +ib), every real value
+        std::stable_sort(idx.begin(), idx.end(), [&](Eigen::Index x, Eigen::Index y) {
+            if (std::abs(z(x)) != std::abs(z(y))) return std::abs(z(x)) > std::abs(z(y));
+            return z(x).real() > z(y).real();
+        });
+        Eigen::Index cols = 0;
+        for (Eigen::Index j : idx) cols += z(j).imag() > 0.0 ? 2 : 1;
+        r.Yr.resize(c, cols);
+        Eigen::Index col = 0;
+        for (Eigen::Index j : idx) {
+            const Eigen::VectorXcd y = es.eigenvectors().col(j).normalized();
+            const bool pair = z(j).imag() > 0.0;
+            r.Yr.col(col) = y.real();
+            if (pair) r.Yr.col(col + 1) = y.imag();
+            else r.Yr.col(col).normalize();  // (a real value's vector is real: its imaginary part 0)
+            r.items.push_back({std::abs(z(j)), pair, z(j), col, pair ? 2 : 1});
+            col += pair ? 2 : 1;
         }
         return r;
     }
@@ -303,12 +341,13 @@ public:
         for (size_t t = 0; t < count; ++t) {
             const RitzItem& it = r.items[t];
             // (Sums of squares outside [2^-800, 2^800] by safe_norm: see squares_unsafe.)
-            if (!skew_) {
-                const Eigen::VectorXd rv = AX.col(it.col) - it.mu * X.col(it.col);
+            if (it.ncols == 1) {
+                const Eigen::VectorXd rv = AX.col(it.col) - it.z.real() * X.col(it.col);
                 res[t] = safe_norm(rv) / safe_norm(X.col(it.col));
-            } else {  // x = xr + i xi, A x = i mu x: A xr = -mu xi, A xi = mu xr
+            } else {  // x = xr + i xi, A x = (a + ib) x: A xr = a xr - b xi, A xi = b xr + a xi
+                const double a = it.z.real(), b = it.z.imag();
                 const Eigen::VectorXd xr = X.col(it.col), xi = X.col(it.col + 1);
-                const Eigen::VectorXd ra = AX.col(it.col) + it.mu * xi, rb = AX.col(it.col + 1) - it.mu * xr;
+                const Eigen::VectorXd ra = AX.col(it.col) - a * xr + b * xi, rb = AX.col(it.col + 1) - b * xr - a * xi;
                 const double num = ra.squaredNorm() + rb.squaredNorm(), den = xr.squaredNorm() + xi.squaredNorm();
                 res[t] = !squares_unsafe(num) && !squares_unsafe(den)
                              ? std::sqrt(num / den)
@@ -352,7 +391,7 @@ public:
 
     const MatrixBase& a_;
     uint64_t n_;
-    bool skew_;
+    cpu::TopkKind kind_;
     uint64_t w_, mcap_;
     // V and W (n x mcap each, column-major): one storage placed by the plan (krylov_cost), in RAM
     // on its RAM route, in a file past the room.
@@ -362,7 +401,9 @@ public:
     uint64_t cols_ = 0;
     uint64_t last_ = 0;  // the first column of the newest block (its residual is the next block)
     uint64_t passes_ = 0;
-    double scale_ = 0.0;  // |largest Ritz value| so far (the norm of A, for a normal A)
+    double scale_ = 0.0;  // |largest Ritz value| so far, and for a general A the largest ||A v|| of a
+                          // unit basis vector (both bound ||A|| from below; a non-normal A's |values|
+                          // can be far below its norm, and the products' rounding is the norm's)
     std::string op_;      // the caller's name, for messages (eigvals_arnoldi, eigh, ...)
 };
 
@@ -372,10 +413,14 @@ namespace cpu_detail {
 
 // The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
 // the operator's block width (16 blocks: 64 at w = 4, 256 at 16), at least 2 k + 2 w and at most n.
-uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
+// A general A's default is at least 4 k + 20: the values of a random matrix fill a disc, so the
+// wanted ones are barely separated from the rest, and a basis of about 2 k returned a wrong set
+// of the largest at k = 20-50 (Spectra's Arnoldi, whose rule this was; slot 4's measurement).
+uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w));
+    int64_t mdef = m > 0 ? m : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w));
+    if (m <= 0 && kind == cpu::TopkKind::General) mdef = std::max<int64_t>(mdef, 4 * kk + 20);
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
@@ -403,17 +448,17 @@ core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op) {
     return c;
 }
 
-// The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
-// |value| descending, each checked by a fresh product (see cpu::eig_topk); k + 1 when a
-// pair +-i mu is cut by k.
-std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+// The top-k eigenvalues of a real operator of the given kind, by |value| descending, each checked
+// by a fresh product (see cpu::eig_topk); k + 1 when a conjugate pair is cut by k.
+std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
                                                      BlockVectors* vectors, const char* op_name) {
     const std::string op(op_name);
     constexpr int kMaxRestarts = 1000;
     const uint64_t n = a.rows();
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const uint64_t mcap = block_krylov_subspace(a, k, m);
+    const uint64_t mcap = block_krylov_subspace(a, k, m, kind);
+    const bool skew = kind == cpu::TopkKind::Antisymmetric, general = kind == cpu::TopkKind::General;
     // The planner's rule for a closure over a causal matrix of points (RelationMatrix.hpp,
     // build_for_passes): with no faster route than rows made from the points (no dominance
     // chart: 3D and 4D, or 2D far from its chart's range), each pass costs 1.6-3.2 passes over
@@ -424,7 +469,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1));
     const core::Plan plan(krylov_cost(n, mcap, op_name));
-    BlockKrylov bk(a, skew, w, mcap, op);
+    BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32
     const double eps23 = std::pow(eps, 2.0 / 3.0);
@@ -550,7 +595,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         if (nitems > 0 && nitems < r.items.size()) {
             const double last = std::abs(r.items[nitems - 1].mu);
             const double tiny = 64.0 * eps * static_cast<double>(n) * bk.scale_;
-            const double window = skew ? tie : std::max(tie, threshold(last));
+            const double window = kind == cpu::TopkKind::Symmetric ? std::max(tie, threshold(last)) : tie;
             if (last > tiny)
                 while (nitems < r.items.size() && last - std::abs(r.items[nitems].mu) <= window)
                     values += r.items[nitems++].pair ? 2 : 1;
@@ -594,11 +639,14 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 const std::vector<double> chk = bk.residuals(r, nitems, X, AXf);
                 for (size_t t = 0; t < nitems; ++t) {
                     if (!(chk[t] <= threshold(r.items[t].mu))) {
-                        char msg[480];
+                        char val[96], msg[560];
+                        const std::complex<double> z = r.items[t].z;
+                        if (general && z.imag() != 0.0) std::snprintf(val, sizeof val, "(%.17g%+.17gj)", z.real(), z.imag());
+                        else std::snprintf(val, sizeof val, "%s%.17g", skew ? "i*" : "", r.items[t].mu);
                         std::snprintf(msg, sizeof msg,
-                                      "%s: the eigenvalue %s%.17g failed its residual check "
+                                      "%s: the eigenvalue %s failed its residual check "
                                       "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
-                                      op.c_str(), skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
+                                      op.c_str(), val, chk[t], threshold(r.items[t].mu),
                                       single
                                           ? "; float32 input is multiplied in single precision (its residuals stop "
                                             "near 1e-7 of the largest value): a larger tol, or the input as float64"
@@ -611,10 +659,10 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 const double tiny0 = 64.0 * eps * static_cast<double>(n) * bk.scale_;
                 uint64_t copies = 0;
                 for (size_t t = 0; t < nitems; ++t) {
-                    if (std::abs(r.items[t].mu) <= tiny0) continue;
+                    if (std::abs(r.items[t].z) <= tiny0) continue;
                     uint64_t same = 0;
                     for (size_t u = 0; u < nitems; ++u)
-                        same += std::abs(r.items[u].mu - r.items[t].mu) <= threshold(r.items[t].mu);
+                        same += std::abs(r.items[u].z - r.items[t].z) <= threshold(r.items[t].mu);
                     copies = std::max(copies, same);
                 }
                 probe = copies >= w * (probes + 1) && bk.cols_ + w <= n;
@@ -622,7 +670,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     ++probes;
                     hold_until = expansions + first_depth;
                 } else {
-                    if (!skew) snap_ties(r, nitems, chk, tie);
+                    if (kind == cpu::TopkKind::Symmetric) snap_ties(r, nitems, chk, tie);
                     std::vector<std::complex<double>> vals;
                     auto vec = [&](Eigen::Index c, int sign) {
                         if (vectors) {
@@ -632,17 +680,17 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                     };
                     for (size_t t = 0; t < nitems; ++t) {  // every wanted item: k values or a few more (ties, pairs)
                         const RitzItem& it = r.items[t];
-                        if (!skew) {
-                            vals.emplace_back(it.mu, 0.0);
+                        if (kind == cpu::TopkKind::Symmetric) {
+                            vals.emplace_back(it.mu, 0.0);  // (snap_ties may have moved mu)
                             vec(it.col, 0);
                         } else {
-                            vals.emplace_back(0.0, it.mu);
-                            vec(it.col, 1);
+                            vals.push_back(it.z);
+                            vec(it.col, it.ncols == 2 ? 1 : 0);
                             // Both members of a pair, also past k (k + 1 values): the caller orders
                             // the values times its factor and keeps k, so which member of a pair cut
                             // by k is kept follows the final order (for iD = i B, +mu: it kept -mu).
                             if (it.pair) {
-                                vals.emplace_back(0.0, -it.mu);
+                                vals.push_back(std::conj(it.z));
                                 vec(it.col, -1);
                             }
                         }
