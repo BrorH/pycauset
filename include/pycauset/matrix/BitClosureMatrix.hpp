@@ -163,6 +163,10 @@ public:
     T zero() const { return zero_; }
     Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
+    std::shared_ptr<MemoryMapper> shared_mapper() const override {
+        return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
+    }
 
     // Element without the view factor (the eager packed result's stored value or its mirror).
     T base_get(uint64_t i, uint64_t j) const {
@@ -354,6 +358,10 @@ public:
     const TriangularMatrix<bool>& bits() const override { return *bits_; }
     const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
+    std::shared_ptr<MemoryMapper> shared_mapper() const override {
+        return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
+    }
     std::string cell_key() const override {
         return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
     }
