@@ -339,15 +339,19 @@ public:
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
 
-    // An operand whose whole rows read its storage's columns: a transposed dense one, or the
-    // symmetric family or a triangle's transpose where the result is dense (its lower half), read
-    // by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
+    // An operand whose whole rows read its storage's columns: a transposed dense one or a
+    // triangle's transpose (into any class: tril(T) of an upper triangle read its columns, 16+
+    // reads in the read gate), or the symmetric family where the result is dense (its lower
+    // half), read by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
     // [j0, j1) into dst (j1 - j0 wide), through the view, for every dense operand, the symmetric
     // family and a byte triangle (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
     bool tiles(Structure result = Structure::DENSE) const {
         if (!block_fn_) return false;
         if (mirrored_rows_) return result == Structure::DENSE;
-        if (layout_.zeros) return a_.is_transposed() && result == Structure::DENSE;  // (a triangle's transpose)
+        // Tiles only where the result computes stored values of the operand: a mirrored result
+        // (the symmetric family) computes its upper half, where a triangle's transpose stores
+        // nothing; its known zeros are read as such there (zeros_known: T + T.T reads T once, 771).
+        if (layout_.zeros && is_symmetric_family(result)) return false;
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
