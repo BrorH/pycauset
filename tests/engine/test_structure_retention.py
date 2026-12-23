@@ -68,7 +68,7 @@ def _implied(sa, sb, op):
 
 
 @pytest.mark.filterwarnings("ignore")
-@pytest.mark.parametrize("dtype", ["int32", "float64", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["int32", "float64", "complex128"])
 @pytest.mark.parametrize("sa,sb", list(itertools.product(STRUCTURES, STRUCTURES)))
 def test_results_keep_the_implied_structure(dtype, sa, sb):
     a, b = _make(sa, dtype), _make(sb, dtype)

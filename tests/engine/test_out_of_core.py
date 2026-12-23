@@ -208,5 +208,5 @@ def test_in_place_operations_past_the_memory(structure, monkeypatch):
     with P.sized(64), A.past_memory():
         T.test_inplace_is_the_operator_written_into_the_matrix(structure)
         if structure in ("dense", "triangular", "symmetric", "diagonal"):
-            for d in ["float64", "int16", "complex_float64"]:
+            for d in ["float64", "int16", "complex128"]:
                 T.test_inplace_writes_into_the_matrix_storage(d, structure)

@@ -78,7 +78,13 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+the identity's columns without writing the identity. `solve` past one slab folds its forward pass
+into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
+L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
+(`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
+final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). At n = 30,000
+under 4 GB this took solve from 121 to 110 s and its reads from 29.7 to 20.7 GB. Past one slab
+nothing reuses the factor: the derived-value cache keeps no factor that large. `cho_solve` with a slabbed Cholesky factor
 goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
 L's columns, which it writes out dense first: only the factor's triangle is read).
 
@@ -91,9 +97,17 @@ the LU kernel's whole call, with no chunk buffers. The plans name the route (`ra
 `ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
 the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
-Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab; the flops per
-byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
-drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
+Past the memory the slabs go a **group** at a time, as many as the plan's claim holds
+(`ooc::slab_group`; the route's want is every slab): the group's slabs are read from A, each
+earlier group's chunks are read once and applied to every slab of the group, and the group's own
+earlier slabs are used from memory (the Cholesky puts those chunks, whose grid crosses the slabs'
+boundaries, into the layout a slab alone reads them in: one chunk buffer more). Each slab still
+sees the same calls on the same shapes in the same order, so the group size changes the reads
+only, never a value (tests/engine/test_slab_linalg.py's same-bits test at groups of 2, 3 and all).
+Reads of the earlier slabs: about P / (2 G) passes over F for P slabs in groups of G (P = the
+factor's size over a slab); a slab at a time (G = 1) that was P / 2, 24 passes at n = 80,000 with
+1 GiB slabs (1.2 TB of the 1.5 TB a Windows solve read in 47 min). The flops per byte read are
+about a slab's width over 4, so the factorization stays compute-bound on an NVMe drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
 (one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
@@ -194,10 +208,12 @@ what the call writes; the loop is the same on every route. The dense LAPACK kern
 (`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
 factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
-- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
-  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+- **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
+  written in place, its reads see each write), a call that writes only part of its result or some
+  bytes twice): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
-- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
+  destination no operand reads too: `save_npy`'s payload, `out=` into new storage): the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
   have all been put is written in one request by the sink's four writer threads (Windows: a direct,
   write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor

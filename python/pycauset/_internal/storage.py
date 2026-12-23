@@ -61,8 +61,9 @@ def _windows_pid_running(pid: int) -> bool:
 def _owned_by_live_other_process(path: Path) -> bool:
     """A temp file of another process that is still running is not ours to delete (several
     processes may share one storage directory). On Windows too: the engine opens its files
-    sharing delete (a temporary's name is removed once it is mapped), so a live process's file
-    was deletable, and was deleted."""
+    sharing delete, so a live process's file was deletable, and was deleted. (A live process's
+    temporary is marked delete pending on Windows: its name is listed until the process closes it,
+    and deleting it fails, which the sweep skips.)"""
     m = _TEMP_NAME.match(path.name)
     if m is None:
         return False

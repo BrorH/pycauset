@@ -2,6 +2,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -28,6 +29,9 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
+    // share outlives the plan: a file freed after the call gives its bytes back to nobody).
+    std::shared_ptr<std::atomic<uint64_t>> file_room = std::make_shared<std::atomic<uint64_t>>(0);
     // of(): one record per storage for the call, and the room its Resident files still have.
     std::mutex records_m;
     std::vector<std::pair<const MemoryMapper*, Residency>> records;
@@ -102,30 +106,48 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
 
     // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
-    // passes among the routes whose minimum fits (the result then goes where the room puts it, a
-    // file past it); none: what is held by choice given back once (budget::give_back) and the
-    // room read again, then refused with the numbers. A route whose minimum is below
-    // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
+    // passes among the routes whose minimum fits and that work with the result in a file (the
+    // result then goes where the room puts it, a file past it); none: what is held by choice given
+    // back once (budget::give_back) and the room read again, then refused with the numbers. A
+    // route whose minimum is below budget::kSmallBytes always fits (as a small object is placed in
+    // RAM whatever the room).
+    // (A route's passes at the work it would be granted: its want, or what is there past its minimum.)
+    // (A route that needs its result in RAM: only where the thread's placement request lets the
+    // result be in RAM (storage="disk" does not), and the result in this plan's own room, which its
+    // claim then holds, not in a caller's claim, which does not place it.)
+    const int64_t request = budget::thread_request();
+    const bool in_ram = !cost.routes[0].result_in_ram ||
+                        (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
     uint64_t room = 0, avail = 0;
+    double passes[4];
     int pick = -1;
     for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
         if (attempt && !budget::give_back()) break;
         room = budget::room();
         avail = sat_add(room, outer_claim);
-        if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
+        for (int i = 0; i < cost.n_routes; ++i) {
+            const Route& r = cost.routes[i];
+            passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
+        }
+        const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
+        if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
-                if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                if (!cost.routes[i].result_in_ram &&
+                    (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                    (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
     }
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
-        for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
+        for (int i = 0; i < cost.n_routes; ++i)
+            if (!cost.routes[i].result_in_ram) need = std::min(need, cost.routes[i].work_min);
+        if (need == std::numeric_limits<uint64_t>::max()) need = sat_add(cost.routes[0].work_want, cost.result_bytes);
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
+    s.route.passes = passes[pick];
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
     // they fit (the result's storage is then drawn from it: placed in RAM).
@@ -135,11 +157,22 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
     }
+    // The result's file past the memory (where it is not claimed) checked against the backing
+    // directory's disk before it is made (E6d). A plan that declares its storage (bound_storage)
+    // and writes no destination (A += x, out=). Not its declared temporaries: they bound what the
+    // route may write (a matvec allows twice its operands), not what it writes, and a bound
+    // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
+    // matvec, on a 26 GB disk).
+    if (!outer && cost.bound_storage && !Destination::open()) {
+        const uint64_t files = result_in ? 0 : cost.result_bytes;
+        if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
+    }
     if (!outer) {
         s.governs = true;
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
+        s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.governing_before = t_governing;
         t_governing = &s;
         s.resident_room = room > claimed() ? room - claimed() : 0;
@@ -205,6 +238,19 @@ bool Plan::place(uint64_t bytes) {
     assert(!t_serves && "a placement asked on a thread that runs no operation");
     State* const s = t_governing;
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
+}
+
+Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
+    const State* const s = t_governing;
+    if (!s) return budget::fits(bytes) ? Writes::Mapped : Writes::Explicit;
+    std::atomic<uint64_t>& left = *s->file_room;
+    uint64_t now = left.load(std::memory_order_relaxed);
+    do {
+        if (bytes >= now) return Writes::Explicit;
+    } while (!left.compare_exchange_weak(now, now - bytes, std::memory_order_relaxed));
+    std::shared_ptr<std::atomic<uint64_t>> from = s->file_room;
+    share = std::shared_ptr<void>(nullptr, [from, bytes](void*) { from->fetch_add(bytes, std::memory_order_relaxed); });
+    return Writes::Mapped;
 }
 
 Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get_data_size()); }
