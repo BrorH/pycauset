@@ -3,7 +3,8 @@
 #include "pycauset/order/StoredBits.hpp"
 
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -41,47 +42,52 @@ bool StoredBits::pair(uint64_t i, uint64_t j) const {
 
 namespace {
 
+// The bits' stored rows as the stored-rows source sees them (offsets only; core/StoredRows.hpp).
+access::Layout rows_of(const BitRows& b, bool file) {
+    access::Layout L;
+    L.base = b.base, L.rows = b.rows, L.cols = b.cols, L.stride = b.stride, L.offsets = b.offsets;
+    L.bytes = b.rows ? b.row_end(b.rows - 1) : 0, L.file = file;
+    return L;
+}
+
+// Rows [i0, i1) through the source's cursor: pieces of whole rows, at least min_rows of them, then
+// as many as fit a scan piece (a dense row's words end at its run, a triangle's rows are packed),
+// the next piece read while the caller computes on this one.
 class StoredSource final : public RowSource {
 public:
-    StoredSource(const BitRows& all, const core::ReadRoute& route, uint64_t i0, uint64_t i1, uint64_t min_rows)
-        : all_(all), reader_(route), cur_(i0), end_(i1), min_rows_(min_rows < 1 ? 1 : min_rows) {}
+    StoredSource(const BitRows& all, const access::Layout& L, const core::ReadRoute& route, uint64_t i0, uint64_t i1,
+                 uint64_t min_rows)
+        : all_(all),
+          rows_(L, io::pieces_by_bytes(L, i0, i1, min_rows, io::kScanPieceBytes, all.triangle() ? 0 : (all.cols + 63) / 64 * 8),
+                io::Passes::once),
+          cursor_(rows_, route) {}
 
     bool next(BitRows& block, uint64_t& r0, uint64_t& r1) override {
-        if (cur_ >= end_) return false;
-        r0 = cur_;
-        r1 = end_of(r0);
-        const uint64_t o0 = all_.offset(r0);
+        if (p_ == rows_.pieces()) return false;
+        const io::RowPiece q = cursor_.get(p_);
+        if (++p_ < rows_.pieces()) cursor_.prefetch(p_);
         block = all_;
-        block.base = reader_.get(o0, all_.row_end(r1 - 1) - o0);
-        block.origin = o0;
-        if (r1 < end_) {  // the next piece read while the caller computes on this one
-            const uint64_t r2 = end_of(r1);
-            reader_.prefetch(all_.offset(r1), all_.row_end(r2 - 1) - all_.offset(r1));
-        }
-        cur_ = r1;
+        block.base = q.data;
+        block.origin = all_.offset(q.r0);
+        r0 = q.r0, r1 = q.r1;
         return true;
     }
 
 private:
-    static constexpr uint64_t kPiece = uint64_t{4} << 20;
-    // A piece from row r0: whole rows, at least min_rows of them, then as many as fit kPiece.
-    uint64_t end_of(uint64_t r0) const {
-        uint64_t r1 = r0 + 1;
-        while (r1 < end_ && (r1 - r0 < min_rows_ || all_.row_end(r1) - all_.offset(r0) <= kPiece)) ++r1;
-        return r1;
-    }
     const BitRows& all_;
-    core::RangeReader reader_;
-    uint64_t cur_, end_, min_rows_;
+    io::StoredRows rows_;
+    io::StoredRows::Cursor cursor_;
+    size_t p_ = 0;
 };
 
 class StoredPass final : public RowPass {
 public:
     StoredPass(const BitRows& all, const MemoryMapper* mapper)
         : all_(all),
-          route_(mapper ? core::choose_read_route(*mapper) : core::ReadRoute{all.base, ~uint64_t{0} / 2}) {}
+          route_(mapper ? core::choose_read_route(*mapper) : core::ReadRoute{all.base, ~uint64_t{0} / 2}),
+          layout_(rows_of(all, route_.file_backed)) {}
     std::unique_ptr<RowSource> rows(uint64_t i0, uint64_t i1, uint64_t min_rows) const override {
-        return std::make_unique<StoredSource>(all_, route_, i0, i1, min_rows);
+        return std::make_unique<StoredSource>(all_, layout_, route_, i0, i1, min_rows);
     }
     bool from_memory(uint64_t i0, uint64_t i1) const override {
         return i1 > i0 && route_.explicit_route() && all_.offset(i1 - 1) < route_.resident;
@@ -90,6 +96,7 @@ public:
 private:
     const BitRows& all_;
     core::ReadRoute route_;
+    access::Layout layout_;
 };
 
 class StoredCursor final : public RowCursor {

@@ -93,6 +93,12 @@ struct Rules {
             return v * v;
         }
     }
+    // |x| in double, as NumPy's absolute (a complex modulus by hypot: no overflow past
+    // sqrt(DBL_MAX) parts).
+    static PYCAUSET_SCALAR_INLINE double abs(T x) {
+        if constexpr (is_complex) return std::hypot(static_cast<double>(x.real()), static_cast<double>(x.imag()));
+        else return std::fabs(static_cast<double>(x));
+    }
     // x as complex128 (a view factor, a scalar result).
     static std::complex<double> to_complex(T x) { return scalar::to_complex_double(x); }
     // v as T, as NumPy casts a complex128: a complex T keeps both parts (rounded), a real one the
