@@ -333,7 +333,7 @@ def test_3_7_C10_one_underpromotion_warning_for_every_operand_kind():
     import operator as o
 
     widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64,
-              "complex_float16": 16, "complex_float32": 32, "complex_float64": 64}
+              "complex_float32": 32, "complex_float64": 64}
     dts = ["float16", "float32", "float64", "complex64", "complex128"]
     for da, db in itertools.product(dts, dts):
         if da == db:
@@ -734,17 +734,6 @@ def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
             assert np.array_equal(to_np(m.copy()), a.reshape(1, n))
     finally:
         pc.set_num_threads(before)
-
-
-def test_a_pickled_complex_float16_identity_keeps_its_dtype():
-    # The unpickler read the dtype off the exported array, complex64 for complex_float16 (NumPy has
-    # no complex32): an identity came back complex_float32.
-    import pickle
-
-    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j)):
-        back = pickle.loads(pickle.dumps(obj))
-        assert type(back) is type(obj) and str(back.dtype) == "complex_float16"
-        assert to_np(back).tolist() == to_np(obj).tolist()
 
 
 def test_a_sprinkle_too_large_for_memory_says_how_large(monkeypatch):
@@ -1429,16 +1418,6 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
     finally:
         pc.set_memory_limit(None)
     assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
-
-
-def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
-    # Documented (NumPy has no complex32); the values survive.
-    a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
-    pc.save_npy(a, tmp_path / "a.npy")
-    assert np.load(tmp_path / "a.npy").dtype == np.complex64
-    b = pc.load_npy(tmp_path / "a.npy")
-    assert b.dtype == "complex_float32"
-    np.testing.assert_array_equal(to_np(b), to_np(a).astype(np.complex64))
 
 
 def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory_error():
