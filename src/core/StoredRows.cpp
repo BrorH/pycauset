@@ -54,6 +54,21 @@ uint64_t StoredRows::keep_from() const {
     return pieces_.backward ? b1 - k : b0 + k;
 }
 
+Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run) {
+    Pieces out{{r0}, run, false};
+    const uint64_t least = std::max<uint64_t>(min_rows, 1);
+    for (uint64_t a = r0, b; a < r1; a = b) {
+        if (!L.packed()) {  // rows a stride apart: by arithmetic (a payload's byte rows are billions)
+            const uint64_t first = run ? run : L.stride;
+            b = a + std::max(least, bytes >= first && L.stride ? (bytes - first) / L.stride + 1 : 1);
+        } else {  // row b joins while the piece's bytes, b's included, fit
+            for (b = a + 1; b < r1 && (b - a < least || L.offset(b + 1) - L.offset(a) <= bytes);) ++b;
+        }
+        out.starts.push_back(b = std::min(b, r1));
+    }
+    return out;
+}
+
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
 }

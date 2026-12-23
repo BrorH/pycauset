@@ -1,11 +1,12 @@
 #pragma once
 
-// Explicit reads for kernels that scan large file-backed storage front to back
-// (documentation/internals/Out of Core.md, "Explicit reads"; documentation/dev/design/EXPLICIT_READS.md).
+// The read route: how one operand's stored bytes arrive during a call (documentation/internals/Out
+// of Core.md, "Explicit reads"; documentation/dev/design/EXPLICIT_READS.md). The reads themselves
+// are the stored-rows source's (core/StoredRows.hpp, StoredRows::Cursor; ReadRoute.cpp).
 //
 // Reading a file through its memory mapping stops at ~2 GB/s on the maintainer's NVMe, which
 // delivers ~3.45 GB/s to reads of 4 MB with ~20 in flight (benchmarks/disk_read_probe.py). A
-// kernel scanning such storage asks a RangeReader for its bytes piece by piece; the reader
+// kernel scanning such storage asks the stored-rows source for its bytes piece by piece; it
 // returns a pointer, into the mapping or into its own buffer, so the kernel's loop is the same
 // for every route and its values never depend on it (the same bytes either way).
 //
@@ -46,45 +47,7 @@ struct ReadRoute {
 uint64_t explicit_reads_issued();
 
 // Chooses and logs the route of `m`'s storage for one call. Call it on the calling thread before
-// the kernel's parallel loop, and give every RangeReader of the call the same route.
+// the kernel's parallel loop, and give every cursor of the call the same route.
 ReadRoute choose_read_route(const MemoryMapper& m);
-
-// Bytes [pos, pos + len) of the data, front to back. One per (worker, range): the pointer get()
-// returns is valid until this reader's next get(). Reads that fail or come back short throw
-// pycauset::io_error (OSError in Python; never stale bytes, never a switch of route).
-class RangeReader {
-public:
-    explicit RangeReader(const ReadRoute& route);
-    ~RangeReader();
-    RangeReader(const RangeReader&) = delete;
-    RangeReader& operator=(const RangeReader&) = delete;
-    const char* get(uint64_t pos, uint64_t len);
-    // Starts reading [pos, pos + len) now, for the next get() (which must ask for exactly that):
-    // the read runs while the caller computes on the current piece, so every worker keeps a read
-    // in flight (read-then-compute left ~7 of 20 workers reading: 2.3 GB/s of the drive's 3.45).
-    // Nothing on the mapped route or inside the resident part.
-    void prefetch(uint64_t pos, uint64_t len);
-
-private:
-    struct Buffer {
-        char* p = nullptr;
-        size_t cap = 0;
-        void* event = nullptr;
-        uint64_t delta = 0;  // the piece starts at p + delta (a read starts on a sector)
-    };
-    void ahead(uint64_t pos);  // read-ahead of the mapped bytes from pos (64 MB, renewed at half)
-    void reserve(Buffer& b, uint64_t len);
-    void start(Buffer& b, uint64_t pos, uint64_t len, bool ahead);  // issue the read(s) of [pos, pos + len)
-    void finish(Buffer& b);  // wait for them; throw on failure or a short read
-    void cancel();           // a pending read: cancel it and wait (before its buffer is freed)
-    const ReadRoute& r_;
-    Buffer buf_[2];
-    int cur_ = 0;                 // buf_[cur_] holds the last get()'s bytes
-    bool pending_ = false;        // buf_[1 - cur_] has a read in flight
-    uint64_t pending_pos_ = 0, pending_len_ = 0;
-    struct Op;                    // the OVERLAPPED records of a pending read (RangeReader.cpp)
-    Op* ops_ = nullptr;
-    uint64_t ahead_to_ = 0;
-};
 
 }  // namespace pycauset::core
