@@ -68,7 +68,8 @@ def main() -> int:
     DB = 8 * n * n
     print(f"n = {n:,}: {gb(DB)} GB a matrix; job memory limit {gb(limit) if limit else 'none'} GB, "
           f"RAM {gb(vm.total)} GB; {d} ({gb(shutil.disk_usage(d).free)} GB free)")
-    print(f"{'save':<6} {'seconds':>9} {'GB/s':>6} {'private GB':>11} {'read GB':>9} {'written GB':>11}  payload checksum")
+    print(f"{'save':<6} {'seconds':>9} {'GB/s':>6} {'private GB':>11} {'read GB':>9} {'written GB':>11}  "
+          "payload checksum")
 
     # The matrix, panel by panel: (i, j) -> a hash of (i, j) (no n x n NumPy array).
     panel = max(1, (64 << 20) // (8 * n))
