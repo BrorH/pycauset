@@ -47,7 +47,8 @@ for dt in (np.uint8, np.uint16, np.uint32):
         ok = np.array_equal(got, want) and got.dtype == want.dtype
         bad += not ok
         print(
-            f"{'ok   ' if ok else 'WRONG'} left_shift(bool, {np.dtype(dt).name}): got {got.tolist()} {got.dtype} want {want.tolist()} {want.dtype}"
+            f"{'ok   ' if ok else 'WRONG'} left_shift(bool, {np.dtype(dt).name}):"
+            f" got {got.tolist()} {got.dtype} want {want.tolist()} {want.dtype}"
         )
     except Exception as e:  # noqa: BLE001
         print(f"RAISE left_shift bool x {np.dtype(dt).name}: {type(e).__name__}: {e}")

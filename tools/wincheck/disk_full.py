@@ -25,7 +25,8 @@ n2 = int(args[args.index("--n2") + 1]) if "--n2" in args else 12250
 
 def code(c):
     c &= 0xFFFFFFFF
-    return f"{c} (0x{c:08X}{' EXCEPTION_IN_PAGE_ERROR' if c == 0xC0000006 else ''}{' ACCESS_VIOLATION' if c == 0xC0000005 else ''})"
+    name = {0xC0000006: " EXCEPTION_IN_PAGE_ERROR", 0xC0000005: " ACCESS_VIOLATION"}.get(c, "")
+    return f"{c} (0x{c:08X}{name})"
 
 
 def free():

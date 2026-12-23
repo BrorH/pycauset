@@ -26,7 +26,8 @@ n = int(sys.argv[sys.argv.index("--n") + 1]) if "--n" in sys.argv else 13700
 
 def code(c):
     c &= 0xFFFFFFFF
-    return f"{c} (0x{c:08X}{' EXCEPTION_IN_PAGE_ERROR' if c == 0xC0000006 else ''}{' ACCESS_VIOLATION' if c == 0xC0000005 else ''})"
+    name = {0xC0000006: " EXCEPTION_IN_PAGE_ERROR", 0xC0000005: " ACCESS_VIOLATION"}.get(c, "")
+    return f"{c} (0x{c:08X}{name})"
 
 
 def free():
@@ -126,7 +127,8 @@ except subprocess.TimeoutExpired:
 stop.set()
 th.join()
 print(
-    f"  a second program filled {filled[0] / 2**20:.0f} MiB from {filled[2] if len(filled) > 2 else '?'} ({filled[1]!r})",
+    f"  a second program filled {filled[0] / 2**20:.0f} MiB"
+    f" from {filled[2] if len(filled) > 2 else '?'} ({filled[1]!r})",
     flush=True,
 )
 print("  child: " + out.strip().replace("\n", "\n  child: "), flush=True)

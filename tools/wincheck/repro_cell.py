@@ -34,12 +34,14 @@ with PM.sized(n):
         rel = np.where(np.isnan(got) & np.isnan(ref), 0, rel)
         idx = np.argsort(np.nan_to_num(rel, nan=np.inf).ravel())[::-1][:6]
         print(
-            f"  got {got.dtype}, NumPy {ref.dtype}; elements off by > 1e-12 rel: {(np.nan_to_num(rel, nan=np.inf) > 1e-12).sum()} of {rel.size}"
+            f"  got {got.dtype}, NumPy {ref.dtype}; elements off by > 1e-12 rel:"
+            f" {(np.nan_to_num(rel, nan=np.inf) > 1e-12).sum()} of {rel.size}"
         )
         for k in idx:
             i = np.unravel_index(k, got.shape)
             ai = a[i] if a is not None and a.shape == got.shape else None
             bi = b[i] if b is not None and getattr(b, "shape", None) == got.shape else None
             print(
-                f"  at {tuple(int(t) for t in i)}: a {ai!r} b {bi!r} -> got {got[i]!r} NumPy {ref[i]!r} rel {rel[i]:.3g}"
+                f"  at {tuple(int(t) for t in i)}: a {ai!r} b {bi!r}"
+                f" -> got {got[i]!r} NumPy {ref[i]!r} rel {rel[i]:.3g}"
             )
