@@ -165,7 +165,8 @@ def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_
 def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
     F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
-    the first is Mapped and the second, past what is left, Explicit."""
+    the first is Mapped and the second, past what is left, Explicit. (The room is 30 MB past the
+    factor's own claim: the slab LU's buffers, 36 MB, claimed since catalog 676.)"""
     n = 1500
     a = np.random.default_rng(0).standard_normal((n, n))
     margin = native._get_ram_safety_margin()
@@ -174,7 +175,7 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
         A = pc.matrix(a)
         ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
         native._set_ram_safety_margin(16 << 20)
-        native._set_available_override((16 + 30) << 20)
+        native._set_available_override((16 + 36 + 30) << 20)
         try:
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
