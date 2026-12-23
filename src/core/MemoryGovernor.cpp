@@ -244,7 +244,10 @@ void MemoryGovernor::refresh_system_stats() const {
         mem_total = mem_total ? std::min(mem_total, cg->limit) : cg->limit;
         // Its own pages are in the usage once: the dirty ones stay there (not reclaimable), the
         // clean ones go back in (the cgroup's dirty pages taken as its own: they are written by
-        // PyCauset; counted again, a file just written showed no room, bug catalog 688).
+        // PyCauset; counted again, a file just written showed no room, bug catalog 688). Dirty
+        // pages that are not ours (a pwrite result, another process's writes) shrink own_clean,
+        // so the room can be overstated by up to them while our clean mapped pages are resident;
+        // those are clean and file-backed, so the cost is refaults, not an OOM kill.
         const uint64_t own_clean = own_files - std::min(own_files, cg->unclean);
         const uint64_t used = cg->usage + std::min(cg->reclaimable, own_clean);
         mem_available = std::min(mem_available, cg->limit > used ? cg->limit - used : uint64_t{0});

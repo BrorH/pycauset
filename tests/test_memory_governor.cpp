@@ -204,6 +204,11 @@ TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
 
 TEST(MemoryBudget, PlacementSeesTheClaims) {
     namespace b = pycauset::core::budget;
+    // The claims are the question, not the machine's pressure: under "high" (a CI runner after
+    // the build) a placement past 64 MB is refused whatever the claims.
+    MemoryGovernor& g = MemoryGovernor::instance();
+    g.set_pressure_override(0);
+    struct Restore { MemoryGovernor& g; ~Restore() { g.set_pressure_override(-1); } } restore{g};
     const uint64_t room = b::room();
     if (room < (uint64_t{64} << 20)) GTEST_SKIP() << "too little free memory";
     const uint64_t probe = room / 4;
