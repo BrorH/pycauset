@@ -1099,9 +1099,10 @@ def test_dir_of_the_package_lists_no_imported_helpers():
 
 def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     # A killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
-    # A temporary file's name is removed once it is mapped (POSIX unlink; Windows a POSIX-semantics
-    # delete), so the space is freed with the process however it ends (SIGKILL, TerminateProcess);
-    # the data stays readable through the mapping.
+    # A temporary file is deleted at once (POSIX: unlinked once mapped; Windows: marked delete
+    # pending at creation, the name listed until the last handle closes), so the space is freed
+    # with the process however it ends (SIGKILL, TerminateProcess); the data stays readable
+    # through the mapping.
     import subprocess
 
     code = (
@@ -1121,7 +1122,8 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     try:
         line = p.stdout.readline()
         assert line.strip() == "ready", p.stderr.read()
-        assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+        if sys.platform != "win32":
+            assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
         p.kill()  # SIGKILL; TerminateProcess on Windows
         p.wait(timeout=60)
     finally:
