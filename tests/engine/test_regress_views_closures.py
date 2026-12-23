@@ -1347,3 +1347,6 @@ def test_a_view_of_a_bit_view_taken_before_a_write_keeps_the_old_values_everywhe
         for name, f in _PAIR_USES.items():
             np.testing.assert_array_equal(to_np(f(S, V)).astype(np.int64), f(s, v), err_msg=f"{name}, after={after}")
         assert int(pc.sum(S @ V)) == int((s @ v).sum())
+        # tensordot is a route into the product too (hunt 19, PR 357).
+        np.testing.assert_array_equal(to_np(pc.tensordot(S, V, axes=1)).astype(np.int64), np.tensordot(s, v, axes=1),
+                                      err_msg=f"tensordot, after={after}")
