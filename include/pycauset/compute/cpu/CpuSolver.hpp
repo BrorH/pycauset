@@ -29,6 +29,9 @@ void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64
 // into a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
 bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B);
+// The storage the dense kernel's exact integer product past one dgemm (digits of A and B, summed
+// in 128 bits: CpuMatmul.cpp) makes beside its result, for operands of magnitudes at most A, B.
+uint64_t int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B);
 // A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
 // panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
 void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
