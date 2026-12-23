@@ -312,7 +312,9 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
         // column c0 + c at buf + c m.
         auto load = [&](size_t q) { loader.start(cs[q].c1 - cs[q].c0, column_runs(f, bufs[q & 1], m, cs[q].c0, cs[q].c0, m)); };
         if (f_file && !cs.empty()) load(0);
-        for (uint64_t j0 = g0; j0 < g1; j0 += w) read_columns<T>(a, 0, m, j0, std::min(n, j0 + w), slab(j0));
+        // The group's columns of A in one read (its slabs are adjacent, leading dimension m): a row's
+        // run of the group's columns at a time, not of one slab's.
+        read_columns<T>(a, 0, m, g0, g1, slab(g0));
         for (size_t q = 0; q < cs.size(); ++q) {
             const T* l = f + cs[q].c0 * m;
             if (f_file) {
