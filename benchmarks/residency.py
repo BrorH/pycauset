@@ -636,7 +636,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # trace(A @ A) in RAM (PR 472's review: the mirrored route's blocks, sized for the reads past
     # RAM, made it 1.6-5x slower here; the 1,024 blocks inside the read tiles keep both speeds).
     out["inram_trace"] = ({
-        f"trace(A@A)[{n // 1000}k]": (f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
+        f"trace(A@A)[{n // 1000}k]": (
+            f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
         for n in (2000, 4000, 8000, 12000)
     }, 5)
     full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
