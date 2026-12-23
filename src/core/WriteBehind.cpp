@@ -344,7 +344,7 @@ void run(State& s) {
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
         // Only the part of the mappings not yet in memory can still fill it: the resident pages
         // are already outside `available` (Windows' available list; MemoryGovernor takes them off
-        // Linux's MemAvailable and a cgroup's inactive cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // Linux's MemAvailable and a cgroup's clean cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
         // One reading on every system (MemoryGovernor): Linux statm's shared pages, Windows the
