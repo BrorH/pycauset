@@ -601,7 +601,7 @@ class CausalSet:
         spacetime's dimension, `density` to this set's."""
         from ._internal.api.construct import _pauli_jordan_of
 
-        d = self._spacetime.dimension() if d is None else int(d)
+        d = self._spacetime.dimension() if d is None else d  # (checked by _pauli_jordan_of)
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
         own = self.density if (self._points is not None and d == 4) else None

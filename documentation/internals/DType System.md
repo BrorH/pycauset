@@ -297,7 +297,8 @@ decide the result (`promotion::resolve_scalar` in `core/PromotionResolver.cpp`, 
   matrix-vector products) in either order.
 - A **bool** (`True`, `np.True_`) is a bool operand: `B * True` is bool (as `B * B`), `B + True`
   counts in int8 (as `B + B`), `int8 M * True` is int8, as in NumPy.
-- A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
+- A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix, except
+  under a float function, `np.hypot(B, 2)`, where it is NumPy's int64 and the result float64,
   widened by the value bounds as the value needs; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
   integer matrix raises `OverflowError` for `+ - *`, as NumPy 2; `/` converts the integers to
   float64 first, so `int8 M / 2**64` is float64, as NumPy), a `float` the matrix's float dtype (float64 with an integer matrix), a

@@ -828,10 +828,9 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 // take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
-// False (nothing written) for the cases the general loop keeps: Python lists, half types.
+// False (nothing written) for the cases the general loop keeps: half types, classes with no typed set.
 inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
-    if (python_value && values.ndim() != 0) return false;
     bool done = false;
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
@@ -842,10 +841,22 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
         if constexpr (kPlain && requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
             py::array src;
             E one{};
+            std::unique_ptr<E[]> listed;  // (not a vector: vector<bool> has no data())
             const E* vals = &one;
             size_t step = 0;
-            if (python_value) {
+            if (python_value && values.ndim() == 0) {
                 one = element_from_py<M>(values.attr("item")());
+            } else if (python_value) {
+                // A list or tuple: each element by the element rules, all before anything is
+                // written, in the selection's order after NumPy's broadcast.
+                py::module_ np = py::module_::import("numpy");
+                py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
+                if (py::len(flat) != targets.size()) return;
+                listed = std::make_unique<E[]>(targets.size());
+                size_t q = 0;
+                for (const auto& item : flat) listed[q++] = element_from_py<M>(py::reinterpret_borrow<py::object>(item));
+                vals = listed.get();
+                step = 1;
             } else {
                 if (values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) return;
                 py::module_ np = py::module_::import("numpy");

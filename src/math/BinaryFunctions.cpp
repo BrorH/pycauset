@@ -266,7 +266,12 @@ std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg&
     // (A Python int of ldexp's: an integer whatever the other operand, NumPy's loop for it.)
     const bool integer = f && info(*f).rule == Rule::Ldexp && (s.kind == ScalarArg::Kind::Int || s.beyond_64_bits) &&
                          !is_complex_dtype(a.get_data_type());  // (complex: NumPy's TypeError, no loop, first)
-    const DataType ad = integer ? DataType::INT64 : a.get_data_type();
+    // A Python int with a bool matrix under a float function: NumPy's default integer (its loop
+    // for bool with a weak int is int64's, float64), never int8's float16 (3 digits: np.hypot(B, 2)
+    // was float16; the exact functions keep int8, widened by the value as it needs).
+    const bool wide = f && info(*f).rule == Rule::Float && a.get_data_type() == DataType::BIT &&
+                      s.kind == ScalarArg::Kind::Int && !s.strong;
+    const DataType ad = integer || wide ? DataType::INT64 : a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
     DataType d = promotion::scalar_dtype(ad, s);

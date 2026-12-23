@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
+#include <vector>
 
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -147,6 +149,7 @@ public:
             check(i, j, values[k * step]);
         });
         if (targets.size() == 0) return;
+        check_pairs(targets, values, step);
         ensure_unique();
         uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
@@ -283,6 +286,61 @@ private:
     }
     // An antisymmetric integer element must have a negative in its dtype: the most negative
     // value has none (-(-128) is not an int8), and the two triangles then disagreed by route.
+    // A block that writes both (i, j) and (j, i) gives them values of the class: the later write
+    // of each position (NumPy's order) must be the other's mirror. Else ValueError naming the
+    // pair, as pc.symmetric(data) raises: S[:, :] = [[1, 2], [3, 4]] stored 3 at both, and a
+    // Hermitian block's 2j was gone, without a word.
+    void check_pairs(const Targets& t, const T* values, size_t step) const {
+        if (t.size() < 2) return;  // (an element write)
+        const auto same = [](T a, T b) {
+            if constexpr (kComplex) {
+                return (a.real() == b.real() || (a.real() != a.real() && b.real() != b.real())) &&
+                       (a.imag() == b.imag() || (a.imag() != a.imag() && b.imag() != b.imag()));
+            } else {
+                return a == b || (a != a && b != b);
+            }
+        };
+        const auto clash = [&](uint64_t i, uint64_t j, size_t kij, size_t kji) {
+            const T a = values[kij * step], b = values[kji * step];
+            if (same(mirror(a), b)) return;
+            throw std::invalid_argument("the block gives (" + std::to_string(i) + ", " + std::to_string(j) + ") and (" +
+                                        std::to_string(j) + ", " + std::to_string(i) + ") values that are not mirrors of each " +
+                                        "other in " + kind_name() + " matrix");
+        };
+        if (t.paired) {  // (index arrays: few positions) the last write of each
+            std::unordered_map<uint64_t, size_t> last;
+            t.each([&](size_t k, uint64_t i, uint64_t j) { if (i != j) last[i * rows() + j] = k; });
+            for (const auto& [key, k] : last) {
+                const uint64_t i = key / rows(), j = key % rows();
+                if (i > j) continue;
+                if (const auto it = last.find(j * rows() + i); it != last.end()) clash(i, j, k, it->second);
+            }
+            return;
+        }
+        // A grid: positions both among its rows and its columns, each at its last place.
+        std::unordered_map<uint64_t, size_t> in_rows, in_cols;
+        for (size_t a = 0; a < t.rows.size(); ++a) in_rows[t.rows[a]] = a;
+        for (size_t b = 0; b < t.cols.size(); ++b)
+            if (in_rows.count(t.cols[b])) in_cols[t.cols[b]] = b;
+        if (in_cols.size() < 2) return;
+        std::vector<uint64_t> both;
+        for (const auto& [x, b] : in_cols) both.push_back(x);
+        std::sort(both.begin(), both.end());
+        const size_t w = t.cols.size();
+        for (size_t p = 0; p < both.size(); ++p)
+            for (size_t q = p + 1; q < both.size(); ++q) {
+                const uint64_t i = both[p], j = both[q];
+                clash(i, j, in_rows[i] * w + in_cols[j], in_rows[j] * w + in_cols[i]);
+            }
+    }
+    std::string kind_name() const {
+        switch (kind_) {
+            case Structure::ANTISYMMETRIC: return "an antisymmetric";
+            case Structure::HERMITIAN: return "a Hermitian";
+            case Structure::SKEW_HERMITIAN: return "a skew-Hermitian";
+            default: return "a symmetric";
+        }
+    }
     void check_mirror(T v) const {
         if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
             if (kind_ == Structure::ANTISYMMETRIC && v == std::numeric_limits<T>::min()) {

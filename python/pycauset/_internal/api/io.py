@@ -355,7 +355,10 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
                                     str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
     native = dtype.newbyteorder("=")
-    store = zeros((srows,) if vec else (srows, scols), dtype=_dtypes.normalize_dtype(native, np_module=_np))
+    target = _dtypes.normalize_dtype(native, np_module=_np)
+    if target is None:  # (pc.matrix's refusal: longdouble, clongdouble, strings, records were read as float64)
+        raise TypeError(f"Unsupported NumPy dtype {dtype} for a pycauset object")
+    store = zeros((srows,) if vec else (srows, scols), dtype=target)
     step = _panel_rows(scols * dtype.itemsize)
     for i in range(0, srows, step):
         k = min(step, srows - i)
