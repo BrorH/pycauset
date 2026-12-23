@@ -23,8 +23,10 @@ and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenva
 matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
 orthonormal. This is the diagonalisation that builds the
 Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+same values stored as a dense complex matrix) the values are i times those of the real matrix
+(imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+taken as that real matrix.
 
 ## Parameters
 
@@ -37,7 +39,7 @@ values are i times those of the real matrix (imaginary parts 0), each pair `-lam
 
 ## Raises
 
-* **TypeError**: A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+* **TypeError**: A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD, i times a real antisymmetric matrix, is taken in any class, stored dense too).
 * **ValueError**: `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a zero diagonal, checked element by element; the message names the first pair that differs), or a nan element (named as such).
 * **numpy.linalg.LinAlgError**: An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
 

@@ -214,7 +214,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
 
     `a` is read only through matrix-vector products, so it is never copied (a pending product
     `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-    lazy closures such as `C - C.T` read C's bits.
+    lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+    (the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+    a real copy, unless it is a closure), the values times i or 1.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
     MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -314,8 +316,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below
         float32's precision for float32 `a`.
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
-        k / m not an integer.
+        A complex matrix whose values are neither all real nor all imaginary, or k / m not an
+        integer.
 
     Examples
     --------
@@ -543,8 +545,10 @@ def eigvals_skew(a: Any, k: int) -> Any:
     whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
     and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -561,7 +565,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
@@ -603,8 +608,10 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -622,7 +629,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that

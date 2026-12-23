@@ -769,8 +769,35 @@ def test_top_k_eigen_solvers_take_the_pauli_jordan_operator():
         w, V = pc.eig_skew(M, 4)
         V, w = np.asarray(V), np.asarray(w)
         assert np.abs(np.asarray(M) @ V - V * w).max() < 1e-10
-    with pytest.raises(TypeError, match="real matrices only"):  # other complex matrices: not yet
+    with pytest.raises(TypeError, match="all real or all imaginary"):  # both parts: refused
         pc.eigvals_skew(pc.matrix(np.array([[0, 1j], [1, 0]])), 1)
+
+
+def test_skew_and_arnoldi_take_the_pauli_jordan_operator_stored_dense():
+    """Docs test (linalg.md): eigvals_skew, eig_skew and eigvals_arnoldi took iD only as a closure
+    or an AntiSymmetricMatrix; the same iD stored as a dense complex128 matrix (and 1j * K, any
+    complex matrix whose values are all imaginary, or all real) raised "real matrices only",
+    where eigvalsh(k=) took it. They now share eigvalsh's rule: a = factor B, B real."""
+    C = _d2.sprinkle(300, seed=2).C
+    iD = 0.5j * (C - C.T)
+    dense = pc.matrix(np.asarray(iD))
+    want = np.linalg.eigvalsh(np.asarray(iD))
+    want = np.sort(want[np.argsort(-np.abs(want))][:6])
+    for w in (pc.eigvals_skew(dense, 6), pc.eigvals_arnoldi(dense, 6)):
+        w = np.asarray(w)
+        assert w.dtype == np.complex128 and np.all(w.imag == 0)
+        np.testing.assert_allclose(np.sort(w.real), want, atol=1e-8)
+    np.testing.assert_array_equal(np.asarray(pc.eigvals_skew(dense, 6)), np.asarray(pc.eigvals_skew(iD, 6)))
+    w, V = pc.eig_skew(dense, 4)
+    V, w = np.asarray(V), np.asarray(w)
+    assert np.abs(np.asarray(iD) @ V - V * w).max() < 1e-10
+    rng = np.random.default_rng(1)
+    s = rng.standard_normal((8, 8))
+    k = s - s.T
+    for M, f in ((pc.matrix(1j * k), 1j), (pc.matrix(k.astype(np.complex128)), 1)):
+        got, want = np.asarray(pc.eigvals_skew(M, 8)), f * np.linalg.eigvals(k)
+        for part in (np.real, np.imag):
+            np.testing.assert_allclose(np.sort(part(got)), np.sort(part(want)), atol=1e-10)
 
 
 def test_the_named_pauli_jordan_function():

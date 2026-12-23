@@ -13,7 +13,9 @@ The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
 `a` is read only through matrix-vector products, so it is never copied (a pending product
 `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-lazy closures such as `C - C.T` read C's bits.
+lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+(the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+a real copy, unless it is a closure), the values times i or 1.
 Symmetric and antisymmetric input (both detected exactly: the class, else every element)
 take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
 MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -76,7 +78,7 @@ can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n 
 
 * **RuntimeError**: No convergence to `tol` (increase m or tol), a value that failed its residual check (unconverged values are never returned), or an inf or nan in `a`.
 * **ValueError**: Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below float32's precision for float32 `a`.
-* **TypeError**: A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or k / m not an integer.
+* **TypeError**: A complex matrix whose values are neither all real nor all imaginary, or k / m not an integer.
 
 ## Examples
 
