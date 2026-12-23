@@ -1,0 +1,125 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "78d066e07cd3f705e0c2538fbd6291b7189660a3",
+  "time": "2026-12-23T01:47:00+00:00",
+  "author_time": "2026-12-23T01:46:59+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fr0whx",
+  "subject": "Benchmark database: batch run at dccd5723 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "linalg",
+   "name": "inv[n=6000,limit_mb=600,slab_mb=24]",
+   "fullname": "pressure::linalg::inv[n=6000,limit_mb=600,slab_mb=24]",
+   "params": {
+    "n": 6000,
+    "limit_mb": 600,
+    "slab_mb": 24
+   },
+   "param": "6000,600,24",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "base-f68c4db"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.518786778000049,
+    "max": 7.121674129999974,
+    "mean": 6.87158252466664,
+    "stddev": 0.31429189503648003,
+    "rounds": 3,
+    "median": 6.974286665999898,
+    "iqr": 0.3014436759999626,
+    "q1": 6.7465367219999735,
+    "q3": 7.047980397999936,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 6.518786778000049,
+    "hd15iqr": 7.121674129999974,
+    "ops": 0.14552688502398695,
+    "total": 20.61474757399992,
+    "iterations": 1,
+    "data": [
+     6.518786778000049,
+     7.121674129999974,
+     6.974286665999898
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T03:07:56.131211+00:00",
+ "version": "5.1.0",
+ "suite": "pressure",
+ "argv": [
+  "base-f68c4db",
+  "600",
+  "24",
+  "inv"
+ ],
+ "profile": {
+  "name": "pressure-watch",
+  "timer": "time.perf_counter",
+  "build": "base-f68c4db",
+  "slab_mb": 24,
+  "memory_limit_mb": 600,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "24638"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "f68c4db09477"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 20.952
+}

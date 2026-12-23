@@ -29,7 +29,7 @@ def _mats(dt, seed=3):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float64", "float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex128"])
 @pytest.mark.parametrize("sub", [False, True])
 def test_sum_is_lazy_with_the_eager_class_and_values(dt, sub):
     A, B = _mats(dt)
@@ -43,7 +43,7 @@ def test_sum_is_lazy_with_the_eager_class_and_values(dt, sub):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_products_with_a_vector_read_the_terms(dt):
     A, B = _mats(dt)
     a, b = to_np(A), to_np(B)
@@ -134,7 +134,7 @@ def test_grid_of_causal_leaves_times_a_vector_reads_the_bits():
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float64", "float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex128"])
 @pytest.mark.parametrize("sub", [False, True])
 def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
     # Two dense terms of the sum's dtype: the sum's row panels from one read of both, so the
@@ -156,7 +156,7 @@ def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_sum_with_a_transposed_term_is_lazy_and_its_product_reads_the_terms(dt):
     # (A - A.T) @ v of a file past the memory wrote the n x n sum first (bug catalog 552): a
     # transposed term is a term (two passes, A v - A.T v; nothing n x n formed).
@@ -216,11 +216,11 @@ def _cast_source(dt, structure, seed=5):
 
 @requires_lazy
 @pytest.mark.parametrize("structure,src,dst", [
-    ("dense", "int64", "float32"), ("dense", "float64", "float32"), ("dense", "float32", "complex_float64"),
+    ("dense", "int64", "float32"), ("dense", "float64", "float32"), ("dense", "float32", "complex128"),
     ("symmetric", "int8", "float64"), ("symmetric", "uint64", "float32"), ("symmetric", "float16", "float32"),
-    ("symmetric", "float32", "float64"), ("symmetric", "float64", "complex_float32"),
-    ("triangular", "int32", "float64"), ("triangular", "float16", "complex_float64"),
-    ("hermitian", "complex64", "complex_float64"), ("hermitian", "complex128", "complex_float32"),
+    ("symmetric", "float32", "float64"), ("symmetric", "float64", "complex64"),
+    ("triangular", "int32", "float64"), ("triangular", "float16", "complex128"),
+    ("hermitian", "complex64", "complex128"), ("hermitian", "complex128", "complex64"),
 ])
 def test_a_cast_is_read_from_the_operands_rows(structure, src, dst):
     """A.astype(dt) (catalog 576): the eager class over pending storage; its products and sums read

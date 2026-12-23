@@ -181,10 +181,10 @@ def pauli_jordan_rows(n, repeat, only, k):
     Cd = np.asarray(sp.sprinkle(n, seed=1234).C).astype(np.float64)  # the same points, another set
     iD = 0.5j * (C - C.T)                     # complex128, a view over C's bits
     iD_np = 0.5j * (Cd - Cd.T)
-    iD64 = (C - C.T).astype("complex_float32") * np.complex64(0.5j)
+    iD64 = (C - C.T).astype("complex64") * np.complex64(0.5j)
     iD64_np = iD_np.astype(np.complex64)
     A = 0.5 * (C - C.T)                        # the real antisymmetric D, for the Krylov solver
-    v_pc = pc.ones(n, dtype="complex_float64")
+    v_pc = pc.ones(n, dtype="complex128")
     v_np = np.ones(n, dtype=np.complex128)
     want = lambda key: not only or key in only  # noqa: E731
 
