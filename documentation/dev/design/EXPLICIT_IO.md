@@ -139,7 +139,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 | The 22 sites of the E4 note (placement, the cost functions' own `room()`, the mapper's `fits`, the route choosers, `keep_resident` x4, the order product's claim, the export guards) | E4 steps 1-4 | step 1 is PR 430; 2 at risk for the freeze; 3-4 after |
 | `is_file_backed()`: 39 uses in 14 files (26 in 12 when E4 was written; `Decompositions.cpp` 10 from PR 390, which passes the flag into the slab routines) | E4 step 4, each owner's move | ratchet now |
 | Memory the engine holds between calls (the write-behind's resident part on Windows, `Held::dirty`, `Held::closing`, the buffer pool) counted as taken when a plan asks for room | **none** for the general rule (E4 site 14 covers one result's resident part) | G2 |
-| Refusals: the plan's text does not say which figure bound it (the limit or the machine); the export guard has its own rule and text in Python; `eigvals_skew(D, k)` allocates with no `Cost` (catalog 539) | partly E4 site 20 | G4 |
+| Refusals: the plan's text does not say which figure bound it (the limit or the machine); the export guard has its own rule and text in Python; `eigvals_skew(D, k)` allocates with no `Cost` (catalog 539) | partly E4 site 20 | G4: one text (`budget::refuse`) for the plan, a claim and the export guard, which keeps one rule and one ceiling in the engine (the Python copy deleted); 539 fixed by PR 247 |
 | The budget is not a ledger (untouched RAM, claims counted twice once allocated, a result's share taken by the first storage) | memory review F5 | after the week |
 
 ## Gaps the plan did not have (added 2026-12-22)
@@ -161,7 +161,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 - **G3. The planner's reads go through the source.** `access::read` and Gather's run requests become requests to
   `StoredRows` (a piece of several runs; the source chooses between one gathered read and the mapping with run
   requests, by measurement). **New step E1g**, after E1b.
-- **G4. One refusal.** Only the plan raises MemoryError for a fit, with one text that names what bound it (the
+- **G4. One refusal** (done: `budget::refuse`, `core/MemoryBudget.hpp`). Only the plan raises MemoryError for a fit, with one text that names what bound it (the
   machine's free memory or `set_memory_limit`) and both figures. The Python export guard asks the plan (PR 430) and
   keeps no rule of its own; an entry that allocates working memory without a `Cost` is a bug
   (`tests/scale/test_no_quadratic_ram.py` should take its operation list from the atlas, not a hand-written list).
