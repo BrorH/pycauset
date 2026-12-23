@@ -26,6 +26,7 @@ import hashlib
 import itertools
 import os
 import platform
+import sys
 import tempfile
 import time
 import warnings
@@ -48,12 +49,12 @@ N = 16  # matrix side; even (antisymmetric inverses), > the accessor threshold's
 W = N - 2  # window side
 
 DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-          "float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"]
-NP_DTYPE = {"bool": np.bool_, "complex_float16": np.complex64, "complex_float32": np.complex64,
-            "complex_float64": np.complex128}
+          "float16", "float32", "float64", "complex64", "complex128"]
+NP_DTYPE = {"bool": np.bool_, "complex64": np.complex64,
+            "complex128": np.complex128}
 KIND_ORDER = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
-TOL = {"float16": 4e-3, "complex_float16": 4e-3, "float32": 2e-5, "complex_float32": 2e-5}
-LINALG_TOL = {"float16": 5e-2, "complex_float16": 5e-2, "float32": 2e-3, "complex_float32": 2e-3}
+TOL = {"float16": 4e-3, "float32": 2e-5, "complex64": 2e-5}
+LINALG_TOL = {"float16": 5e-2, "float32": 2e-3, "complex64": 2e-3}
 
 
 def np_dtype(d: str):
@@ -243,7 +244,7 @@ def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
     if a.dtype == bool and pc_dtype in DTYPES and pc_dtype != "bool":
         # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round). 0 / 1 fit
         # every dtype: a plain astype (_cast's wraparound is per element, minutes at n = 4096).
-        a = a.astype(np.complex64 if pc_dtype == "complex_float16" else np_dtype(pc_dtype))
+        a = a.astype(np_dtype(pc_dtype))
     if VIEWS[view][1] is not None:
         return VIEWS[view][1](a)
     wide = np.complex128 if kind(pc_dtype) == "c" else (np.float64 if kind(pc_dtype) == "f" else object)
@@ -258,10 +259,6 @@ def _cast(x, dtype: str) -> np.ndarray:
     x = np.asarray(x)
     if dtype == "bool":
         return x.astype(bool)
-    if dtype == "complex_float16":  # held as complex64 in NumPy: round each part to float16, as stored
-        with np.errstate(over="ignore"):
-            return (x.real.astype(np.float16).astype(np.complex64)
-                    + 1j * x.imag.astype(np.float16).astype(np.complex64)).astype(np.complex64)
     if not is_int(dtype):
         return x.astype(np_dtype(dtype))
     info = np.iinfo(np_dtype(dtype))
@@ -423,12 +420,7 @@ def _np_astype(a, target: str) -> np.ndarray:
     real part, float to integer truncates toward zero, to bool is `a != 0`)."""
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")  # NumPy's ComplexWarning
-        out = np.asarray(a).astype(np_dtype(target))
-        if target == "complex_float16":  # no NumPy dtype: complex64 holding half-precision parts
-            half = np.empty(out.shape, np.complex64)
-            half.real, half.imag = out.real.astype(np.float16), out.imag.astype(np.float16)
-            out = half
-    return out
+        return np.asarray(a).astype(np_dtype(target))
 
 
 def _astype_scaled(x, target: str):
@@ -599,30 +591,22 @@ def _astype_ops() -> list[Op]:
 #
 # The map family's functions (`ufuncs.FUNCTIONS`: exp, sqrt, abs, isnan, ...) and powers by a
 # scalar, one operation each. compare="ulp": NumPy's ufunc on the view's own values in their own
-# dtype is the oracle. The result dtype is NumPy's (complex_float16, which NumPy computes as
-# complex64, keeps its precision; an integer result is wider than NumPy's only where an exact
+# dtype is the oracle. The result dtype is NumPy's (an integer result is wider than NumPy's only where an exact
 # value needs it: PyCauset does not wrap); floats within 4 units in the last place of NumPy's
 # (exp, log, sin, ... come from the platform's C library: OPERATOR_LAYER.md §7), nan and inf
 # where NumPy has them; integers and bools exact. The class follows the function's algebra
 # (`_math_class`).
 
 def _pc_name(np_dtype_name: str) -> str:
-    return {"complex64": "complex_float32", "complex128": "complex_float64"}.get(np_dtype_name, np_dtype_name)
+    return np_dtype_name
 
 
-def _ulp_close(got: np.ndarray, ref: np.ndarray, low_precision: bool, factor=1.0) -> bool:
+def _ulp_close(got: np.ndarray, ref: np.ndarray, factor=1.0) -> bool:
     """Within 4 * factor units in the last place of ref (factor: a scalar or one per element);
-    nan where ref is nan, an infinite part where ref has it. low_precision: ref rounded to
-    complex32's parts first (overflow to inf included)."""
+    nan where ref is nan, an infinite part where ref has it."""
     gg = got.astype(np.complex128)
     rr = ref.astype(np.complex128)
-    base = np.float16 if low_precision else (ref.real.dtype if ref.dtype.kind == "c" else ref.dtype)
-    if low_precision:
-        with np.errstate(all="ignore"):
-            parts = np.empty(rr.shape, np.complex128)
-            parts.real = rr.real.astype(np.float16)
-            parts.imag = rr.imag.astype(np.float16)
-            rr = parts
+    base = ref.real.dtype if ref.dtype.kind == "c" else ref.dtype
     nan_g = np.isnan(gg.real) | np.isnan(gg.imag)
     nan_r = np.isnan(rr.real) | np.isnan(rr.imag)
     if not np.array_equal(nan_g, nan_r):
@@ -699,7 +683,7 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
             and not (is_int(xdt) and is_int(OPERAND_DT[1]))
             and ref.dtype == np.result_type(np.dtype(np_dtype(xdt)), np.dtype(np_dtype(OPERAND_DT[1])))):
         # A float result of the operands' promotion: PyCauset's (float32 with float64 stays float32,
-        # complex32 is kept; DType System.md), and NumPy's value rounded once to it. (A function's
+        # DType System.md), and NumPy's value rounded once to it. (A function's
         # own loop is NumPy's: hypot of two int8 is float16, float_power float64 always.)
         want = pc._debug_resolve_promotion("mul" if op.name in ("power", "pow_matrix") else "add",
                                            xdt, OPERAND_DT[1])["result_dtype"]
@@ -711,9 +695,6 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
                 # ill-conditioned element (logaddexp near 0) is judged by its own precision.
                 wide = ref
                 ref = np.asarray(op.ref(own.astype(np_dtype(want)), own2.astype(np_dtype(want))))
-    elif xdt == "complex_float16":
-        # NumPy computes complex32 as complex64; PyCauset keeps complex32
-        want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
     if ref.dtype.kind in "iu" and have in DTYPES and kind(have) in "iu" and have != want:
         # Value bounds (DType System.md §2, §5.1): the exact values, in a wider dtype only where
         # NumPy's would wrap; a Python int with a bool operand takes part as int8 (rule 6), so
@@ -745,15 +726,14 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         return False
     if ref.dtype.kind in "biu":
         return bool(np.array_equal(got, ref))
-    half = have in ("float16", "complex_float16") and "complex_float16" in (xdt, OPERAND_DT[1] if op.arity == 2 else "")
-    if _ulp_close(got, ref, half):
+    if _ulp_close(got, ref):
         return True
     if wide is not None and wide.dtype.kind == ref.dtype.kind:
         with np.errstate(all="ignore"):
             wide = wide.astype(ref.dtype)
         # element by element: each within reach of NumPy's value or of the rounded wide one
         g, r, w = got.reshape(-1, 1), ref.reshape(-1, 1), wide.reshape(-1, 1)
-        return all(_ulp_close(g[i], r[i], half) or _ulp_close(g[i], w[i], half) for i in range(len(g)))
+        return all(_ulp_close(g[i], r[i]) or _ulp_close(g[i], w[i]) for i in range(len(g)))
     return False
 
 
@@ -947,8 +927,8 @@ def _scan_defined(name: str, a, got, ref, result: str):
         x = np.where(np.isnan(x), 0 if base == "nancumsum" else 1, x)
     with np.errstate(all="ignore"):
         wide = (np.cumsum if base.endswith("sum") else np.cumprod)(x, axis=axis)
-        part = {"float16": np.float16, "complex_float16": np.float16, "float32": np.float32,
-                "complex_float32": np.float32}.get(result, np.float64)
+        part = {"float16": np.float16, "float32": np.float32,
+                "complex64": np.float32}.get(result, np.float64)
         top = float(np.finfo(part).max) / (2 * max(1.0, float(np.nanmax(np.abs(x))) if x.size else 1.0))
         out = ~np.isfinite(wide) | (np.abs(wide.real) > top) | (np.abs(wide.imag) > top)
     out = np.logical_or.accumulate(out.reshape(-1) if axis is None else out, axis=0 if axis is None else axis)
@@ -961,7 +941,7 @@ def _scan_defined(name: str, a, got, ref, result: str):
 
 def _scan_reference(name: str, a, result: str):
     """NumPy's scan `name` (cumsum_axis0, nancumprod, ...) of a, every prefix rounded to the result
-    dtype as it is stored (NumPy's float16 does so; complex32, which NumPy lacks, the same way): a
+    dtype as it is stored (NumPy's float16 does so): a
     product chain that passes the half range and comes back is inf there, not the wide answer."""
     base, _, ax = name.partition("_axis")
     axis = int(ax) if ax else None
@@ -975,8 +955,6 @@ def _scan_reference(name: str, a, result: str):
     step = np.add if base.endswith("sum") else np.multiply
 
     def held(v):
-        if result == "complex_float16":
-            return v.real.astype(np.float16).astype(np.float32) + 1j * v.imag.astype(np.float16).astype(np.float32)
         return v.astype(np_dtype(result))
 
     out = np.empty(x.shape, dtype=np.result_type(x.dtype, np.complex64 if result.startswith("complex") else x.dtype))
@@ -1289,9 +1267,9 @@ def _pc_dtype_of(r) -> str:
     if isinstance(r, float):
         return "float64"
     if isinstance(r, complex):
-        return "complex_float64"
+        return "complex128"
     if isinstance(r, np.ndarray):
-        return {"complex64": "complex_float32", "complex128": "complex_float64"}.get(str(r.dtype), str(r.dtype))
+        return str(r.dtype)
     return type(r).__name__
 
 
@@ -1304,8 +1282,8 @@ def _scalar_precision(r, got_dtype: str, *operand_dtypes: str) -> str:
     if not isinstance(r, (float, complex)) or isinstance(r, np.generic) or not dts or any(
             d not in DTYPES or is_int(d) for d in dts):  # an integer operand widens (NumPy: to 64 bits)
         return got_dtype
-    bits = max(16 if d.endswith("16") else 32 if d.endswith("32") else 64 for d in dts)
-    return f"complex_float{bits}" if isinstance(r, complex) else f"float{bits}"
+    bits = max(np.finfo(d).bits for d in dts)
+    return ("complex64" if bits <= 32 else "complex128") if isinstance(r, complex) else f"float{bits}"
 
 
 def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
@@ -1326,7 +1304,7 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     tol = (LINALG_TOL if linalg else TOL).get(dtype, 1e-8 if linalg else 1e-12)
     # Real and imaginary parts as separate values: an infinite part does not excuse the other.
     g, r = (np.stack([x.real, x.imag]) for x in (got.astype(np.complex128), ref.astype(np.complex128)))
-    if dtype in ("float16", "complex_float16"):  # the result dtype overflows at 65504 (inf), as NumPy's
+    if dtype == "float16":  # the result dtype overflows at 65504 (inf), as NumPy's
         # Entries near the overflow threshold have no well-defined float16 answer (intermediate
         # rounding decides whether they overflow): skip them.
         near = (np.abs(r) > 32752).any(axis=0)  # the whole value, both parts
@@ -1347,7 +1325,7 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     )
 
 
-_SINGLE = ("float16", "float32", "complex_float16", "complex_float32")
+_SINGLE = ("float16", "float32", "complex64")
 
 
 def _arith_inputs(arrays, dtype: str, linalg: bool):
@@ -1432,6 +1410,24 @@ def _storage(storage: str):
         yield
     finally:
         pc._native._set_thread_placement(threshold)
+
+
+# Known tolerance notes: cells outside the atlas's 4 ulp of NumPy for a reason a catalog row
+# records, on one system. Still "wrong" (the column and the gate see them); reports name the row
+# instead of calling them wrong. Windows: a complex power past the integer loop is exp(b log a)
+# (src/math/PowerValues.hpp), NumPy's there is the UCRT's cpow: last digits apart, by up to
+# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice).
+KNOWN_TOLERANCE = {
+    "win32": ({"power", "pow_matrix", "np_power", "rpow", "rpow_float", "pow_float", "float_power"},
+              "catalog 760: Windows complex power, last digits against the UCRT's cpow"),
+}
+
+
+def known_tolerance(cell: Cell) -> str | None:
+    """The catalog row that explains a wrong cell on this system, or None (KNOWN_TOLERANCE)."""
+    ops, row = KNOWN_TOLERANCE.get(sys.platform, (set(), ""))
+    complex_operand = any(d.startswith("complex") for d in (cell.dtype, cell.dtype2 or ""))
+    return row if cell.outcome == "wrong" and cell.op in ops and complex_operand else None
 
 
 def run_cell(cell: Cell) -> Cell:
@@ -1669,7 +1665,7 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.name in ("matvec", "vecmat"):
         inputs = [inputs[0]]
     with np.errstate(all="ignore"):
-        if op.group == "scan" and cell.result_dtype in ("float16", "complex_float16"):
+        if op.group == "scan" and cell.result_dtype == "float16":
             ref = _scan_reference(op.name, inputs[0], cell.result_dtype)
         else:
             ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
@@ -1681,7 +1677,7 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
     if op.compare == "wide" and arith in DTYPES and not is_int(arith):
-        arith = "complex_float64" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
+        arith = "complex128" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
     if cell.result_dtype == "int":
         pass  # an exact Python int: NumPy's wraparound is the difference documented
     elif is_int(arith) and not op.linalg and op.group != "linalg":

@@ -41,8 +41,15 @@ again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, 
 included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
 walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
 the transposed solver matvec, the packed product and substitution); a stored operand that is no
-class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. It is the
-mapped route only so far; the explicit route comes next.
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. A routine
+that gives the walk its operand's read route (`core::choose_read_route`) is walked on it: on the
+explicit route each piece is read into one of two pooled buffers while the one before it is
+computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense file past the
+memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
+bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
+read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
+13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). The panel routines are still on the
+mapped route.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -73,8 +80,9 @@ Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
 `lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv` of a dense result)
 and `cholesky` have one code path at every size (`src/compute/ooc/SlabLu.cpp`; the LAPACK-copy
-routines they replaced are deleted): left-looking by column **slabs** of the factor, about 1 GiB
-each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
+routines they replaced are deleted): left-looking by column **slabs** of the factor, at most about
+256 MiB each, of equal width (`ooc::slab_columns`; 1 GiB slabs until 2026-12-23 made every factor
+past the memory refuse below about 1.6 GB of room, stress finding S1). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
 copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
@@ -84,10 +92,18 @@ solve with K's diagonal block, the product with K's L columns below it: `?trsm`,
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
 interchanges of later slabs reach it in one pass at the end. The Cholesky is the same without
-pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
+pivots (each update `?syrk` / `?herk` on the slab's diagonal block and `?gemm` below it, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity.
+the identity's columns without writing the identity. `solve` past one slab folds its forward pass
+into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
+L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
+(`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
+final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). At n = 30,000
+under 4 GB this took solve from 121 to 110 s and its reads from 29.7 to 20.7 GB. Past one slab
+nothing reuses the factor: the derived-value cache keeps no factor that large. `cho_solve` with a slabbed Cholesky factor
+goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
+L's columns, which it writes out dense first: only the factor's triangle is read).
 
 The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
 factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each
@@ -97,10 +113,18 @@ calls on the same shapes, so the values do not depend on where F lives. A matrix
 the LU kernel's whole call, with no chunk buffers. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
 `ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
-the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
-Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab; the flops per
-byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
-drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
+the reader's block (a sixteenth of a slab: about 400 MB in all for 256 MiB slabs) and refuse below that.
+Past the memory the slabs go a **group** at a time, as many as the plan's claim holds
+(`ooc::slab_group`; the route's want is every slab): the group's slabs are read from A, each
+earlier group's chunks are read once and applied to every slab of the group, and the group's own
+earlier slabs are used from memory (the Cholesky puts those chunks, whose grid crosses the slabs'
+boundaries, into the layout a slab alone reads them in: one chunk buffer more). Each slab still
+sees the same calls on the same shapes in the same order, so the group size changes the reads
+only, never a value (tests/engine/test_slab_linalg.py's same-bits test at groups of 2, 3 and all).
+Reads of the earlier slabs: about P / (2 G) passes over F for P slabs in groups of G (P = the
+factor's size over a slab); a slab at a time (G = 1) that was P / 2, 24 passes at n = 80,000 with
+1 GiB slabs (1.2 TB of the 1.5 TB a Windows solve read in 47 min). The flops per byte read are
+about a group's width over 4, so the factorization stays compute-bound on an NVMe drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
 (one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
@@ -150,7 +174,7 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
 | `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
-| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), one that fitted in memory when it was mapped (`fits when mapped`, Linux: a descriptor per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), a file that fitted when it was mapped and was renamed over since (`renamed since mapped`, Linux, whose descriptor for such a file is opened by name on its first explicit read: one kept per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
 | `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
 | `explicit` | otherwise (out of core, Windows and Linux) |
 
@@ -169,9 +193,14 @@ first pass). At most 24 reads are in flight in the process. A read that fails or
 raises `OSError` naming the file offset, never stale bytes and never a change of route.
 
 On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
-descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
-nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
-kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
+descriptor for a file that did not fit when it was mapped; for one that did, on a descriptor opened
+by name on its first explicit read, kept only if it is still the mapped file (its device and inode,
+taken at map time: a save may rename another file over the name). So every file of 64 MiB or more
+is read the same way on both systems, whatever fitted when it was mapped (E4 site 28). They are coherent with a shared mapping, so
+nothing is flushed first. The reader's prefetch of the next piece is its `pread` on a thread of its
+own, straight into the other buffer, while the worker computes (a `posix_fadvise(WILLNEED)` hint
+and a `pread` when the piece was asked for left the disk idle while each piece was copied out of
+the cache: the 18.4 GB file's checksum 11.1 s, with the read on its own thread 6.9 s).
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker
 computes, and the prefetch hint cannot help them). The mapping's own limit on Linux is the page
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
@@ -198,10 +227,12 @@ what the call writes; the loop is the same on every route. The dense LAPACK kern
 (`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
 factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
-- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
-  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+- **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
+  written in place, its reads see each write), a call that writes only part of its result or some
+  bytes twice): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
-- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
+  destination no operand reads too: `save_npy`'s payload, `out=` into new storage): the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
   have all been put is written in one request by the sink's four writer threads (Windows: a direct,
   write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor

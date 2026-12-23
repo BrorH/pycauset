@@ -357,7 +357,7 @@ def _file_pages_in_memory(m):
     resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
     count the page cache's, mapped or not), Windows its pages in the working set."""
     if not sys.platform.startswith("linux"):
-        return m._io_resident_bytes()
+        return native._io_resident_bytes(m)
     path, total, inside = os.path.realpath(m.backing_file), 0, False
     with open("/proc/self/smaps") as f:
         for line in f:
@@ -482,6 +482,9 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
+@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
+                    reason="the sanitizer's allocator keeps freed memory resident (its quarantine, the shadow): "
+                    "here 250 MB that nothing can give back, past the test's 100 MB room over the start")
 @pytest.mark.parametrize("case", ["closing", "pool"])
 def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
@@ -500,6 +503,7 @@ a = np.random.default_rng(0).standard_normal((n, n))
 s = (a + a.T) / 2 if case == "pool" else None
 rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
 pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+pc._native._set_slab_bytes(32 << 20)  # det past the room by slabs: one 274 MB slab would need it all (PR 555)
 A = pc.matrix(a)  # 274 MB: a file
 time.sleep(1.5)
 if case == "pool":
@@ -554,3 +558,33 @@ def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
         pc.set_memory_limit(limit)
     msg = str(e.value)
     assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: only there does a view keep a resident part")
+def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand():
+    # Catalog 831. On Windows the write-behind keeps a resident part of a new file, up to three
+    # quarters of the room for held memory, and the limit counts it in full. give_back never
+    # released it, so after writing an operand under set_memory_limit, slogdet, solve and cholesky
+    # all refused (n = 16,000 under 1 GB: "needs about 410 MB", where Linux ran them). Now it is held by
+    # choice like the pool and is given back before a refusal. Regrowth stays within the same share.
+    n = 6000  # 288 MB: two slabs, the slab LU's route needs about 230 MB
+    rng = np.random.default_rng(831)
+    M = rng.standard_normal((n, n))
+    M[np.arange(n), np.arange(n)] += 2 * np.sqrt(n)
+    expected = np.linalg.slogdet(M)
+    limit = pc.get_memory_limit()
+    native._set_pressure_override(0)
+    try:
+        time.sleep(0.1)  # (past the kept reading's 50 ms)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 768 * MIB)
+        A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
+        for r0 in range(0, n, 1000):
+            A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
+        held = native._memory_pressure()["held_resident"]
+        assert held >= 256 * MIB, held  # (the case: the operand's resident part holds the room)
+        sign, logdet = pc.slogdet(A)
+        assert sign == expected[0]
+        assert abs(logdet - expected[1]) <= 1e-9 * abs(expected[1])
+    finally:
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)

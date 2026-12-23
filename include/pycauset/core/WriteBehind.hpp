@@ -92,11 +92,12 @@ void read_ahead(const void* p, size_t bytes);
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.
 uint64_t write_behind_keep(const void* base);
 // Writes every dirty page of the registered writable view at `base` to its file, for readers that
-// bypass the file cache (direct explicit reads, core/ReadRoute.hpp): under the write-behind's
-// lock (no pass flushes it at the same time), FlushViewOfFile retried while another write of
-// those pages holds them (ERROR_LOCK_VIOLATION); any other failure throws pycauset::io_error (OSError).
-// A view that is not registered as writable (a copy-on-write file) has nothing to write.
-void flush_view_for_reads(const void* base);
+// bypass the file cache (Windows' direct explicit reads, core/ReadRoute.hpp), outside the
+// write-behind's lock. False when pages being written hold the flush off for longer than a second
+// (FlushViewOfFile's ERROR_LOCK_VIOLATION): the reader must then read through the mapping. Any
+// other failure throws pycauset::io_error (OSError). A view that is not registered as writable (a
+// copy-on-write file) has nothing to write; POSIX has nothing to do (true).
+bool flush_view_for_reads(const void* base);
 
 // Diagnostics: switch the write-behind passes, the read-ahead hints and the resident parts
 // off or on (all on by default; measurements of their effect).
@@ -106,6 +107,11 @@ uint64_t resident_bytes();
 // The bytes of [p, p + bytes) inside the registered views' resident parts (Windows: the memory
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);
+
+// The resident parts given back (budget::give_back, before a call refuses): every view's kept
+// part released from the process, its ledger entry (Held::resident) 0; regrown a slice at a time
+// when memory is not short. True when any view kept one (Windows only: elsewhere none does).
+bool write_behind_release_resident();
 
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();

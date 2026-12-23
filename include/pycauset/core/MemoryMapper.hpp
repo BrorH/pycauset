@@ -46,6 +46,10 @@ struct SectionStorage {
 // 10 GiB: a full system disk stops the whole machine). pycauset::storage_error otherwise
 // (MemoryError in Python), naming `what`; nothing when the free space cannot be read.
 void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
+// The same for `bytes` of new temporary files in the backing directory (get_storage_root), before
+// any of them exists: a call's plan asks it for the files it will write past the memory (E6d), so a
+// call that writes several refuses before the first, not at its second file, halfway through.
+void require_storage_room(uint64_t bytes, const std::string& what);
 }  // namespace pycauset
 
 // Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
@@ -86,16 +90,24 @@ public:
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/ReadRoute.hpp). A file of at least core::explicit_read_min_bytes()
-    // gets a second handle at map time, never opened by name (a save may later rename another
-    // file over this one, and the mapping goes on reading the old file). Windows: on a volume of
-    // sectors up to 4 KiB, ReOpenFile on the mapping's own handle for overlapped direct
-    // (unbuffered) reads. POSIX: a duplicate of the mapping's descriptor (fd + 1 here) for
-    // pread, kept only for a file that does not fit in memory when mapped (or mode Always).
+    // has a second handle, the same on both systems whatever fitted when it was mapped. Windows:
+    // on a volume of sectors up to 4 KiB, ReOpenFile on the mapping's own handle at map time, for
+    // overlapped direct (unbuffered) reads. POSIX: a duplicate of the mapping's descriptor for a
+    // file that does not fit when mapped (or mode Always); for one that fits, opened on the first
+    // ask (one open descriptor per object hit the 1,024 limit; only a file read explicitly holds
+    // one), by name, and kept only if it is still the mapped file (a save may rename another file
+    // over this one, and the mapping goes on reading the old file): fd + 1 here, for pread.
     // Null where there is none (RAM storage, small files).
-    void* read_handle() const { ensure(); return hRead_; }
-    // Why there is no read handle: "small" (below the minimum when mapped, or RAM),
-    // "fits when mapped" (POSIX), "sector size" (a volume with sectors above 4 KiB), "reopen failed".
-    const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    void* read_handle() const {
+        ensure();
+#ifndef _WIN32
+        if (read_lazy_.load(std::memory_order_acquire)) open_read_handle();
+#endif
+        return hRead_;
+    }
+    // Why there is no read handle: "small" (below the minimum when mapped, or RAM), "sector size"
+    // (Windows: a volume with sectors above 4 KiB), "reopen failed", "renamed since mapped" (POSIX).
+    const char* no_read_handle_reason() const { read_handle(); return read_why_; }
     // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
     // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
     // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
@@ -106,13 +118,18 @@ public:
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
+    // A fresh file (created here, or a section being written) that its call's plan writes through
+    // the mapping (core::Plan::writes, asked once when it was mapped): RangeWriter's route.
+    bool written_mapped() const { return written_mapped_; }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
-    // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
-    // 62.5 GB view: each of the eigensolver's 31 passes paid it), and every write to existing
-    // storage bumps the version (the write gate); a fresh result is written before anything
-    // reads it, and its first read flushes.
-    void flush_for_reads() const;
+    // At every route choice, not once per version: the version is bumped by the write gate
+    // *before* a write's bytes change, so a route chosen between the gate and the write's end
+    // recorded a version whose later reads skipped the flush and read the disk without those
+    // bytes. A flush of a clean view costs ~3 ms per GiB (Windows runner, 8 GiB: 25 ms; the PC
+    // once measured seconds for 62.5 GB, to re-measure). False when pages being written held the
+    // flush off (WriteBehind.hpp): the caller reads through the mapping instead.
+    bool flush_for_reads() const;
     // Whether a copy-on-write (loaded) file has been written since it was mapped: its written
     // pages are private memory, not in the file, so it must be read through the mapping. Set by
     // bump_version, the write gate every write goes through.
@@ -170,8 +187,10 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files). Windows deletes it in the destructor, and
-    // the import's sweep deletes a dead process's.
+    // (a killed run left 40-60 GB files). Windows marks a temporary delete pending as it is
+    // created (open_file: Windows refuses once the file is mapped): the system deletes it with
+    // its last handle, however the process ends, and drops its written pages unwritten. Where
+    // that fails, the destructor deletes it and the import's sweep a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
@@ -309,17 +328,25 @@ private:
     void* hFile_;
     void* hMapping_;
 #endif
-    void* hRead_ = nullptr;  // explicit-read handle (read_handle(); POSIX: fd + 1)
-    const char* read_why_ = "small";  // no_read_handle_reason()
-    mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
+    mutable void* hRead_ = nullptr;  // explicit-read handle (read_handle(); POSIX: fd + 1)
+    mutable const char* read_why_ = "small";  // no_read_handle_reason()
+#ifndef _WIN32
+    // read_handle()'s first ask opens it: the mapped file's identity, and whether it is still to open.
+    void open_read_handle() const;
+    mutable std::mutex read_open_m_;
+    mutable std::atomic<bool> read_lazy_{false};
+    uint64_t file_dev_ = 0, file_ino_ = 0;
+#endif
     std::atomic<bool> written_{false};  // written_since_mapped()
     // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
     mutable std::mutex written_pages_mutex_;
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    bool written_mapped_ = false;     // written_mapped()
+    std::shared_ptr<void> mapped_share_;  // its bytes drawn from its call's plan while Mapped (Plan::writes)
     int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
-    // hit the 1,024 limit): only write_fd_ and the read handle, each for files past the memory.
+    // hit the 1,024 limit): only write_fd_ (fresh files past the memory) and the read handle once asked.
     bool private_ = false;
     bool section_ = false;  // a section of an existing file being written (SectionStorage)
     // A private mapping's writes: open once the write gate has passed (make_writable). Windows
@@ -333,7 +360,7 @@ private:
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     long owner_pid_ = 0;   // POSIX: the process that mapped a file shared (0: RAM, private, Windows)
     uint64_t fork_generation_ = 0;  // POSIX: the forks this process had made when it mapped it
-    bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
+    bool unlinked_ = false;  // deleted already: POSIX unlinked, Windows delete pending
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 

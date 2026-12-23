@@ -33,19 +33,23 @@ siblings share one) and the view metadata.
   alive), so the number of file-backed objects is not limited by the fd limit. A temporary
   file's name is removed as soon as it is mapped (`set_temporary`; nothing reopens it by name),
   so a killed process leaves nothing behind ; `MemoryMapper::live_temporary_files`
-  (`_live_temp_files`) lists the live ones. Windows removes the name with a POSIX-semantics
-  delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`, NTFS) on a DELETE handle reopened from the
-  file's, right after `CreateFileW` for a new `.pycauset-tmp` file (`posix_delete` in
-  `open_file`: sizing, mapping and the explicit-read handle work on the deleted file's handle),
-  in `set_temporary` for the others; the open handles and the mapping keep the data. Where that
-  fails (no NTFS) the destructor deletes the file, and the sweep at import and at exit deletes a
-  dead process's files (the pid in the name, checked on Windows too: the engine's files share
-  delete). Closing the mapping of a
-  deleted file still writes its modified pages on Windows (6 GiB: 3-6 s, measured with
-  `FILE_ATTRIBUTE_TEMPORARY` too); `MEM_RESET` and `DiscardVirtualMemory` refuse file-backed
-  views (error 1224). So a nameless temporary of 64 MB or more is closed on a thread of its own
-  (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
-  returns at once, and a new file short of disk space waits for those closes first.
+  (`_live_temp_files`) lists the live ones. Windows marks a temporary delete pending (the
+  classic disposition, `FileDispositionInfo`) on a DELETE handle reopened from the file's, right
+  after `CreateFileW` for a new `.pycauset-tmp` file (`mark_delete_pending` in `open_file`:
+  sizing, mapping and the explicit read and write handles, reopened from its handle, work on it;
+  Windows refuses the disposition once a file is mapped). The name stays listed until the last
+  handle closes (no one can open it by name meanwhile), and
+  the system deletes the file then, however the process ends, dropping its written pages
+  unwritten. A POSIX-semantics delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`), used before,
+  removed the name at once but made the close write every modified page to the deleted file
+  first (windows-latest: a written 6 GiB temporary 24 s to close, 0.36 s now;
+  `FILE_ATTRIBUTE_TEMPORARY`, truncating first, `MEM_RESET` and `DiscardVirtualMemory` did not
+  help). Where marking fails (a read-only directory) the destructor deletes the file, and the
+  sweep at import and at exit deletes a dead process's files (the pid in the name, checked on
+  Windows too: the engine's files share delete). Closing a large mapping still takes a while
+  (Windows unmapping, Linux's munmap of a deleted file's page cache), so a temporary of 64 MB or
+  more is closed on a thread of its own (`Closer` in MemoryMapper.cpp, at most 4 waiting, else
+  the caller closes its own): `del` returns at once, and a new file short of disk space waits for those closes first.
 
 ### The plan at the entry
 
@@ -111,7 +115,8 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
-  minus the working set, the process's own file pages in the inactive cache taken off too), so a
+  minus the working set: the clean file cache, active or inactive, counts as room, the process's
+  own resident file pages do not, as on the host; bug 688), so a
   container or batch job is budgeted by its own limit, not the host's RAM.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,

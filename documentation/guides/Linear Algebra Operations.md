@@ -446,9 +446,9 @@ values. The eigenvalues of a triangular, diagonal or identity matrix are its dia
 
 ```pycon
 >>> pc.eigvals(pc.matrix([ [2.0, 1.0], [0.0, 3.0] ]))
-DenseVector([2.+0.j, 3.+0.j], dtype=complex_float64)
+DenseVector([2.+0.j, 3.+0.j], dtype=complex128)
 >>> pc.eigvals(Dg)
-DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex_float64)
+DenseVector([1.+0.j, 2.+0.j, 4.+0.j], dtype=complex128)
 ```
 
 ### The whole spectrum, or the top k
@@ -513,7 +513,7 @@ time: it only says how many of the largest to return:
 
 ```pycon
 >>> pc.eigvals_skew(pc.antisymmetric([ [0.0, 2.0], [-2.0, 0.0] ]), 2)
-DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
+DenseVector([0.+2.j, 0.-2.j], dtype=complex128)
 ```
 
 ## Matrix functions
@@ -540,7 +540,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 >>> type(E).__name__
 'TriangularMatrix'
 >>> pc.logm(pc.diag([1.0, -1.0])).dtype
-'complex_float64'
+'complex128'
 ```
 
 `expm` and `sqrtm` compute in the LAPACK dtype (as `inv`), `logm` in double precision for every
@@ -632,7 +632,7 @@ Memory]]. For linear algebra:
 | products, element-wise arithmetic, comparisons, bitwise logic | works through a matrix stored in a file; a large result is stored in a file too |
 | sums, maxima, minima, traces | one pass over the matrix |
 | the eigenvalue functions with `k` | the n x k result and a working set a few times that size; the matrix stays where it is |
-| `solve`, `inv`, `det`, `slogdet`, `lu`, `lu_factor`, `lu_solve`, `cholesky` | works on a matrix larger than RAM: one code path at every size, a matrix whose factor is over about 1 GiB factored a few column slabs at a time (about 1.6 GB of RAM), the factor stored in a file when it does not fit; the same values in RAM and in a file |
+| `solve`, `inv`, `det`, `slogdet`, `lu`, `lu_factor`, `lu_solve`, `cholesky`, `cho_factor`, `cho_solve` | works on a matrix larger than RAM: one code path at every size, a matrix whose factor is over about 256 MiB factored a few column slabs at a time (about 400 MB of RAM), the factor stored in a file when it does not fit; the same values in RAM and in a file |
 | `qr`, `lstsq`, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
@@ -656,7 +656,7 @@ choose how many vectors it multiplies at a time by where the matrix is stored. P
 | `numpy.linalg.LinAlgError` | the matrix is not square, is singular (`solve`, `inv`, `logm`) or is not positive definite (`cholesky`) |
 | `ValueError` | shapes do not match; `k` is out of range; `bool(A == B)` of a matrix (use `.all()`) |
 | `OverflowError` | an integer result that does not fit 64 bits |
-| `MemoryError` | a whole-spectrum eigenproblem, `qr`, `lstsq` or an SVD that does not fit in free RAM (use `k` for eigenvalues), a `k` whose working set does not fit, or a factorization past RAM with less than about 1.6 GB free |
+| `MemoryError` | a whole-spectrum eigenproblem, `qr`, `lstsq` or an SVD that does not fit in free RAM (use `k` for eigenvalues), a `k` whose working set does not fit, or a factorization past RAM with less than about 400 MB free |
 | `RuntimeError` | a top-k solve that did not reach `tol` |
 | `TypeError` | a NumPy ufunc that PyCauset does not implement (see [[guides/Numpy Integration.md|NumPy Integration]]); bitwise logic on floats; `k=` on a complex matrix whose values are neither all real nor all imaginary |
 

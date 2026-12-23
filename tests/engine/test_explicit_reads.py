@@ -102,6 +102,29 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
         assert int(on[4][0]) == int(e.sum())
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int32])
+def test_reductions_of_a_dense_file_and_of_pending_results_are_the_same_on_both_routes(dtype):
+    # The stored-rows walk's push form on the explicit route (E2): a reduction's flat span read in
+    # pieces of whole parts, and a pending element-wise result's operands read piece by piece beside
+    # its made rows; the same parts, so the same bits as through the mapping.
+    with _Explicit():
+        rng = np.random.default_rng(7)
+        a = (rng.standard_normal((1100, 900)) * 100).astype(dtype)
+        A = pc.matrix(a)
+        assert A.backing_file not in ("", ":memory:")
+        B = pc.matrix(np.flip(a, 0).copy())
+
+        def calls():
+            return [np.array([pc.sum(A)]), np.array([pc.max(A)]), np.array([pc.sum(2 * A)]),
+                    np.array([pc.sum(A * B)]), np.array([pc.max(pc.abs(A))]), np.array([pc.sum((A + B) * A)])]
+
+        on, off, log_on, log_off = _routes(calls)
+        assert _same(on, off)
+        assert "io.explicit" in log_on and "io.explicit" not in log_off
+        assert on[0][0] == pytest.approx(a.astype(np.float64).sum(), rel=1e-6)
+        assert on[3][0] == pytest.approx((a.astype(np.float64) * np.flip(a, 0)).sum(), rel=1e-5)
+
+
 @pytest.mark.parametrize("n", [1, 257, 4097, 33001])
 def test_chains_and_layers_are_the_same_on_both_routes(n):
     # The chain-rank walk reads 256-row blocks through a stored-rows cursor on the calling thread, the
@@ -272,3 +295,29 @@ def test_ctrl_c_during_explicit_scans_leaves_the_reader_usable():
         reads = native._explicit_reads_issued()
         assert np.array_equal(np.asarray(pc.sum(C, axis=1)), want)
         assert native._explicit_reads_issued() > reads
+
+
+def test_a_file_that_fit_when_mapped_is_read_explicitly_once_it_does_not(tmp_path):
+    # E4 site 28: Linux kept a read descriptor only for a file past the memory when it was mapped,
+    # so a file loaded while it fit was read through the mapping once memory was short, where
+    # Windows read it explicitly. Every such file now has one on both systems.
+    path = tmp_path / "c.pycauset"
+    pc.save(pc.causal_matrix(33001, seed=3), path)
+    explicit = native._explicit_reads()
+    native._set_explicit_reads(1, 0)  # automatic, any size
+    native._set_derived_cache(False)
+    try:
+        L = pc.load(path)  # fits: no descriptor taken now
+        want = int(np.asarray(L).sum())
+        native._set_available_override(native._get_ram_safety_margin() + (1 << 20))  # now it does not fit
+        try:
+            native._debug_kernel_log_start()
+            got = int(pc.sum(L))
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.") and not k.startswith("io.write.")}
+        finally:
+            native._set_available_override(0)
+    finally:
+        native._set_explicit_reads(*explicit)
+        native._set_derived_cache(True)
+    assert got == want
+    assert log == {"io.explicit"}, log

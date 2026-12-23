@@ -308,7 +308,7 @@ inline ReductionValue::Kind value_kind(const MatrixBase& m) {
 inline DataType reduce_compute(const MatrixBase& m, ReductionValue::Kind k) {
     const DataType dt = m.get_data_type();
     if (k == ReductionValue::Kind::Real && !is_real_float_dtype(dt)) return DataType::FLOAT64;
-    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX_FLOAT64;
+    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX128;
     if (k == ReductionValue::Kind::Int) return dt == DataType::BIT ? DataType::INT8 : dt;  // (read as stored)
     return promotion::resolve_compare(dt, dt);
 }
@@ -540,7 +540,7 @@ struct ComplexSum {
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -1059,17 +1059,25 @@ struct FloatProd {
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
-    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
-    // mirror negates.
+    // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
+    // element that is not finite, and for a zero, which a running product that overflowed first
+    // turns into nan; the zero settles the line however the route cuts it into parts, catalog
+    // 628), times its mirror's: t again, its conjugate, and (-1)^count where the mirror negates.
     template <typename E>
     void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
-        if (!finite(t))
-            for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
+        if (!finite(t)) {
+            bool z = false;
+            for (uint64_t q = 0; q < len && !special; ++q) {
+                const Line v = e(q);
+                special = !finite(v);
+                z = z || v == Line(0.0);
+            }
+            zero = zero || z;
+        }
         if (m == Mirror::None) { p = times(p, t); return; }
         Line u = t;
         if constexpr (R::is_complex) {
@@ -1114,7 +1122,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
-    static constexpr bool kMirrorBlind = true;
+    static constexpr bool kMirrorBlind = true, kExact = true;  // (an integer count: any grouping)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }
@@ -1160,6 +1168,10 @@ struct Count {
 // sum by Chan et al.'s update (merge the same). The mean of all values was a pass of its own
 // first, NumPy's order: std(T, axis=1) of a packed file past the memory read it twice (catalog
 // 597). A complex value's parts each have a mean; s sums both parts' deviations.
+// The mean is kept as base + off: base a value of the data (exact), off the mean's distance from
+// it, and a span is summed shifted by the running base. Unshifted, a span's sum of values near
+// 1e9 lost their spread's digits, and each join took them into s: var(1e9 + noise) was 4.5e-9
+// off, NumPy's two passes 5.6e-16 (catalog 830).
 template <typename C>
 struct SqDev {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
@@ -1167,62 +1179,66 @@ struct SqDev {
     using Real = typename R::Real;
     static constexpr uint64_t P = R::parts;
     double n = 0.0;
-    double mean[2] = {0.0, 0.0};
+    double base[2] = {0.0, 0.0}, off[2] = {0.0, 0.0};
     double s = 0.0;
-    // count values with means mb and squared deviations sb (from mb) joined in.
-    void join(double count, const double* mb, double sb) {
+    // count values with means bb + ob and squared deviations sb (from them) joined in.
+    void join(double count, const double* bb, const double* ob, double sb) {
         if (count == 0.0) return;
         if (n == 0.0) {
             n = count, s = sb;
-            for (uint64_t p = 0; p < P; ++p) mean[p] = mb[p];
+            for (uint64_t p = 0; p < P; ++p) base[p] = bb[p], off[p] = ob[p];
             return;
         }
         const double t = n + count;
         for (uint64_t p = 0; p < P; ++p) {
-            const double d = mb[p] - mean[p];
-            mean[p] += d * (count / t);
+            const double d = (bb[p] - base[p]) + (ob[p] - off[p]);
+            off[p] += d * (count / t);
             s += d * d * (n * count / t);
         }
         s += sb, n = t;
     }
     // The span and its mirror (the same squared deviations about the mirror's means).
-    void join(double count, const double* mb, double sb, Mirror m) {
-        join(count, mb, sb);
+    void join(double count, const double* bb, const double* ob, double sb, Mirror m) {
+        join(count, bb, ob, sb);
         if (m == Mirror::None) return;
         const bool re = m == Mirror::Negated || m == Mirror::NegConjugated, im = m == Mirror::Negated || m == Mirror::Conjugated;
-        double mm[2] = {re ? -mb[0] : mb[0], 0.0};
-        if constexpr (P == 2) mm[1] = im ? -mb[1] : mb[1];
-        join(count, mm, sb);
+        double mb[2] = {re ? -bb[0] : bb[0], 0.0}, mo[2] = {re ? -ob[0] : ob[0], 0.0};
+        if constexpr (P == 2) mb[1] = im ? -bb[1] : bb[1], mo[1] = im ? -ob[1] : ob[1];
+        join(count, mb, mo, sb);
     }
-    // e parts of len values (P a value, interleaved), read through `at` twice.
+    // e parts of len values (P a value, interleaved), read through `at` twice, shifted by k (the
+    // running base, or the span's first value).
     template <typename At>
     void span(uint64_t len, const At& at, Mirror m) {
         if (len == 0) return;
+        double k[2] = {0.0, 0.0};
+        for (uint64_t p = 0; p < P; ++p) k[p] = n > 0.0 ? base[p] : at(0, p);
         double sum[2] = {0.0, 0.0};
         uint64_t q = 0;
         if constexpr (P == 1) {  // (four running sums: one chain is the adds' latency)
             double b0 = 0, b1 = 0, b2 = 0, b3 = 0;
-            for (; q + 4 <= len; q += 4) b0 += at(q, 0), b1 += at(q + 1, 0), b2 += at(q + 2, 0), b3 += at(q + 3, 0);
+            for (; q + 4 <= len; q += 4)
+                b0 += at(q, 0) - k[0], b1 += at(q + 1, 0) - k[0], b2 += at(q + 2, 0) - k[0], b3 += at(q + 3, 0) - k[0];
             sum[0] = (b0 + b1) + (b2 + b3);
         }
         for (; q < len; ++q)
-            for (uint64_t p = 0; p < P; ++p) sum[p] += at(q, p);
-        double mb[2] = {sum[0] / static_cast<double>(len), sum[1] / static_cast<double>(len)};
+            for (uint64_t p = 0; p < P; ++p) sum[p] += at(q, p) - k[p];
+        const double mo[2] = {sum[0] / static_cast<double>(len), sum[1] / static_cast<double>(len)};
         double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
         q = 0;
         if constexpr (P == 1) {
             for (; q + 4 <= len; q += 4) {
-                const double d0 = at(q, 0) - mb[0], d1 = at(q + 1, 0) - mb[0];
-                const double d2 = at(q + 2, 0) - mb[0], d3 = at(q + 3, 0) - mb[0];
+                const double d0 = (at(q, 0) - k[0]) - mo[0], d1 = (at(q + 1, 0) - k[0]) - mo[0];
+                const double d2 = (at(q + 2, 0) - k[0]) - mo[0], d3 = (at(q + 3, 0) - k[0]) - mo[0];
                 a0 += d0 * d0, a1 += d1 * d1, a2 += d2 * d2, a3 += d3 * d3;
             }
         }
         for (; q < len; ++q)
             for (uint64_t p = 0; p < P; ++p) {
-                const double d = at(q, p) - mb[p];
+                const double d = (at(q, p) - k[p]) - mo[p];
                 a0 += d * d;
             }
-        join(static_cast<double>(len), mb, (a0 + a1) + (a2 + a3), m);
+        join(static_cast<double>(len), k, mo, (a0 + a1) + (a2 + a3), m);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         const auto* r = reinterpret_cast<const Real*>(x);
@@ -1236,11 +1252,11 @@ struct SqDev {
     }
     void repeat(C v, uint64_t count, Mirror m) {
         const auto* r = reinterpret_cast<const Real*>(&v);
-        const double mb[2] = {static_cast<double>(r[0]), static_cast<double>(r[P - 1])};
-        join(static_cast<double>(count), mb, 0.0, m);
+        const double bb[2] = {static_cast<double>(r[0]), static_cast<double>(r[P - 1])}, ob[2] = {0.0, 0.0};
+        join(static_cast<double>(count), bb, ob, 0.0, m);
     }
     bool covers(C) const { return false; }
-    void merge(const SqDev& o) { join(o.n, o.mean, o.s); }
+    void merge(const SqDev& o) { join(o.n, o.base, o.off, o.s); }
     bool done() const { return false; }
 };
 

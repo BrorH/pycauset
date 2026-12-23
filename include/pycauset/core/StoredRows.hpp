@@ -23,23 +23,24 @@
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// The push form (for_each, the panel routines) is on the mapped route only so far (read_soon /
-// read_done); the pull form (Cursor: the causal scans, save) on the operand's read route
-// (core/ReadRoute.hpp). The push form's explicit route, the buffers' claim, and the in-flight
-// default (two of the walk's widest pieces) come with E2.
+// The routes (core/ReadRoute.hpp): the pull form (Cursor: the causal scans, save) reads on the
+// operand's read route; the push form (for_each) too when the routine gives it one (E2: the
+// reductions' flat span so far), otherwise on the mapped route (read_soon / read_done). On the
+// explicit route a piece is read into one of the cursor's two pooled buffers while the one before
+// it is computed on (pieces of at most 64 MB: one read each).
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
-
-namespace pycauset::core {
-struct ReadRoute;
-}
 
 namespace pycauset::io {
 
@@ -93,23 +94,111 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // rows end at their run).
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run = 0);
 
+// A stored storage that made rows are read from: its bytes (pitched_rows of one byte), and where
+// the bytes of each made piece begin in it (the made walk's boundaries, mapped; rising).
+struct MadeInput {
+    access::Layout bytes;
+    std::vector<uint64_t> starts;
+    core::ReadRoute route;  // (choose_read_route of the storage; the explicit route: its pieces read)
+};
+
+// Bytes of an input in hand while a made piece is made: the storage's bytes [begin, end) (the
+// storage whose data starts at base) are at data. held_at: where the bytes [lo, hi) of the storage
+// at base are, held or (not held) in its mapping.
+struct HeldBytes {
+    const char* base;
+    uint64_t begin, end;
+    const char* data;
+};
+inline const char* held_at(const std::vector<HeldBytes>& held, const char* base, uint64_t lo, uint64_t hi) {
+    for (const HeldBytes& h : held)
+        if (h.base == base && h.begin <= lo && hi <= h.end) return h.data + (lo - h.begin);
+    return base + lo;
+}
+
+// Rows that no storage holds yet, made a piece at a time (a pending element-wise result's:
+// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out, held) writes the made
+// bytes [from, to) into out, its stored bytes taken where held_at says; inputs(ctx, at) the stored
+// storages read for the made bytes between the boundaries `at`. The source walks each input beside
+// the made rows: on the explicit route its piece read (and the next one while this is made), else
+// its next piece asked for and the used ones let go, as for stored rows.
+struct MadeRows {
+    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, const std::vector<HeldBytes>& held) = nullptr;
+    std::vector<MadeInput> (*inputs)(const void* ctx, const std::vector<uint64_t>& at) = nullptr;
+    const void* ctx = nullptr;
+};
+
 class StoredRows {
 public:
-    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes);
+    // `made`: the walk's rows are made, not stored (the layout's offsets only; no base, no file):
+    // each piece made into one buffer of the walk's widest piece, the next one's bytes asked for.
+    // A made walk runs forward.
+    // `route`: the stored rows' read route for this call (choose_read_route of the storage whose
+    // bytes the layout's base is; it outlives the walk): the push form reads on it.
+    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {},
+               const core::ReadRoute* route = nullptr);
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
     // next piece is asked for while f runs; a used piece is let go past what stays resident.
     template <class F>
     void for_each(F&& f) const {
+        for_each_while([&f](const RowPiece& q) { return f(q), true; });
+    }
+
+    // for_each, ended by a false from go (an early stop: no later piece is read).
+    template <class F>
+    void for_each_while(F&& go) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
+        if (explicit_walk()) {  // (the cursor's two buffers: the next piece read while f runs)
+            Cursor c(*this, *route_);  // (route_: this walk's, held by value)
+            for (size_t k = 0; k < np; ++k) {
+                const size_t p = pieces_.backward ? np - 1 - k : k;
+                const RowPiece q = c.get(p);
+                if (k + 1 < np) c.prefetch(pieces_.backward ? p - 1 : p + 1);
+                if (!go(q)) return;
+            }
+            return;
+        }
+        if (made_.make) {
+            const core::PoolScratch<char> buf(widest());
+            const size_t ni = inputs_.size();
+            std::vector<uint64_t> keep;
+            std::vector<std::unique_ptr<Cursor>> read(ni);  // (an input on the explicit route)
+            for (size_t k = 0; k < ni; ++k) {
+                keep.push_back(inputs_[k].keep_from());
+                if (inputs_[k].explicit_walk()) read[k] = std::make_unique<Cursor>(inputs_[k], *inputs_[k].route_);
+            }
+            std::vector<HeldBytes> held;
+            for (size_t p = 0; p < np; ++p) {
+                const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+                held.clear();
+                for (size_t k = 0; k < ni; ++k) {
+                    const StoredRows& in = inputs_[k];
+                    if (!read[k]) {
+                        in.reached(p);
+                        continue;
+                    }
+                    const RowPiece q = read[k]->get(p);
+                    if (p + 1 < np) read[k]->prefetch(p + 1);
+                    held.push_back({in.layout_.base, in.begin_of(q.r0), in.end_of(q.r0, q.r1), q.data});
+                }
+                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), held);
+                const bool more = go(RowPiece{p, r0, r1, buf.get()});
+                for (size_t k = 0; k < ni; ++k)
+                    if (!read[k]) inputs_[k].let_go(p, keep[k]);
+                if (!more) return;
+            }
+            return;
+        }
         const uint64_t keep = keep_from();
         for (size_t k = 0; k < np; ++k) {
             const size_t p = pieces_.backward ? np - 1 - k : k;
             reached(p);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            f(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
+            const bool more = go(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
+            if (!more) return;
         }
     }
 
@@ -168,6 +257,8 @@ public:
     };
 
 private:
+    bool explicit_walk() const { return route_ && route_->explicit_route(); }  // for_each reads on it
+    uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
@@ -175,6 +266,10 @@ private:
     access::Layout layout_;
     Pieces pieces_;
     Passes passes_;
+    MadeRows made_;
+    std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
+    std::optional<core::ReadRoute> route_;
+    std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
 };
 
 }  // namespace pycauset::io

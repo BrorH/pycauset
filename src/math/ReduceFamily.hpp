@@ -72,12 +72,14 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -158,7 +160,7 @@ inline constexpr bool lanes_first_v = requires { Acc::kLanesFrom; };
 // mirrored span is read as it is stored.
 template <typename Acc>
 inline constexpr bool mirror_blind_v = requires { requires Acc::kMirrorBlind; };
-// Whether Acc's value is the same however its spans are grouped (kExact: integer sums and
+// Whether Acc's value is the same however its spans are grouped (kExact: integer sums, counts and
 // products in int128). A float accumulator is not, whatever the operand's dtype: an integer
 // operand's squared deviations are double sums.
 template <typename Acc>
@@ -274,6 +276,58 @@ Acc merge_parts(const std::vector<Acc>& part) {
     return tree(tree, 0, part.size());
 }
 
+// run's flat span of `total` values: parts of `chunk` values (fixed by the size alone; merged by
+// merge_parts), walked through the stored-rows source in pieces of whole parts, about a panel
+// each: the rows made (a pending result's: `made`), or stored ones at `flat`, read on the explicit
+// route when that is the storage's (a file that does not stay in memory), else one mapped piece.
+// `scale`: the stored values are the values before that real factor. A part once one is done
+// (no early stop with positions): nothing more can change it, and no later piece is read.
+template <typename C, typename Acc>
+Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase* stored, const io::MadeRows& made,
+               const double* scale = nullptr) {
+    // Parts of a 256th of the span, at most 4 MB: past 1 GB more parts, so a piece (at most 64 MB)
+    // holds many for the pool and no piece grows with the file (a part of a 256th was 72 MB of the
+    // 18.4 GB file: one part a piece, on one thread, its buffers growing with the file).
+    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C),
+                                              std::min<uint64_t>((total + 255) / 256, (uint64_t{4} << 20) / sizeof(C)));
+    std::vector<Acc> part((total + chunk - 1) / chunk, init);
+    std::optional<core::ReadRoute> route;  // (explicit only: a file that does not stay in memory)
+    if (stored && stored->shared_mapper()) {
+        route = core::choose_read_route(*stored->shared_mapper());
+        if (!route->explicit_route() || route->data != reinterpret_cast<const char*>(flat)) route.reset();
+    }
+    // Pieces of whole parts, at most a panel (ooc::kPanelBytes) and a 32nd of the span each (the
+    // explicit route's two buffers stay a 16th of it), when they are made or read; a mapped span is
+    // one piece (its threads fault their own parts in: by pieces, the 18.4 GB file's sum took 13 s, not 11).
+    const uint64_t group = std::max<uint64_t>(1, std::min(uint64_t{64} << 20, total * sizeof(C) / 32) / (chunk * sizeof(C)));
+    io::Pieces pieces{{0}};
+    if (made.make || route)
+        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
+    pieces.starts.push_back(total);
+    std::atomic<bool> stop{false};
+    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), route.has_value()), std::move(pieces), io::Passes::once, made,
+                   route ? &*route : nullptr)
+        .for_each_while([&](const io::RowPiece& q) {
+            const C* x = reinterpret_cast<const C*>(q.data);
+            const uint64_t c0 = q.r0 / chunk;
+            ParallelForFew((q.r1 + chunk - 1) / chunk - c0, [&](size_t i) {  // (a piece may hold a few parts)
+                const uint64_t c = c0 + i;
+                if (stop.load(std::memory_order_relaxed)) return;
+                const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
+                at(part[c], k0);
+                if constexpr (rules::Rules<C>::scaled_reads) {
+                    if (scale) part[c].scaled(x + (k0 - q.r0), len, *scale, Mirror::None);
+                    else part[c].values(x + (k0 - q.r0), len, Mirror::None);
+                } else {
+                    part[c].values(x + (k0 - q.r0), len, Mirror::None);
+                }
+                if (!positions_v<Acc> && part[c].done()) stop.store(true, std::memory_order_relaxed);
+            });
+            return !stop.load(std::memory_order_relaxed);
+        });
+    return merge_parts(part);
+}
+
 // The general loop's parts: tiles of `tile` rows, each row in `spans` column spans of `span`
 // columns. At least kPartCost values a part (bits count a 32nd: a popcount), at most 64 of them; a
 // few long rows (a vector) cut into column spans instead. Fixed by the shape alone.
@@ -306,22 +360,8 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         a.is_conjugated() || a.get_scalar() != std::complex<double>(1.0, 0.0))
         return std::nullopt;
     const uint64_t panel = uint64_t{64} << 20;  // (ooc::kPanelBytes)
-    if (st == Structure::DENSE) {  // (run's flat span: its parts, panels of whole parts)
-        const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
-        std::vector<Acc> part((total + chunk - 1) / chunk, init);
-        const uint64_t group = std::max<uint64_t>(1, panel / (chunk * sizeof(C)));
-        const core::PoolScratch<C> made(std::min(total, group * chunk));
-        for (uint64_t g0 = 0; g0 < part.size(); g0 += group) {
-            const uint64_t g1 = std::min<uint64_t>(part.size(), g0 + group), e0 = g0 * chunk, e1 = std::min(total, g1 * chunk);
-            make_rows(src, e0 * sizeof(C), e1 * sizeof(C), made.get(), std::min(total, (g1 + group) * chunk) * sizeof(C));
-            ParallelFor(g0, g1, [&](size_t c) {
-                const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-                part[c].values(made.get() + (k0 - e0), len, Mirror::None);
-            });
-        }
-        return merge_parts(part);
-    }
+    if (st == Structure::DENSE)  // (run's flat span: its parts, panels of whole parts; a row an element)
+        return flat_parts<C>(rows * n, init, static_cast<const C*>(nullptr), nullptr, made_rows(src));
     Mirror m = mirror_of<Acc>(a);
     const bool upper = m != Mirror::None;
     if (!Acc::kCounts && m == Mirror::Same) m = Mirror::None;
@@ -333,23 +373,17 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     const access::Layout L = access::packed_layout(tri, sizeof(C), nullptr, src.bytes, false);  // (rows made: no base)
     auto offset = [&](uint64_t i) { return L.offset(i); };
     // Panels of whole tiles, about `panel` bytes of stored rows each.
-    std::vector<uint64_t> starts{0};
+    io::Pieces pieces{{0}};
     for (uint64_t t = 1; t < pt.tiles; ++t)
-        if (offset(t * pt.tile) - offset(starts.back() * pt.tile) >= panel) starts.push_back(t);
-    starts.push_back(pt.tiles);
-    uint64_t most = 0;
-    for (size_t p = 0; p + 1 < starts.size(); ++p)
-        most = std::max(most, offset(std::min(rows, starts[p + 1] * pt.tile)) - offset(starts[p] * pt.tile));
-    const core::PoolScratch<char> made(most);
+        if (offset(t * pt.tile) - offset(pieces.starts.back()) >= panel) pieces.starts.push_back(t * pt.tile);
+    pieces.starts.push_back(rows);
     std::vector<Acc> part(pt.tiles, init);
-    for (size_t p = 0; p + 1 < starts.size(); ++p) {
-        const uint64_t r0 = starts[p] * pt.tile, r1 = std::min(rows, starts[p + 1] * pt.tile);
-        const uint64_t r2 = p + 2 < starts.size() ? std::min(rows, starts[p + 2] * pt.tile) : r1;
-        make_rows(src, offset(r0), offset(r1), made.get(), offset(r2));
-        ParallelFor(starts[p], starts[p + 1], [&](size_t t) {
+    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::RowPiece& q) {
+        const uint64_t r0 = q.r0;
+        ParallelFor(r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
             Acc acc = init;
             for (uint64_t i = t * pt.tile; i < std::min(rows, (t + 1) * pt.tile); ++i) {
-                const C* x = reinterpret_cast<const C*>(made.get() + (offset(i) - offset(r0)));
+                const C* x = reinterpret_cast<const C*>(q.data + (offset(i) - offset(r0)));
                 const uint64_t j0 = diag ? i : i + 1;  // the row's first stored column
                 if (!upper) {  // an upper triangle: its zeros, then its stored columns
                     if (j0 > 0) acc.repeat(C(0), std::min(j0, n), Mirror::None);
@@ -363,7 +397,7 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
             }
             part[t] = acc;
         });
-    }
+    });
     return merge_parts(part);
 }
 
@@ -372,6 +406,8 @@ template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     if (rows == 0 || n == 0) return init;
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("reduce", in, 0);
     if (a.shared_mapper() && a.shared_mapper()->is_pending())
         if (const auto src = elementwise_rows(a))
             if (auto r = run_rows<C>(*src, a, init)) return *r;
@@ -414,22 +450,8 @@ Acc run(const MatrixBase& a, const Acc& init) {
             flat_scaled = S.r.scaled_row(0, 0);
     }
     if (flat || flat_scaled) {
-        const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
-        std::vector<Acc> part((total + chunk - 1) / chunk, init);
-        std::atomic<bool> stop{false};  // (a part once one is done: nothing more can change it)
-        ParallelFor(0, part.size(), [&](size_t c) {
-            if (stop.load(std::memory_order_relaxed)) return;
-            const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-            at(part[c], k0);
-            bool scaled = false;
-            if constexpr (rules::Rules<C>::scaled_reads) {
-                if (flat_scaled) part[c].scaled(flat_scaled + k0, len, S.r.scale(), Mirror::None), scaled = true;
-            }
-            if (!scaled) part[c].values(flat + k0, len, Mirror::None);
-            if (!positions_v<Acc> && part[c].done()) stop.store(true, std::memory_order_relaxed);
-        });
-        return merge_parts(part);
+        const double scale = S.r.scale();
+        return flat_parts<C>(rows * n, init, flat ? flat : flat_scaled, &a, io::MadeRows{}, flat ? nullptr : &scale);
     }
     // Counts of a two-valued operand over a whole bit triangle: from the order layer's count of
     // its bits (a relation held as lists answers without them), each value repeated once.
@@ -604,15 +626,6 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
     if (S.bits || a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     const Structure s = a.get_structure();
     if (s == Structure::SYMMETRIC) return Mirror::Same;
-    if constexpr (rules::Rules<C>::is_complex) {
-        // A complex factor other than +-1 multiplies (ViewValue.hpp): k * mirror(x) is the
-        // logical value, and mirror(k * x) differs from it in the sign of a zero part (2.5 times
-        // an antisymmetric 0j). mirrored_lines mirrors the stored values and then applies the
-        // view (complex64 / complex128 storage; complex32's through the reader's whole rows).
-        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 &&
-            pycauset::visit_dtype_in<pycauset::complex_half>(a.get_data_type(), [](auto) {}))
-            return Mirror::None;
-    }
     if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
     if constexpr (rules::Rules<C>::is_complex) {
         if (a.get_scalar().imag() == 0.0) {  // (k conj(x) is not conj(k x) for a complex k)
@@ -673,7 +686,9 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
     std::vector<std::vector<Acc>> cols(nb);  // block b's column parts, for columns past its first row
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / n, 8, 256), kS = th + 64 / sizeof(C);
-    ParallelFor(0, nb, [&](size_t b) {
+    // (On the pool below 32 blocks too, n < 1,024: ParallelFor ran those inline, one thread, and a
+    // general p-norm of a packed n = 1,000, which takes this route at every size, was 3.7x slower.)
+    ParallelForFew(nb, [&](size_t b) {
         const uint64_t i0 = first[b], i1 = first[b + 1];
         if (i0 >= i1) return;
         cols[b].reserve(n - i0);
@@ -800,10 +815,11 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // gate's 16 reads there are its budget, tests/atlas/reads.py).
     // A file (placed there by its size or the memory limit: it can page) takes the stored rows at
     // every size, and so does a float accumulator that counts (a product, a sum of squares, squared
-    // deviations): its last bits depend on how its sums are grouped, and the route must not
-    // depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1) differed between RAM
-    // and a file below kMirroredRows).
-    constexpr bool kGrouped = Acc::kCounts && !exact_v<Acc> && !mirror_blind_v<Acc>;
+    // deviations, a p-norm's |x|^p): its last bits depend on how its sums are grouped, and the
+    // route must not depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1)
+    // differed between RAM and a file below kMirroredRows, and norm(S, 3, axis=1) by 1 ulp: being
+    // mirror-blind says nothing of the grouping).
+    constexpr bool kGrouped = Acc::kCounts && !exact_v<Acc>;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (kGrouped || n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):

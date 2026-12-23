@@ -56,6 +56,7 @@ struct Span {
 
 template <typename T>
 class Rows;
+class Bits;
 
 class Stored {
 public:
@@ -78,17 +79,25 @@ public:
     // The band of the result's rows the caller holds was claimed (access::bands): the writer's
     // bound counts that memory as its own, so a band past the bound's floor is not spilled.
     void hold(const access::Bands& b) {
-        if (b.claim) hold(b.claim->bytes());
+        if (const uint64_t bytes = b.claim.claimed()) hold(bytes);
     }
     void hold(uint64_t claimed) { sink_.widen(claimed); }  // (bytes of a claim the caller holds)
+    // A band of rows of `row_bytes` the caller holds open (rows it adds into before it puts them):
+    // from `min_rows` (held even when the budget grants less) up to `want_rows` of them, as the
+    // budget grants ("io.stored: held rows"); the sink's bound counts the rows. The caller keeps the
+    // Bands for its band loop.
+    access::Bands held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t want_rows);
 
     // The typed view: stored row i's columns as T* (see the header).
     template <typename T>
     Rows<T> rows();
+    // The words view of a bool storage of bits (dense, an upper triangle).
+    Bits bits();
 
 private:
     template <typename T>
     friend class Rows;
+    friend class Bits;
     MatrixBase& m_;
     access::Layout L_;  // access::layout_of: the readers' description of the same storage
     core::RangeWriter sink_;
@@ -152,6 +161,46 @@ private:
 template <typename T>
 Rows<T> Stored::rows() {
     return Rows<T>(*this);
+}
+
+// A bool storage of bits (dense, an upper triangle) by words: word w of stored row i holds its
+// columns [first(i) + 64 w, first(i) + 64 w + 64), bit b column first(i) + 64 w + b. Pieces are
+// whole words, so workers writing one row's columns in spans of 64 never share a byte: the same
+// sink as every other result (its explicit route past the memory; the bits through the mapping
+// wrote a fresh Windows file out of order, its gaps zero filled first).
+class Bits {
+public:
+    explicit Bits(Stored& s) : s_(s), L_(s.L_) {}
+    // Words [w0, w1) of stored row i (inside its values' words): p[w] is word w. The piece's last
+    // word is cleared (a row's partial last word is written bit by bit); its other bytes are not.
+    uint64_t* get(uint64_t i, uint64_t w0, uint64_t w1) {
+        const uint64_t a = L_.offset(i) + w0 * 8;
+        uint64_t* p = reinterpret_cast<uint64_t*>(s_.sink_.get(a, end(i, w1) - a)) - w0;
+        if (w1 > w0) p[w1 - 1] = 0;
+        return p;
+    }
+    // The piece get() returned is written; a piece that ends the row's values takes the row's
+    // padding words with it, zeroed here.
+    void put(uint64_t* p, uint64_t i, uint64_t w0, uint64_t w1) {
+        const uint64_t a = L_.offset(i) + w0 * 8, e = L_.offset(i) + w1 * 8, pe = end(i, w1);
+        if (pe > e) std::memset(reinterpret_cast<char*>(p + w1), 0, static_cast<size_t>(pe - e));
+        s_.sink_.put(reinterpret_cast<char*>(p + w0), a, pe - a);
+    }
+    // `len` words of the storage from its word q (a span of whole rows in the storage's own layout).
+    uint64_t* flat(uint64_t q, uint64_t len) { return reinterpret_cast<uint64_t*>(s_.sink_.get(q * 8, len * 8)); }
+    void put_flat(uint64_t* p, uint64_t q, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), q * 8, len * 8); }
+    // The words of stored row i's values.
+    uint64_t words(uint64_t i) const { return (L_.cols - L_.first(i) + 63) / 64; }
+
+private:
+    // The byte after words [.., w1) of row i: the next row's start where they end its values.
+    uint64_t end(uint64_t i, uint64_t w1) const { return w1 == words(i) ? L_.offset(i + 1) : L_.offset(i) + w1 * 8; }
+    Stored& s_;
+    const access::Layout& L_;
+};
+
+inline Bits Stored::bits() {
+    return Bits(*this);
 }
 
 }  // namespace pycauset::io

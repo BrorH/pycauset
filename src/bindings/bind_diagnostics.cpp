@@ -32,8 +32,11 @@ void bind_diagnostics(py::module_& m) {
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
                             "0 restores it). Returns the previous setting.");
     m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
-          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 1 GiB, 0 restores it). "
+          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 256 MiB, 0 restores it). "
           "Returns the previous setting.");
+    m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
+          "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
+          "as many as the plan's claim holds). Returns the previous setting.");
     m.def("_write_behind_flush_now", []() {
         GilRelease nogil;
         pycauset::core::write_behind_flush_now();
@@ -93,6 +96,19 @@ void bind_diagnostics(py::module_& m) {
           "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
     m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
           "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    // Tests: one storage's pages in this process's memory now (IOAccelerator resident_bytes: Windows
+    // the working set's, Linux the page cache's), against which the process-wide reading
+    // (_memory_pressure's process_file_resident) is checked.
+    m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
+              const auto mapper = a.shared_mapper();
+              if (!mapper || mapper->is_heap()) return uint64_t{0};
+              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+          },
+          py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
+    // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);

@@ -11,7 +11,7 @@
 // The values are those of m.get(i, j), except that the antisymmetric diagonal reads +0 (the
 // logical value; get() returns what is stored): callers apply the view rule
 // (math/ViewValue.hpp) to them as before. Returns false for classes without a bulk reader
-// (bit storage, complex_float16, identity, closures, windows of structured classes): callers
+// (bit storage, identity, closures, windows of structured classes): callers
 // then read element by element.
 
 #include <algorithm>
@@ -241,7 +241,7 @@ void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, T* __restri
             if (!run) std::fill(out, out + (j1 - j0), T(0));
             else if (!mirrored) std::memcpy(out, run, (j1 - j0) * sizeof(T));
             else for (uint64_t k = 0; k < j1 - j0; ++k) out[k] = mirror(run[k]);
-        });
+        }, false, false);  // (a tile of a parallel read: its pages not asked for, read())
 }
 
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a

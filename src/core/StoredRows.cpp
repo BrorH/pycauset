@@ -2,6 +2,8 @@
 #include "pycauset/core/StoredRows.hpp"
 
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 #include <algorithm>
@@ -34,12 +36,43 @@ constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
 constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
 
-StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes)
-    : layout_(layout), pieces_(std::move(pieces)), passes_(passes) {
+StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
+                       const core::ReadRoute* route)
+    : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
+    if (route) route_ = *route;
     const auto& s = pieces_.starts;
     if (s.empty()) throw std::logic_error("StoredRows: a walk has at least one start (one start: no pieces)");
     if (!std::is_sorted(s.begin(), s.end()) || s.back() > layout_.stored_rows())
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
+    if (made_.make && (pieces_.backward || layout_.file || route_))
+        throw std::logic_error("StoredRows: made rows are walked forward and are no file");
+    // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
+    // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
+    // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
+    // one 64 MB piece and one of 8: +68 MB; tests/scale/test_no_quadratic_ram.py).
+    if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
+    // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
+    // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
+    // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
+    // route's tests and probes).
+    if (explicit_walk()) {
+        claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
+        if (claim_->bytes() < 2 * widest() && core::explicit_reads_mode() != core::ExplicitReads::Always)
+            claim_.reset(), route_.reset();
+    }
+    if (made_.inputs) {
+        std::vector<uint64_t> at{begin_of(s.front())};
+        for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
+        for (MadeInput& in : made_.inputs(made_.ctx, at))
+            inputs_.emplace_back(in.bytes, Pieces{std::move(in.starts)}, Passes::again, MadeRows{}, &in.route);
+    }
+}
+
+uint64_t StoredRows::widest() const {
+    uint64_t most = 0;
+    for (size_t p = 0; p + 1 < pieces_.starts.size(); ++p)
+        most = std::max(most, end_of(pieces_.starts[p], pieces_.starts[p + 1]) - begin_of(pieces_.starts[p]));
+    return most;
 }
 
 uint64_t StoredRows::keep_from() const {

@@ -230,6 +230,8 @@ size_t resident_share(const State& s, size_t bytes) {
     return 0;
 #else
     if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    // (Switched off, none: the ledger held 743 MB of parts that resident_bytes reported as 0.)
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
     uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
     const uint64_t share = budget::room_for_held() / 4 * 3;
@@ -344,7 +346,7 @@ void run(State& s) {
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
         // Only the part of the mappings not yet in memory can still fill it: the resident pages
         // are already outside `available` (Windows' available list; MemoryGovernor takes them off
-        // Linux's MemAvailable and a cgroup's inactive cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // Linux's MemAvailable and a cgroup's clean cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
         // One reading on every system (MemoryGovernor): Linux statm's shared pages, Windows the
@@ -374,7 +376,11 @@ void run(State& s) {
             for (View& v : s.views) {
                 if (high) v.keep = 0;
                 else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
-                else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
+                // (Regrown within the share a new view gets, resident_share: the engine's limit
+                // too. Past it, an operand written under set_memory_limit(1G) on Windows regrew to
+                // ~700 MB held, and every slab call after it was refused, catalog 831.)
+                else if (v.keep < v.want && r.available > 3 * reserve)
+                    v.keep = std::min(v.want, v.keep + resident_share(s, std::min(kSlice, v.want - v.keep)));
             }
             hold_resident(s);
         }
@@ -615,22 +621,51 @@ uint64_t write_behind_keep(const void* base) {
     return 0;
 }
 
-void flush_view_for_reads(const void* base) {
-    State& s = state();
-    std::lock_guard<std::mutex> lk(s.m);
-    for (const View& v : s.views) {
-        if (v.p != base) continue;
-        if (!v.writable) return;
+bool flush_view_for_reads(const void* base) {
 #ifdef _WIN32
-        auto* p = static_cast<char*>(v.p);
-        for (size_t off = 0; off < v.n; off += kSlice) {
-            unsigned long err = 0;
-            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+    // The view found under the list lock, flushed outside it: held for the flush, every storage
+    // made or freed meanwhile (write_behind_register / unregister) and every pass waited for the
+    // whole write of the view's dirty pages (seconds for a few GB). The caller's storage keeps the
+    // view mapped for the call; a pass may flush the same pages at the same time (each then sees
+    // the other's lock, ERROR_LOCK_VIOLATION, and retries).
+    State& s = state();
+    char* p = nullptr;
+    size_t n = 0;
+    {
+        std::lock_guard<std::mutex> lk(s.m);
+        for (const View& v : s.views) {
+            if (v.p != base) continue;
+            if (!v.writable) return true;
+            p = static_cast<char*>(v.p);
+            n = v.n;
+            break;
         }
-#endif
-        return;
     }
+    if (!p) return true;
+    // Pages being written now (workers writing this file while it is read) hold the flush off: it
+    // is retried while the waits for locked pages add up to less than kFlushWait, then the reader
+    // is told to read through the mapping, which sees those writes (10,000 retries of a 1 ms Sleep
+    // per 256 MB slice, up to 15.6 ms each at the default timer resolution, then OSError: a read
+    // Linux never refuses). Only the waits count: the flushes' own writing time does not (a large
+    // dirty view takes longer than kFlushWait to write and is still flushed).
+    constexpr auto kFlushWait = std::chrono::seconds(1);
+    std::chrono::steady_clock::duration waited{};
+    for (size_t off = 0; off < n; off += kSlice) {
+        for (;;) {
+            unsigned long err = 0;
+            if (flush_range(p + off, std::min(kSlice, n - off), 0, err)) break;
+            if (err != ERROR_LOCK_VIOLATION)
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+            if (waited >= kFlushWait) return false;
+            const auto t0 = std::chrono::steady_clock::now();
+            Sleep(1);
+            waited += std::chrono::steady_clock::now() - t0;
+        }
+    }
+#else
+    (void)base;  // (explicit reads go through the file cache, coherent with the mapping)
+#endif
+    return true;
 }
 
 uint64_t resident_bytes() {
@@ -657,6 +692,32 @@ uint64_t resident_part(const void* p, size_t bytes) {
 }
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
+
+namespace {
+// (Holding the list lock: the one release of the resident parts, for give_back's held step and any
+// later step that goes further, such as writing and dropping the pages.)
+bool release_resident_locked(State& s) {
+    bool any = false;
+    for (View& v : s.views) {
+        if (v.keep == 0) continue;
+#ifdef _WIN32
+        // (Out of the working set, VirtualUnlock as a pass: to the standby or modified list, so a
+        // call reading them again takes them back without the disk.)
+        VirtualUnlock(v.p, v.keep);
+#endif
+        v.keep = 0;
+        any = true;
+    }
+    if (any) hold_resident(s);
+    return any;
+}
+}  // namespace
+
+bool write_behind_release_resident() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    return release_resident_locked(s);
+}
 
 void write_behind_flush_now() {
     State& s = state();

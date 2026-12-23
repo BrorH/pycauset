@@ -20,14 +20,17 @@ Two kinds of count:
    (a new file: above 0) fails, a file below it fails until the ratchet is lowered in the same PR
    (`--update`), so the counts only go down. Comments are not counted.
    - `fit_questions`: a `budget::` call (fits, room, place_in_ram, keep_resident, derived_share,
-     Claim, ...) outside core: a decision about memory that belongs to the plan. The budget's
+     Claim, ...) outside core: a decision about memory that belongs to the plan. `core::Plan::keep(` and
+     `Plan::writes(` outside core count too: they hand a kernel the budget's answer under the plan's
+     name (the plan decides at the entry; nothing below asks). The budget's
      setters bound for Python (`set_limit`, `limit`, `set_thread_request`, and the ledger's `hold` /
      `held` the tests set) are settings, not questions, and are not counted.
    - `placement_questions`: `is_file_backed()` outside core: a kernel choosing its own route by where
      an operand lives (the plan's `of()` answers that, E4).
    - `read_loops`: the I/O hints of a private read loop (`read_soon`, `read_soon_runs`, `read_done`,
-     `read_ahead`, `resident_bytes`) and `RangeReader` outside core: the next stored rows belong to
-     the one source.
+     `read_ahead`, `resident_bytes`), a walk's knobs set by its caller (`read_by_pieces`,
+     `read_by_panels`, `in_memory`, `ask_band`, `AskedScope`) and `RangeReader` outside core: the next stored
+     rows belong to the one source.
    - `write_loops`: a private writer of mapped storage reporting to the write-behind
      (`write_behind_account`, `write_behind_tracks`) outside core: a result past the memory is
      written through the sink.
@@ -68,8 +71,9 @@ FIGURE_FILES = {"src/bindings/bind_core.cpp", "src/bindings/bind_diagnostics.cpp
 NOT_STORED_DATA = {
     # reads /proc and a library's own file to recognise OpenBLAS, no matrix storage
     "src/compute/cpu/BlasSpin.cpp": {"raw_io"},
-    # the switches of the I/O hints, bound for the tests (set_io_hints), and the sink's diagnostics
-    "src/bindings/bind_diagnostics.cpp": {"read_loops", "write_loops"},
+    # the switches of the I/O hints, bound for the tests (set_io_hints), the sink's diagnostics and the
+    # budget's room and one storage's resident pages, read by the tests (no decision is made from them)
+    "src/bindings/bind_diagnostics.cpp": {"read_loops", "write_loops", "fit_questions"},
 }
 
 # String and character literals first, so a "//" inside one ("http://...") does not hide the rest of
@@ -88,11 +92,15 @@ _PY_COMMENT = re.compile(r"#[^\n]*")
 RATCHETED_CPP = {
     "fit_questions": re.compile(
         r"\bbudget::(?!(?:set_limit|limit|set_thread_request|hold|held|Held|Margin|kInRam|kSmallBytes)\b)\w+|"
-        r"\bnamespace\s+\w+\s*=\s*[\w:]*\bbudget\b|\busing\s+namespace\s+[\w:]*\bbudget\b"
+        r"\bnamespace\s+\w+\s*=\s*[\w:]*\bbudget\b|\busing\s+namespace\s+[\w:]*\bbudget\b|"
+        # The plan's cached budget answers, asked from a kernel: the same question under the plan's name.
+        r"\bPlan::(?:keep|writes)\s*\("
     ),
     "placement_questions": re.compile(r"\bis_file_backed\s*\("),
     "read_loops": re.compile(
-        r"\b(?:read_soon|read_soon_runs|read_done|read_ahead|resident_bytes)\s*\(|\bRangeReader\b"
+        r"\b(?:read_soon|read_soon_runs|read_done|read_ahead|resident_bytes)\s*\(|\bRangeReader\b|"
+        # A walk's knobs set by its caller: whether to walk by pieces, what is in memory, what to ask.
+        r"\b(?:read_by_pieces|read_by_panels|in_memory|ask_band)\s*\(|\bAskedScope\b"
     ),
     "write_loops": re.compile(r"\b(?:write_behind_account|write_behind_tracks)\s*\("),
     "raw_io": re.compile(

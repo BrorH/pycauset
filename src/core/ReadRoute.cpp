@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <future>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -12,7 +13,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
@@ -53,6 +54,24 @@ constexpr uint64_t kTail = 64;                      // readable bytes after a pi
 
 #ifndef _WIN32
 int fd_of(const ReadRoute& r) { return static_cast<int>(reinterpret_cast<intptr_t>(r.handle)) - 1; }
+
+// want bytes from file offset at into p (the request's tail past the file's end is padding); a
+// failed read, or fewer than need bytes, throws.
+void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
+    uint64_t got = 0;
+    while (got < want) {
+        const ssize_t k = pread(fd, p + got, static_cast<size_t>(want - got), static_cast<off_t>(at + got));
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0)
+            throw pycauset::io_error("explicit read: pread failed at file offset " + std::to_string(at + got) + " (" +
+                                     std::strerror(errno) + ")");
+        if (k == 0) break;  // the file's end
+        got += static_cast<uint64_t>(k);
+    }
+    if (got < need)
+        throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(need) +
+                                 " bytes at file offset " + std::to_string(at) + " (file changed or damaged?)");
+}
 #endif
 
 }  // namespace
@@ -83,19 +102,21 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
     } else if (m.is_private() && m.written_since_mapped()) {
         // A loaded file written since: its written pages are private memory, not in the file.
         r.reason = "mapped: written copy-on-write file";
-    } else if (mode == ExplicitReads::Auto && budget::fits(r.size)) {
-        // It stays in memory: the mapping reads it from the file cache at memory speed.
+    } else if (mode == ExplicitReads::Auto && Plan::of(m) == Residency::Resident) {
+        // It stays in memory (its call's plan's record: core::Plan::of): the mapping reads it from
+        // the file cache at memory speed.
         r.reason = "mapped: fits in memory";
     } else if (!m.read_handle()) {
         const std::string why = m.no_read_handle_reason();
         r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
                  : why == "reopen failed" ? "mapped: no read handle (reopen failed)"
-                 : why == "fits when mapped" ? "mapped: no read handle (fits when mapped)"
+                 : why == "renamed since mapped" ? "mapped: no read handle (renamed since mapped)"
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
+    } else if (!m.flush_for_reads()) {  // direct reads see the file, not the mapping's dirty pages
+        r.reason = "mapped: being written (flush held off)";
     } else {
-        m.flush_for_reads();  // direct reads see the file, not the mapping's dirty pages
         r.handle = m.read_handle();
         r.file_offset = m.get_offset();
         r.resident = m.resident_data_bytes();
@@ -117,6 +138,8 @@ using namespace core;
 struct StoredRows::Cursor::Op {
 #ifdef _WIN32
     OVERLAPPED ov{};
+#else
+    std::future<void> job;  // a prefetch: its pread on a thread of its own (finish waits for it)
 #endif
     uint64_t at = 0, want = 0, need = 0;
     bool active = false;
@@ -198,8 +221,8 @@ void StoredRows::Cursor::reserve(Buffer& b, uint64_t len) {
 
 // One read of the data bytes [pos, pos + len) (len <= kMaxRead) into b: from the start of the
 // sector holding the first byte, in whole sectors (a direct read on Windows; the same shape on
-// POSIX); the piece is at b.p + b.delta. Windows issues an overlapped ReadFile; POSIX records the
-// read for finish's pread, and for a prefetch (`ahead`) asks the kernel to read it into the cache now.
+// POSIX); the piece is at b.p + b.delta. Windows issues an overlapped ReadFile; POSIX preads in
+// finish, or for a prefetch (`ahead`) on a thread of its own from now.
 void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
 #ifdef _WIN32
     (void)ahead;
@@ -232,9 +255,13 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     op.at = at - b.delta;
     op.active = true;
     g_reads.fetch_add(1, std::memory_order_relaxed);
-    // A prefetch: the system reads the bytes into its file cache now, while the caller computes
-    // (finish's pread then copies them from memory); get's own reads are synchronous.
-    if (ahead) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(op.want), POSIX_FADV_WILLNEED);
+    // A prefetch: its pread runs on a thread of its own while the caller computes, straight into
+    // the buffer (the 18.4 GB file's sum: a hint and a pread in get read it at 2.2 GB/s, the disk
+    // gives 2.7); get's own reads are synchronous.
+    if (ahead)
+        op.job = std::async(std::launch::async, [fd = fd_of(r_), p = b.p, at = op.at, want = op.want, need = op.need] {
+            pread_all(fd, p, at, want, need);
+        });
 #endif
 }
 
@@ -258,19 +285,8 @@ void StoredRows::Cursor::finish(Buffer& b) {
     Op& op = *ops_;
     if (!op.active) return;
     op.active = false;
-    uint64_t got = 0;
-    while (got < op.want) {
-        const ssize_t k = pread(fd_of(r_), b.p + got, static_cast<size_t>(op.want - got), static_cast<off_t>(op.at + got));
-        if (k < 0 && errno == EINTR) continue;
-        if (k < 0)
-            throw pycauset::io_error("explicit read: pread failed at file offset " + std::to_string(op.at + got) + " (" +
-                                     std::strerror(errno) + ")");
-        if (k == 0) break;  // the file's end (the request's tail is padding)
-        got += static_cast<uint64_t>(k);
-    }
-    if (got < op.need)
-        throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(op.need) +
-                                 " bytes at file offset " + std::to_string(op.at) + " (file changed or damaged?)");
+    if (op.job.valid()) return op.job.get();  // (its error is rethrown here)
+    pread_all(fd_of(r_), b.p, op.at, op.want, op.need);
 #endif
 }
 
@@ -286,14 +302,22 @@ void StoredRows::Cursor::cancel() {
     release_slot();
 #else
     pending_ = false;
-    if (ops_) ops_->active = false;
+    if (!ops_) return;
+    ops_->active = false;
+    if (ops_->job.valid()) ops_->job.wait();  // (a pread cannot be called off: its buffer is free once it returns)
+    ops_->job = {};
 #endif
 }
 
 // RowPiece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
 void StoredRows::Cursor::prefetch(size_t q) {
     const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
-    if (!r_.explicit_route() || len == 0 || len > kMaxRead || pos + len <= r_.resident || pos > r_.size ||
+#ifdef _WIN32
+    const bool one_read = len <= kMaxRead;  // (one ReadFile in flight: a larger piece is read when asked for)
+#else
+    const bool one_read = true;  // (pread_all reads any length)
+#endif
+    if (!r_.explicit_route() || len == 0 || !one_read || pos + len <= r_.resident || pos > r_.size ||
         len > r_.size - pos)
         return;
     cancel();  // (a prefetch never used)

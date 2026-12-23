@@ -29,7 +29,7 @@
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
-#include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::step: a file's bands
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -199,7 +199,7 @@ struct Piece {
 // the caller keeps the Bands for its band loop).
 struct Bands {
     uint64_t rows;
-    std::unique_ptr<core::budget::Claim> claim;  // (none: a band of at most 64 MB of the result)
+    core::Plan claim;  // the band memory's (claimed() 0: a band of at most 64 MB of the result)
 };
 
 namespace {  // (compiled into units with different settings: CLAUDE.md)
@@ -212,8 +212,9 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // of the storage. In RAM a band holds at most 64 MB: a larger one is slower (A.T.astype(float64) of
 // int8 at n = 8192: benchmarks/packed_lines.py I8Tf64; the read gate's 2-3 reads there are its
 // budget, tests/atlas/reads.py). A file can page, so its bands are as tall as the runs ask, with
-// the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
-// room: the write-behind, the derived cache and the result's placement see it) and the band's
+// the memory past 64 MB claimed through the call's plan (core::Plan::step "access.bands", at
+// most half the room: the write-behind, the derived cache, the result's placement and the plan's
+// Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
 // rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
 // 512 (about 9 reads).
@@ -221,14 +222,13 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
     constexpr uint64_t kHeld = uint64_t{64} << 20;
-    Bands out{0, nullptr};
+    Bands out{0, core::Plan()};
     uint64_t held = kHeld;
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
-        const uint64_t more = std::min(want, core::budget::room() / 2);
-        if (more > kHeld) {
-            out.claim = std::make_unique<core::budget::Claim>(0, more, "access.bands");
-            held = std::max(kHeld, out.claim->bytes());
-            if (held > kHeld) debug_trace::log_only("access.bands: a file's");
+        out.claim = core::Plan::step("access.bands", kHeld, want);
+        if (out.claim.claimed()) {
+            held = out.claim.claimed();
+            debug_trace::log_only("access.bands: a file's");
         }
     }
     out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
@@ -278,17 +278,41 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
     return p.mirror ? sub_rows(L, g, p.r1 - p.r0) * (p.r1 - p.r0) : 0;
 }
 
+// A mirror piece's stored row r holds (i, r) for the region's rows i from mirror_first(r).
+inline uint64_t mirror_first(const Layout& L, const Region& g, uint64_t r) {
+    return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0;
+}
+
+// A file's runs of mirror piece p of g asked for at once: each stored row's values of the region's
+// rows (a dense bit storage, elem 0: the words holding them; its pieces are read by
+// values::Reader's piece_bits).
+inline void ask_mirror(const Layout& L, const Region& g, const Piece& p) {
+    const char* starts[kWide];
+    size_t sizes[kWide], count = 0;
+    for (uint64_t r = p.r0; r < p.r1; ++r) {
+        const uint64_t f = mirror_first(L, g, r);
+        if (f >= g.i1) continue;
+        if (L.elem) starts[count] = L.at(r, f), sizes[count++] = (g.i1 - f) * L.elem;
+        else starts[count] = L.stored_row(r).ptr + f / 64 * 8, sizes[count++] = ((g.i1 + 63) / 64 - f / 64) * 8;
+        if (count == kWide) core::read_soon_runs(starts, sizes, count), count = 0;
+    }
+    core::read_soon_runs(starts, sizes, count);
+}
+
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
-// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first.
+// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first,
+// unless `ask` is false: g is one tile of a region read in parallel tiles (raw_rows), whose every tile
+// would ask for the same stored rows' pages again (a mirror piece: one madvise per stored row per
+// tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
 template <typename In, typename F>
-void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false) {
+void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true) {
     if (!p.mirror) {
-        if (L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
+        if (ask && L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
             const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
             core::read_soon(a, static_cast<size_t>(L.at(p.r1 - 1, g.j1 - 1) - a) + L.elem);
-        } else if (L.file && !L.packed()) {  // (a window's runs only: catalog 551)
+        } else if (ask && L.file && !L.packed()) {  // (a window's runs only: catalog 551)
             core::read_soon_runs(L.at(p.r0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, p.r1 - p.r0);
         }
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -299,17 +323,9 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
         return;
     }
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
-    const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
+    const auto first = [&](uint64_t r) { return mirror_first(L, g, r); };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file) {
-        const char* starts[kWide];
-        size_t sizes[kWide], count = 0;
-        for (uint64_t r = p.r0; r < p.r1; ++r) {
-            if (first(r) < g.i1) starts[count] = L.at(r, first(r)), sizes[count++] = (g.i1 - first(r)) * L.elem;
-            if (count == kWide) core::read_soon_runs(starts, sizes, count), count = 0;
-        }
-        core::read_soon_runs(starts, sizes, count);
-    }
+    if (L.file && ask) ask_mirror(L, g, p);
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
     // scratch row is written in runs (a column at a time down the rows ran at memory latency).
