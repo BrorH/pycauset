@@ -178,10 +178,10 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files). Windows marks it delete pending here (and an
-    // auto-named one at creation): the system deletes it with its last handle, however the
-    // process ends, and drops its written pages unwritten. Where that fails, the destructor
-    // deletes it and the import's sweep a dead process's.
+    // (a killed run left 40-60 GB files). Windows marks a temporary delete pending as it is
+    // created (open_file: Windows refuses once the file is mapped): the system deletes it with
+    // its last handle, however the process ends, and drops its written pages unwritten. Where
+    // that fails, the destructor deletes it and the import's sweep a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();

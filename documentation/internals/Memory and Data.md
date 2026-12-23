@@ -36,8 +36,9 @@ siblings share one) and the view metadata.
   (`_live_temp_files`) lists the live ones. Windows marks a temporary delete pending (the
   classic disposition, `FileDispositionInfo`) on a DELETE handle reopened from the file's, right
   after `CreateFileW` for a new `.pycauset-tmp` file (`mark_delete_pending` in `open_file`:
-  sizing, mapping and the explicit read and write handles work on it), in `set_temporary` for
-  the others. The name stays listed until the last handle closes (no one can open it again), and
+  sizing, mapping and the explicit read and write handles, reopened from its handle, work on it;
+  Windows refuses the disposition once a file is mapped). The name stays listed until the last
+  handle closes (no one can open it by name meanwhile), and
   the system deletes the file then, however the process ends, dropping its written pages
   unwritten. A POSIX-semantics delete (`FILE_DISPOSITION_FLAG_POSIX_SEMANTICS`), used before,
   removed the name at once but made the close write every modified page to the deleted file

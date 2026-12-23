@@ -222,8 +222,10 @@ static std::unordered_multiset<std::string>& live_temp_names() {
 // process leaves nothing, and its written pages are dropped then, not written to the file. A
 // POSIX-semantics delete (FILE_DISPOSITION_FLAG_POSIX_SEMANTICS) removed the name at once but
 // left a deleted, mapped file whose close wrote every modified page out first (windows-latest:
-// a written 6 GiB temporary 24 s to close, 0.36 s with this; tools/wincheck/disk_leak.py). The
-// name stays listed until the close, and no one can open it again (delete pending). Deleting
+// a written 6 GiB temporary 24 s to close, 0.36 s with this; benchmarks/temp_close.py). The
+// name stays listed until the close, and it cannot be opened by name again (delete pending;
+// ReOpenFile of a handle still works: the explicit read and write handles). Windows refuses the
+// disposition on a file already mapped: it is set right after CreateFileW (open_file). Deleting
 // takes a handle with DELETE access; every open of the file shares delete. False where it
 // cannot (a read-only directory): the name then stays for the destructor and sweeps.
 static bool mark_delete_pending(HANDLE file) {
@@ -608,7 +610,7 @@ namespace {
 // (a 3.6 GB temporary: 1.5 s on its own, 4-20 s while the disk is busy). So `del` of a large
 // result, and Ctrl-C of an operation that had made one (the temporary freed as the exception
 // unwinds), waited for it on the caller's thread. A temporary of kAsyncCloseBytes or more
-// (marked for deletion: no one can open it again) is closed on a thread of its own and `del`
+// (marked for deletion: no one can open it by name again) is closed on a thread of its own and `del`
 // returns at once. At most kMaxPendingCloses wait; past that the caller closes its own (the disk
 // is the limit either way). A new file that finds too little free space waits for them first
 // (drain_closing_temporaries).
