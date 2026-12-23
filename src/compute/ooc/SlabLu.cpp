@@ -81,13 +81,16 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     core::Cost c;
     c.op = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
-    // In memory: the factor is the result (in place), the reader's block of A beside it.
+    // In memory: the factor is the result (in place), the reader's block of A beside it. Its passes
+    // are what it reads when F does not fit after all (a file, a slab at a time: P / 2 passes), so
+    // that past the memory the plan takes the route below, which claims its groups.
     const uint64_t reader = reader_bytes(m, n, elem);
-    c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0, false};
-    // Past it: a group of slabs (at least one, at most all), each group reading the earlier ones
-    // once (none at the want, one group: the passes declared, from the shape alone); A once, the
-    // fix-up one more.
-    c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem, slabs), temps, 2.0, false};
+    c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0 + 0.5 * static_cast<double>(slabs) + 1.0, false};
+    // Past it: a group of slabs (at least one), each group reading the earlier ones once; A once,
+    // the fix-up one more. It wants groups of half the slabs (about one pass of earlier reads,
+    // the passes declared: from the shape alone), not the whole room.
+    c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem, (slabs + 1) / 2), temps,
+                              3.0, false};
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     c.hint = "";
@@ -101,9 +104,10 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     c.result_bytes = n * (n + 1) / 2 * elem + n * 8;  // (rows aligned to 8 bytes)
     // (The same buffers on both routes: L^T is packed, so no slab is its storage; past the memory a
     // group of slabs.)
+    // (Route 0's passes: a slab at a time past the memory, P / 3, as the LU's.)
     const uint64_t work = slab_cholesky_work(n, elem);
-    c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0, false};
-    c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, slabs), 0, 1.0, false};
+    c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
+    c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, (slabs + 1) / 2), 0, 2.0, false};
     c.n_routes = 2;
     c.why = "the slab Cholesky holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     return c;
