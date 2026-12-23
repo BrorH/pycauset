@@ -1,16 +1,34 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace pycauset::io {
+
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask) {
+    BandAsk out;
+    if (!L.file || (L.transposed && !L.packed()) || g.i0 >= g.i1 || g.j0 >= g.j1) return out;
+    const uint64_t r1 = std::min(g.i1, L.stored_rows());
+    if (g.i0 >= r1) return out;
+    const char* lo = L.base + (L.offset(g.i0) - L.origin);
+    const char* hi = L.base + (L.offset(r1) - L.origin);
+    if (ask) {
+        if (L.packed() || (g.j0 == 0 && g.j1 == L.cols)) core::read_soon(lo, static_cast<size_t>(hi - lo));
+        else core::read_soon_runs(L.at(g.i0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, r1 - g.i0);
+    }
+    out.scope = std::make_unique<core::AskedScope>(lo, static_cast<size_t>(hi - lo));
+    return out;
+}
+
 
 namespace {
 // I/O sizes (never value boundaries): the bytes in memory beside the kept part while a piece is
@@ -53,10 +71,14 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
     // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
     // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
-    // buffers no claim counted).
+    // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
+    // route's tests and probes).
     if (explicit_walk()) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
-        if (claim_->bytes() < 2 * widest()) claim_.reset(), route_.reset();
+        if (claim_->bytes() < 2 * widest() && core::explicit_reads_mode() != core::ExplicitReads::Always) {
+            claim_.reset(), route_.reset();
+            debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
+        }
     }
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
@@ -77,7 +99,7 @@ uint64_t StoredRows::keep_from() const {
     const auto& s = pieces_.starts;
     if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
     const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.front(), s.back());
-    const uint64_t k = core::budget::keep_resident(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
+    const uint64_t k = core::Plan::keep(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
     if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
     // The kept bytes are those the next walk reads first: the first rows, or a backward walk's
     // last ones. One pass: nothing is read again, all let go.
@@ -101,7 +123,7 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 }
 
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
-    return file && core::budget::keep_resident(p, bytes, kInFlight) < bytes;
+    return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
 }
 
 bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes) {
