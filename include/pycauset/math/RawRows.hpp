@@ -241,7 +241,7 @@ void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, T* __restri
             if (!run) std::fill(out, out + (j1 - j0), T(0));
             else if (!mirrored) std::memcpy(out, run, (j1 - j0) * sizeof(T));
             else for (uint64_t k = 0; k < j1 - j0; ++k) out[k] = mirror(run[k]);
-        });
+        }, false, false);  // (a tile of a parallel read: its pages not asked for, read())
 }
 
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a

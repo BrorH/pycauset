@@ -1179,8 +1179,12 @@ double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order
 static bool stored_block_rule(const MatrixBase& m) {
     return !cls::lazy_closure(m) && !block::grid_of(m) && !pending_product_view(m) && !view_leaves_range(m) &&
            !factor_not_finite(m) &&
-           promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
-               DataType::FLOAT64 &&
+           // float64 products, or float32 storage's own (multiplied in float32 by the block product as by its matvec)
+           [&] {
+               const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
+                                                     DataType::FLOAT64).result_dtype;
+               return is_blas_dtype(r) && !is_complex_dtype(r);
+           }() &&
            cpu::block_product_ok(m);
 }
 
@@ -1188,7 +1192,7 @@ static constexpr uint64_t kWideBlockBytes = uint64_t{8000} * 1000 * 1000;  // 8 
 
 uint64_t matrix_block_width(const MatrixBase& m) {
     // Never one vector: a Krylov space from one start vector holds one direction of each
-    // eigenspace, so a repeated eigenvalue showed once (float32's single products, a view, a
+    // eigenspace, so a repeated eigenvalue showed once (float32 before its block product, a view, a
     // small closure: 10, 10, -10 gave 10, -10, 7; catalog 641). A block of w finds up to w copies;
     // without a block product its columns are single products, one after another.
     const uint64_t w = g_block_width.load();

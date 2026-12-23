@@ -208,11 +208,14 @@ def info(path: str | Path) -> dict:
     dict
         `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`,
         `structure`, `format` (the file format's revision), `bytes` (the file's size), `created`
-        (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout,
-        platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs`
-        (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and
-        `representation` (`"points"`, `"points+bits"` or `"bits"`). Files written before format
-        revision 2 have `created` and `writer` None.
+        (local time with its offset from UTC, ISO 8601: `2026-12-22T18:35:05+01:00`), `writer`
+        (the PyCauset version, git commit in a source checkout, platform, machine, Python,
+        NumPy, BLAS and sampler revision that wrote it, the machine's `cores` and `ram` in
+        bytes, and the settings at the save: `memory_limit` in bytes, 0 for none, `lazy` and
+        `threads`), `attrs` (the `attrs=` given to `save`; `{}` without) and `drawn` (where a
+        causal set was drawn, `CausalSet.drawn`; None for anything else). A causal set adds
+        `spacetime` and `representation` (`"points"`, `"points+bits"` or `"bits"`). Nothing in
+        a file names you or your machine: no user or host name, no paths, no place.
 
     Raises
     ------
@@ -246,10 +249,11 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
     change). The pages written that way are held in RAM (or swap), outside the memory reserve and
     the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
     first (the copy is placed as a new object is, in a file if need be). Derived values saved
-    with the file come back with it, once the values they were computed from are checked against
-    the checksum `save` wrote (one read of the payload; a file whose values changed loads without
-    them). The values themselves are checked only with `verify=True`: a file changed or damaged
-    since (one flipped bit) then raises instead of loading as another matrix. Off by default: a
+    with the file come back with it. The first use of one checks the values it was computed
+    from against the checksum `save` wrote (one read of the payload, then none: load itself reads
+    none of it); a file whose values changed warns there and recomputes. The values themselves
+    are checked only with `verify=True`: a file changed or damaged since (one flipped bit) then
+    raises instead of loading as another matrix. Off by default: a
     load maps the file in a few milliseconds whatever its size, and the check is one full read (n =
     100,000 causal set: 0.33 s against 3 ms; NumPy's `.npy` files carry
     no checksum).
