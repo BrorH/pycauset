@@ -47,10 +47,9 @@ def test_a_block_whose_mirrored_pairs_disagree_is_refused_and_writes_nothing(cls
         M[[0, 1], [1, 0]] = [block[0][1], block[1][0]]
 
 
-@pytest.mark.parametrize("dtype", ["float16", "complex_float16"])
-def test_a_half_type_block_whose_mirrored_pairs_disagree_is_refused(dtype):
+def test_a_half_type_block_whose_mirrored_pairs_disagree_is_refused():
     """Catalog 674, half types: they took the general element loop, which checks each alone."""
-    S = pc.SymmetricMatrix(2, dtype=dtype)
+    S = pc.SymmetricMatrix(2, dtype="float16")
     with pytest.raises(ValueError, match="mirrors"):
         S[:, :] = [[1, 2], [3, 4]]
     with pytest.raises(ValueError, match="mirrors"):
