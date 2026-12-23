@@ -801,19 +801,22 @@ class Sequence:
         form = rng.choice(["sum_matvec", "sum_axis", "plus_T", "scaled_matvec"])
         if form == "plus_T" and a.ref.shape[0] != a.ref.shape[1]:
             form = "sum_axis"
-        ar, br = counted(a.ref, b.ref)
+        ar, br = a.ref, b.ref  # row blocks below, each counted (int64) as it is read
+        if ar.dtype.kind in "biu" or br.dtype.kind in "biu":
+            ar, br = counted(np.asarray(ar), np.asarray(br))
         with np.errstate(all="ignore"):
             if form == "sum_matvec":
                 v = small_values(nrng, "float64", (a.ref.shape[1],))
                 np.save(os.path.join(self.files, f"v{k}.npy"), v)
                 obj = (a.obj + b.obj) @ pc.vector(v)
-                ref = (ar + br) @ v
+                ref = np.concatenate([(ar[i:i + BLOCK] + br[i:i + BLOCK]) @ v for i in range(0, len(ar), BLOCK)])
                 code = f"({x} + {y}) @ pc.vector(np.load(F + '/v{k}.npy'))"
                 scale = a.ref.shape[1]
             elif form == "sum_axis":
                 ax = rng.choice([0, 1])
                 obj = pc.sum(a.obj * 2 + b.obj, axis=ax)
-                ref = np.sum(ar * 2 + br, axis=ax)
+                parts = [np.sum(ar[i:i + BLOCK] * 2 + br[i:i + BLOCK], axis=ax) for i in range(0, len(ar), BLOCK)]
+                ref = np.sum(parts, axis=0) if ax == 0 else np.concatenate(parts)
                 code = f"pc.sum({x} * 2 + {y}, axis={ax})"
                 scale = a.ref.shape[ax]
             elif form == "plus_T":
@@ -825,7 +828,8 @@ class Sequence:
                 v = small_values(nrng, "float64", (a.ref.shape[0],))
                 np.save(os.path.join(self.files, f"v{k}.npy"), v)
                 obj = (a.obj * 2.5).T @ pc.vector(v)
-                ref = (a.ref * 2.5).T @ v
+                rr = a.ref
+                ref = sum(rr[i:i + BLOCK].T @ v[i:i + BLOCK] for i in range(0, len(rr), BLOCK)) * 2.5
                 code = f"({x} * 2.5).T @ pc.vector(np.load(F + '/v{k}.npy'))"
                 scale = a.ref.shape[0]
         dt = str(obj.dtype)
