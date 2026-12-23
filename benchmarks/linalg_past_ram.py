@@ -47,7 +47,7 @@ def main() -> int:
     ap.add_argument("--nrhs", type=int, default=1, help="right-hand sides of the solve row")
     ap.add_argument("--mem-limit", help="run inside a memory cgroup (4G, 512M)")
     ap.add_argument("--engine-limit", help="pc.set_memory_limit (Windows, no cgroup): 24G")
-    ap.add_argument("--slab-bytes", type=int, help="the slab size (default the engine's, 1 GiB)")
+    ap.add_argument("--slab-bytes", type=int, help="the slab size (default the engine's, 256 MiB)")
     ap.add_argument("--dir", required=True, help="backing directory for the memory-mapped files")
     add_arguments(ap)
     a = ap.parse_args()

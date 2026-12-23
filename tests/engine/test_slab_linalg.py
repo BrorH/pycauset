@@ -328,3 +328,22 @@ def test_one_slab_is_the_kernels_call(rng):
     finally:
         native._set_slab_bytes(previous)
     _same_bits(small[0], default[0])
+
+
+def test_a_factor_a_little_over_one_slab_is_two_even_slabs(rng):
+    """Stress finding S1: the slabs share the columns evenly (SlabLu.hpp), so a factor a little over
+    one slab is two halves, and past the memory it needs less than itself. With a whole slab and a
+    sliver (the rule before) it needed the slab, two quarter-slab chunks and the reader's block: 47 MB
+    for this 32 MB factor."""
+    n = 2000
+    native._set_slab_bytes(30 << 20)  # (the fixture restores it)
+    m = pc.matrix(rng.standard_normal((n, n)) + 4 * np.eye(n), storage="disk")
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
+    try:
+        with pytest.raises(MemoryError, match=r"^LU decomposition: needs about (\d+) MB") as info:
+            pc.lu_factor(m)
+    finally:
+        pc.set_memory_limit(old)
+    need = int(str(info.value).split("needs about ")[1].split(" MB")[0]) * 10**6
+    assert need < n * n * 8, str(info.value)

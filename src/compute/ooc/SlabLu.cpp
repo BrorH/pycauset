@@ -26,7 +26,7 @@
 namespace pycauset::ooc {
 
 namespace {
-constexpr uint64_t kDefaultSlabBytes = uint64_t{1} << 30;
+constexpr uint64_t kDefaultSlabBytes = uint64_t{256} << 20;  // (SlabLu.hpp: why 256 MiB)
 std::atomic<uint64_t> g_slab_bytes{kDefaultSlabBytes};
 std::atomic<uint64_t> g_slab_group{0};  // 0: the budget's
 }  // namespace
@@ -37,16 +37,21 @@ uint64_t set_slab_bytes(uint64_t bytes) {
 }
 uint64_t set_slab_group(uint64_t group) { return g_slab_group.exchange(group, std::memory_order_relaxed); }
 
-// The value reader's block of rows (read_columns): a panel, or a slab when that is smaller.
-static uint64_t reader_bytes() { return std::min(kPanelBytes, slab_bytes()); }
+// The value reader's block of rows (read_columns): a sixteenth of a slab (16 MiB). Only a copy's
+// staging, so no value depends on it; a panel (64 MiB) made the reader as large as a whole
+// one-slab matrix of 64 MiB, doubling the room the call needed.
+static uint64_t reader_bytes() { return std::min(kPanelBytes, std::max<uint64_t>(slab_bytes() / 16, 1)); }
 // The reader's block of an m x n operand: at most the operand.
 static uint64_t reader_bytes(uint64_t m, uint64_t n, uint64_t elem) { return std::min(reader_bytes(), m * n * elem); }
 
 uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem) {
     const uint64_t col = std::max<uint64_t>(m, 1) * elem;
     if (col * n <= slab_bytes()) return std::max<uint64_t>(n, 1);
-    const uint64_t w = slab_bytes() / col / 64 * 64;
-    return std::min<uint64_t>(std::max<uint64_t>(w, 64), std::max<uint64_t>(n, 1));
+    // The fewest slabs of at most about slab_bytes(), of equal width (a multiple of 64): a factor
+    // a little over one slab is two halves, not a whole slab and a sliver beside its chunks.
+    const uint64_t slabs = (col * n + slab_bytes() - 1) / slab_bytes();
+    const uint64_t w = ((n + slabs - 1) / slabs + 63) / 64 * 64;
+    return std::min<uint64_t>(std::max<uint64_t>(w, 64), n);
 }
 
 uint64_t chunk_columns(uint64_t w) { return std::min(w, std::max<uint64_t>(64, w / 4 / 64 * 64)); }

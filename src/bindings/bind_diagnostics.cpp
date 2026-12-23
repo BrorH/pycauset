@@ -32,7 +32,7 @@ void bind_diagnostics(py::module_& m) {
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
                             "0 restores it). Returns the previous setting.");
     m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
-          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 1 GiB, 0 restores it). "
+          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 256 MiB, 0 restores it). "
           "Returns the previous setting.");
     m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
           "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
