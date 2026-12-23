@@ -23,6 +23,14 @@ namespace {
 
 constexpr uint64_t kMiB = uint64_t{1} << 20;
 
+// A new storage file the test reads back through a handle of its own: not a temporary's name (a
+// ".pycauset-tmp" file loses its name at open on Windows, and a second open then read nothing:
+// every test here failed at its read there and checked nothing).
+std::string test_file(const char* prefix) {
+    std::filesystem::path p = pycauset::make_unique_storage_file(prefix);
+    return p.replace_extension(".bin").string();
+}
+
 // Byte `pos` of the result.
 char value(uint64_t pos) { return static_cast<char>((pos * 2654435761u) >> 13); }
 
@@ -40,7 +48,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     set_explicit_write_bound(bound);
-    const std::string file = pycauset::make_unique_storage_file("range_writer");
+    const std::string file = test_file("range_writer");
     {
         MemoryMapper m(file, size, 0, true);
         const uint64_t spilled = explicit_write_spilled_stripes();
@@ -154,7 +162,7 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     const uint64_t S = RangeWriter::kStripe, size = 3 * S;
-    const std::string file = pycauset::make_unique_storage_file("range_writer_resident");
+    const std::string file = test_file("range_writer_resident");
     uint64_t offset = 0;
     {
         MemoryMapper m(file, size, 0, true);
