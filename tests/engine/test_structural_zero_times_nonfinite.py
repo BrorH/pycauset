@@ -11,7 +11,7 @@ SCALARS = [np.inf, -np.inf, np.nan, complex(np.inf, 1), complex(0, np.inf), np.f
 
 
 @pytest.mark.parametrize("s", SCALARS, ids=repr)
-@pytest.mark.parametrize("dt", ["int32", "float32", "float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["int32", "float32", "float64", "complex128"])
 def test_unstored_part_stays_zero(s, dt):
     T = pc.TriangularMatrix(4, dtype=dt)
     T[0, 1], T[1, 3], T[2, 2] = 2, 3, 0  # a stored zero on the diagonal too
