@@ -4,8 +4,6 @@ import typing
 from pathlib import Path
 from typing import Any
 
-import numpy
-
 # Public dtype tokens (NumPy-like)
 int8: str
 int16: str
@@ -257,19 +255,6 @@ class MatrixBase:
     def __lt__(self, other: typing.Any) -> typing.Any:
         ...
 
-    @typing.overload
-    def __matmul__(self, other: MatrixBase) -> MatrixBase:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: VectorBase) -> VectorBase:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: numpy.ndarray) -> typing.Any:
-        ...
-
-    @typing.overload
     def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -318,7 +303,7 @@ class MatrixBase:
     def __rlshift__(self, other: typing.Any) -> typing.Any:
         ...
 
-    def __rmatmul__(self, other: numpy.ndarray) -> typing.Any:
+    def __rmatmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __rmod__(self, other: typing.Any) -> typing.Any:
@@ -890,16 +875,7 @@ class VectorBase:
     def __lt__(self, other: typing.Any) -> typing.Any:
         ...
 
-    @typing.overload
-    def __matmul__(self, other: VectorBase) -> typing.Any:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: MatrixBase) -> VectorBase:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: numpy.ndarray) -> typing.Any:
+    def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __mod__(self, other: typing.Any) -> typing.Any:
@@ -950,7 +926,7 @@ class VectorBase:
     def __rlshift__(self, other: typing.Any) -> typing.Any:
         ...
 
-    def __rmatmul__(self, other: numpy.ndarray) -> typing.Any:
+    def __rmatmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __rmod__(self, other: typing.Any) -> typing.Any:
@@ -1066,15 +1042,6 @@ class VectorBase:
         The running sum along an axis: `pycauset.cumsum(self, axis, dtype, out)` (NumPy's ndarray.cumsum).
 """
 
-    @typing.overload
-    def dot(self, other: VectorBase) -> typing.Any:
-        ...
-
-    @typing.overload
-    def dot(self, other: MatrixBase) -> VectorBase:
-        ...
-
-    @typing.overload
     def dot(self, other: typing.Any) -> typing.Any:
         ...
 

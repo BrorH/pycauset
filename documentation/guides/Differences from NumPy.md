@@ -100,6 +100,14 @@ DenseMatrix([[1, 2],
              [0, 1]], dtype=int32)
 ```
 
+### Operands are numbers
+
+A list, a tuple or an array operand is read as `np.asarray` reads it, and its elements must be
+numbers or booleans. A list NumPy makes an `object` or string array of (`M + [2**70]`,
+`M == ["a", "b"]`) raises `TypeError`, where NumPy computes with Python objects. An operand of
+more than two dimensions raises `ValueError`. A vector's `@` and `dot` take PyCauset objects
+and NumPy arrays only, not lists.
+
 ### Results do not share writes with their operands
 
 In NumPy `A.T`, a slice and a diagonal share memory with `A`, so a later write into `A` shows
@@ -149,23 +157,6 @@ TypeError: add: the result is a DenseMatrix of dtype float64 and shape (2, 2); t
 As with any write, a copy that shares `A`'s storage keeps its values (copy on write): `B = A.copy();
 A += 1` leaves `B` as it was. `A @= B` is `A = A @ B`, a new matrix (NumPy writes the product
 into `A`).
-
-### Operators do not take lists
-
-`+`, `-`, `*` and `/` take PyCauset objects, NumPy arrays and scalars, and raise `TypeError` for
-a list, as do the comparisons. A function such as [`pc.add`](../docs/functions/pycauset.add.md)
-takes the list, and imports it the way NumPy would:
-
-```pycon
->>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
->>> A + [1.0, 2.0]
-Traceback (most recent call last):
-    ...
-TypeError: unsupported operand type(s) for +: ... and 'list'
->>> pc.add(A, [1.0, 2.0])
-DenseMatrix([[2., 4.],
-             [4., 6.]], dtype=float64)
-```
 
 ### No floating-point warnings
 
