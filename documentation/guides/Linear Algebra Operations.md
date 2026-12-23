@@ -494,13 +494,14 @@ The same call works for a matrix stored in a file; the timings are in the
 [`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md)`(A, k)` for the
 eigenvalues alone, does the same.
 
-### A limit of `k`: repeated eigenvalues
+### Repeated eigenvalues with `k`
 
-With `k`, an eigenvalue that occurs several times among the largest may be returned fewer
-times than it occurs, and the next distinct value takes its place. Every returned pair is still
-a true eigenpair. For a matrix with many equal eigenvalues, such as a highly symmetric one, ask
-for the whole spectrum instead. The [`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a
-measured example.
+With `k`, an eigenvalue that occurs several times among the largest comes back as often as it
+occurs, for symmetric, Hermitian and antisymmetric matrices: the solver starts from 4 random
+vectors, and when a value shows 4 copies it adds 4 more and looks again. A general matrix
+(`eig` / `eigvals` with `k` on a non-symmetric one) starts from one vector and can return a
+repeated eigenvalue once; ask for its whole spectrum if it has equal eigenvalues. The
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a measured example.
 
 ### Skew-symmetric matrices
 
@@ -529,7 +530,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 | identity `s I` | `f(s) I` |
 | real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
 | triangular | triangular |
-| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer: `logm` raises `LinAlgError` (a nilpotent matrix has no logarithm), and `sqrtm`, as SciPy's, gives a `PyCausetLinAlgWarning` and non-finite values |
 | anything else | dense |
 
 ```pycon
@@ -579,6 +580,10 @@ in one of two ways:
 - `dtype="float64"` on the eigenvalue functions (`eigh`, `eigvalsh`, `eig`, `eigvals`,
   `eigvals_arnoldi`), which solves in that dtype and reads `A` as `astype` does.
 
+Complex input is solved in a complex dtype (`complex64`, `complex128`): a real `dtype=` raises
+TypeError there, since it would drop the imaginary parts (and `astype` to a real dtype warns with
+NumPy's `ComplexWarning`).
+
 The iterative eigenvalue functions (with `k`, and `eigvals_arnoldi`) say so once per call site
 with a `PyCausetWarning` when they are given single-precision input and no `tol`, because
 double precision costs them little (about 1.7x the time). The warning names the flag:
@@ -623,10 +628,10 @@ computed from the diagonal alone.
 
 Where a matrix is stored does not change its results beyond rounding. Products, sums and
 comparisons with exact values (integers, bools, causal matrices) give the same bits from a file as
-from RAM. A floating-point solver that works through a matrix past the memory, a slab or a panel
-at a time, adds the same terms in a different order, so its results can differ from the in-RAM
-ones in the last digits, as NumPy's results differ between LAPACK builds. Each is backward stable
-either way. The iterative solvers (the eigenvalue functions with `k`) promise less:
+from RAM. The LU and Cholesky routes cut a matrix into column slabs by its shape alone and make the
+same BLAS calls wherever the factor lives, so they give the same bits in RAM and in a file too
+(a matrix of more than one slab can differ from LAPACK's single call in the last digits, as
+NumPy's results differ between LAPACK builds; each is backward stable). The iterative solvers (the eigenvalue functions with `k`) promise less:
 their results agree within their tolerance `tol`, not to the last digit, because the route may
 choose how many vectors it multiplies at a time by where the matrix is stored. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and
