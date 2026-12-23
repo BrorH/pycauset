@@ -1,6 +1,6 @@
 // cpu::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
-// call, Spectra Arnoldi for general input), eigvals_arnoldi (a forwarder to it), and the dense
-// skew solvers.
+// call, Spectra Arnoldi for general input; eigvals_skew / eig_skew too) and eigvals_arnoldi (a
+// forwarder to it).
 #include "pycauset/core/ClassQuestions.hpp"
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
@@ -123,7 +123,7 @@ std::string tol_str(double tol) {
     return b;
 }
 
-// LAPACK's skew solve of eigvals_skew (below): mu ascending, -iA's eigenvalues.
+// LAPACK's skew solve of the dense route (below): mu ascending, -iA's eigenvalues.
 std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
                                          const char* op);
 
@@ -553,59 +553,6 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     return mu;
 }
 
-// The eigenvalues i mu as values, for the shared order (topk_order: +i first within a tie).
-std::vector<std::complex<double>> as_imaginary(const std::vector<double>& mu) {
-    std::vector<std::complex<double>> v(mu.size());
-    for (size_t i = 0; i < mu.size(); ++i) v[i] = {0.0, mu[i]};
-    return v;
-}
-
-
 }  // namespace
-
-void cpu::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
-    if (k <= 0) {
-        throw std::invalid_argument("eigvals_skew: requires positive k");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eigvals_skew: requires a square matrix");
-    }
-
-    auto* out_c = &cls::expect<DenseVector<std::complex<double>>>(out);  // the entry made it
-
-    const uint64_t n = a.rows();
-    const int kk = std::min(k, static_cast<int>(n));
-    std::vector<std::complex<double>> h;
-    const std::vector<double> mu = skew_hermitian_solve(a, h, false, "eigvals_skew");
-    const std::vector<size_t> order = topk_order(as_imaginary(mu));
-    for (int t = 0; t < kk; ++t) out_c->set(t, std::complex<double>(0.0, mu[order[t]]));
-}
-
-void cpu::eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k) {
-    if (k <= 0) {
-        throw std::invalid_argument("eig_skew: requires positive k");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eig_skew: requires a square matrix");
-    }
-
-    auto* out_w = &cls::expect<DenseVector<std::complex<double>>>(eigenvalues);  // the entry made both
-    auto* out_v = &cls::expect<DenseMatrix<std::complex<double>>>(eigenvectors);
-
-    const uint64_t n = a.rows();
-    const int kk = std::min(k, static_cast<int>(n));
-    if (eigenvectors.rows() != n || eigenvectors.cols() != static_cast<uint64_t>(kk)) {
-        throw std::invalid_argument("eig_skew: eigenvectors matrix bad shape");
-    }
-
-    std::vector<std::complex<double>> h;
-    const std::vector<double> mu = skew_hermitian_solve(a, h, true, "eig_skew");
-    const std::vector<size_t> order = topk_order(as_imaginary(mu));
-    for (int t = 0; t < kk; ++t) {
-        const size_t src = order[t];
-        out_w->set(t, std::complex<double>(0.0, mu[src]));
-        for (uint64_t r = 0; r < n; ++r) out_v->set(r, t, h[src * n + r]);
-    }
-}
 
 } // namespace pycauset

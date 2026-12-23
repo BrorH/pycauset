@@ -288,8 +288,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
         In (0, 1). For symmetric and other normal `a`, the relative accuracy of each
         eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
-        ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
-        more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
+        ValueError, and residuals stop near 1e-7 of the largest value: the floor is then
+        `4 eps32 sqrt(n) |w_1|` (eps32 = 1.19e-07; 1.4e-5 of |w_1| at n = 900), the rounding of
+        a single-precision product (convert to float64 for more digits). Scales from about
+        1e-280 to 1e300 are handled (sums of squares are
         rescaled by powers of two, exactly); below that the products themselves lose digits
         (subnormal numbers), and the solver raises rather than return them.
     dtype : dtype or None
@@ -537,15 +539,17 @@ def eigvals_skew(a: Any, k: int) -> Any:
     """The `k` eigenvalues of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
+    (and one zero for odd n), purely imaginary here (real parts exactly 0) and each pair exact
+    (`-w` is the conjugate of `w`, bit for bit). Order: descending magnitude, and eigenvalues of
+    equal magnitude (to 1e-12 of the largest) +i first: a simple pair is `+i lambda, -i lambda`,
+    a twice repeated one `+i lambda, +i lambda, -i lambda, -i lambda`. They come from the top-k
+    solver of `eig` with `k` (its block solver for antisymmetric input: matrix-vector products
+    only, so a file-backed matrix or a lazy `0.5 * (C - C.T)` is never copied), to a residual of
+    1e-10 of each `|w|` (the values to about 1e-14 of the largest; the vectors to about 1e-10
+    over the gap to the next value), or from LAPACK's Hermitian solver on `iA` where that is
+    faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
+    under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
+    double precision.
     For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
     values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
 
@@ -569,8 +573,9 @@ def eigvals_skew(a: Any, k: int) -> Any:
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
         differs), or a nan element (named as such).
-    numpy.linalg.LinAlgError
-        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
+    RuntimeError
+        An infinite element ("the matrix has an inf or nan element", or a product that is not
+        finite: as `eig` with `k`), or no convergence to the tolerance.
 
     Examples
     --------
@@ -595,15 +600,17 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     """The `k` eigenpairs of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
+    (and one zero for odd n), purely imaginary here (real parts exactly 0) and each pair exact
+    (`-w` is the conjugate of `w`, bit for bit). Order: descending magnitude, and eigenvalues of
+    equal magnitude (to 1e-12 of the largest) +i first: a simple pair is `+i lambda, -i lambda`,
+    a twice repeated one `+i lambda, +i lambda, -i lambda, -i lambda`. They come from the top-k
+    solver of `eig` with `k` (its block solver for antisymmetric input: matrix-vector products
+    only, so a file-backed matrix or a lazy `0.5 * (C - C.T)` is never copied), to a residual of
+    1e-10 of each `|w|` (the values to about 1e-14 of the largest; the vectors to about 1e-10
+    over the gap to the next value), or from LAPACK's Hermitian solver on `iA` where that is
+    faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
+    under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
+    double precision. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
     For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
@@ -630,8 +637,9 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
         differs), or a nan element (named as such).
-    numpy.linalg.LinAlgError
-        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
+    RuntimeError
+        An infinite element ("the matrix has an inf or nan element", or a product that is not
+        finite: as `eig` with `k`), or no convergence to the tolerance.
 
     Examples
     --------

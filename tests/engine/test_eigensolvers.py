@@ -462,3 +462,38 @@ def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
             ev = np.linalg.eigvalsh(a) if ref is None else np.linalg.eigvalsh(-1j * a)
             want = np.sort(np.abs(ev))[::-1][:4]
             np.testing.assert_allclose(w, want, rtol=1e-5)
+
+
+# ------------------------------------------------------------------ float32 block product
+@pytest.mark.parametrize("cls", ["dense", "symmetric"])
+def test_float32_top_k_takes_the_float32_block_product(cls, rng):
+    # A block of 4 vectors on float32 storage is one ?sgemm a panel (packed: one pass of the
+    # float32 kernel), in single precision as float32's matrix-vector product: past the memory 40
+    # passes became 10 (EIGEN_PAST_RAM.md). Values as NumPy's in float64 to float32 rounding.
+    n = 600
+    x = rng.standard_normal((n, n))
+    x = (x + x.T) / np.sqrt(2 * n)
+    x[:4, :4] += np.diag([30.0, 25.0, 20.0, 15.0])
+    a = pc.matrix(x.astype(np.float32))
+    if cls == "symmetric":
+        a = pc.symmetric(a)
+    pc._native._debug_clear_kernel_trace()
+    w = np.sort(to_np(pc.eigvalsh(a, k=4)))
+    assert pc._native._debug_last_kernel_trace() in ("cpu.block.sgemm", "cpu.block.packed")
+    want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-4:]
+    np.testing.assert_allclose(w, want, rtol=2e-6)
+
+
+def test_float32_top_k_residual_floor_is_float32s(rng):
+    # The solver's block products (?sgemm) and the check's fresh ones round apart by about
+    # eps32 sqrt(n) of the largest value, the size of the default tol 1e-6: with float64's floor
+    # eigh(float32, k=7) at n = 900 raised "failed its residual check" on 15 of 20 seeds (PR 590's
+    # review). The floor is 4 eps32 sqrt(n) |w_1| for float32 storage.
+    n, k = 900, 7
+    for _ in range(6):
+        x = rng.standard_normal((n, n))
+        x = (x + x.T) / np.sqrt(2 * n)
+        x[:k, :k] += np.diag(rng.uniform(5, 30, size=k))
+        w, v = pc.eigh(pc.matrix(x.astype(np.float32)), k=k)
+        want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-k:]
+        np.testing.assert_allclose(np.sort(to_np(w)), want, rtol=1e-5)

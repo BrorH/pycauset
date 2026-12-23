@@ -79,13 +79,15 @@ def main() -> int:
     ap.add_argument("--random-max", type=int, default=20000, help="largest n of the random dense matrix")
     ap.add_argument("--dims", type=int, nargs="*", default=[2, 4], help="the sprinkles' dimensions")
     ap.add_argument("--tols", type=float, nargs="+", default=list(TOLS))
+    ap.add_argument("--dtype", default="float64",
+                    help="the random matrices' dtype (float32: a tol of at least 1.19e-7)")
     ap.add_argument("--general-max", type=int, default=0, help="largest n of the random general (non-symmetric) matrix")
     ap.add_argument("--general-m", type=str, nargs="+", default=["0"],
                     help="Arnoldi subspace sizes for the general matrix: 0 the default, an integer, or "
                          "'2k+1' (the old default, max(2k + 1, 60))")
     add_arguments(ap)
     a = ap.parse_args()
-    rec = Run("eig_tolerance", a, settings={"tols": a.tols, "seeds": a.seeds, "full_max": a.full_max})
+    rec = Run("eig_tolerance", a, settings={"tols": a.tols, "seeds": a.seeds, "full_max": a.full_max, "dtype": a.dtype})
     warnings.simplefilter("ignore")
     native = pc._native
     print(f"{'case':28} {'call':9} {'n':>6} {'k':>4} {'tol':>6} {'s':>8} {'val err':>9} {'vec err':>9} "
@@ -126,7 +128,7 @@ def main() -> int:
             rng = np.random.default_rng(n)
             x = rng.standard_normal((n, n))
             x = (x + x.T) / np.sqrt(2 * n)
-            A = pc.matrix(x)
+            A = pc.matrix(x.astype(a.dtype))
             full = np.linalg.eigh(x) if n <= a.full_max else None
             del x
             for k in a.k:
