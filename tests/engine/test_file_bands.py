@@ -4,7 +4,7 @@ read every page of the storage (an int8 operand into a float64 result at n = 413
 page; about 9 at n = 100 000, where RAM's bands keep their floor of 512 rows). A file can page:
 its bands are as tall as the runs ask where the memory budget has room, and no taller than what
 they hold where it has not (catalog 712). RAM keeps the 64 MB bands (taller ones are slower there;
-the read gate's budget, tests/atlas/reads.py)."""
+the read gate's budget, tests/atlas/reads.py), or the floor's 512 rows where its claim is granted."""
 
 import pycauset as pc
 
@@ -101,12 +101,14 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
     del r
 
 
-def test_a_file_s_bands_of_wide_rows_stay_within_what_they_hold():
-    # 512 rows of a result 70,000 float64 wide are 287 MB: a file's band is the 64 MB it holds
-    # (119 rows), not the floor (A.T.copy() of a 100,000 x 1,000 float32 file went 265 MB past a
-    # 300 MB limit: catalog 712).
+@pytest.mark.parametrize("place", [_in_file, _in_ram])
+def test_bands_of_wide_rows_stay_within_what_they_hold(place):
+    # 512 rows of a result 70,000 float64 wide are 287 MB: with no room for that claim a band is
+    # the 64 MB it holds (119 rows), not the floor, a file's and a matrix's in RAM (A.T.copy() of a
+    # 100,000 x 1,000 float32 file went 265 MB past a 300 MB limit, of a 60,000 x 1,000 one in
+    # RAM 231 MB: catalog 712).
     a = np.random.default_rng(7).integers(-50, 50, (70_000, 600)).astype(np.int8)
-    file = _in_file(lambda: pc.matrix(a))
+    file = place(lambda: pc.matrix(a))
     with pinned_room(100 << 20):  # (half of it under 64 MB: no claim)
         nat._set_derived_cache(False)
         nat._debug_kernel_log_start()
