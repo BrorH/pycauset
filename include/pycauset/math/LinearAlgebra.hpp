@@ -56,6 +56,23 @@ struct SumView {
 };
 std::optional<SumView> pending_sum_view(const MatrixBase& m);
 
+// Parts of a pending product (A @ B, its factor and transpose included) from its operands alone,
+// the product left pending (catalog 492: each part computed the whole product). Null when this
+// does not apply (then the whole product is computed, as any read does).
+// - pending_product_window: rows `rows`, columns [c0, c0 + width), bit for bit the values the
+//   whole product holds. Integers from those rows of A and columns of B (exact sums in any order).
+//   Floats (consecutive rows) from the blocks of the eager product's grid the window touches
+//   (ooc::gemm_grid), each the same BLAS call the whole product makes (a float sum's order is the
+//   call's), so a product of more than one block only.
+// - pending_product_element: m[i, j] as such a 1 x 1 window, for the first reads of a pending
+//   product (64 for integers, a quarter of the blocks for floats); then the product is computed.
+// - pending_product_diagonal: diagonal(m, offset) of a float product, row i of A times column i of
+//   B (O(n k)), as sum(A[rows] * B.T[cols], axis=1) by bands; tier A (LAZY.md §3), as trace.
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& m, const std::vector<uint64_t>& rows, uint64_t c0,
+                                                   uint64_t width);
+std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& m, uint64_t i, uint64_t j);
+std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& m, int64_t offset);
+
 // The stored rows of a pending element-wise result made from its operands' stored rows (LAZY.md
 // L5; the panel producer of MEMORY_PLAN.md §3.3), where they share its storage: each operand
 // whole plain storage of the result's dtype and layout (no factor, conjugation, transpose or

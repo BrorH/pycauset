@@ -1,0 +1,258 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d9fcea768ec742a1b907940f6324a3fc77d1aaa9",
+  "time": "2026-12-22T21:41:47+00:00",
+  "author_time": "2026-12-22T21:41:47+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fyvg0k",
+  "subject": "Review: the band ask is the stored-rows source's (io::ask_band); StoredRows asks Plan::keep; check_memory ratchet lowered"
+ },
+ "benchmarks": [
+  {
+   "group": "inram_trace",
+   "name": "trace(A@A)[2k]",
+   "fullname": "residency::inram_trace::trace(A@A)[2k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 29220864,
+    "peak_bytes": 103497728,
+    "written_bytes": 0,
+    "read_bytes": 3690496,
+    "device_written_bytes": 0,
+    "device_read_bytes": 3690496,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030330449999837583,
+    "max": 0.0371170070000062,
+    "mean": 0.03293266639998364,
+    "stddev": 0.0027089548433245443,
+    "rounds": 5,
+    "median": 0.03221989799999392,
+    "iqr": 0.002893986999652043,
+    "q1": 0.031050995000214243,
+    "q3": 0.033944981999866286,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.030330449999837583,
+    "hd15iqr": 0.0371170070000062,
+    "ops": 30.364987391379177,
+    "total": 0.16466333199991823,
+    "iterations": 1,
+    "data": [
+     0.03221989799999392,
+     0.030330449999837583,
+     0.0371170070000062,
+     0.031050995000214243,
+     0.033944981999866286
+    ]
+   }
+  },
+  {
+   "group": "inram_trace",
+   "name": "trace(A@A)[4k]",
+   "fullname": "residency::inram_trace::trace(A@A)[4k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 29278208,
+    "peak_bytes": 199622656,
+    "written_bytes": 0,
+    "read_bytes": 3690496,
+    "device_written_bytes": 0,
+    "device_read_bytes": 3690496,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06862364900007378,
+    "max": 0.08936754000001201,
+    "mean": 0.08040539620005802,
+    "stddev": 0.010200376020228498,
+    "rounds": 5,
+    "median": 0.08598642400011158,
+    "iqr": 0.018005581999887,
+    "q1": 0.07002189300010286,
+    "q3": 0.08802747499998986,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.06862364900007378,
+    "hd15iqr": 0.08936754000001201,
+    "ops": 12.436976213784,
+    "total": 0.4020269810002901,
+    "iterations": 1,
+    "data": [
+     0.07002189300010286,
+     0.08936754000001201,
+     0.08802747499998986,
+     0.08598642400011158,
+     0.06862364900007378
+    ]
+   }
+  },
+  {
+   "group": "inram_trace",
+   "name": "trace(A@A)[8k]",
+   "fullname": "residency::inram_trace::trace(A@A)[8k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 65708032,
+    "peak_bytes": 620126208,
+    "written_bytes": 0,
+    "read_bytes": 3690496,
+    "device_written_bytes": 0,
+    "device_read_bytes": 3690496,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06298457999992024,
+    "max": 0.06746084800010976,
+    "mean": 0.06613667460001124,
+    "stddev": 0.0017918345060151698,
+    "rounds": 5,
+    "median": 0.06667312499985201,
+    "iqr": 0.000252272000125231,
+    "q1": 0.0666562740000245,
+    "q3": 0.06690854600014973,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.0666562740000245,
+    "hd15iqr": 0.06690854600014973,
+    "ops": 15.120203821070708,
+    "total": 0.33068337300005624,
+    "iterations": 1,
+    "data": [
+     0.06746084800010976,
+     0.06690854600014973,
+     0.0666562740000245,
+     0.06298457999992024,
+     0.06667312499985201
+    ]
+   }
+  },
+  {
+   "group": "inram_trace",
+   "name": "trace(A@A)[12k]",
+   "fullname": "residency::inram_trace::trace(A@A)[12k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 62697472,
+    "peak_bytes": 1257164800,
+    "written_bytes": 0,
+    "read_bytes": 3690496,
+    "device_written_bytes": 0,
+    "device_read_bytes": 3690496,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10908817600011389,
+    "max": 0.14048327199998312,
+    "mean": 0.1220345680000264,
+    "stddev": 0.011645719273631774,
+    "rounds": 5,
+    "median": 0.12089491699998689,
+    "iqr": 0.006886530999736351,
+    "q1": 0.1164099720001559,
+    "q3": 0.12329650299989225,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.10908817600011389,
+    "hd15iqr": 0.12329650299989225,
+    "ops": 8.194399475399328,
+    "total": 0.610172840000132,
+    "iterations": 1,
+    "data": [
+     0.14048327199998312,
+     0.12089491699998689,
+     0.1164099720001559,
+     0.12329650299989225,
+     0.10908817600011389
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T22:03:29.698257+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "inram_trace",
+  "--python",
+  "/tmp/old_py"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/old_py",
+  "measured_commit": "unknown",
+  "env": {
+   "PYCAUSET_GUARD_PID": "3299"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 20.372
+}

@@ -5,6 +5,7 @@
 #include "Values.hpp"
 #include "ZipEntry.hpp"
 #include "pycauset/core/StoredRows.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 namespace pycauset {
 
