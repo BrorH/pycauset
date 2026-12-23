@@ -177,8 +177,9 @@ into a NumPy array.
 array([1, 2, 3], dtype=int32)
 ```
 
-NumPy's ufuncs do not apply to a PyCauset vector (`np.sin(v)` raises `TypeError`): convert with
-`np.asarray(v)` first ([[guides/Numpy Integration|NumPy Integration]]).
+NumPy's element-wise functions apply to a vector as to a matrix: `np.sin(v)` is a PyCauset
+vector ([[guides/Element-wise Math|Element-wise Math]]). For NumPy's other functions, convert
+with `np.asarray(v)` first ([[guides/Numpy Integration|NumPy Integration]]).
 
 ## Saving
 
