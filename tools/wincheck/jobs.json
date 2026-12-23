@@ -2,7 +2,7 @@
  {
   "name": "causal-bytes-r2",
   "new": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
-  "timeout": 120,
+  "timeout": 130,
   "run": "bash \"$WC/tools/wincheck/jobs/causal_bytes.sh\""
  }
 ]

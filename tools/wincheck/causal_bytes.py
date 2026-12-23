@@ -31,7 +31,7 @@ ewb = getattr(pc._native, "_explicit_write_bytes", lambda: 0)
 result_gb = a.n * (a.n - 1) / 2 / 8 / 1e9
 d0, p0, e0 = psutil.disk_io_counters(), psutil.Process().io_counters(), ewb()
 t = time.perf_counter()
-c = pc.transitive_percolation(a.p, a.n, seed=1)
+c = pc.synthetic.transitive_percolation(a.p, a.n, seed=1)
 C = c.causal_matrix
 x = C[0, 1]
 pc._native._write_behind_flush_now()
