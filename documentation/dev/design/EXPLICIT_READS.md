@@ -70,7 +70,7 @@ Expected: every out-of-core pass ~1.7x faster (top-10 Pauli-Jordan at n = 10^6: 
 
 ## Design
 
-### Storage layer: `core::RangeReader` (include/pycauset/core/RangeReader.hpp, src/core/RangeReader.cpp)
+### Storage layer: `core::RangeReader` (as designed; since E1c it is `io::StoredRows::Cursor`, core/StoredRows.hpp and src/core/ReadRoute.cpp)
 
 ```cpp
 // Bytes [pos, pos + len) of a storage's data, front to back, for a kernel scanning large

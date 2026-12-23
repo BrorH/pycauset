@@ -37,9 +37,6 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace {
-// From this many columns a lazy closure's block product (closure_block_multiply) takes the
-// eigensolver's blocks (matrix_block_width).
-constexpr uint64_t kRowPassCols = 32768;
 
 // Kernel contract: a bit matrix (DenseMatrix<bool> / TriangularMatrix<bool>, either
 // orientation, not a window, view scalar 1), a real vector, and a DenseVector<R> result with R
@@ -99,12 +96,6 @@ bool cpu::closure_product_ok(const MatrixBase& m) {
     if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
     const auto b = order::relation_of(cl->bits());
     return b && b->rows() == m.rows();
-}
-
-bool cpu::closure_block_ok(const MatrixBase& m) {
-    if (!closure_product_ok(m)) return false;
-    const auto b = order::relation_of(cls::expect<BitClosureMatrix>(m).bits());
-    return order::parallel_size(*b) && b->cols() >= kRowPassCols;
 }
 
 bool cpu::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts) {
