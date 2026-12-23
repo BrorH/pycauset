@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Destination.hpp"

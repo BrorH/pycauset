@@ -64,7 +64,7 @@ def test_zeros_needs_no_fill(dtype, storage):
 def test_3_8_C3_vector_keeps_the_matrix_rules():
     assert pc.vector([1, 2]).dtype == "int32"
     assert pc.vector([True, False]).dtype == "bool"
-    assert pc.vector([1 + 2j]).dtype == "complex_float64"
+    assert pc.vector([1 + 2j]).dtype == "complex128"
     assert pc.vector([np.float32(1.5)]).dtype == "float32"
     np.testing.assert_array_equal(np.asarray(pc.vector(np.arange(4), dtype="float32")), np.arange(4.0))
 
@@ -92,17 +92,17 @@ def test_N7_complex_structured_results():
     ]
     for f, cls, ref in cases:
         r = f()
-        assert type(r) is cls and r.dtype == "complex_float64", (type(r), cls)
+        assert type(r) is cls and r.dtype == "complex128", (type(r), cls)
         np.testing.assert_allclose(np.asarray(r), ref, rtol=1e-14, atol=1e-14)
     tt = T @ T  # complex upper @ upper: the dense GEMM packed into the triangle (NumPy's values)
-    assert type(tt) is pc.TriangularMatrix and tt.dtype == "complex_float64"
+    assert type(tt) is pc.TriangularMatrix and tt.dtype == "complex128"
     np.testing.assert_allclose(np.asarray(tt), up @ up, rtol=1e-13, atol=1e-13)
     st = pc._native._pack_as(pc.matrix(np.triu(z, 1)), "triangular", False)
     assert np.asarray(st @ T).tolist() == np.asarray(pc.matrix(np.triu(z, 1)) @ pc.matrix(up)).tolist()
     assert type(st @ T) is pc.TriangularMatrix
     c = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
     r = (0.5 - 2j) * c
-    assert type(r) is pc.TriangularMatrix and r.dtype == "complex_float64"
+    assert type(r) is pc.TriangularMatrix and r.dtype == "complex128"
     np.testing.assert_array_equal(np.asarray(r), (0.5 - 2j) * np.asarray(c))
 
 
@@ -133,7 +133,7 @@ def test_single_precision_structured_matvec_reads_the_packed_storage(dtype):
             np.testing.assert_allclose(to_np(X @ Mv), x.astype(wide) @ r.astype(wide), rtol=1e-4, atol=1e-3)
 
 
-@pytest.mark.parametrize("dt", ["complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["complex64", "complex128"])
 def test_complex_symmetric_family_matvec_fused(dt):
     # Complex symmetric / antisymmetric / Hermitian / skew-Hermitian matrix-vector
     # products ran a BLAS dot and a separate scatter per stored row (0.62-0.78x NumPy's dense gemv
@@ -153,7 +153,7 @@ def test_complex_symmetric_family_matvec_fused(dt):
                 v = rng.random(n) + 1j * rng.random(n)
                 V = pc.vector(v.astype(np.asarray(X).dtype))
                 vv = np.asarray(V).astype(np.complex128)
-                tol = 1e-5 if dt == "complex_float32" else 1e-12
+                tol = 1e-5 if dt == "complex64" else 1e-12
                 scale = np.max(np.abs(x)) * np.max(np.abs(vv)) * n
                 for got, want in ((X @ V, x @ vv), (V @ X, vv @ x), (X.T @ V, x.T @ vv), (X.H @ V, x.conj().T @ vv)):
                     assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
@@ -211,8 +211,8 @@ def test_conjugated_complex_triangles_multiply_without_a_copy(n):
     # complex factors (conj(A * s) is conj(A) * conj(s)), strict and with diagonals; the product
     # stays triangular. Small integer values: every sum is exact.
     rng = np.random.default_rng(n + 3)
-    for dtype in ("complex_float32", "complex_float64"):
-        np_dt = np.complex64 if dtype == "complex_float32" else np.complex128
+    for dtype in ("complex64", "complex128"):
+        np_dt = np.complex64 if dtype == "complex64" else np.complex128
         def tri(k):
             return np.triu(rng.integers(-3, 4, (n, n)) + 1j * rng.integers(-3, 4, (n, n)), k).astype(np_dt)
         u, s = tri(0), tri(1)
@@ -306,7 +306,7 @@ def test_hermitian_classes_default_to_complex128():
     # dtype was float64, which neither class has.
     for cls in (pc.HermitianMatrix, pc.SkewHermitianMatrix):
         m = cls(3)
-        assert type(m) is cls and m.dtype == "complex_float64" and m.shape == (3, 3)
+        assert type(m) is cls and m.dtype == "complex128" and m.shape == (3, 3)
         assert not to_np(m).any()
     assert pc.SymmetricMatrix(3).dtype == "float64"  # the real classes keep float64
     assert pc.AntiSymmetricMatrix(3).dtype == "float64"
