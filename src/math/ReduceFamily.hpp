@@ -390,6 +390,46 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     return merge_parts(part);
 }
 
+// The rows of a dense file past the memory whose values come from its stored bytes (not
+// transposed, no window; `allowed`: what the caller reads it by allows): read through a cursor of
+// the stored-rows source per part (scan pieces, the next one read while this one is reduced; on
+// the explicit route into the cursor's buffers), the values from the piece (from_stored). Read in
+// the mapping instead, a part's pages came in as its rows faulted them (an 18.4 GB float16 file:
+// sum 10.9 s, sum(H, axis=1) 10.5, sum(H, axis=0) 11.9). `on` false for anything else.
+template <typename C>
+struct FileRows {
+    const zip::Side<C>& S;
+    uint64_t n;
+    bool on = false;
+    access::Layout stored;
+    core::ReadRoute route;
+    FileRows(const MatrixBase& a, const zip::Side<C>& s, bool allowed) : S(s), n(a.cols()) {
+        bool dense = allowed && !S.bits && S.r.reads_stored();
+        if constexpr (rules::Rules<C>::scaled_reads) dense = dense && !S.r.scaled_row(0, 0);
+        const auto L = dense ? io::dense_file_rows(a) : std::nullopt;
+        if (!L) return;
+        route = core::choose_read_route(*a.shared_mapper());
+        on = route.data == L->base && (route.explicit_route() || io::read_by_pieces(true, L->base, L->bytes));
+        if (on) stored = *L;
+    }
+    // Rows [i0, i1) in pieces of whole groups of `step` rows from i0 (about kScanPieceBytes): f(r0,
+    // r1, x), row r0's values at x (a row n values), while f returns true.
+    template <typename F>
+    void rows(uint64_t i0, uint64_t i1, uint64_t step, F&& f) const {
+        const uint64_t per = std::max<uint64_t>(1, io::kScanPieceBytes / (step * stored.stride)) * step;
+        io::Pieces pieces{{i0}};
+        for (uint64_t r = i0; r < i1;) pieces.starts.push_back(r = std::min(i1, r + per));
+        const io::StoredRows rs(stored, std::move(pieces), io::Passes::once);
+        io::StoredRows::Cursor cur(rs, route);
+        for (size_t p = 0; p < rs.pieces(); ++p) {
+            const io::RowPiece q = cur.get(p);
+            if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
+            const core::PoolScratch<C> buf((q.r1 - q.r0) * n);
+            if (!f(q.r0, q.r1, S.r.from_stored(q.r0, q.r1, q.data, buf.get()))) return;
+        }
+    }
+};
+
 // The reduction of every logical element of a (a matrix the value reader reads), from `init`.
 template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
@@ -470,38 +510,20 @@ Acc run(const MatrixBase& a, const Acc& init) {
         return true;
     };
     // A dense file past the memory whose values are not its bytes as stored (half precision, a
-    // complex factor: the rest is the flat span above): each part's rows through a cursor of the
-    // stored-rows source (scan pieces, the next one read while this one is reduced; on the explicit
-    // route into the cursor's buffers), the values from the piece (from_stored). Read in the
-    // mapping row by row, its pages came in as each part faulted them (sum of an 18.4 GB float16
-    // file: 10.9 s). The parts, so the values, are the same.
-    bool dense_file = !upper && !bulk && !S.bits && spans == 1 && a.get_structure() == Structure::DENSE &&
-                      !a.is_transposed() && !a.is_subview() && a.is_file_backed() && a.shared_mapper() &&
-                      !a.shared_mapper()->is_pending() && S.r.reads_stored();
-    if constexpr (rules::Rules<C>::scaled_reads) dense_file = dense_file && !S.r.scaled_row(0, 0);
-    const char* base = dense_file ? static_cast<const char*>(a.shared_mapper()->get_data()) : nullptr;
-    const uint64_t row_bytes = dense_file ? a.shared_mapper()->get_data_size() / rows : 0;
-    const core::ReadRoute route = dense_file ? core::choose_read_route(*a.shared_mapper()) : core::ReadRoute{};
-    const bool walk = dense_file && route.data == base &&
-                      (route.explicit_route() || io::read_by_pieces(true, base, rows * row_bytes));
-    const access::Layout stored = walk ? io::pitched_rows(base, rows, row_bytes, true) : access::Layout{};
+    // complex factor; the rest is the flat span above): each part's rows by FileRows.
+    const FileRows<C> file(a, S, !upper && !bulk && spans == 1);
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, 1);
-        if (walk) {
-            const io::StoredRows rs(stored, io::pieces_by_bytes(stored, i0, i1, 1, io::kScanPieceBytes), io::Passes::once);
-            io::StoredRows::Cursor cur(rs, route);
+        if (file.on) {
             Acc acc = init;
-            for (size_t p = 0; p < rs.pieces() && !finished(acc) && !stop.load(std::memory_order_relaxed); ++p) {
-                const io::RowPiece q = cur.get(p);
-                if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
-                const core::PoolScratch<C> buf((q.r1 - q.r0) * n);
-                const C* x = S.r.from_stored(q.r0, q.r1, q.data, buf.get());
-                for (uint64_t i = q.r0; i < q.r1 && !finished(acc); ++i) reduce_row(S, i, jb, je, acc, sc, x + (i - q.r0) * n, m, i * n);
-            }
+            file.rows(i0, i1, 1, [&](uint64_t r0, uint64_t r1, const C* x) {
+                for (uint64_t i = r0; i < r1 && !finished(acc); ++i) reduce_row(S, i, jb, je, acc, sc, x + (i - r0) * n, m, i * n);
+                return !finished(acc) && !stop.load(std::memory_order_relaxed);
+            });
             if (!positions_v<Acc> && finished(acc)) stop.store(true, std::memory_order_relaxed);
             part[t] = acc;
             return;
@@ -873,13 +895,19 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
         return out;
     }
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
-    const bool bulk = !S.bits && S.r.reads_rows();
+    const FileRows<C> file(a, S, true);  // (a dense file past the memory: each tile's rows by FileRows)
+    const bool bulk = !file.on && !S.bits && S.r.reads_rows();
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
     const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
     const uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows);
     ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
         zip::Scratch<C> sc(n, n, 1);
+        if (file.on)
+            return file.rows(i0, i1, 1, [&](uint64_t r0, uint64_t r1, const C* x) {
+                for (uint64_t i = r0; i < r1; ++i) reduce_row(S, i, 0, n, out[i], sc, x + (i - r0) * n, Mirror::None);
+                return true;
+            });
         const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         for (uint64_t i = i0; i < i1; ++i)
@@ -960,6 +988,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
     const bool bulk = !S.bits && S.r.reads_rows();
     const C* flat = S.r.contiguous();
+    const FileRows<C> file(a, S, true);
     // Transposed tiles: column c's values at c * kS (one cache line past kH, an odd number of lines
     // apart, so a row's scattered writes do not share cache sets).
     constexpr uint64_t kH = 256, kW = 64, kS = kH + 64 / sizeof(C);
@@ -1005,6 +1034,10 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         debug_trace::log_only("reduce.columns: a file's runs");
     }
     const uint64_t width = gp * pw, pp = (n + width - 1) / width;  // a part's columns; parts a block
+    // A dense file past the memory whose parts are whole rows (one panel: lanes): each part's rows by
+    // FileRows in pieces of whole tiles (the same tiles, so the same values). Parts of a part of
+    // each row keep their runs in the mapping.
+    const bool walk = file.on && pp == 1;
     // Tile height: 256 rows, fewer for wide panels (a multiple of 64 for bits).
     const uint64_t th = std::max<uint64_t>(S.bits ? 64 : 1, std::min<uint64_t>(kH, kTile / pw) / 64 * 64);
     // A block's lanes (lanes: each block's own, absorbed into its columns' accumulators at the
@@ -1024,7 +1057,9 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         Acc* acc = b == 0 ? out.data() : accs ? later[b - 1].data() : nullptr;
         zip::Scratch<C> sc(w, S.r.segments_cheap() ? w : n, 1);
         const uint64_t hmax = std::min(th, i1 - i0);
-        const core::PoolScratch<C> blk(bulk ? hmax * n : 0), rowbuf(!flat && !bulk ? hmax * std::min(w, pw) : 0);
+        const core::PoolScratch<C> blk(bulk && !walk ? hmax * n : 0), rowbuf(!flat && !bulk && !walk ? hmax * std::min(w, pw) : 0);
+        const C* held_rows = nullptr;  // (walk: the piece's values, row held_from first)
+        uint64_t held_from = 0;
         const core::PoolScratch<C> tile(lanes_v<Acc> ? 0 : kS * std::min(w, kW));
         const core::PoolScratch<const C*> rowp(hmax);
         if constexpr (lanes_v<Acc>) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
@@ -1040,10 +1075,12 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         };
         // Columns [ca, cb) of rows [ra, rb) as values.
         const auto values = [&](uint64_t ra, uint64_t rb, uint64_t ca, uint64_t cb) {
-            if (bulk) S.r.rows(ra, rb, blk.get());
+            if (bulk && !walk) S.r.rows(ra, rb, blk.get());
             const C** rp = rowp.get();
             for (uint64_t i = ra; i < rb; ++i) {
-                if (flat) {
+                if (walk) {
+                    rp[i - ra] = held_rows + (i - held_from) * n + ca;
+                } else if (flat) {
                     rp[i - ra] = flat + i * n + ca;
                 } else if (bulk) {
                     rp[i - ra] = blk.get() + (i - ra) * n + ca;
@@ -1103,11 +1140,23 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
             counting.get()[kb] = 0;
         };
         PieceCache<C> cache;
-        for (uint64_t r0 = i0; r0 < i1; r0 += th) {
-            const uint64_t r1 = std::min(i1, r0 + th);
+        const auto finished = [&] {
             bool all_done = accs;  // (lanes alone: their accumulators are not reached before the end)
             for (uint64_t c = 0; c < w && all_done; ++c) all_done = acc[j0 + c].done();
-            if (all_done) break;
+            return all_done;
+        };
+        if (walk)
+            return file.rows(i0, i1, th, [&](uint64_t q0, uint64_t q1, const C* x) {
+                held_rows = x, held_from = q0;
+                for (uint64_t r0 = q0; r0 < q1; r0 += th) {
+                    if (finished()) return false;
+                    for (uint64_t c0 = j0; c0 < j1; c0 += pw) values(r0, std::min(q1, r0 + th), c0, std::min(j1, c0 + pw));
+                }
+                return true;
+            });
+        for (uint64_t r0 = i0; r0 < i1; r0 += th) {
+            const uint64_t r1 = std::min(i1, r0 + th);
+            if (finished()) break;
             if (!S.bits) {
                 for (uint64_t c0 = j0; c0 < j1; c0 += pw) values(r0, r1, c0, std::min(j1, c0 + pw));
                 continue;

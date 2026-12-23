@@ -88,6 +88,12 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
 // mapped route). On the calling thread, before the walk.
 std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first);
 
+// m's stored rows when m is a plain dense file (dense, not transposed, not a window, a file's
+// storage that is not pending, at least one row): pitched_rows of its mapping, its rows a stride
+// apart. None otherwise (a routine that reads values from stored bytes also needs the reader's
+// reads_stored).
+std::optional<access::Layout> dense_file_rows(const MatrixBase& m);
+
 // Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
 // ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
 // not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one piece: each
