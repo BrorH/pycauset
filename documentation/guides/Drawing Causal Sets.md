@@ -126,6 +126,11 @@ the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` write
 labels or a poset string's names, and from light cones the points). Load them with
 [`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
 the documentation site too; the test suite checks its files byte for byte against the engine's.
+Each file notes where it was drawn: "Drawn in the online causal set builder" from the
+documentation site, "Drawn with pc.build()" from a `pc.build` session (`pc.info(path)["drawn"]`).
+A set `pc.build` returns carries the same note as `c.drawn`, kept through `pc.save`, `pc.load`,
+copies and pickles, unless you sent back the set you started from unchanged (it then keeps its
+own). It is a debugging aid, never read by PyCauset: `c.drawn = None` removes it before a save.
 
 *Share URL* copies a URL of the builder on the documentation site that opens the set: its
 points, relations, mode, kept labels and names travel in the URL itself (after the `#`, so no

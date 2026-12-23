@@ -237,8 +237,9 @@ def _open_section(desc: dict[str, Any], path: Path, check: bool = True, owner: A
 
 
 def _stamp(meta: dict[str, Any], attrs: dict[str, Any] | None) -> dict[str, Any]:
-    """Every file's provenance: the writer record, the time and the user's attrs (`pc.info`)."""
-    meta["writer"] = _provenance.writer()
+    """Every file's provenance: the writer record (with the settings at this save), the time and
+    the user's attrs (`pc.info`)."""
+    meta["writer"] = {**_provenance.writer(), **_provenance.settings()}
     meta["created"] = _provenance.created()
     if attrs:
         meta["attrs"] = attrs
@@ -316,6 +317,8 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             meta["seed"] = int(causet_obj._seed)
             # A sprinkle's seed, or a random synthetic order's generator's (no coordinates).
             meta["seed_kept"] = bool(causet_obj._seed_kept)
+            if causet_obj._drawn:  # where it was drawn (CausalSet.drawn)
+                meta["drawn"] = causet_obj._drawn
             if getattr(causet_obj, "_density", None) is not None:  # a restricted set's (CausalSet.restrict)
                 meta["density"] = float(causet_obj._density)
             if points_obj is not None:
@@ -555,6 +558,7 @@ def info(path: str | Path) -> dict[str, Any]:
         "created": meta.get("created"),
         "writer": meta.get("writer"),
         "attrs": _provenance.restore_attrs(meta.get("attrs", {})),
+        "drawn": meta.get("drawn"),
     }
     if kind == "causal set":
         out["spacetime"] = meta.get("spacetime")
@@ -633,6 +637,8 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     causet = None
     if metadata.get("object_type") == "CausalSet":
         causet = _load_causet(obj, metadata, path)
+        drawn = metadata.get("drawn")
+        causet._drawn = drawn if isinstance(drawn, str) and drawn else None  # (as CausalSet.drawn takes it)
     # Derived values go to the object they were computed for: a causal set's causal matrix.
     target = causet.causal_matrix if causet is not None else obj
 
