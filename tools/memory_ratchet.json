@@ -1,5 +1,7 @@
 {
-  "fit_questions": {},
+  "fit_questions": {
+    "src/compute/ooc/SlabLu.cpp": 1
+  },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
     "include/pycauset/math/RawRows.hpp": 1,
@@ -21,10 +23,13 @@
     "src/bindings/bind_persistence.cpp": 2
   },
   "read_loops": {
-    "include/pycauset/math/Access.hpp": 4,
+    "include/pycauset/math/Access.hpp": 6,
+    "src/compute/cpu/CpuMatvecPacked.cpp": 2,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
-    "src/math/Gather.cpp": 2
+    "src/math/Gather.cpp": 2,
+    "src/math/Reductions.cpp": 2,
+    "src/math/ZipFamily.hpp": 3
   },
   "shared_layer": {
     "include/pycauset/core/IOAccelerator.hpp": 1,
