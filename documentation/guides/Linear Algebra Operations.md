@@ -486,7 +486,7 @@ whole spectrum against the time for the top 10, as the matrix grows.
 | Option | Meaning |
 |---|---|
 | `k` | how many eigenvalues to return, ordered by descending magnitude |
-| `tol` | the accuracy asked for (default: `1e-6` for `eigvalsh` and single precision, else `1e-10`; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
+| `tol` | the accuracy asked for (default: `1e-6` for values alone and single precision, `1e-8` with vectors; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
 
 The same call works for a matrix stored in a file; the timings are in the
 [[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
@@ -494,13 +494,14 @@ The same call works for a matrix stored in a file; the timings are in the
 [`pc.eigvals_arnoldi`](../docs/functions/pycauset.eigvals_arnoldi.md)`(A, k)` for the
 eigenvalues alone, does the same.
 
-### A limit of `k`: repeated eigenvalues
+### Repeated eigenvalues with `k`
 
-With `k`, an eigenvalue that occurs several times among the largest may be returned fewer
-times than it occurs, and the next distinct value takes its place. Every returned pair is still
-a true eigenpair. For a matrix with many equal eigenvalues, such as a highly symmetric one, ask
-for the whole spectrum instead. The [`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a
-measured example.
+With `k`, an eigenvalue that occurs several times among the largest comes back as often as it
+occurs, for symmetric, Hermitian and antisymmetric matrices: the solver starts from 4 random
+vectors, and when a value shows 4 copies it adds 4 more and looks again. A general matrix
+(`eig` / `eigvals` with `k` on a non-symmetric one) starts from one vector and can return a
+repeated eigenvalue once; ask for its whole spectrum if it has equal eigenvalues. The
+[`pc.eigh`](../docs/functions/pycauset.eigh.md) page has a measured example.
 
 ### Skew-symmetric matrices
 
@@ -529,7 +530,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 | identity `s I` | `f(s) I` |
 | real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
 | triangular | triangular |
-| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer: `logm` raises `LinAlgError` (a nilpotent matrix has no logarithm), and `sqrtm`, as SciPy's, gives a `PyCausetLinAlgWarning` and non-finite values |
 | anything else | dense |
 
 ```pycon
@@ -579,6 +580,10 @@ in one of two ways:
 - `dtype="float64"` on the eigenvalue functions (`eigh`, `eigvalsh`, `eig`, `eigvals`,
   `eigvals_arnoldi`), which solves in that dtype and reads `A` as `astype` does.
 
+Complex input is solved in a complex dtype (`complex64`, `complex128`): a real `dtype=` raises
+TypeError there, since it would drop the imaginary parts (and `astype` to a real dtype warns with
+NumPy's `ComplexWarning`).
+
 The iterative eigenvalue functions (with `k`, and `eigvals_arnoldi`) say so once per call site
 with a `PyCausetWarning` when they are given single-precision input and no `tol`, because
 double precision costs them little (about 1.7x the time). The warning names the flag:
@@ -595,12 +600,24 @@ Their default tolerance `tol` is one rule:
 
 | call | default `tol` | why |
 |---|---|---|
-| `eigvalsh(A, k=...)` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then already good to about `tol` squared (4e-13 at n = 6,000); `1e-10` took 1.6x the time there |
-| `eigh`, `eig` and `eigvals` with `k`, and `eigvals_arnoldi` | `1e-10` | an eigenvector's error is about its residual over the gap to the next eigenvalue (off by up to 0.2% at `1e-6`), and a general matrix's eigenvalue's error is about the residual times its condition number |
-| any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-10` |
+| values alone: `eigvalsh` and `eigvals` with `k`, `eigvals_arnoldi` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then good to about `tol` squared (at most 4e-12 of the largest, measured); a general matrix's to about `tol` times their condition number (5e-8 of the largest on a random n = 2,000) |
+| with vectors: `eigh` and `eig` with `k` | `1e-8` | an eigenvector's error is about its residual over the gap to the next eigenvalue |
+| any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-8` |
 
-The 1.6x is from random symmetric matrices, the worst case; on the Pauli-Jordan matrix of a
-sprinkle the stricter default costs almost nothing. Pass `tol=` to choose for yourself.
+Measured (float64, `benchmarks/eig_tolerance.py`; the largest error of the k eigenvectors, the
+sine of its angle to the exact one):
+
+| matrix | `tol=1e-6` | `1e-8` (the default) | `1e-10` |
+|---|---|---|---|
+| Pauli-Jordan, 4D sprinkle, n = 20,000, k = 200 (3 seeds) | 24-33 s, error up to 1.0e-6 | 1.05-1.2x the time, 8.7e-9 | 1.1-1.25x, 5.7e-11 |
+| random symmetric, n = 20,000, k = 10 | 45.7 s, 2.2e-5 | 1.29x, 2.4e-7 | 1.49x, 2.2e-9 |
+| random symmetric, n = 6,000, k = 10 | 2.6 s, 1.1e-5 | 1.30x, 9.0e-8 | 1.70x, 9.1e-10 |
+| random general (`eig`, Arnoldi), n = 2,000, k = 10 | 0.64 s, 3.8e-6 | 1.5x, 3.1e-8 | 2.5x, 2.4e-10 |
+| random general (`eig`, Arnoldi), n = 6,000, k = 10 / 50 | 12.6 / 25.1 s | 1.72x / 1.34x | 2.6x / 2.2x |
+
+The bound tol |w| / gap is far more pessimistic (2e-3 at `1e-6` for the 4D sprinkle). From
+about k = n / 115 (values) or n / 90 (vectors) below n = 8,192 the call takes the dense solve,
+exact to rounding, where `tol` changes nothing. Pass `tol=` to choose for yourself.
 
 `eig` and `eigvals` of float32 input are computed in single precision too
 ([[guides/Differences from NumPy.md|Differences from NumPy]] has the comparison).
@@ -623,10 +640,10 @@ computed from the diagonal alone.
 
 Where a matrix is stored does not change its results beyond rounding. Products, sums and
 comparisons with exact values (integers, bools, causal matrices) give the same bits from a file as
-from RAM. A floating-point solver that works through a matrix past the memory, a slab or a panel
-at a time, adds the same terms in a different order, so its results can differ from the in-RAM
-ones in the last digits, as NumPy's results differ between LAPACK builds. Each is backward stable
-either way. The iterative solvers (the eigenvalue functions with `k`) promise less:
+from RAM. The LU and Cholesky routes cut a matrix into column slabs by its shape alone and make the
+same BLAS calls wherever the factor lives, so they give the same bits in RAM and in a file too
+(a matrix of more than one slab can differ from LAPACK's single call in the last digits, as
+NumPy's results differ between LAPACK builds; each is backward stable). The iterative solvers (the eigenvalue functions with `k`) promise less:
 their results agree within their tolerance `tol`, not to the last digit, because the route may
 choose how many vectors it multiplies at a time by where the matrix is stored. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and

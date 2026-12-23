@@ -26,6 +26,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
 #include <algorithm>
@@ -82,8 +83,6 @@ void bind_core(py::module_& m) {
         return before;
     }, py::arg("bytes"));
     m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
-    // The one export check (MemoryPlan.hpp), the Python guard's too.
-    m.def("_export_fits", &pycauset::core::Plan::export_fits, py::arg("bytes"));
     // The memory budget's room and claims (core/MemoryBudget.hpp).
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
@@ -122,6 +121,13 @@ void bind_core(py::module_& m) {
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
+    m.def("_norm_axis", [](const pycauset::MatrixBase& mat, double p, int axis) {
+        auto v = ::without_gil({&mat}, [&] { return pycauset::vector_norms(mat, p, axis); }, Release::Early);
+        auto out = std::make_shared<pycauset::DenseVector<double>>(v.size(), std::string());
+        if (!v.empty()) std::memcpy(out->data(), v.data(), v.size() * sizeof(double));
+        return std::shared_ptr<pycauset::VectorBase>(out);
+    }, py::arg("x").none(false), py::arg("p"), py::arg("axis"),
+          "Internal: NumPy's vector p-norm of each row (axis 1) or column (axis 0), float64 (pc.norm(x, ord, axis)).");
     // Running sums and products (Scans.hpp): python/pycauset/_internal/api/reductions.py's cumsum, ...
     const auto scan_op = [](const std::string& op) {
         if (op == "cumsum") return pycauset::ScanOp::Sum;
