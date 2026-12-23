@@ -1,9 +1,10 @@
 // The plan at a family's entry; see EntryPlan.hpp.
 #include "EntryPlan.hpp"
 
+#include <algorithm>
 #include <vector>
 
-#include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/math/DtypeRules.hpp"  // element_bits
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // elementwise_rows
@@ -12,17 +13,18 @@
 namespace pycauset {
 
 uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
-    uint64_t elem = 0;
-    visit_dtype(dtype, [&](auto tag) { elem = sizeof(typename decltype(tag)::type); });
-    const bool bits = dtype == DataType::BIT && (structure == Structure::DENSE || structure == Structure::TRIANGULAR);
+    // The rulebook's stored width: one bit for bool, kept as bits by the dense and triangular
+    // classes (a byte each in the others).
+    const uint64_t width = static_cast<uint64_t>(element_bits(dtype));
+    const bool bits = width == 1 && (structure == Structure::DENSE || structure == Structure::TRIANGULAR);
     uint64_t values = rows * cols;
     switch (structure) {
         case Structure::IDENTITY: return 0;
         case Structure::DIAGONAL: values = std::min(rows, cols); break;
         case Structure::DENSE: break;
-        default: values = rows * (rows + 1) / 2; break;  // packed rows (a triangle, the symmetric family)
+        default: values = rows * (rows + 1) / 2; break;  // packed-ok (the size of a new triangle or symmetric result)
     }
-    return bits ? (values + 7) / 8 : values * elem;
+    return bits ? (values + 7) / 8 : values * std::max<uint64_t>(width / 8, 1);
 }
 
 namespace {
