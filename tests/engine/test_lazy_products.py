@@ -44,7 +44,7 @@ def test_product_is_lazy_with_the_eager_class_and_values(mats):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float32", "complex128"])
 def test_product_dtypes(dt):
     rng = np.random.default_rng(2)
     a = rng.standard_normal((N, 40)).astype(np.float64)
@@ -263,10 +263,10 @@ def _grid_operands(dt, transposed_left=False):
 
 @requires_lazy
 @pytest.mark.filterwarnings("ignore:pycauset matmul")  # f32@f64 is float32 (the case's point)
-@pytest.mark.parametrize("case", ["float64", "float32", "complex_float64", "A.T@B", "A.H@B", "2*P", "P.T", "f32@f64"])
+@pytest.mark.parametrize("case", ["float64", "float32", "complex128", "A.T@B", "A.H@B", "2*P", "P.T", "f32@f64"])
 def test_windows_of_a_float_product_are_its_values_bit_for_bit(small_grid, case):
-    dt = case if case in ("float32", "complex_float64") else "float64"
-    A, B = _grid_operands("complex_float64" if case == "A.H@B" else dt, transposed_left=case in ("A.T@B", "A.H@B"))
+    dt = case if case in ("float32", "complex128") else "float64"
+    A, B = _grid_operands("complex128" if case == "A.H@B" else dt, transposed_left=case in ("A.T@B", "A.H@B"))
     if case == "A.H@B":
         A = A.conj()
     if case == "f32@f64":
@@ -302,7 +302,7 @@ def test_parts_of_a_product_of_one_call_compute_it():
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float64", "float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex128"])
 @pytest.mark.parametrize("offset", [0, 5, -7])
 def test_diagonal_of_a_product_does_not_compute_it(dt, offset):
     rng = np.random.default_rng(4)

@@ -34,7 +34,7 @@ enum class Fn { Exp, Sqrt, Log };
 MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn::Sqrt : MathFn::Log; }
 
 DataType complex_of(DataType d) {
-    return d == DataType::FLOAT32 ? DataType::COMPLEX_FLOAT32 : d == DataType::FLOAT64 ? DataType::COMPLEX_FLOAT64 : d;
+    return d == DataType::FLOAT32 ? DataType::COMPLEX64 : d == DataType::FLOAT64 ? DataType::COMPLEX128 : d;
 }
 
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
@@ -42,7 +42,7 @@ DataType complex_of(DataType d) {
 DataType compute_dtype(Fn f, DataType in) {
     const DataType d = lapack_dtype(in, in);
     if (f != Fn::Log) return d;
-    return is_complex_dtype(d) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+    return is_complex_dtype(d) ? DataType::COMPLEX128 : DataType::FLOAT64;
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative

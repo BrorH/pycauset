@@ -782,7 +782,7 @@ def test_the_named_pauli_jordan_function():
     c = _d2.sprinkle(200, seed=1)
     Cn = np.asarray(c.C).astype(float)
     for iD in (pc.pauli_jordan(c), c.pauli_jordan(), pc.pauli_jordan(c.C)):
-        assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex_float64"
+        assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex128"
         assert iD.is_lazy or not LAZY
         np.testing.assert_allclose(np.asarray(iD), 0.5j * (Cn - Cn.T))
     w = np.sort(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 4)).real)
@@ -864,7 +864,7 @@ def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     finally:
         pc._native._set_thread_placement(previous)
     A = np.asarray(iD)
-    assert w.dtype == "float64" and V.dtype == "complex_float64"
+    assert w.dtype == "float64" and V.dtype == "complex128"
     # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)
     np.testing.assert_allclose(np.sort(np.asarray(w)), np.sort(_topk_reference(A, 8, True)), rtol=1e-6)
     _assert_eigenpairs(A, w, V, 8)
