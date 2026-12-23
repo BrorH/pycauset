@@ -18,6 +18,7 @@
     "src/compute/cpu/CpuSolverMatvec.cpp": 4,
     "src/compute/ooc/PanelProduct.cpp": 2,
     "src/compute/ooc/Panels.hpp": 1,
+    "src/compute/ooc/SlabLu.cpp": 1,
     "src/core/Destination.cpp": 12,
     "src/core/StructureResolver.cpp": 1,
     "src/math/BlockOps.cpp": 2,
