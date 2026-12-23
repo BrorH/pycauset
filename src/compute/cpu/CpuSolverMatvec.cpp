@@ -280,12 +280,10 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) starts.push_back(p0);
             starts.push_back(cols);  // (no columns: the one start, no panel)
-            const bool file = cols > 0 && st->is_file_backed() && !st->is_subview() && !st->shared_mapper()->is_pending();
+            const std::optional<access::Layout> file = io::dense_file_rows(*st);
             const bool stored = file && reader.reads_stored();  // (its pieces' bytes: the panel's values)
-            const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
-            const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;
-            const std::optional<core::ReadRoute> route = stored ? io::explicit_route(st.get(), base) : std::nullopt;
-            io::StoredRows(io::pitched_rows(base, cols, row_bytes, file), {std::move(starts)}, io::Passes::again, {},
+            const std::optional<core::ReadRoute> route = stored ? io::explicit_route(st.get(), file->base) : std::nullopt;
+            io::StoredRows(file ? *file : io::pitched_rows(nullptr, cols, 0, false), {std::move(starts)}, io::Passes::again, {},
                            route ? &*route : nullptr)
                 .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
@@ -301,13 +299,42 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         }
         const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
         const values::Reader<W> reader(m);
-        ParallelFor(0, starts.size() - 1, [&](size_t blk) {
-            const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
-            const core::PoolScratch<W> buf((i1 - i0) * cols);
-            reader.read(i0, i1, buf.get());
-            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-            blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
-        });
+        const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
+        const char* base = file ? file->base : nullptr;
+        const uint64_t row_bytes = file ? file->stride : 0;
+        // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
+        // (read through the reader).
+        auto blocks = [&](size_t b0, size_t b1, const char* at) {
+            ParallelFor(b0, b1, [&](size_t blk) {
+                const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
+                const core::PoolScratch<W> buf((i1 - i0) * cols);
+                const W* rows_at = buf.get();
+                if (at) rows_at = reader.from_stored(i0, i1, at + (i0 - starts[b0]) * row_bytes, buf.get());
+                else reader.read(i0, i1, buf.get());
+                const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
+                blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), rows_at, ld, x.data(), 1, W(0), y + i0, 1);
+            });
+        };
+        // A dense file past the memory (another dtype's: int8, float16, float64 times a float32
+        // vector): its stored rows by the stored-rows source, pieces of whole blocks of about
+        // 16 MB, on the explicit route read into the walk's buffer, else the next one asked for in
+        // the mapping. Read through the mapping block by block, its pages came in as each block
+        // faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The blocks, so the
+        // sums, are the same.
+        const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
+        if (walk) {
+            std::vector<uint64_t> at{0};  // (block indices of the pieces' first rows)
+            for (size_t b = 1; b + 1 < starts.size(); ++b)
+                if ((starts[b] - starts[at.back()]) * row_bytes + (starts[b + 1] - starts[b]) * row_bytes > (uint64_t{16} << 20))
+                    at.push_back(b);
+            at.push_back(starts.size() - 1);
+            std::vector<uint64_t> piece_rows;
+            for (uint64_t b : at) piece_rows.push_back(starts[b]);
+            io::StoredRows(*file, {std::move(piece_rows)}, io::Passes::again, {}, walk->explicit_route())
+                .for_each([&](const io::RowPiece& q) { blocks(at[q.index], at[q.index + 1], q.data); });
+        } else {
+            blocks(0, starts.size() - 1, nullptr);
+        }
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
                               : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"

@@ -46,6 +46,14 @@ std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* f
     return r;
 }
 
+std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
+    if (m.get_structure() != Structure::DENSE || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
+        !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
+        return std::nullopt;
+    const MemoryMapper& mp = *m.shared_mapper();
+    return pitched_rows(mp.get_data(), m.rows(), mp.get_data_size() / m.rows(), true);
+}
+
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
                        const core::ReadRoute* route)
     : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
@@ -116,6 +124,18 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
+}
+
+bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes) {
+    return read_by_pieces(m.is_file_backed(), p, bytes);
+}
+
+std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {
+    if (!first || !m.shared_mapper()) return std::nullopt;
+    const core::ReadRoute r = core::choose_read_route(*m.shared_mapper());
+    if (r.data != static_cast<const char*>(first)) return std::nullopt;
+    if (r.explicit_route() || read_by_pieces(m, static_cast<const char*>(first) + at, bytes)) return Walk{r};
+    return std::nullopt;
 }
 
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {

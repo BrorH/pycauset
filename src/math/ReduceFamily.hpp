@@ -475,12 +475,40 @@ Acc run(const MatrixBase& a, const Acc& init) {
             if (!acc.covers(vals[q])) return false;
         return true;
     };
+    // A dense file past the memory whose values are not its bytes as stored (half precision, a
+    // complex factor: the rest is the flat span above): each part's rows through a cursor of the
+    // stored-rows source (scan pieces, the next one read while this one is reduced; on the explicit
+    // route into the cursor's buffers), the values from the piece (from_stored). Read in the
+    // mapping row by row, its pages came in as each part faulted them (sum of an 18.4 GB float16
+    // file: 10.9 s). The parts, so the values, are the same.
+    bool dense_values = !upper && !bulk && !S.bits && spans == 1 && S.r.reads_stored();
+    if constexpr (rules::Rules<C>::scaled_reads) dense_values = dense_values && !S.r.scaled_row(0, 0);
+    const std::optional<access::Layout> file = dense_values ? io::dense_file_rows(a) : std::nullopt;
+    const std::optional<io::Walk> by = file ? io::walk_of(a, file->base, 0, file->bytes) : std::nullopt;
+    const bool walk = by.has_value();
+    const core::ReadRoute route = walk ? by->route : core::ReadRoute{};
+    const access::Layout stored = walk ? *file : access::Layout{};
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, 1);
+        if (walk) {
+            const io::StoredRows rs(stored, io::pieces_by_bytes(stored, i0, i1, 1, io::kScanPieceBytes), io::Passes::once);
+            io::StoredRows::Cursor cur(rs, route);
+            Acc acc = init;
+            for (size_t p = 0; p < rs.pieces() && !finished(acc) && !stop.load(std::memory_order_relaxed); ++p) {
+                const io::RowPiece q = cur.get(p);
+                if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
+                const core::PoolScratch<C> buf((q.r1 - q.r0) * n);
+                const C* x = S.r.from_stored(q.r0, q.r1, q.data, buf.get());
+                for (uint64_t i = q.r0; i < q.r1 && !finished(acc); ++i) reduce_row(S, i, jb, je, acc, sc, x + (i - q.r0) * n, m, i * n);
+            }
+            if (!positions_v<Acc> && finished(acc)) stop.store(true, std::memory_order_relaxed);
+            part[t] = acc;
+            return;
+        }
         const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0), mir(positions_v<Acc> && m != Mirror::None ? je - jb : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         Acc acc = init;

@@ -180,13 +180,10 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     if constexpr (cls::kind_v<M> == cls::Kind::Dense) stored_halves = reinterpret_cast<const uint16_t*>(typed.data());
     const auto dot = pick_half_row_dot();
     const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
-    const uint64_t blocks = (rows + tr - 1) / tr;
     std::atomic<bool> ok{true};
-    // A plain dense matrix (no window: the entry's rule) is dotted in place, row by row; other
-    // classes copy a tile of stored rows first (raw_rows applies transposition and mirrors).
-    const float16_t* in_place = nullptr;
+    // A plain dense matrix (no window: the entry's rule) is dotted in place; other classes copy a
+    // tile of stored rows first (tiles, below).
     if constexpr (cls::kind_v<M> == cls::Kind::Dense) {
-        if (!typed.is_transposed() && !rounded) in_place = typed.data();
         // Transposed (v @ A, A.T @ v): the storage a panel of stored rows at a time, its columns in
         // blocks (half_columns: a block's accumulator stays in L1), at least 32 blocks of whole AVX
         // vectors where it can, each block's sums kept from panel to panel. Blocks over the whole
@@ -262,26 +259,46 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             return true;
         }
     }
-    ParallelFor(0, blocks, [&](size_t blk) {
-        const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
-        std::unique_ptr<float16_t[]> raw;
-        const uint16_t* hb;
-        if (in_place) {
-            hb = reinterpret_cast<const uint16_t*>(in_place + i0 * cols);
-        } else {
-            raw.reset(new float16_t[(i1 - i0) * cols]);
-            if (real_factor && stored_halves) {  // (rows of the storage: not transposed here)
-                scaled_halves(stored_halves + i0 * cols, (i1 - i0) * cols, rs, reinterpret_cast<uint16_t*>(raw.get()));
-            } else if (rounded) {
-                rounded_rows(*rounded, i0, i1, raw.get());
-            } else if (!raw_rows<float16_t>(typed, i0, i1, raw.get())) {
-                ok = false;
-                return;
+    // Tiles of rows [r0, r1), row r0's stored halves at `src` (a dense storage's: dotted there in
+    // place, or scaled from there); other classes copy their stored rows (raw_rows: transposition and
+    // mirrors applied), a rounded view under another factor reads its values.
+    auto tiles = [&](const uint16_t* src, uint64_t r0, uint64_t r1) {
+        ParallelFor(0, (r1 - r0 + tr - 1) / tr, [&](size_t blk) {
+            const uint64_t i0 = r0 + blk * tr, i1 = std::min(r1, i0 + tr);
+            const uint16_t* at = src ? src + (i0 - r0) * cols : nullptr;
+            std::unique_ptr<float16_t[]> raw;
+            const uint16_t* hb = at;
+            if (!at || rounded) {
+                raw.reset(new float16_t[(i1 - i0) * cols]);
+                if (real_factor && at) {
+                    scaled_halves(at, (i1 - i0) * cols, rs, reinterpret_cast<uint16_t*>(raw.get()));
+                } else if (rounded) {
+                    rounded_rows(*rounded, i0, i1, raw.get());
+                } else if (!raw_rows<float16_t>(typed, i0, i1, raw.get())) {
+                    ok = false;
+                    return;
+                }
+                hb = reinterpret_cast<const uint16_t*>(raw.get());
             }
-            hb = reinterpret_cast<const uint16_t*>(raw.get());
-        }
-        for (uint64_t i = i0; i < i1; ++i) y[i] = s * static_cast<double>(dot(hb + (i - i0) * cols, cols, x.data()));
-    });
+            for (uint64_t i = i0; i < i1; ++i) y[i] = s * static_cast<double>(dot(hb + (i - i0) * cols, cols, x.data()));
+        });
+    };
+    // A file's stored rows (dense, read as stored) by the stored-rows source in 16 MB pieces: the
+    // next one asked for while this one is dotted, or on the explicit route (a file past the memory)
+    // read into the walk's buffer. They were dotted where the mapping has them, its pages faulted
+    // in row by row (catalog 583's other half). The rows' sums do not depend on the pieces. RAM, or
+    // a file that stays in memory: dotted in place at once (io::walk_of).
+    const bool as_stored = stored_halves && (!rounded || real_factor);
+    const std::optional<io::Walk> walk = as_stored ? io::walk_of(typed, stored_halves, 0, rows * cols * sizeof(float16_t)) : std::nullopt;
+    if (walk) {
+        const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(float16_t), true);
+        io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), io::Passes::again, {},
+                       walk->explicit_route()).for_each([&](const io::RowPiece& q) {
+            tiles(reinterpret_cast<const uint16_t*>(q.data), q.r0, q.r1);
+        });
+    } else {
+        tiles(stored_halves, 0, rows);
+    }
     return ok;
 }
 
