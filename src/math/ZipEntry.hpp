@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -159,6 +160,7 @@ template <size_t N, typename Kernel>
 std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixBase*, N>& in, DataType result,
                                 structure::ResultStructure rs, Kernel&& kernel) {
     const auto [rows, cols] = broadcast_shape(in, name);
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, result, rs.structure));
     std::unique_ptr<MatrixBase> out;
     {
         const Structure st = rs.structure;
