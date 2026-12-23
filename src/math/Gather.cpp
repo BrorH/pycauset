@@ -242,6 +242,14 @@ void dense_typed(const MatrixBase& a, F&& f) {
     if (a.get_structure() == Structure::DENSE) visit_dtype(a.get_data_type(), f);
 }
 
+// The call's plan of a gather entry (E4 site 31): a's record and a result of `values` elements
+// of a's dtype (pycauset::entry_plan). gathered() makes it before its kernel; the mask gather once
+// it has counted its values.
+inline core::Plan gather_plan(const char* name, const MatrixBase& a, uint64_t values) {
+    const MatrixBase* const in[] = {&a};
+    return entry_plan(name, in, result_bytes_of(values, 1, a.get_data_type(), Structure::DENSE));
+}
+
 // ---------------------------------------------------------------- dense points (1-D results)
 
 // A new uninitialised dense vector of `count` values gathered from `a`, a's view kept on it, or
@@ -1264,6 +1272,7 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
         const uint64_t* off = offsets.get();
         row_offsets(src, offsets.get());
         const uint64_t count = off[nr];
+        const core::Plan plan = gather_plan("gather_dense_masked", a, count);
         int64_t k = 1;
         auto out = points_out(a, count, k);
         if (count == 0) return out;
@@ -1284,7 +1293,12 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
         using T = typename decltype(tag)::type;
         if (a.rows() != rows || a.cols() != cols) throw std::invalid_argument("gather_dense_masked: the mask's shape");
         const auto& d = cls::expect<DenseMatrix<T>>(a);
+        // (Transposed, or read by tiles (a file past the memory): the positions and
+        // gather_dense_points, whose points_pieces walks the planner's pieces.)
+        using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
         if (d.is_transposed()) return;
+        if constexpr (!rules::Rules<T>::is_bool)
+            if (reads_by_tiles<R>(a)) return;
         MaskBits src(mask);
         debug_trace::set_last(src.trace());  // (how the mask is read, then the gather)
         debug_trace::set_last("gather_dense_masked");
@@ -1665,8 +1679,7 @@ namespace {
 // `values` elements of a's dtype; pycauset::entry_plan), then kernel(tag) for a's element type.
 template <typename R, typename F>
 R gathered(const char* name, const MatrixBase& a, uint64_t values, F&& kernel) {
-    const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(values, 1, a.get_data_type(), Structure::DENSE));
+    const core::Plan plan = gather_plan(name, a, values);
     R out;
     visit_dtype(a.get_data_type(), [&](auto tag) { out = kernel(tag); });
     return out;
