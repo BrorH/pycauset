@@ -62,9 +62,11 @@ jobs:
           python-version: "3.12"
 
       - name: MSVC environment
+        if: matrix.new
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Compiler cache
+        if: matrix.new
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: wincheck
@@ -81,6 +83,7 @@ jobs:
         run: python "$WC/tools/wincheck/probe.py"
 
       - name: Build new (${{ matrix.new }})
+        if: matrix.new
         run: bash "$WC/tools/wincheck/build.sh" "${{ matrix.new }}" "$WORK/new" "${{ matrix.tests && 'tests' || '' }}"
 
       - name: Build old (${{ matrix.old }})
@@ -88,19 +91,20 @@ jobs:
         run: bash "$WC/tools/wincheck/build.sh" "${{ matrix.old }}" "$WORK/old" "${{ matrix.tests && 'tests' || '' }}"
 
       - name: sccache statistics
+        if: matrix.new
         run: sccache --show-stats
 
       # NEW / OLD: the built trees (each with python/pycauset holding its _pycauset.pyd); OUT: kept as
       # the job's artifact; WORK: scratch on the roomiest drive.
       - name: Run
         env:
-          NEW: ${{ env.WORK }}/new
+          NEW: ${{ matrix.new && format('{0}/new', env.WORK) || '' }}
           OLD: ${{ matrix.old && format('{0}/old', env.WORK) || '' }}
           RUN: ${{ matrix.run }}
         run: |
           mkdir -p "$WORK/tmp"
           export TMP="$WORK/tmp" TEMP="$WORK/tmp" PYCAUSET_BENCH_DB="$OUT/db"
-          cd "$NEW"
+          if [ -n "$NEW" ]; then cd "$NEW"; else cd "$WC"; fi  # (a job without a build: this checkout)
           bash -c "$RUN" 2>&1 | tee "$OUT/run.log"
           status=${PIPESTATUS[0]}
           echo "exit status $status" | tee -a "$OUT/run.log"

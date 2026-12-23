@@ -9,6 +9,9 @@ for round in 1 2; do
         (cd "$t" && PYTHONPATH="$t/python" python benchmarks/save_past_ram.py --n 12000 --repeat 3 \
             --dir "$WORK/sv") || st=1
         rm -rf "$WORK/sv"
+        (cd "$t" && PYTHONPATH="$t/python" python benchmarks/save_past_ram.py --n 22600 --repeat 2 \
+            --dir "$WORK/sv") || st=1
+        rm -rf "$WORK/sv"
         (cd "$t" && PYTHONPATH="$t/python" python benchmarks/save_past_ram.py --n 32000 --engine-limit 3G \
             --dir "$WORK/sv") || st=1
         rm -rf "$WORK/sv"
