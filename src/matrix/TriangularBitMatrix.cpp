@@ -19,7 +19,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& backing_
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     // Calculate offsets for bits (1 bit per element), aligned to 64 bits
-    uint64_t size_in_bytes = init_layout(1, 64);
+    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
     initialize_storage(size_in_bytes, backing_file, "causal_matrix", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n);
@@ -35,7 +35,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n,
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     
-    uint64_t size_in_bytes = init_layout(1, 64);
+    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
     initialize_storage(size_in_bytes, backing_file, "", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n, offset, false);
