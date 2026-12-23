@@ -14,9 +14,9 @@
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -387,7 +387,7 @@ void bind_persistence(py::module_& m) {
     // A pending (lazy) result saved (530): computed straight into its payload section of the
     // staging file `path` at `offset` (the section is the call's destination, core/Destination.hpp),
     // then its checksum read back: (bytes, checksum). None when the storage is not pending, the
-    // budget would place it in RAM, or its route did not take the section (another class): save
+    // save's plan would place it in RAM, or its route did not take the section (another class): save
     // then writes it as it writes any storage (computed first, as a realize computes it).
     m.def("_save_pending", [payload_checksum](const pycauset::MatrixBase& mat, const std::string& path,
                                               uint64_t offset) -> py::object {
@@ -402,9 +402,13 @@ void bind_persistence(py::module_& m) {
             section = pycauset::open_matrix(mat.get_structure(), mat.get_data_type(), rows, cols, path, offset, 0, 1.0,
                                             false, opts);
         }
-        // A result the budget places in RAM is computed there and written once (the faster way:
-        // a file mapping's first writes fault page by page); one it sends to a file goes here.
-        if (pycauset::core::budget::place_in_ram(section->shared_mapper()->get_data_size())) return py::none();
+        // The save's plan (its operands' records, the result's place: pycauset::entry_plan): a result
+        // it places in RAM is computed there and written once (the faster way: a file mapping's
+        // first writes fault page by page); one it sends to a file goes here, under that plan.
+        const pycauset::MatrixBase* const in[] = {&mat};
+        const uint64_t payload = section->shared_mapper()->get_data_size();
+        const pycauset::core::Plan plan = pycauset::entry_plan("save", in, payload);
+        if (pycauset::core::Plan::place(payload)) return py::none();
         std::shared_ptr<MemoryMapper> produced;
         {
             pycauset::core::Destination into(*section);
@@ -438,7 +442,7 @@ void bind_persistence(py::module_& m) {
     // into the section of `path` at `offset` (a .npy's payload, save_npy): the write-out's result
     // is the section (a Destination), so each value is written once, at the disk's speed. A
     // write-out of one dense panel of rows at a time made each panel a new storage first, a file
-    // of its own past the memory: the result written twice (catalog 600). False when the budget
+    // of its own past the memory: the result written twice (catalog 600). False when the plan
     // places the values in RAM (the export's panels are the faster way there).
     m.def("_write_dense_section", [](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         const pycauset::DataType dt = mat.get_data_type();
@@ -450,7 +454,9 @@ void bind_persistence(py::module_& m) {
                                             1.0, false, pycauset::MatrixOptions{});
         }
         const uint64_t bytes = section->shared_mapper()->get_data_size();
-        if (pycauset::core::budget::place_in_ram(bytes)) return false;
+        const pycauset::MatrixBase* const in[] = {&mat};
+        const pycauset::core::Plan plan = pycauset::entry_plan("save_npy", in, bytes);  // (as _save_pending's)
+        if (pycauset::core::Plan::place(bytes)) return false;
         py::gil_scoped_release nogil;
         std::unique_ptr<pycauset::MatrixBase> out;
         {

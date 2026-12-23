@@ -1,5 +1,5 @@
-// Internal to src/math: the plan every family entry makes (E4 site 31; MEMORY_PLAN.md §3.2), one
-// line at each: the element-wise families (zip::run, map::run), scan, reduce, gather. Built from
+// The plan every family entry makes (E4 site 31; MEMORY_PLAN.md §3.2), one
+// line at each: the element-wise families (zip::run, map::run), scan, reduce, gather, save. Built from
 // what the entry already has: its operands' storages and the result's class. The operands become
 // the plan's records (core::Plan::of: Resident or Streamed, once a call), the result is claimed
 // beside them while it fits (placed in RAM by the claim; past it the room places it), and nothing

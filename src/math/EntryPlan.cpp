@@ -1,5 +1,5 @@
 // The plan at a family's entry; see EntryPlan.hpp.
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 
 #include <vector>
 
