@@ -14,7 +14,7 @@ The inverse of a square matrix (NumPy's `linalg.inv`). `invert` is element-wise 
 NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
 triangular solves on A X = I).
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+float16 (which NumPy's linalg refuses) / float32 in float32, complex64
 in complex64, complex128 as is.
 Structure is kept: a triangular matrix (upper, or a lower view) inverts to a `TriangularMatrix`,
 a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`, a symmetric, antisymmetric,

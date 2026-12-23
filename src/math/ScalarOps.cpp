@@ -167,7 +167,7 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
             if (view_only) return map::two_valued(a, alg, k, out, f, "scalar.view");
             return dense ? map::dense(a, k, out, f, "scalar.map") : map::unary(a, alg, k, out, f, "scalar.map");
         };
-        if (compute == DataType::COMPLEX_FLOAT32) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
+        if (compute == DataType::COMPLEX64) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
         return go(DataType::FLOAT64, RealTimesComplex<double>{scalar_as<std::complex<double>>(s)});
     }
     if (conversion && view_only) return nullptr;  // (a cast is written out)
@@ -206,7 +206,7 @@ using detail::scalar_as;
 
 bool view_rounds_values(const MatrixBase& a) {
     const DataType d = a.get_data_type();
-    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX_FLOAT32)
+    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX64)
         return false;
     const std::complex<double> s = a.get_scalar();
     return s != std::complex<double>(1.0, 0.0) && s != std::complex<double>(-1.0, 0.0) && std::isfinite(s.real()) &&
@@ -311,7 +311,7 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
     if (!is_real_float_dtype(in) && !is_complex_dtype(in)) return std::nullopt;
     const DataType out = promotion::resolve_scalar(op, in, s);
     const bool half = out == DataType::FLOAT16;
-    const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
+    const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX64;
     if (!half && !single) return std::nullopt;
     // Half precision under any operation but `*` (a factor, applied in double): the scalar is
     // NumPy's float16 value. Applied in float32 it would not be
