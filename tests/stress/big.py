@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import os
 import random
-import time
+
+import pycauset as pc
 
 import numpy as np
-import pycauset as pc
 
 MAX_SLOTS = 4
 ROWS = 4  # rows, columns and windows a check exports
