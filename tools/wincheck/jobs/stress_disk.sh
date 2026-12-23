@@ -9,6 +9,7 @@ st=0
 python -m pip install -q psutil
 python "$WC/tools/wincheck/vhd.py" create "$WORK/stress.vhdx" 1024 V > "$OUT/vhd.log" 2>&1 || { cat "$OUT/vhd.log"; exit 1; }
 cd "$NEW"
+export PYTHONPATH="$NEW/python"  # (run 51323946665: "No module named pycauset")
 python -m tests.stress.sequences run 0:12 --steps 400 --n 2000 --limit 32M --volume 'V:\' \
     --kill-after 2:30 --step-timeout 300 --refusals-ok --out "$OUT/killed" || st=1
 python -m tests.stress.sequences run 20:26 --steps 250 --n 2000 --limit 32M --volume 'V:\' \
