@@ -499,7 +499,8 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
         std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
         for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
         const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
-        row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T)), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+        access::Bands band{};  // (held for the bands)
+        row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T), band), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
                 const uint64_t* const cb = cpos.data() + cc[y];
                 const uint64_t* const ce = cpos.data() + cc[y + 1];
@@ -568,7 +569,8 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             out = std::make_unique<DenseVector<T>>(count, std::string());
         }
         T* const dst = out->data();
-        row_bands(count, [&](uint64_t q) { return row(pt(q)); }, piece_band_rows<R>(a, sizeof(T)), ~uint64_t{0},
+        access::Bands band{};  // (held for the bands)
+        row_bands(count, [&](uint64_t q) { return row(pt(q)); }, piece_band_rows<R>(a, sizeof(T), band), ~uint64_t{0},
                   [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             // (Columns: sorted points, many, the whole width; the points' span otherwise.)
             uint64_t j0 = 0, j1 = a.cols();

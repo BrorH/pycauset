@@ -89,6 +89,13 @@ public:
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    // Working memory a step of the call holds beside the plan's own claim (a band's rows past
+    // 64 MB: access::bands): up to `want`, at most half the room now, claimed (a budget::Claim
+    // named `op`: the write-behind, the derived cache and placements see it) and taken off the
+    // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
+    // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
+    // step (never governing); claimed() 0 when no more than `useful` is granted.
+    static Plan step(const char* op, uint64_t useful, uint64_t want);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

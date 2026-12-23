@@ -123,6 +123,11 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). A call whose storages are
   all below 1 MiB keeps the trivial plan, whose answers are the same.
+- **A step's working memory is the plan's too.** A band of rows past 64 MB of a file
+  (`access::bands`: the element-wise, map and reduce families' band loops and the gathers') holds
+  `Plan::step`: up to half the room, claimed, and taken off the room the governing plan's Resident
+  records still have; the caller keeps it for the loop (E4 sites 34-35: it was a claim beside the
+  plan, and a gather's was dropped before its first band).
 - **One record per storage (`Plan::of`: Resident or Streamed).** The plan classifies each
   declared operand once, against the room it read less its claim, each Resident file drawing
   that room down; a storage it did not declare is classified on its first ask and kept. A

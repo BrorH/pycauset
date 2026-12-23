@@ -204,6 +204,23 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
     if (!budget::fits(bytes, budget::Margin::half)) budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 
+Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
+    Plan p;
+    const uint64_t more = std::min(want, budget::room() / 2);
+    if (more <= useful) return p;
+    auto claim = std::make_unique<budget::Claim>(0, more, op);
+    if (claim->bytes() <= useful) return p;
+    if (State* gov = t_governing) {
+        const std::lock_guard<std::mutex> lock(gov->records_m);
+        gov->resident_room -= std::min(gov->resident_room, claim->bytes());
+    }
+    p.s_ = std::make_unique<State>();
+    p.s_->op = op;
+    p.s_->route.name = op;
+    p.s_->claim = std::move(claim);
+    return p;
+}
+
 void Plan::serve_only() { t_serves = true; }
 
 Plan::State* Plan::governing_state() { return t_governing; }
