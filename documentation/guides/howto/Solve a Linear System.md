@@ -57,7 +57,8 @@ DenseVector([0.5  , 0.5  , 0.375], dtype=float64)
 ```
 
 [`pc.solve_triangular`](../../docs/functions/pycauset.solve_triangular.md) gives the same
-answer and refuses a matrix that is not triangular, which makes it an assertion as well.
+answer and refuses any other class, a NumPy array or a `DenseMatrix` holding a triangle included
+(wrap it with [`pc.triu`](../../docs/functions/pycauset.triu.md)), which makes it an assertion as well.
 
 ## More equations than unknowns
 

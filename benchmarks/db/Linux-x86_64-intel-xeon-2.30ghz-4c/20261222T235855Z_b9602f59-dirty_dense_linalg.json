@@ -1,0 +1,599 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b9602f599a39103c5b2db182f263262d42e76392",
+  "time": "2026-12-22T23:58:44+00:00",
+  "author_time": "2026-12-22T23:58:44+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-cb55sm",
+  "subject": "LAPACK kernels: eigh / eig vectors, QR, SVD and lstsq write their factors through io::Stored in row bands (W6)"
+ },
+ "benchmarks": [
+  {
+   "group": "eigh",
+   "name": "eigh[n=1024]",
+   "fullname": "dense_linalg::eigh::eigh[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.9201846890552056
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.099158566999904,
+    "max": 0.1250079779999851,
+    "mean": 0.11065308314284396,
+    "stddev": 0.008707987883123517,
+    "rounds": 7,
+    "median": 0.11035018400002627,
+    "iqr": 0.009432506500047566,
+    "q1": 0.10529745999997431,
+    "q3": 0.11472996650002187,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.099158566999904,
+    "hd15iqr": 0.1250079779999851,
+    "ops": 9.037253835115312,
+    "total": 0.7745715819999077,
+    "iterations": 1,
+    "data": [
+     0.1250079779999851,
+     0.10479383099982442,
+     0.099158566999904,
+     0.11115358400002151,
+     0.1058010890001242,
+     0.11830634900002224,
+     0.11035018400002627
+    ]
+   }
+  },
+  {
+   "group": "eigh",
+   "name": "eigh numpy[n=1024]",
+   "fullname": "dense_linalg::eigh::eigh numpy[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10110485500013056,
+    "max": 0.1416179089999332,
+    "mean": 0.12082297785715516,
+    "stddev": 0.012923779865970413,
+    "rounds": 7,
+    "median": 0.1199217780001618,
+    "iqr": 0.011513186499996664,
+    "q1": 0.11502248249996683,
+    "q3": 0.1265356689999635,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.10110485500013056,
+    "hd15iqr": 0.1416179089999332,
+    "ops": 8.276571375208658,
+    "total": 0.8457608450000862,
+    "iterations": 1,
+    "data": [
+     0.11270244999991519,
+     0.10110485500013056,
+     0.11734251500001847,
+     0.1199217780001618,
+     0.12224774699984664,
+     0.13082359100008034,
+     0.1416179089999332
+    ]
+   }
+  },
+  {
+   "group": "svd",
+   "name": "svd[n=1024]",
+   "fullname": "dense_linalg::svd::svd[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.8760508181900701
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.41529314399986106,
+    "max": 0.6289131839998845,
+    "mean": 0.4883387538571112,
+    "stddev": 0.08045397529948838,
+    "rounds": 7,
+    "median": 0.4390647259999696,
+    "iqr": 0.10206201150003835,
+    "q1": 0.4327440499999966,
+    "q3": 0.534806061500035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.41529314399986106,
+    "hd15iqr": 0.6289131839998845,
+    "ops": 2.04775883974304,
+    "total": 3.4183712769997783,
+    "iterations": 1,
+    "data": [
+     0.4390647259999696,
+     0.4343429670000205,
+     0.41529314399986106,
+     0.4311451329999727,
+     0.5548960450000777,
+     0.6289131839998845,
+     0.5147160779999922
+    ]
+   }
+  },
+  {
+   "group": "svd",
+   "name": "svd numpy[n=1024]",
+   "fullname": "dense_linalg::svd::svd numpy[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.45644374199991944,
+    "max": 0.6978759979999722,
+    "mean": 0.5538036572856981,
+    "stddev": 0.10637884018732544,
+    "rounds": 7,
+    "median": 0.5011863659999563,
+    "iqr": 0.1839807914998346,
+    "q1": 0.46328947800009246,
+    "q3": 0.647270269499927,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.45644374199991944,
+    "hd15iqr": 0.6978759979999722,
+    "ops": 1.8056941062852472,
+    "total": 3.876625600999887,
+    "iterations": 1,
+    "data": [
+     0.5011863659999563,
+     0.45644374199991944,
+     0.46117033000018637,
+     0.46540862599999855,
+     0.669939013999965,
+     0.6978759979999722,
+     0.6246015249998891
+    ]
+   }
+  },
+  {
+   "group": "qr",
+   "name": "qr[n=1024]",
+   "fullname": "dense_linalg::qr::qr[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.6674680800541896
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08106648799980576,
+    "max": 0.11163716000010027,
+    "mean": 0.09019152857142997,
+    "stddev": 0.01195882746987836,
+    "rounds": 7,
+    "median": 0.08469890200012742,
+    "iqr": 0.013453315000106159,
+    "q1": 0.081757879999941,
+    "q3": 0.09521119500004716,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.08106648799980576,
+    "hd15iqr": 0.11163716000010027,
+    "ops": 11.087515821488923,
+    "total": 0.6313407000000097,
+    "iterations": 1,
+    "data": [
+     0.11163716000010027,
+     0.10198482999999214,
+     0.08135807599978762,
+     0.08469890200012742,
+     0.08106648799980576,
+     0.08215768400009438,
+     0.08843756000010217
+    ]
+   }
+  },
+  {
+   "group": "qr",
+   "name": "qr numpy[n=1024]",
+   "fullname": "dense_linalg::qr::qr numpy[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12411200899987307,
+    "max": 0.1628558779998457,
+    "mean": 0.1341778069999496,
+    "stddev": 0.014713138068450123,
+    "rounds": 7,
+    "median": 0.12689580899996145,
+    "iqr": 0.014106686499872012,
+    "q1": 0.12429189500005577,
+    "q3": 0.1383985814999278,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.12411200899987307,
+    "hd15iqr": 0.14514220199998817,
+    "ops": 7.452797316924218,
+    "total": 0.9392446489996473,
+    "iterations": 1,
+    "data": [
+     0.1628558779998457,
+     0.12411200899987307,
+     0.14514220199998817,
+     0.12442195000016909,
+     0.12416183999994246,
+     0.12689580899996145,
+     0.1316549609998674
+    ]
+   }
+  },
+  {
+   "group": "eigh",
+   "name": "eigh[n=3000]",
+   "fullname": "dense_linalg::eigh::eigh[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.9645597082440165
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5173625239999637,
+    "max": 1.641519161000133,
+    "mean": 1.5916373639999506,
+    "stddev": 0.05356890522955115,
+    "rounds": 4,
+    "median": 1.6038338854998528,
+    "iqr": 0.049606076000088706,
+    "q1": 1.5729325867498574,
+    "q3": 1.622538662749946,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.5173625239999637,
+    "hd15iqr": 1.641519161000133,
+    "ops": 0.6282838180469047,
+    "total": 6.366549455999802,
+    "iterations": 1,
+    "data": [
+     1.6162118299998838,
+     1.591455940999822,
+     1.5173625239999637,
+     1.641519161000133
+    ]
+   }
+  },
+  {
+   "group": "eigh",
+   "name": "eigh numpy[n=3000]",
+   "fullname": "dense_linalg::eigh::eigh numpy[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5471147779999228,
+    "max": 1.7725615849999485,
+    "mean": 1.661300430749975,
+    "stddev": 0.11221146597777079,
+    "rounds": 4,
+    "median": 1.6627626800000144,
+    "iqr": 0.174245647250018,
+    "q1": 1.5749087317499857,
+    "q3": 1.7491543790000037,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.5471147779999228,
+    "hd15iqr": 1.7725615849999485,
+    "ops": 0.6019380850630138,
+    "total": 6.6452017229999,
+    "iterations": 1,
+    "data": [
+     1.741351977000022,
+     1.5471147779999228,
+     1.5841733830000067,
+     1.7725615849999485
+    ]
+   }
+  },
+  {
+   "group": "svd",
+   "name": "svd[n=3000]",
+   "fullname": "dense_linalg::svd::svd[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.9445608388497388
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.671119340999894,
+    "max": 8.352788606999866,
+    "mean": 7.257754657749899,
+    "stddev": 0.7627597987929514,
+    "rounds": 4,
+    "median": 7.0035553414999185,
+    "iqr": 0.7068595927498222,
+    "q1": 6.777225203249998,
+    "q3": 7.48408479599982,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 6.671119340999894,
+    "hd15iqr": 8.352788606999866,
+    "ops": 0.13778365998252512,
+    "total": 29.031018630999597,
+    "iterations": 1,
+    "data": [
+     8.352788606999866,
+     6.812593824000032,
+     7.194516858999805,
+     6.671119340999894
+    ]
+   }
+  },
+  {
+   "group": "svd",
+   "name": "svd numpy[n=3000]",
+   "fullname": "dense_linalg::svd::svd numpy[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.098351473000093,
+    "max": 8.27491388999988,
+    "mean": 7.550624040499997,
+    "stddev": 0.5346424753805367,
+    "rounds": 4,
+    "median": 7.414615399500008,
+    "iqr": 0.6147772570000143,
+    "q1": 7.175231091499995,
+    "q3": 7.79000834850001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 7.098351473000093,
+    "hd15iqr": 8.27491388999988,
+    "ops": 0.13243938443183045,
+    "total": 30.20249616199999,
+    "iterations": 1,
+    "data": [
+     7.628373168000053,
+     7.200857630999963,
+     7.098351473000093,
+     8.27491388999988
+    ]
+   }
+  },
+  {
+   "group": "qr",
+   "name": "qr[n=3000]",
+   "fullname": "dense_linalg::qr::qr[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.8984555817874297
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.9806282999998075,
+    "max": 1.1521289419999903,
+    "mean": 1.0766557102499519,
+    "stddev": 0.08261564577754425,
+    "rounds": 4,
+    "median": 1.0869327995000049,
+    "iqr": 0.12043636925000101,
+    "q1": 1.0215760702499779,
+    "q3": 1.1420124394999789,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.9806282999998075,
+    "hd15iqr": 1.1521289419999903,
+    "ops": 0.9288020213702709,
+    "total": 4.3066228409998075,
+    "iterations": 1,
+    "data": [
+     1.1521289419999903,
+     0.9806282999998075,
+     1.138640271999975,
+     1.0352253270000347
+    ]
+   }
+  },
+  {
+   "group": "qr",
+   "name": "qr numpy[n=3000]",
+   "fullname": "dense_linalg::qr::qr numpy[n=3000]",
+   "params": {
+    "n": 3000
+   },
+   "param": "3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.117221900000004,
+    "max": 1.2331686459999673,
+    "mean": 1.1924871944999609,
+    "stddev": 0.05230915141766077,
+    "rounds": 4,
+    "median": 1.209779115999936,
+    "iqr": 0.047076332500012086,
+    "q1": 1.1775949889999424,
+    "q3": 1.2246713214999545,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.117221900000004,
+    "hd15iqr": 1.2331686459999673,
+    "ops": 0.8385834284948649,
+    "total": 4.7699487779998435,
+    "iterations": 1,
+    "data": [
+     1.2331686459999673,
+     1.1977193519999219,
+     1.117221900000004,
+     1.2218388799999502
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T23:58:55.146771+00:00",
+ "version": "5.1.0",
+ "suite": "dense_linalg",
+ "argv": [
+  "--ops",
+  "eigh",
+  "svd",
+  "qr",
+  "--n",
+  "1024",
+  "3000",
+  "--profile",
+  "w6-old"
+ ],
+ "profile": {
+  "name": "w6-old",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "19547"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 92.637
+}
