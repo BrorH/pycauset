@@ -300,7 +300,6 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
 // precision R.
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 
 // Whether a line's leading structural zeros scan to 0 (so a triangle's empty part stays empty).
 template <typename R, typename F>
@@ -342,6 +341,8 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
 template <typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Lines lines, DataType compute, DataType result, const F& f,
                                  const char* name) {
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), result, Structure::DENSE));
     if (lines != Lines::Flat) {
         const Structure s = a.get_structure();
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))

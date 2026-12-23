@@ -21,7 +21,20 @@
 #include <string>
 #include <memory>
 
+class MemoryMapper;
+
 namespace pycauset::core {
+
+// Where a storage the call reads is for the call (E4, "the plan decides resident or streamed"):
+// its pages may stay in memory (Resident), or it is read past the memory and only a part of it
+// kept (Streamed). Decided once a call per storage, by the plan, from one reading of the room.
+enum class Residency : uint8_t { Resident, Streamed };
+
+// A storage the call reads, declared in its Cost: the bytes of it that it reads.
+struct Operand {
+    const MemoryMapper* storage = nullptr;
+    uint64_t bytes = 0;
+};
 
 struct Route {
     const char* name = "ram";
@@ -43,6 +56,8 @@ struct Cost {
     bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
     const char* why = "";       // a refusal's explanation, after the need ("LAPACK works ...")
     const char* hint = "";      // what to do instead, a sentence at the refusal's end
+    const Operand* operands = nullptr;  // the storages it reads (any number; a storage once or more)
+    int n_operands = 0;
 };
 
 class Plan {
@@ -66,6 +81,13 @@ public:
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
     static bool place(uint64_t bytes);
+    // Where `storage` is for the call (Residency): the governing plan's record, made when the plan
+    // was (its declared operands, against the room it read less its claim, each Resident one
+    // drawing that room down), or on the first ask for a storage it did not declare (a result
+    // read back, a nested plan's operand: against what is left), then kept for the call: a call
+    // never re-decides halfway. RAM storage is Resident. With no plan, the budget's room now
+    // (the same rule). Any thread may ask (no placement).
+    static Residency of(const MemoryMapper& storage);
     // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
