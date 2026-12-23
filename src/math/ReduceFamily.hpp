@@ -413,8 +413,9 @@ template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     if (rows == 0 || n == 0) return init;
-    // A positional reduction of a transposed dense matrix or triangle: its storage in stored order.
-    if constexpr (positions_v<Acc> && !requires { Acc::kStoredOrder; }) {
+    // A positional reduction of a transposed dense matrix or triangle (or one keeping the first nan
+    // by position: complex extremes): its storage in stored order.
+    if constexpr ((positions_v<Acc> || requires { requires Acc::kFirstByPosition; }) && !requires { Acc::kStoredOrder; }) {
         const Structure st = a.get_structure();
         if (a.is_transposed() && (st == Structure::DENSE || st == Structure::TRIANGULAR)) {
             const auto b = a.transpose();

@@ -1445,6 +1445,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "argmax(A.T)": (a8, "d = pc.argmax(A.T)", None),
         "argmin(A.T*2)": (a8, "d = pc.argmin(A.T * 2)", None),
     }, 1)
+    # Complex extremes of a transpose (the first nan by position, read in stored order): a random
+    # complex64 file of 8.2 GB (n = 32,000; c32k_c64 = the random .npy saved) at --balloon 11.5.
+    c64 = "A = pc.load('c32k_c64.pycauset'); A[0, 0]\n"
+    out["transposed_reads"][0].update({
+        "max(Ac.T)": (c64, "d = pc.max(A.T)", None),
+        "ptp(Ac.T)": (c64, "d = pc.ptp(A.T)", None),
+    })
     return out
 
 

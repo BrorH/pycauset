@@ -66,3 +66,32 @@ def test_a_transpose_is_read_in_stored_order():
         reads, r = _gated_reads([T], f)
         np.testing.assert_array_equal(np.asarray(r), ref)
         assert reads < 1.5
+
+
+@pytest.mark.parametrize("kind", ["dense", "triangular"])
+def test_complex_extremes_of_a_transpose_keep_the_first_nan_in_row_major_order(kind):
+    rng = np.random.default_rng(9)
+    for n, m in ((7, 7), (130, 130), (5, 130), (130, 5)):
+        if kind != "dense" and n != m:
+            continue
+        for _ in range(4):
+            a = (rng.integers(-3, 4, (n, m)) + 1j * rng.integers(-3, 4, (n, m))).astype(np.complex128)
+            for _ in range(int(rng.integers(0, 4))):  # (payloads that tell the nans apart)
+                i, j = rng.integers(0, n), rng.integers(0, m)
+                a[i, j] = complex(np.nan, int(rng.integers(0, 9))) if rng.random() < 0.5 else complex(int(rng.integers(0, 9)), np.nan)
+            M = pc.matrix(a) if kind == "dense" else pc.triu(pc.matrix(a))
+            ref = np.ascontiguousarray((a if kind == "dense" else np.triu(a)).T)  # (row-major: the logical order)
+            for f, g in ((pc.max, np.max), (pc.min, np.min)):
+                np.testing.assert_array_equal(np.complex128(f(M.T)), g(ref))
+            np.testing.assert_array_equal(np.complex128(pc.ptp(M.T)), np.ptp(ref))
+
+
+@pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
+def test_complex_extremes_of_a_transpose_read_in_stored_order():
+    rng = np.random.default_rng(10)
+    a = rng.standard_normal((1024, 1024)) + 1j * rng.standard_normal((1024, 1024))
+    a[700, 3], a[2, 900] = complex(np.nan, 1), complex(2, np.nan)  # (logical order: (900, 2) after (3, 700))
+    A = pc.matrix(a)
+    reads, r = _gated_reads([A], lambda: pc.max(A.T))
+    np.testing.assert_array_equal(np.complex128(r), np.max(np.ascontiguousarray(a.T)))
+    assert reads < 1.5
