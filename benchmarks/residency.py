@@ -633,6 +633,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A*=B[8k]": (m8i, "A *= B", None),
         "A+=A[8k]": (m8i, "A += A", None),
     }, 3)
+    # trace(A @ A) in RAM (PR 472's review: the mirrored route's blocks, sized for the reads past
+    # RAM, made it 1.6-5x slower here; the 1,024 blocks inside the read tiles keep both speeds).
+    out["inram_trace"] = ({
+        f"trace(A@A)[{n // 1000}k]": (
+            f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
+        for n in (2000, 4000, 8000, 12000)
+    }, 5)
     full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
     out["past_ram_inplace"] = ({
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
@@ -1450,7 +1457,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue", "disk_raw",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",

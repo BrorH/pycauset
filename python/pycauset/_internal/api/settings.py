@@ -742,8 +742,10 @@ def set_order_route(route: str) -> str:
 
     Notes
     -----
-    The decisions are in the IO trace (`set_io_trace(True)`): `last_io_trace()["kernels"]`
-    lists `"order.route: points, dominance chart"`, `"order.route: points, rows"` or a forced
+    The decisions of a traced call (the `pycauset.<op>` functions such as `pc.matmul` and
+    `pc.eigvalsh`, not operators or `CausalSet` methods) are in the IO trace
+    (`set_io_trace(True)`): `last_io_trace()["kernels"]` lists
+    `"order.route: points, dominance chart"`, `"order.route: points, rows"` or a forced
     route where a call read a set's points, `"order.plan: ..."` where the planner chose to
     build the bits, and `"order.build: bits, planned"` or `"order.build: bits, on read"` where
     they were built (on the calling thread; a build on a worker thread is not listed).
