@@ -18,9 +18,11 @@ namespace pycauset {
 template <typename T>
 class DiagonalMatrix : public DiagonalMatrixBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool = false) { return n * sizeof(T); }
     DiagonalMatrix(uint64_t n, const std::string& backing_file = "")
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n, n);
         initialize_storage(size_in_bytes, backing_file, 
                          std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
@@ -38,7 +40,7 @@ public:
                 bool is_transposed)
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
         
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n, n);
         initialize_storage(size_in_bytes, backing_file, 
                          "", 
                          sizeof(T),

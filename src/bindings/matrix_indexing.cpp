@@ -824,16 +824,16 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 // or has one entry per target element.
 
 // The typed form of the write below, for a value of one element per target (or one for all) in
-// the class's own element type: a Python scalar (the element rules, once), or an array already
-// cast to the class's dtype (read through its bytes). (Passing each element through a Python
+// the class's own element type: a Python scalar (the element rules, once), an array already
+// cast to the class's dtype (read through its bytes), or a list (and a half-type array) each
+// element by the element rules. (Passing each element through a Python
 // object twice, element_get for the old value and element_set, made `S[0:500, 1000:2000] = 0.5`
 // take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
-// False (nothing written) for the cases the general loop keeps: Python lists, half types.
+// False (nothing written) for a class with no typed set: the general loop then.
 inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
-    if (python_value && values.ndim() != 0) return false;
     bool done = false;
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
@@ -841,15 +841,27 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
         using E = element_of_t<M>;
         constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
                                 std::is_same_v<E, std::complex<double>>;
-        if constexpr (kPlain && requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
+        if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); element_from_py<M>(values); }) {
             py::array src;
             E one{};
+            std::unique_ptr<E[]> listed;  // (not a vector: vector<bool> has no data())
             const E* vals = &one;
             size_t step = 0;
-            if (python_value) {
+            if (python_value && values.ndim() == 0) {
                 one = element_from_py<M>(values.attr("item")());
+            } else if (python_value || !kPlain || values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) {
+                // A list or tuple, or an array whose bytes are not the class's (a half type): each
+                // element by the element rules, all before anything is written, in the
+                // selection's order after NumPy's broadcast.
+                py::module_ np = py::module_::import("numpy");
+                py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
+                if (py::len(flat) != targets.size()) return;
+                listed = std::make_unique<E[]>(targets.size());
+                size_t q = 0;
+                for (const auto& item : flat) listed[q++] = element_from_py<M>(py::reinterpret_borrow<py::object>(item));
+                vals = listed.get();
+                step = 1;
             } else {
-                if (values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) return;
                 py::module_ np = py::module_::import("numpy");
                 src = np.attr("ascontiguousarray")(np.attr("broadcast_to")(values, shape));
                 if (static_cast<size_t>(src.size()) != targets.size()) return;
