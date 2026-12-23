@@ -117,7 +117,7 @@
     "src/math/Conversions.cpp": 6,
     "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 17,
-    "src/math/Gather.cpp": 7,
+    "src/math/Gather.cpp": 3,
     "src/math/LinearAlgebra.cpp": 25,
     "src/math/LinearAlgebraShared.hpp": 3,
     "src/math/MapFamily.hpp": 7,

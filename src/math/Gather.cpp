@@ -234,6 +234,13 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     return out;
 }
 
+// f(tag) with the dtype tag of a dense storage `a` (f then takes it as its DenseMatrix<T>:
+// cls::expect); nothing for any other structure. The gathers' and scatters' one dense question.
+template <class F>
+void dense_typed(const MatrixBase& a, F&& f) {
+    if (a.get_structure() == Structure::DENSE) visit_dtype(a.get_data_type(), f);
+}
+
 // ---------------------------------------------------------------- dense points (1-D results)
 
 // A new uninitialised dense vector of `count` values gathered from `a`, a's view kept on it, or
@@ -1258,11 +1265,11 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
         auto out = points_out(a, count, k);
         if (count == 0) return out;
         const auto pin = a.shared_mapper();
-        const uint64_t bc = a.base_cols();
-        const T* base = a.data() + a.row_offset() * bc + a.col_offset();
+        const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
+        const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
         T* const dst = out->data();
-        if (k == 1) fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = base[i * bc + j]; });
-        else fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = scalar::wrap_scale(base[i * bc + j], k); });
+        if (k == 1) fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = at(i, j); });
+        else fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = scalar::wrap_scale(at(i, j), k); });
         return out;
     }
 }
@@ -1270,10 +1277,9 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
 template <class Mask>
 std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64_t rows, uint64_t cols) {
     std::unique_ptr<VectorBase> out;
-    if (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT) return out;
-    if (a.rows() != rows || a.cols() != cols) throw std::invalid_argument("gather_dense_masked: the mask's shape");
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {  // (bits: masked_dense's null)
         using T = typename decltype(tag)::type;
+        if (a.rows() != rows || a.cols() != cols) throw std::invalid_argument("gather_dense_masked: the mask's shape");
         const auto& d = cls::expect<DenseMatrix<T>>(a);
         if (d.is_transposed()) return;
         MaskBits src(mask);
@@ -1655,8 +1661,7 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
     check_positions(rows, a.rows(), "gather_dense");
     check_positions(cols, a.cols(), "gather_dense");
     std::unique_ptr<MatrixBase> out;
-    if (a.get_structure() != Structure::DENSE) return out;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense");
@@ -1673,8 +1678,7 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
     if (count > 0 && ((rows.size() != 1 && rows.size() < count) || (cols.size() != 1 && cols.size() < count)))
         throw std::invalid_argument("gather_dense_points: fewer positions than values");
     std::unique_ptr<VectorBase> out;
-    if (a.get_structure() != Structure::DENSE) return out;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if ((out = points_pieces<T>(a, rows, cols, count))) return;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
@@ -1693,8 +1697,7 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
                        static_cast<uint64_t>(start + static_cast<int64_t>(count - 1) * step) >= len)))
         throw std::out_of_range("gather_dense_line: position out of range");
     std::unique_ptr<VectorBase> out;
-    if (a.get_structure() != Structure::DENSE) return out;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_line");
@@ -1784,9 +1787,8 @@ std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MaskR
 }
 
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
-    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         debug_trace::set_last("scatter_dense");
         done = scatter_t<typename decltype(tag)::type>(a, rows, cols, paired, values);
     });
@@ -1795,9 +1797,8 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
 
 bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values) {
     if (col_count == 0) return scatter_dense(a, rows, Positions(), false, values);
-    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         debug_trace::set_last("scatter_dense");
         done = scatter_t<typename decltype(tag)::type>(a, rows, Positions(), false, values, col_start, col_count);
     });
