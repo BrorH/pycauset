@@ -497,3 +497,80 @@ def test_float32_top_k_residual_floor_is_float32s(rng):
         w, v = pc.eigh(pc.matrix(x.astype(np.float32)), k=k)
         want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-k:]
         np.testing.assert_allclose(np.sort(to_np(w)), want, rtol=1e-5)
+
+
+# ------------------------------------------------------------------ general input on the block solver
+# A general (not exactly symmetric or antisymmetric) matrix takes the block Krylov-Schur solver
+# too (EIGEN_PAST_RAM.md §3a): blocks of vectors a pass, real Ritz values and conjugate pairs from
+# the projection's real Schur form, every returned pair checked by a fresh product. It does so
+# from 1 GB stored (below, Arnoldi is faster in memory); these tests lower that to reach it at
+# small n.
+@pytest.fixture
+def general_block():
+    old = pc._native._set_eigen_general_block_bytes(0)
+    yield
+    pc._native._set_eigen_general_block_bytes(old)
+
+
+@pytest.mark.parametrize("n,k", [(400, 20), (400, 50), (900, 30)])
+def test_general_topk_finds_the_largest_set_of_a_random_matrix(n, k, rng, general_block):
+    # The values of a random matrix fill a disc: the k largest are barely apart from the rest. A
+    # basis of about 2k returned a wrong set at k = 20-50 (the default is at least 4k + 20).
+    a = rng.standard_normal((n, n))
+    w = to_np(pc.eigvals(pc.matrix(a), k=k))
+    ref = np.linalg.eigvals(a)
+    cut = np.sort(np.abs(ref))[::-1]
+    if cut[k - 1] - cut[k] <= 1e-6 * cut[0]:
+        pytest.skip("the k-th and (k+1)-th magnitudes tie")
+    _assert_same_spectrum(w, _top_k(ref, k), rtol=1e-6)
+
+
+def test_general_topk_conjugate_pairs_and_real_values(rng, general_block):
+    # Planted: 3 +- 4i (|5|), a real 4.5, 2 +- 2i (|2.83|) over a spectrum within |z| < 1.
+    n = 300
+    blocks = np.zeros((n, n))
+    blocks[0:2, 0:2] = [[3.0, 4.0], [-4.0, 3.0]]
+    blocks[2, 2] = 4.5
+    blocks[3:5, 3:5] = [[2.0, 2.0], [-2.0, 2.0]]
+    blocks[5:, 5:] = np.diag(rng.uniform(-0.9, 0.9, n - 5))
+    q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    a = q @ blocks @ q.T
+    for k in (1, 2, 3, 5):
+        w = to_np(pc.eigvals(pc.matrix(a), k=k))
+        want = _top_k(np.linalg.eigvals(a), k)
+        assert len(w) == k
+        np.testing.assert_allclose(np.sort(np.abs(w)), np.sort(np.abs(want)), rtol=1e-8)
+    w, v = pc.eig(pc.matrix(a), k=5)
+    w, v = to_np(w), to_np(v)
+    for j in range(5):
+        x = v[:, j]
+        assert abs(np.linalg.norm(x) - 1.0) < 1e-10
+        assert np.linalg.norm(a @ x - w[j] * x) <= 1e-8 * abs(w[j])
+    # Both members of each pair, the positive imaginary part first (topk_order).
+    np.testing.assert_allclose(w[:2], [3 + 4j, 3 - 4j], rtol=1e-8)
+
+
+def test_general_topk_file_backed_and_deterministic(force_disk, rng, general_block):
+    a = rng.standard_normal((250, 250)) + np.diag(np.linspace(30, 40, 250))
+    m = pc.matrix(a)
+    assert m.backing_file != ":memory:"
+    # (tol 1e-10: the default 1e-6 for values alone bounds the residual, and this non-normal
+    # matrix's values move by about 4e-7 of the largest at that residual.)
+    first = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    np.testing.assert_array_equal(first, to_np(pc.eigvals(m, k=6, tol=1e-10)))
+    _assert_same_spectrum(first, _top_k(np.linalg.eigvals(a), 6), rtol=1e-8)
+
+
+def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(rng):
+    # The route is a fact of the stored bytes (1 GB); both routes return the same top-k.
+    a = rng.standard_normal((300, 300)) + np.diag(np.linspace(20, 30, 300))
+    m = pc.matrix(a)
+    arnoldi = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    old = pc._native._set_eigen_general_block_bytes(0)
+    try:
+        block = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    finally:
+        pc._native._set_eigen_general_block_bytes(old)
+    want = _top_k(np.linalg.eigvals(a), 6)
+    _assert_same_spectrum(arnoldi, want, rtol=1e-8)
+    _assert_same_spectrum(block, want, rtol=1e-8)

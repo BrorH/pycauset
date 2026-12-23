@@ -400,6 +400,9 @@ void bind_math_ops(py::module_& m) {
     // raise). Returns the previous setting.
     m.def("_set_eigen_check_offset", [](double offset) { return pycauset::set_eigen_check_offset(offset); },
           py::arg("offset"));
+    // Tests only: the stored bytes from which general input takes the block solver (1 GB).
+    m.def("_set_eigen_general_block_bytes", [](uint64_t b) { return pycauset::set_eigen_general_block_bytes(b); },
+          py::arg("bytes"));
 
     m.def(
         "eigvals_arnoldi",

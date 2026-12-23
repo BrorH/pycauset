@@ -228,9 +228,10 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 
 // The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
 // (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
-// (`kind`, decided exactly by the caller) -> block Krylov-Schur (block_krylov_schur,
-// CpuBlockKrylov.cpp; every value checked with a fresh product of its vector), otherwise
-// implicitly restarted Arnoldi (Spectra, complex; its vectors checked the same way here).
+// (`kind`, decided exactly by the caller), and general input stored in 1 GB or more -> block
+// Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh product
+// of its vector), smaller general input implicitly restarted Arnoldi (Spectra, complex; its
+// vectors checked the same way here).
 // Convergence is checked against `tol`; non-convergence raises instead of returning
 // approximations. Small problems where Krylov parameters can't be satisfied use a dense
 // eigensolver. The values are multiplied by `factor` before they are ordered (i for iD = i B,
@@ -371,8 +372,16 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
+    // General input: Spectra's Arnoldi (one vector a product) below 1 GB stored, the block solver
+    // from there. In memory Arnoldi is 5-12x faster on crowded spectra (a random n = 4,000, k = 4:
+    // 1.35 s against 13.3; block passes of 4 vectors cost 2.7 single products there); past RAM a pass
+    // is a read of the file, and the block solver needs 7x fewer (n = 30,000, 7.2 GB at 2.1x the
+    // free memory: 69 passes, 441 s, against 10, 63 s; EIGEN_PAST_RAM.md). A fact of the matrix
+    // (its stored bytes), never of the machine, as matrix_block_width's (eigen_general_block_bytes).
+    const auto mp = a.shared_mapper();
+    const bool block = symmetric || skew || (mp && mp->get_data_size() >= eigen_general_block_bytes());
     if (ncv < min_ncv || n <= 2 || dense_faster ||
-        ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
+        (block && block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
         // that reaches n comes here at any n): past RAM refused before the copy is written.
@@ -451,9 +460,9 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
-    if (symmetric || skew) {
+    if (block) {
         BlockVectors bv;
-        std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
+        std::vector<std::complex<double>> vals = block_krylov_schur(a, kind, k, m, tol, want ? &bv : nullptr, op);
         finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
             const uint64_t c = static_cast<uint64_t>(bv.col[j]);
             const double re = bv.X[c * bv.n + i];

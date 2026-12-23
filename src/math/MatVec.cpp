@@ -1175,6 +1175,12 @@ double set_eigen_check_offset(double offset) { return g_eigen_check_offset.excha
 
 double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order_relaxed); }
 
+static std::atomic<uint64_t> g_eigen_general_block_bytes{uint64_t{1000} * 1000 * 1000};
+
+uint64_t set_eigen_general_block_bytes(uint64_t bytes) { return g_eigen_general_block_bytes.exchange(bytes); }
+
+uint64_t eigen_general_block_bytes() { return g_eigen_general_block_bytes.load(std::memory_order_relaxed); }
+
 // Where the eigensolver multiplies blocks by the panel product (cpu::block_product): stored
 // float64 or integer classes read in float64, as their single products are (not float32, whose
 // products are float32's; not a view whose factor takes its values out of range).

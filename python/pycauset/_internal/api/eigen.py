@@ -217,7 +217,12 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     lazy closures such as `C - C.T` read C's bits.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
-    MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
+    MPL-2.0) below 1 GB stored, and from 1 GB the same block solver with a general projection
+    (its complex values from the real Schur form, in conjugate pairs): in memory Arnoldi is
+    5-12x faster on a crowded spectrum, past the memory a pass is a read of the file and the
+    block solver needs about 7x fewer (the 4 largest eigenvalues of a 7.2 GB float64 file at
+    2.1x the free memory: 69 passes and 441 s against 10 and 63 s; EIGEN_PAST_RAM.md). The route
+    is a fact of the matrix (its stored bytes), never of the machine. Deterministic: the starting vectors come from a fixed seed (the same on every
     platform), and for the lazy causal closures and the packed classes (symmetric, antisymmetric,
     triangular) the values do not depend on the thread count; a dense matrix's products go
     through BLAS, whose sums can change in the last digit with the thread count. Where the Krylov
@@ -366,7 +371,8 @@ def eig(
     through matrix-vector products only: `a` is never copied, so it can be larger than RAM (a
     file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
     input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
-    matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
+    matrix implicitly restarted Arnoldi below 1 GB stored and the block solver from there (a
+    block of vectors a pass: past the memory, one read of the file each; see `eigvals_arnoldi`). Order: descending magnitude, ties by the larger real
     part, then the larger imaginary part; values and vectors complex128. For a non-normal
     matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
     its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
