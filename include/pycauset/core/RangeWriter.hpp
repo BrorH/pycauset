@@ -38,7 +38,8 @@
 // bound the sink makes room: on Windows the waiting complete stripes are written at once, out of
 // file order, the file first marked sparse (no zero fill below them: PC, 2026-12-22, shuffled
 // 8 MB writes 0.82 GB/s and 1.00x written sparse against 0.51 GB/s and 2.00x not); then the
-// open stripes not being written are spilled, in file order: their bytes go into the mapping, and every
+// open stripes not being written are spilled, in file order: the pages pieces put bytes into go
+// into the mapping (the rest are the fresh file's zeros: copied, they were written twice), and every
 // later piece of a spilled stripe is the mapping's own bytes, reported to the write-behind. So a
 // producer's order changes its speed only, never its bytes or whether it succeeds.
 // A piece is written once: get() on a stripe already written is a logic_error (a kernel bug,

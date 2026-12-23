@@ -190,8 +190,11 @@ a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
 (`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
 selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
-planner's pieces, a bit result's words) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit,
-`A[p]` went from 6.0 to 4.7 s and `A.T[p]` wrote its 3.2 GB once, not 5.6 (benchmarks/gather_past_ram.py).
+planner's pieces: `pieces_into`, `points_pieces`) put a band's values into scratch and from there
+their runs, in any order, through `io::Stored` (the bound below); a bit result's words keep the
+mapping. At n = 20,000 (3.2 GB) under a 2 GB limit, `A[p]` went from 6.0 to 4.7 s, `A.T[p]` wrote
+its 3.2 GB once, not 5.6, and `S[:, p]` of a symmetric file from 9-25 s to 4-6 s; `S[p]`, its rows in
+random order, about as before (9-11 s; benchmarks/gather_past_ram.py).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
@@ -211,7 +214,8 @@ planner's pieces, a bit result's words) keep the mapping. At n = 20,000 (3.2 GB)
   written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
   below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
   0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
-  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
+  mapping (the pages pieces put bytes into: the others are the fresh file's zeros, and copied, they
+  were written twice and read back by the later pieces), and every later piece of a spilled stripe is the mapping's own bytes, on the
   write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
   only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
   `explicit_write_spilled_stripes`, `explicit_write_held_peak`).

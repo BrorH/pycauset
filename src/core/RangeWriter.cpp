@@ -129,6 +129,21 @@ struct RangeWriter::Stripe {
     uint64_t s = 0;             // the stripe's index in the file
     uint64_t need = 0;          // its data bytes
     std::atomic<uint64_t> filled{0};
+    // Its 4 KiB pages that a piece has put bytes into: a spill copies those only (the others hold
+    // the fresh file's zeros already). Copied whole, a stripe's 8 MiB went into the mapping with
+    // the bytes no piece had put yet, and their pages, put later through the mapping, were read
+    // back and written twice: S[p] of a 1.6 GB symmetric file into a 3.2 GB result under a 2 GB
+    // cgroup read 7.2 GB and wrote 5.6 GB (W8, pieces_into), against 3.0 and 3.5 through the mapping.
+    std::atomic<uint64_t> pages[kStripe / 4096 / 64] = {};
+    void mark(uint64_t at, uint64_t len) {  // file bytes [at, at + len), inside the stripe
+        const uint64_t u0 = (at - s * kStripe) / 4096, u1 = (at + len - 1 - s * kStripe) / 4096;
+        for (uint64_t w = u0 / 64; w <= u1 / 64; ++w) {
+            const uint64_t lo = std::max(u0, w * 64) - w * 64, hi = std::min(u1, w * 64 + 63) - w * 64;
+            const uint64_t bits = (hi == 63 ? ~uint64_t{0} : (uint64_t{1} << (hi + 1)) - 1) & ~((uint64_t{1} << lo) - 1);
+            pages[w].fetch_or(bits, std::memory_order_relaxed);
+        }
+    }
+    bool marked(uint64_t u) const { return (pages[u / 64].load(std::memory_order_relaxed) >> (u % 64)) & 1; }
 };
 
 
@@ -231,8 +246,19 @@ bool RangeWriter::spill(uint64_t k) {
         return false;
     }
     spilled_[k].store(1, std::memory_order_release);
-    const uint64_t lo = stripe_begin(k), hi = stripe_begin(k + 1);  // (bytes no piece put are the fresh file's zeros)
-    to_mapping(st->p + (r_.file_offset + lo - st->s * kStripe), lo, hi - lo);
+    const uint64_t lo = stripe_begin(k), hi = stripe_begin(k + 1);  // (data bytes)
+    const uint64_t base = st->s * kStripe;  // (file offset of st->p)
+    for (uint64_t u = 0, units = kStripe / 4096; u < units;) {  // runs of the pages pieces put into
+        if (!st->marked(u)) {
+            ++u;
+            continue;
+        }
+        uint64_t e = u + 1;
+        while (e < units && st->marked(e)) ++e;
+        const uint64_t f0 = std::max(base + u * 4096, r_.file_offset + lo), f1 = std::min(base + e * 4096, r_.file_offset + hi);
+        if (f1 > f0) to_mapping(st->p + (f0 - base), f0 - r_.file_offset, f1 - f0);
+        u = e;
+    }
     stripes_[k].store(nullptr, std::memory_order_release);
     held_.fetch_sub(st->bytes);
     release_buffer(st->p, st->bytes);
@@ -326,6 +352,7 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
         }
         Stripe* st;  // (pinned by get(): the slot holds it, or busy() while a spill gives up on it)
         while ((st = stripes_[k0].load(std::memory_order_acquire)) == busy()) std::this_thread::yield();
+        st->mark(a, len);
         return fill(st, k0, len);
     }
     for (uint64_t k = k0; k <= k1; ++k) {
@@ -336,6 +363,7 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
             continue;
         }
         std::memcpy(st->p + (lo - st->s * kStripe), p + (lo - a), static_cast<size_t>(hi - lo));
+        st->mark(lo, hi - lo);
         fill(st, k, hi - lo);
     }
     pool_release(p, static_cast<size_t>(len));

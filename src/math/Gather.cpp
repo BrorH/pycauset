@@ -512,10 +512,31 @@ void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0,
     }
 }
 
-// rows_into's pieces route (rows_by_pieces): the selected values into dst (rows.size() x
-// cols.size(), row-major), in any order.
-template <typename T>
-void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
+// The pieces routes' write side (pieces_into, points_pieces): a band's values arrive in the
+// reader's order, so they go into scratch first, entry q's `len` values at slot(q), and then to the
+// result through the shared writer, entry q at its values [place(q) * len, + len): a run of
+// consecutive places and slots as one piece of at most 4 MiB (any order is correct and bounded:
+// the writer's bound, W2).
+template <typename T, typename Slot, typename Place>
+void put_entries(io::Rows<T>& out, const T* scratch, uint64_t len, uint64_t q0, uint64_t q1, const Slot& slot, const Place& place) {
+    const uint64_t most = std::max<uint64_t>(1, (uint64_t{4} << 20) / (len * sizeof(T)));
+    ParallelBlocks(q1 - q0, len, [&](size_t b0, size_t b1) {
+        for (uint64_t q = q0 + b0, e; q < q0 + b1; q = e) {
+            const uint64_t at = place(q), from = slot(q);
+            for (e = q + 1; e < q0 + b1 && e - q < most && place(e) == at + (e - q) && slot(e) == from + (e - q);) ++e;
+            T* const p = out.flat(at * len, (e - q) * len);
+            std::memcpy(p, scratch + from * len, (e - q) * len * sizeof(T));
+            out.put_flat(p, at * len, (e - q) * len);
+        }
+    });
+}
+
+// rows_into's pieces route (rows_by_pieces): the selected values into `result` (rows.size() x
+// cols.size() values, row-major: a matrix, a vector or a reshape), read in any order. A band's
+// selected rows go into scratch, one slot per stored row selected (a row selected again is copied
+// from its slot), and from there to their places through the shared writer (put_entries).
+template <typename T, typename Out>
+void pieces_into(const MatrixBase& a, Positions rows, Positions cols, Out& result) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
     const uint64_t nc = cols.size();
     const uint64_t* cp = cols.data();
@@ -539,20 +560,28 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
     for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
     const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
-    access::Bands band{};  // (held for the bands)
+    io::Stored s(result, /*whole=*/true);
+    io::Rows<T> out = s.rows<T>();
+    access::Bands band{};  // (held for the bands: the scratch's memory; the writer keeps its own bound)
+    std::vector<uint64_t> slot;
     row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T), band), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+        slot.resize(i1 - i0);
+        uint64_t slots = 0;
+        for (uint64_t r = 0; r < i1 - i0; ++r) slot[r] = at[r + 1] > at[r] ? slots++ : ~uint64_t{0};
+        core::PoolScratch<T> buf(slots * nc);
         for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
             const uint64_t* const cb = cpos.data() + cc[y];
             const uint64_t* const ce = cpos.data() + cc[y + 1];
             for_each_piece_row<R>(a, i0, i1, *cb, ce[-1] + 1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
-                const uint64_t* const c0 = std::lower_bound(cb, ce, x0);
-                for (uint64_t q = at[i - i0]; q < at[i - i0 + 1]; ++q) {
-                    T* d = dst + ro[q] * nc;
-                    for (const uint64_t* c = c0; c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
-                }
+                if (slot[i - i0] == ~uint64_t{0}) return;
+                T* const d = buf.get() + slot[i - i0] * nc;
+                for (const uint64_t* c = std::lower_bound(cb, ce, x0); c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
             });
         }
+        put_entries<T>(out, buf.get(), nc, at[0], at[i1 - i0], [&](uint64_t q) { return slot[pos(q) - i0]; },
+                       [&](uint64_t q) { return ro[q]; });
     });
+    s.finish();
 }
 
 // Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
@@ -561,12 +590,12 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
 // a stored row (a matrix of that shape, a vector: 1, a reshape: its columns): selected rows read
 // in order go through the shared band writer (io::write_rows: past the memory each stripe one
 // explicit write), a band's values [f0, f1) from the selected rows holding them (a part of a row
-// at either end through a row of scratch); the planner's pieces put their values anywhere in the
-// result: through its mapping.
+// at either end through a row of scratch); the planner's pieces put theirs in any order, through
+// the same writer (pieces_into).
 template <typename T, typename Out>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, uint64_t width) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
-    if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out.data());
+    if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out);
     const uint64_t nc = cols.size();
     io::write_rows<T>(out, a.cols(), [&](uint64_t i0, uint64_t i1, T* dst) {
         uint64_t f = i0 * width;
@@ -591,8 +620,9 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
 // selection; fewer are read one by one): taken sorted by row and column, in bands of rows
 // spanning at most piece_band_rows (row_bands), each band's region read once and its points picked from the
 // pieces (A.T[A.T != 0] read its storage 16 times and more through the read gate, a row of
-// every stored row's page a point). Values through the view, rounded to T once. Null where the
-// pieces do not apply. (One position of rows or cols: the same for every point.)
+// every stored row's page a point). Values through the view, rounded to T once, a band's points
+// through scratch to their places (put_entries: a mask's points in order, one piece a run). Null
+// where the pieces do not apply. (One position of rows or cols: the same for every point.)
 template <typename T>
 std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
@@ -616,10 +646,13 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseVector<T>>(count, std::string());
         }
-        T* const dst = out->data();
-        access::Bands band{};  // (held for the bands)
+        io::Stored s(*out, /*whole=*/true);
+        io::Rows<T> w = s.rows<T>();
+        access::Bands band{};  // (held for the bands: the scratch's memory)
         row_bands(count, [&](uint64_t q) { return row(pt(q)); }, piece_band_rows<R>(a, sizeof(T), band), ~uint64_t{0},
                   [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+            const uint64_t q0 = at[0], q1 = at[i1 - i0];
+            core::PoolScratch<T> buf(q1 - q0);  // the band's points in order, then to their places
             // (Columns: sorted points, many, the whole width; the points' span otherwise.)
             uint64_t j0 = 0, j1 = a.cols();
             if (!sorted) {
@@ -636,10 +669,12 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
                 for (uint64_t q = lo, e = at[i - i0 + 1]; q < e; ++q) {
                     const uint64_t k = pt(q), c = col(k);
                     if (c >= x1) break;
-                    dst[k] = narrow<T>(v[c - x0]);
+                    buf.get()[q - q0] = narrow<T>(v[c - x0]);
                 }
             });
+            put_entries<T>(w, buf.get(), 1, q0, q1, [&](uint64_t q) { return q - q0; }, pt);
         });
+        s.finish();
         return out;
     }
 }
