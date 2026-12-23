@@ -205,6 +205,9 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 
 // --- Matrix-Vector Operations ---
 
+// NumPy's kron of two matrices (Kron.cpp: dtype, value bounds); outer(a, b) is kron of a as a
+// column and b as a row.
+std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b);
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
