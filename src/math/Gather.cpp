@@ -235,7 +235,39 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     return out;
 }
 
+// f(tag) with the dtype tag of a dense storage `a` (f then takes it as its DenseMatrix<T>:
+// cls::expect); nothing for any other structure. The gathers' and scatters' one dense question.
+template <class F>
+void dense_typed(const MatrixBase& a, F&& f) {
+    if (a.get_structure() == Structure::DENSE) visit_dtype(a.get_data_type(), f);
+}
+
+// The call's plan of a gather entry (E4 site 31): a's record and a rows x cols result
+// of a's dtype (pycauset::entry_plan). gathered() makes it before its kernel; the mask gather once
+// it has counted its values.
+inline core::Plan gather_plan(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols) {
+    const MatrixBase* const in[] = {&a};
+    return entry_plan(name, in, result_bytes_of(rows, cols, a.get_data_type(), Structure::DENSE));
+}
+
 // ---------------------------------------------------------------- dense points (1-D results)
+
+// A new uninitialised dense vector of `count` values gathered from `a`, a's view kept on it, or
+// with the integer factor `k` returned for the caller to fold in (k != 1: folded_int_factor).
+template <typename T>
+std::unique_ptr<DenseVector<T>> points_out(const DenseMatrix<T>& a, uint64_t count, int64_t& k) {
+    std::unique_ptr<DenseVector<T>> out;
+    {
+        UninitializedStorage u;  // every element is written by the caller
+        out = std::make_unique<DenseVector<T>>(count, std::string());
+    }
+    k = folded_int_factor<T>(a);
+    if (k == 1) {
+        out->set_scalar(a.get_scalar());
+        out->set_conjugated(a.is_conjugated());
+    }
+    return out;
+}
 
 template <typename T>
 std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, uint64_t count,
@@ -287,16 +319,8 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         });
         return out;
     } else {
-        std::unique_ptr<DenseVector<T>> out;
-        {
-            UninitializedStorage u;  // every element is written below
-            out = std::make_unique<DenseVector<T>>(count, std::string());
-        }
-        const int64_t k = folded_int_factor<T>(a);
-        if (k == 1) {
-            out->set_scalar(a.get_scalar());
-            out->set_conjugated(a.is_conjugated());
-        }
+        int64_t k = 1;
+        auto out = points_out(a, count, k);
         if (count == 0) return out;
         const auto pin = a.shared_mapper();
         const uint64_t bc = a.base_cols();
@@ -336,16 +360,8 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
 template <typename T>
 std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, uint64_t fixed, int64_t start,
                                        int64_t step, uint64_t count, LoopRunner run) {
-    std::unique_ptr<DenseVector<T>> out;
-    {
-        UninitializedStorage u;  // every element is written below
-        out = std::make_unique<DenseVector<T>>(count, std::string());
-    }
-    const int64_t k = folded_int_factor<T>(a);
-    if (k == 1) {
-        out->set_scalar(a.get_scalar());
-        out->set_conjugated(a.is_conjugated());
-    }
+    int64_t k = 1;
+    auto out = points_out(a, count, k);
     if (count == 0) return out;
     const auto pin = a.shared_mapper();
     const int64_t bc = static_cast<int64_t>(a.base_cols());
@@ -1150,53 +1166,38 @@ private:
     const char* trace_ = "index";
 };
 
-// Where position k of an index result goes, by form (a template argument of the row loop only).
-struct IndexOut {
-    int64_t* a = nullptr;  // rows; the flat positions; the argwhere matrix
-    int64_t* b = nullptr;  // cols
-    uint64_t cols = 0;
-};
-
-// The set positions of one row into positions k, k + 1, ... (count-trailing-zeros per set bit).
-template <IndexForm F>
-void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const IndexOut& o) {
+// Each set bit of a row, in order, given to put(k, i, j): position k of the result is (i, j). The
+// sink (what a position becomes: its indices by form, or the value there) is a template argument
+// of the row loop only.
+template <class Put>
+void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const Put& put) {
     const uint64_t nw = (r.bits + 63) / 64;
     for (uint64_t q = 0; q < nw; ++q) {
         uint64_t v = r.w[q];
         if (q + 1 == nw && (r.bits & 63)) v &= (uint64_t{1} << (r.bits & 63)) - 1;
         while (v) {
-            const auto j = static_cast<int64_t>(r.first + 64 * q + static_cast<uint64_t>(std::countr_zero(v)));
-            const auto ii = static_cast<int64_t>(i);
-            if constexpr (F == IndexForm::Pairs) {
-                o.a[k] = ii, o.b[k] = j;
-            } else if constexpr (F == IndexForm::Argwhere) {
-                o.a[2 * k] = ii, o.a[2 * k + 1] = j;
-            } else {
-                o.a[k] = ii * static_cast<int64_t>(o.cols) + j;
-            }
-            ++k;
+            put(k++, i, r.first + 64 * q + static_cast<uint64_t>(std::countr_zero(v)));
             v &= v - 1;
         }
     }
 }
 
-template <IndexForm F>
-void fill_rows(MaskBits& src, const uint64_t* off, const IndexOut& o) {
+template <class Put>
+void fill_rows(MaskBits& src, const uint64_t* off, const Put& put) {
     const uint64_t nr = src.rows(), band = src.band();
     for (uint64_t i0 = 0; i0 < nr; i0 += band) {
         const uint64_t i1 = std::min(nr, i0 + band);
         src.prepare(i0, i1);
         ParallelBlocks(i1 - i0, src.cols() / 8 + 1, [&](size_t r0, size_t r1) {
-            for (size_t r = r0; r < r1; ++r) fill_row<F>(src.row(i0 + r), i0 + r, off[i0 + r], o);
+            for (size_t r = r0; r < r1; ++r) fill_row(src.row(i0 + r), i0 + r, off[i0 + r], put);
         });
     }
 }
 
-IndexResult positions_of(MaskBits& src, IndexForm form) {
+// Pass 1 of every mask result: a popcount per row, then the prefix sum (each row's first
+// position) into off[0 .. rows]; the count is off[rows].
+void row_offsets(MaskBits& src, uint64_t* off) {
     const uint64_t nr = src.rows(), band = src.band();
-    // Pass 1: a popcount per row, then the prefix sum (each row's first position).
-    core::PoolScratch<uint64_t> offsets(nr + 1);
-    uint64_t* off = offsets.get();
     off[0] = 0;
     for (uint64_t i0 = 0; i0 < nr; i0 += band) {
         const uint64_t i1 = std::min(nr, i0 + band);
@@ -1209,38 +1210,100 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
         });
     }
     for (uint64_t i = 0; i < nr; ++i) off[i + 1] += off[i];
+}
+
+IndexResult positions_of(MaskBits& src, IndexForm form) {
+    const uint64_t nr = src.rows();
+    core::PoolScratch<uint64_t> offsets(nr + 1);
+    const uint64_t* off = offsets.get();
+    row_offsets(src, offsets.get());
     IndexResult out;
     out.count = off[nr];
     if (form == IndexForm::Count) return out;
     // Pass 2: the results, exactly sized (every element written below), then each row's slice.
-    IndexOut o;
-    o.cols = src.cols();
     auto vec = [&]() {
         UninitializedStorage u;
         return ObjectFactory::create_vector(out.count, DataType::INT64, Structure::VECTOR);
     };
     auto data = [](VectorBase& v) { return cls::expect<DenseVector<int64_t>>(v).data(); };
     const bool any = out.count > 0;
+    int64_t* a = nullptr;
+    int64_t* b = nullptr;
     if (form == IndexForm::Pairs) {
         out.rows = vec(), out.cols = vec();
-        if (any) o.a = data(*out.rows), o.b = data(*out.cols);
+        if (any) a = data(*out.rows), b = data(*out.cols);
     } else if (form == IndexForm::Flat) {
         out.flat = vec();
-        if (any) o.a = data(*out.flat);
+        if (any) a = data(*out.flat);
     } else {
         {
             UninitializedStorage u;
             out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, DataType::INT64,
                                                       Structure::DENSE);
         }
-        if (any) o.a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data();
+        if (any) a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data();
     }
     if (!any) return out;
+    const auto nc = static_cast<int64_t>(src.cols());
+    const auto s = [](uint64_t x) { return static_cast<int64_t>(x); };
     switch (form) {
-        case IndexForm::Pairs: fill_rows<IndexForm::Pairs>(src, off, o); break;
-        case IndexForm::Argwhere: fill_rows<IndexForm::Argwhere>(src, off, o); break;
-        default: fill_rows<IndexForm::Flat>(src, off, o); break;
+        case IndexForm::Pairs: fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[k] = s(i), b[k] = s(j); }); break;
+        case IndexForm::Argwhere:
+            fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[2 * k] = s(i), a[2 * k + 1] = s(j); });
+            break;
+        default: fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[k] = s(i) * nc + s(j); }); break;
     }
+    return out;
+}
+
+// a[mask] of a dense matrix read in its row order (not transposed: a transposed one's rows read
+// its storage's columns, and its points go through the pieces): each mask row's set bits read
+// the values straight into the row's slice of the result, no position lists between them (they
+// cost two int64 vectors and a check of every position: B[B > 0] of 2000 x 2000 took 7.2 ms
+// against NumPy's 2.3). Null for bits and a transposed source.
+template <typename T>
+std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src) {
+    if constexpr (rules::Rules<T>::is_bool) {
+        return nullptr;
+    } else {
+        if (a.is_transposed()) return nullptr;
+        const uint64_t nr = src.rows();
+        core::PoolScratch<uint64_t> offsets(nr + 1);
+        const uint64_t* off = offsets.get();
+        row_offsets(src, offsets.get());
+        const uint64_t count = off[nr];
+        const core::Plan plan = gather_plan("gather_dense_masked", a, 1, count);
+        int64_t k = 1;
+        auto out = points_out(a, count, k);
+        if (count == 0) return out;
+        const auto pin = a.shared_mapper();
+        const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
+        const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
+        T* const dst = out->data();
+        if (k == 1) fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = at(i, j); });
+        else fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = scalar::wrap_scale(at(i, j), k); });
+        return out;
+    }
+}
+
+template <class Mask>
+std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64_t rows, uint64_t cols) {
+    std::unique_ptr<VectorBase> out;
+    dense_typed(a, [&](auto tag) {  // (bits: masked_dense's null)
+        using T = typename decltype(tag)::type;
+        if (a.rows() != rows || a.cols() != cols) throw std::invalid_argument("gather_dense_masked: the mask's shape");
+        const auto& d = cls::expect<DenseMatrix<T>>(a);
+        // (Transposed, or read by tiles (a file past the memory): the positions and
+        // gather_dense_points, whose points_pieces walks the planner's pieces.)
+        using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
+        if (d.is_transposed()) return;
+        if constexpr (!rules::Rules<T>::is_bool)
+            if (reads_by_tiles<R>(a)) return;
+        MaskBits src(mask);
+        debug_trace::set_last(src.trace());  // (how the mask is read, then the gather)
+        debug_trace::set_last("gather_dense_masked");
+        out = masked_dense<T>(d, src);
+    });
     return out;
 }
 
@@ -1619,8 +1682,7 @@ namespace {
 // matrix was refused at 67 GB.)
 template <typename R, typename F>
 R gathered(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
-    const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, a.get_data_type(), Structure::DENSE));
+    const core::Plan plan = gather_plan(name, a, rows, cols);
     R out;
     visit_dtype(a.get_data_type(), [&](auto tag) { out = kernel(tag); });
     return out;
@@ -1740,10 +1802,16 @@ IndexResult index_positions(const MaskRows& m, IndexForm form) {
     return positions_of(src, form);
 }
 
+std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MatrixBase& mask) {
+    return masked(a, mask, mask.rows(), mask.cols());
+}
+std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MaskRows& mask) {
+    return masked(a, mask, mask.rows, mask.cols);
+}
+
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
-    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         debug_trace::set_last("scatter_dense");
         done = scatter_t<typename decltype(tag)::type>(a, rows, cols, paired, values);
     });
@@ -1752,9 +1820,8 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
 
 bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values) {
     if (col_count == 0) return scatter_dense(a, rows, Positions(), false, values);
-    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
-    visit_dtype(a.get_data_type(), [&](auto tag) {
+    dense_typed(a, [&](auto tag) {
         debug_trace::set_last("scatter_dense");
         done = scatter_t<typename decltype(tag)::type>(a, rows, Positions(), false, values, col_start, col_count);
     });
