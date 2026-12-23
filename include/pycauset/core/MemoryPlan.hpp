@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <memory>
 
@@ -52,6 +53,10 @@ struct Route {
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;
     uint64_t pages_bytes = 0;
+    // The passes at a given working memory, for a route whose reads depend on what it holds (the
+    // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
+    // the budget nothing. None: `passes` at any work.
+    std::function<double(uint64_t work)> passes_at = nullptr;
     // The route works only with its result in RAM (the result's storage is its working memory: the
     // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
     // takes a route that claims the buffers it then needs (catalog 658).
@@ -64,6 +69,10 @@ struct Cost {
     Route routes[4];
     int n_routes = 1;
     bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
+    // The result, where it is not placed in RAM, is a new file in the backing directory: checked
+    // against that directory's disk before it is made (E6d). False for a result written elsewhere
+    // (save's payload: a section of the file being saved).
+    bool result_file = true;
     const char* why = "";       // a refusal's explanation, after the need ("LAPACK works ...")
     const char* hint = "";      // what to do instead, a sentence at the refusal's end
     const Operand* operands = nullptr;  // the storages it reads (any number; a storage once or more)
@@ -89,7 +98,9 @@ public:
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
     // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
-    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    // the thread's placement request decide (budget::place_in_ram). A plan whose declared storage
+    // (result and temporaries) did not fit beside its claim places what its claim does not cover
+    // in files (from 1 MiB; a thread's in-RAM request still wins). Not on a service thread.
     static bool place(uint64_t bytes);
     // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
     // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
@@ -113,6 +124,13 @@ public:
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    // Working memory a step of the call holds beside the plan's own claim (a band's rows past
+    // 64 MB: access::bands): up to `want`, at most half the room now, claimed (a budget::Claim
+    // named `op`: the write-behind, the derived cache and placements see it) and taken off the
+    // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
+    // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
+    // step (never governing); claimed() 0 when no more than `useful` is granted.
+    static Plan step(const char* op, uint64_t useful, uint64_t want);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).

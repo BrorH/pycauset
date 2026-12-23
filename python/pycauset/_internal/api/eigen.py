@@ -214,7 +214,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
 
     `a` is read only through matrix-vector products, so it is never copied (a pending product
     `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-    lazy closures such as `C - C.T` read C's bits.
+    lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+    (the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+    a real copy, unless it is a closure), the values times i or 1.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
     MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -242,9 +244,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     perturbations at rounding level. A causal matrix stored dense (nilpotent: every eigenvalue
     0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
     within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
-    exact zeros there) or keep the triangular class. For symmetric and antisymmetric `a` every
-    returned value is checked once more with a fresh product of its Ritz vector; a value that
-    fails raises RuntimeError.
+    exact zeros there) or keep the triangular class. Every returned value is checked once more
+    with a fresh product of its Ritz vector (Arnoldi's too: on a non-normal tridiagonal Toeplitz
+    it converged to values of modulus 28-30 for a matrix of norm 3.7); a value that fails raises
+    RuntimeError.
 
     Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
     the largest the method converged to, not certainly the k largest. Where many eigenvalues
@@ -271,8 +274,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of
         m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16)
         for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256,
-        2k + 64); one vector would find one copy of a repeated eigenvalue), max(2k + 1, 60) for
-        Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m,
+        2k + 64); one vector would find one copy of a repeated eigenvalue), max(4k + 20, 60) for
+        Arnoldi (non-symmetric input: on a crowded spectrum, such as a random matrix's disc, 2k + 1
+        took 1-9x the restarts at random across tol and seeds, and more often returned a value
+        just below the k-th largest). A given m,
         and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with
         blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float or None
@@ -316,8 +321,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below
         float32's precision for float32 `a`.
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
-        k / m not an integer.
+        A complex matrix whose values are neither all real nor all imaginary, or k / m not an
+        integer.
 
     Examples
     --------
@@ -547,8 +552,10 @@ def eigvals_skew(a: Any, k: int) -> Any:
     faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
     under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
     double precision.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -565,7 +572,8 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
@@ -610,8 +618,10 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     double precision. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -629,7 +639,8 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that

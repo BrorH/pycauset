@@ -29,7 +29,7 @@
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
-#include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::step: a file's bands
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -199,7 +199,7 @@ struct Piece {
 // the caller keeps the Bands for its band loop).
 struct Bands {
     uint64_t rows;
-    std::unique_ptr<core::budget::Claim> claim;  // (none: a band of at most 64 MB of the result)
+    core::Plan claim;  // the band memory's (claimed() 0: a band of at most 64 MB of the result)
 };
 
 namespace {  // (compiled into units with different settings: CLAUDE.md)
@@ -212,8 +212,9 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // of the storage. In RAM a band holds at most 64 MB: a larger one is slower (A.T.astype(float64) of
 // int8 at n = 8192: benchmarks/packed_lines.py I8Tf64; the read gate's 2-3 reads there are its
 // budget, tests/atlas/reads.py). A file can page, so its bands are as tall as the runs ask, with
-// the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
-// room: the write-behind, the derived cache and the result's placement see it) and the band's
+// the memory past 64 MB claimed through the call's plan (core::Plan::step "access.bands", at
+// most half the room: the write-behind, the derived cache, the result's placement and the plan's
+// Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
 // rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
 // 512 (about 9 reads).
@@ -221,14 +222,13 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
     constexpr uint64_t kHeld = uint64_t{64} << 20;
-    Bands out{0, nullptr};
+    Bands out{0, core::Plan()};
     uint64_t held = kHeld;
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
-        const uint64_t more = std::min(want, core::budget::room() / 2);
-        if (more > kHeld) {
-            out.claim = std::make_unique<core::budget::Claim>(0, more, "access.bands");
-            held = std::max(kHeld, out.claim->bytes());
-            if (held > kHeld) debug_trace::log_only("access.bands: a file's");
+        out.claim = core::Plan::step("access.bands", kHeld, want);
+        if (out.claim.claimed()) {
+            held = out.claim.claimed();
+            debug_trace::log_only("access.bands: a file's");
         }
     }
     out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
