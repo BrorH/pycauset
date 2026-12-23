@@ -53,9 +53,7 @@ import numpy as np
 
 from tests.atlas import atlas as A
 
-# complex32 (complex_float16) is shelved (documentation/dev/design/OPERATOR_LAYER.md): not grown,
-# not fuzzed.
-DTYPES = [d for d in A.DTYPES if d != "complex_float16"]
+DTYPES = list(A.DTYPES)
 MATRICES = [s for s in A.STRUCTURES if s != "vector"]
 ELEMENTWISE = ("elementwise", "compare", "bitwise", "zip", "map")
 PAIR_GROUPS = ("product", *ELEMENTWISE)
@@ -243,7 +241,7 @@ def _wide_values(dtype: str, shape, seed: int, special: bool) -> np.ndarray:
         info = np.iinfo(A.np_dtype(dtype))
         big = rng.integers(int(info.min), int(info.max), size=shape, endpoint=True, dtype=A.np_dtype(dtype))
         return np.where(rng.random(shape) < 0.5, big, small - (0 if info.min == 0 else 2)).astype(small.dtype)
-    top = 2.0 if dtype in ("float16", "complex_float16") else 3.0
+    top = 2.0 if dtype == "float16" else 3.0
     def part():
         x = rng.standard_normal(shape) * 10.0 ** rng.uniform(-3, top, size=shape)
         if special:

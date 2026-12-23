@@ -37,7 +37,7 @@ Python's `int` (and the strings `"int"` and `"uint"`) give 32-bit types here, wh
 | `float32` | 4 | large matrices where 7 digits are enough |
 | `float64` | 8 | numerical work (the default) |
 | `complex_float32`, `complex_float64` | 8, 16 | complex matrices, such as the [[guides/Pauli-Jordan|Pauli-Jordan]] matrix |
-| `uint8` to `uint64`, `float16`, `complex_float16` | 1 to 8, 2, 4 | storing data compactly |
+| `uint8` to `uint64`, `float16` | 1 to 8, 2 | storing data compactly |
 
 The last row is for data at rest: an operation on these first converts to a wider type and
 converts back, so it is slower.
@@ -93,7 +93,7 @@ To compute in double precision, convert on purpose with
 ## Linear algebra
 
 Solvers and factorizations compute integers and `bool` in `float64`, `float16` and `float32`
-in `float32`, `complex_float16` and `complex_float32` in `complex_float32`, and `complex_float64`
+in `float32`, `complex_float32` in `complex_float32`, and `complex_float64`
 in `complex_float64`. An integer matrix can be handed to
 [`pc.solve`](../../docs/functions/pycauset.solve.md) as it is, and the answer is `float64`:
 
