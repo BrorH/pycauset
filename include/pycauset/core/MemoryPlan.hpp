@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <memory>
 
@@ -52,6 +53,10 @@ struct Route {
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;
     uint64_t pages_bytes = 0;
+    // The passes at a given working memory, for a route whose reads depend on what it holds (the
+    // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
+    // the budget nothing. None: `passes` at any work.
+    std::function<double(uint64_t work)> passes_at = nullptr;
     // The route works only with its result in RAM (the result's storage is its working memory: the
     // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
     // takes a route that claims the buffers it then needs (catalog 658).
@@ -89,7 +94,9 @@ public:
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
     // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
-    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    // the thread's placement request decide (budget::place_in_ram). A plan whose declared storage
+    // (result and temporaries) did not fit beside its claim places what its claim does not cover
+    // in files (from 1 MiB; a thread's in-RAM request still wins). Not on a service thread.
     static bool place(uint64_t bytes);
     // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
     // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
