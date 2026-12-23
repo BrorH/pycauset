@@ -79,7 +79,13 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (each update `?syrk` / `?herk` on the slab's diagonal block and `?gemm` below it, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+the identity's columns without writing the identity. `solve` past one slab folds its forward pass
+into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
+L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
+(`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
+final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). At n = 30,000
+under 4 GB this took solve from 121 to 110 s and its reads from 29.7 to 20.7 GB. Past one slab
+nothing reuses the factor: the derived-value cache keeps no factor that large. `cho_solve` with a slabbed Cholesky factor
 goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
 L's columns, which it writes out dense first: only the factor's triangle is read).
 
