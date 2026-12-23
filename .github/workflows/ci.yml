@@ -277,13 +277,30 @@ jobs:
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
 
   cpp-tests:
-    # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW,
-    # the 128-bit integer. Built with warnings on.
-    name: C++ unit tests · Linux
+    # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW, the RangeWriter,
+    # the 128-bit integer. Linux and Windows (the week's goal is the same behaviour on both; the
+    # Windows run of test_range_writer found 4 failures no CI saw, PR 631). Batch tier and
+    # `full-ci` PRs only (scope above).
+    name: C++ unit tests · ${{ matrix.label }}
     needs: scope
     if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90  # a full build at -j 1 took ~38 minutes before the split units
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: Linux
+            launcher: ccache
+            flags: -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wno-unused-parameter"
+          - os: windows-latest
+            label: Windows
+            launcher: sccache
+            flags: ""
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -293,28 +310,41 @@ jobs:
 
       - name: Install toolchain and BLAS
         run: |
-          # A third-party source on the runner image can fail; the Ubuntu archive is what we need.
-          sudo apt-get update || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others"
-          sudo apt-get install -y ninja-build
+          if [ "$RUNNER_OS" = Linux ]; then
+            # A third-party source on the runner image can fail; the Ubuntu archive is what we need.
+            sudo apt-get update || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others"
+            sudo apt-get install -y ninja-build
+          else
+            python -m pip install ninja
+          fi
           # The engine links scipy-openblas64 (pinned as in pyproject.toml; ONE_OPENBLAS.md).
           python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3"
+          # Windows: the test executables load libscipy_openblas64_.dll from PATH (exit 0xC0000135
+          # without it; the Python package finds it in pycauset/libs instead).
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -c "import scipy_openblas64 as s; print(s.get_lib_dir())" >> "$GITHUB_PATH"
+          fi
+
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
 
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: cpp-tests
+          key: cpp-tests-${{ matrix.os }}
           max-size: 2G
+          variant: ${{ matrix.launcher }}
 
       - name: Configure
         run: |
           cmake -S . -B build/cpp -G Ninja -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=${{ matrix.launcher }} -DCMAKE_C_COMPILER_LAUNCHER=${{ matrix.launcher }} \
             -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')" \
-            -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wno-unused-parameter"
+            ${{ matrix.flags }}
 
       - name: Build
         run: cmake --build build/cpp -j 3  # units need <= ~2.4 GB (more with debug info): three at a time in 16 GB
 
       - name: Run
-        run: ctest --test-dir build/cpp --output-on-failure --timeout 120
-
+        run: ctest --test-dir build/cpp --output-on-failure --timeout 600  # Windows runner disks are slow
