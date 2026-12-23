@@ -195,12 +195,13 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         const core::Plan plan(ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
         order::build_planned(a);
         auto lt = ObjectFactory::create_matrix(n, n, ldt, Structure::TRIANGULAR, "", MatrixOptions{true});
-        debug_trace::set_last(lt->is_file_backed() ? "ooc.slab_cholesky" : "ram.slab_cholesky");
+        const bool file = lt->is_file_backed();
+        debug_trace::set_last(file ? "ooc.slab_cholesky" : "ram.slab_cholesky");
         visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
             using T = typename decltype(tag)::type;
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
-            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, lt->is_file_backed(), n,
+            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, file, n,
                                   plan.claimed());
         });
         return lt->transpose();
@@ -213,26 +214,44 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
 // LU is the transposed view of the factor's column-major storage (what ?getrf and the solves
 // work on: no copy either way). A derived value, so solve / det / inv / lu / lu_solve of the same
 // matrix factor it once.
+// By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, below 1 GiB): A
+// (and rhs, solve's B: the LU of [A | B]) read through the value reader in ldt (no converted
+// copy), the factor's column-major storage (rows: A's and B's columns) in memory while it fits and
+// a file past it. Under the caller's plan (slab_lu_cost's of the m x n [A | rhs]): its claim sizes
+// the groups. `want_l` false: L's rows not in LAPACK's order (ooc::slab_lu_factor).
+static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_factor(const MatrixBase& a,
+                                                                                       const MatrixBase* rhs, DataType ldt,
+                                                                                       const core::Plan& plan, bool want_l) {
+    const uint64_t m = a.rows(), n = a.cols() + (rhs ? rhs->cols() : 0);
+    order::build_planned(a);
+    auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
+    auto piv = ObjectFactory::create_vector(std::min(m, a.cols()), DataType::INT32, Structure::VECTOR, "");
+    int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data();
+    const bool f_file = f->is_file_backed();
+    debug_trace::set_last(f_file ? "ooc.slab_lu" : "ram.slab_lu");
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.claimed(), rhs, want_l);
+    });
+    return {std::move(f), std::move(piv)};
+}
+
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a) {
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
-        const uint64_t m = a.rows(), n = a.cols();
         const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
-        // By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, below
-        // 1 GiB): read from A through the value reader (no converted copy), F in memory while it
-        // fits and a file past it.
-        const core::Plan plan(ooc::slab_lu_cost(m, n, lapack_elem(ldt)));
-        order::build_planned(a);
-        auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
-        auto piv = ObjectFactory::create_vector(std::min(m, n), DataType::INT32, Structure::VECTOR, "");
-        int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data();
-        debug_trace::set_last(f->is_file_backed() ? "ooc.slab_lu" : "ram.slab_lu");
-        visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
-            using T = typename decltype(tag)::type;
-            ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f->is_file_backed(), m, n, pv, plan.claimed());
-        });
+        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+        auto [f, piv] = slab_factor(a, nullptr, ldt, plan, true);
         return std::make_tuple(f->transpose(), std::move(piv));
     });
     return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
+}
+
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a) {
+    const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
+    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+    auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
+    return {f->transpose(), std::move(piv)};
 }
 
 // LU with partial pivoting, SciPy's lu with p_indices=True (NumPy has none): A = L[p] @ U with p
@@ -534,10 +553,11 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     const auto pf = ready_input(*lt, dt);
     const MatrixBase& F = pf ? *pf : *lt;
     auto x = ObjectFactory::create_matrix(n, nrhs, dt, Structure::DENSE);
-    debug_trace::set_last(F.is_file_backed() ? "ooc.slab_solve" : "ram.slab_solve");
+    const bool f_file = F.is_file_backed();
+    debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), F.is_file_backed(), n, piv.empty() ? nullptr : piv.data(), b, nrhs,
+        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
                               cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises);
     });
     return x;
@@ -610,9 +630,10 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
     return x;
 }
 
-// NumPy's solve: LU with partial pivoting (lu_factor, a derived value: a second solve with the
-// same matrix, or one after lu / lu_factor / det, reuses the factor), then the two triangular
-// solves.
+// NumPy's solve: LU with partial pivoting, then the two triangular solves. Within one slab the
+// factor is lu_factor's (a derived value: a second solve with the same matrix, or one after lu /
+// lu_factor / det, reuses it); past one slab solve factors [A | B] itself (the forward pass folded
+// in) and nothing is reused, since the cache keeps no factor that large (at most 64 MB).
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
@@ -629,6 +650,31 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     const Structure sa = a.get_structure();
     const bool triangular = sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL;
     if (!triangular) {
+        const uint64_t n = a.rows(), e = lapack_elem(dt);
+        if (ooc::slabbed(n, n, e)) {
+            // Past one slab: the LU of [A | B] (B's columns L^-1 P B, the forward pass done while
+            // the factor's slabs are in memory, a pass over the factor fewer), then U backwards. A
+            // function of the shape, so the same values on every route. One plan, the factor's:
+            // its claim sizes the groups (a solve's plan around it had taken a block of X's
+            // columns from it), and the backward pass, after the factor's buffers are given back,
+            // needs less. The factor of A and B is placed as the result is (in memory while
+            // both fit: the factor's in-memory route), so both count as the result.
+            const uint64_t nrhs = b.cols();
+            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e);
+            cost.op = "solve";
+            cost.result_bytes += n * nrhs * e;
+            const core::Plan plan(cost);
+            const auto [f, piv] = slab_factor(a, &b, dt, plan, false);  // (U backwards: no L)
+            auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
+            const bool f_file = f->is_file_backed();
+            debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
+            visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
+                using T = typename decltype(tag)::type;
+                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(), f_file, n, b.cols(),
+                                     cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed());
+            });
+            return x;
+        }
         // (The factor and a complex copy of a real A are the call's own storage beside X.)
         const bool copy = lapack_dtype(a.get_data_type(), a.get_data_type()) != dt;
         const uint64_t nn = a.rows() * a.cols() * lapack_elem(dt);
@@ -820,15 +866,6 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
     return has_exact_structure(a, Structure::ANTISYMMETRIC);
 }
 
-// The iterative eigen entries take real input only: their kernels read stored values as
-// double (complex input lost its imaginary part or failed inside).
-static void require_real(const MatrixBase& a, const char* op) {
-    if (is_complex_dtype(a.get_data_type())) {
-        throw dtype_error(std::string(op) + ": real matrices only (bool, integer, float); got " +
-                                dtype_name(a.get_data_type()));
-    }
-}
-
 // Exact skew-symmetry test (A == -A^T, element by element: a guess may not decide which
 // algorithm's answer is returned). The skew kernels read one triangle, so a symmetric input
 // gave imaginary eigenvalues for a real spectrum.
@@ -882,15 +919,36 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
     return std::make_unique<BitClosure<double>>(c->bits(), c->sign(), unit, 0.0);
 }
 
-// i w as a complex128 vector (the eigenvalues of iD = i B from B's).
-static std::unique_ptr<VectorBase> times_i(const VectorBase& w) {
+// factor w as a complex128 vector (the eigenvalues of a = factor B from B's: real_form).
+static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<double> factor) {
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
     auto out = ObjectFactory::create_vector(k, DataType::COMPLEX128, Structure::VECTOR);
     auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
-    for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
+    for (uint64_t i = 0; i < k; ++i) d.data()[i] = factor * x[i];
     return out;
+}
+
+static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor);
+
+// The iterative and skew solvers work in real arithmetic (their kernels read stored values as
+// double). A complex `a` as a real B with a = factor B (factor 1 or i), each eigenpair B's with the
+// value times factor: a closure iD (imaginary_closure_as_real), else one whose every value is
+// real or every value imaginary (complex_as_real: the Pauli-Jordan iD stored dense, 1j * K). Null
+// for real input; a complex matrix with both (or an inf or nan) is refused.
+static std::unique_ptr<MatrixBase> real_form(const MatrixBase& a, std::complex<double>& factor, const std::string& op,
+                                             const char* otherwise = "") {
+    factor = std::complex<double>(1.0, 0.0);
+    if (!is_complex_dtype(a.get_data_type())) return nullptr;
+    if (auto b = imaginary_closure_as_real(a)) {
+        factor = std::complex<double>(0.0, 1.0);
+        return b;
+    }
+    if (auto b = complex_as_real(a, factor)) return b;
+    throw dtype_error(op + ": real matrices, or complex ones whose values are all real or all imaginary (the "
+                      "Pauli-Jordan iD = i times a real antisymmetric matrix): the solver works in real arithmetic; "
+                      "this " + dtype_name(a.get_data_type()) + " matrix has both (or an inf or nan)" + otherwise);
 }
 
 // The k eigenvalues of largest magnitude, through matrix-vector products only (cpu::
@@ -913,8 +971,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
-    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol));
-    require_real(a, "eigvals_arnoldi");
+    std::complex<double> factor;
+    if (const auto b = real_form(a, factor, "eigvals_arnoldi")) return scaled(*eigvals_arnoldi(*b, k, m, tol), factor);
 
     // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
     // antisymmetric input (Pauli-Jordan's D) take the block Krylov-Schur solver, everything else
@@ -990,17 +1048,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
 
     // iD = i B: B's eigenpairs, the values times i. Hermitian needs B antisymmetric. A complex
     // matrix held as values (not a closure) is i B or B when all its values are imaginary or real.
-    std::complex<double> factor(1.0, 0.0);
-    std::unique_ptr<MatrixBase> b = imaginary_closure_as_real(a);
-    if (b) factor = std::complex<double>(0.0, 1.0);
-    else if (is_complex_dtype(a.get_data_type())) {
-        b = complex_as_real(a, factor);
-        if (!b)
-            throw dtype_error(std::string(op) + " with k: real matrices, or complex ones whose values are all real or "
-                              "all imaginary (the Pauli-Jordan iD = i times a real antisymmetric matrix): the solver "
-                              "works in real arithmetic; this " + dtype_name(a.get_data_type()) +
-                              " matrix has both (or an inf or nan). Without k: all the eigenpairs");
-    }
+    std::complex<double> factor;
+    const std::unique_ptr<MatrixBase> b = real_form(a, factor, std::string(op) + " with k", ". Without k: all the eigenpairs");
     const bool times_i = factor.imag() != 0.0;
     const MatrixBase& src = b ? *b : a;
     // (Decided separately: the zero matrix is both, and iD = 0, the Pauli-Jordan matrix of a set
@@ -1044,11 +1093,11 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_
                                                                                     bool vectors, const char* op) {
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive");
     if (a.rows() != a.cols()) throw std::invalid_argument(std::string(op) + ": matrix must be square");
-    if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
+    std::complex<double> factor;
+    if (const auto b = real_form(a, factor, op)) {
         auto wv = skew_topk(*b, k, vectors, op);
-        return std::make_pair(times_i(*wv.first), std::move(wv.second));
+        return std::make_pair(scaled(*wv.first, factor), std::move(wv.second));
     }
-    require_real(a, op);
     require_skew(a, op);
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
