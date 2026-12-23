@@ -506,3 +506,18 @@ print(pc.load(p).n)
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("50000"), r.stderr[-2000:]
+
+
+def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
+    # E4 site 24: the refusal named "the memory reserve" when the limit bound it, and did not say
+    # that the limit counts the whole process (Python, NumPy), not only PyCauset's data.
+    a = pc.matrix(np.random.default_rng(0).standard_normal((3000, 3000)))
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(native._memory_pressure()["process_private"] + 8 * MIB)
+    try:
+        with pytest.raises(MemoryError) as e:
+            pc.inv(a)
+    finally:
+        pc.set_memory_limit(limit)
+    msg = str(e.value)
+    assert "under the memory limit" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg

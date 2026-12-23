@@ -90,8 +90,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
         std::string msg = std::string(s.op) + ": needs about " + human(static_cast<double>(need)) + " of RAM";
         if (*cost.why) msg += std::string(" (") + cost.why + ")";
-        msg += ", and about " + human(static_cast<double>(avail)) +
-               " are free above the memory reserve; refused rather than swap the machine (nothing was allocated)";
+        msg += ", and " + budget::room_explained(avail) + "; refused rather than swap the machine (nothing was allocated)";
         if (*cost.hint) msg += std::string(". ") + cost.hint;
         throw pycauset::storage_error(msg);
     }

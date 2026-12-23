@@ -198,7 +198,10 @@ A new object lives in RAM while it fits the memory budget (`core::Plan::place`, 
 placement call: the operation's plan, carried into the pool's workers, then `budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
 working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
 less the process's private memory. Otherwise it goes to a temporary file in the backing
-directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
+directory; objects below 1 MiB always stay in RAM. Under `pc.set_memory_limit` the limit counts the
+whole process (Python, NumPy and every library, not only PyCauset's data); a refusal says which bound
+it hit, the limit or the machine, and how much of the process is PyCauset's storage and scratch
+(`budget::room_explained`; the pool's handed-out bytes, `pool_in_use`). `storage="disk"` and `max_in_ram_bytes` are
 a per-thread placement request (`budget::set_thread_request`). Code outside core/ never reads
 the free memory itself, it asks the budget whether something fits or claims its working memory for
 the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels

@@ -1,5 +1,6 @@
 // The memory budget; see include/pycauset/core/MemoryBudget.hpp.
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/BufferPool.hpp"
 
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -69,6 +70,36 @@ uint64_t kept_back() {
 }  // namespace
 
 uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + kept_back()); }
+
+namespace {
+std::string mb(uint64_t b) {
+    char out[32];
+    if (b >= 10'000'000'000ull) std::snprintf(out, sizeof out, "%.1f GB", static_cast<double>(b) / 1e9);
+    else std::snprintf(out, sizeof out, "%.0f MB", static_cast<double>(b) / 1e6);
+    return out;
+}
+}  // namespace
+
+std::string room_explained(uint64_t free_bytes) {
+    const MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t margin = g.get_safety_margin();
+    const uint64_t machine = less(g.get_commit_room(), margin + kept_back());
+    const uint64_t cap = g_limit.load(std::memory_order_relaxed);
+    std::string s = "about " + mb(free_bytes) + " are free ";
+    if (cap) {
+        const uint64_t priv = g.read_pressure().process_private, held_by_us = claimed();
+        const uint64_t ours = std::min(priv, pool_in_use());
+        if (less(cap, priv + held_by_us) <= machine) {
+            return s + "under the memory limit (" + mb(cap) + ": it counts the whole process, which holds " +
+                   mb(priv) + " of private memory, " + mb(ours) + " of it PyCauset's storage and scratch and " +
+                   mb(less(priv, ours)) + " Python, NumPy and other libraries', and " + mb(held_by_us) +
+                   " claimed by running calls or held by PyCauset; the machine has " + mb(machine) +
+                   " free above the reserve)";
+        }
+    }
+    return s + "above the memory reserve (the machine has " + mb(g.get_commit_room()) + " free, the reserve is " +
+           mb(margin) + (kept_back() ? ", " + mb(kept_back()) + " claimed or held by PyCauset" : std::string()) + ")";
+}
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
@@ -164,12 +195,8 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages
         default: break;
     }
     if (min >= kSmallBytes && min > room()) {
-        char msg[320];
-        std::snprintf(msg, sizeof msg,
-                      "%s: needs at least %.1f MB of working memory and %.1f MB are free above the memory "
-                      "reserve; refused before anything was allocated",
-                      what, static_cast<double>(min) / 1e6, static_cast<double>(room()) / 1e6);
-        throw pycauset::storage_error(msg);
+        throw pycauset::storage_error(std::string(what) + ": needs at least " + mb(min) + " of working memory, and " +
+                                      room_explained(room()) + "; refused before anything was allocated");
     }
     bytes_ = std::clamp(r, min, want);
     g_claimed.fetch_add(bytes_, std::memory_order_relaxed);

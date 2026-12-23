@@ -15,11 +15,18 @@
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>
+#include <string>
 
 namespace pycauset::core::budget {
 
 // The memory PyCauset may still take, in bytes (0 when there is none, or no figure from the OS).
 uint64_t room();
+// A refusal's account of `free_bytes` (the room a refusing call was offered): which bound it is,
+// the memory limit or the machine, with the figures behind it. Under a limit, that the limit
+// counts the whole process (Python, NumPy and every library in it, not only PyCauset's data) and
+// how much of what it holds is PyCauset's (its storage and scratch, its claims and held pages).
+// "about 26 MB are free under the memory limit (...)": one text for every refusal (E4 site 24).
+std::string room_explained(uint64_t free_bytes);
 // Whether the OS gives a figure at all (a platform without one: no check refuses on it).
 bool known();
 // Bytes claimed by running calls and held by the engine's standing mechanisms (the ledger;
