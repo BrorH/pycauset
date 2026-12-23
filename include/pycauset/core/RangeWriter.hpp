@@ -105,6 +105,14 @@ struct WriteRoute {
 // part of a fresh file, or writes some bytes twice, or some outside the sink).
 WriteRoute choose_write_route(MemoryMapper& m, bool whole);
 
+// `bytes` from `src` into `m`'s data (from its first byte), through one sink: written whole (all of
+// `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, as
+// ParallelCopy, its bytes reported to the write-behind. Every byte copy into a new storage (a
+// copy of the same class, a copy-on-write split, an unpickled payload) comes here: through the
+// mapping, a fresh Windows file's first writes cost the zero fill below them (up to 2x its size
+// written: catalog 537).
+void copy_into(MemoryMapper& m, const void* src, size_t bytes);
+
 class RangeWriter {
 public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;

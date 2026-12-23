@@ -235,3 +235,28 @@ def test_a_packed_principal_window_is_written_through_the_sink(kind):
         assert np.array_equal(on, off)
         np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
         assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+def test_byte_copies_into_a_new_storage_go_through_the_sink(tmp_path):
+    """A copy of the same class, `load_npy(mmap_mode=None)` and an unpickled payload copy bytes into a
+    new storage through the one sink (core::copy_into): explicit past the memory (no zero fill below
+    the mapping's writes on Windows: catalog 537), the same bytes on both routes."""
+    import pickle
+
+    n = 1300
+    a = np.random.default_rng(5).standard_normal((n, n))
+    np.save(tmp_path / "a.npy", a)
+    with _Explicit():
+        A = pc.matrix(a)
+        T = pc.triu(A)
+        for fn, want in [
+            (lambda: np.asarray(A.copy()), a),
+            (lambda: np.asarray(T.copy()), np.triu(a)),
+            (lambda: np.asarray(pc.load_npy(tmp_path / "a.npy", mmap_mode=None)), a),
+            (lambda: np.asarray(pickle.loads(pickle.dumps(A))), a),
+        ]:
+            (on, log_on, bytes_on), (off, log_off, _) = _routes(fn)
+            np.testing.assert_array_equal(on, want)
+            np.testing.assert_array_equal(off, want)
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            assert "io.write.explicit" not in log_off
