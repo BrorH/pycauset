@@ -14,8 +14,9 @@ Plotly method. The first one puts each element at its spacetime coordinates:
 [`pc.show(c)`](../docs/functions/pycauset.show.md) draws and displays in one call.
 `fig.write_html("diamond.html")` saves a self-contained page that opens anywhere.
 
-There are three pictures of a causal set, and every plotter is also a method of the causal set,
-as `c.plot_embedding()` above:
+There are three pictures of a causal set, and the three plotters are also methods of the causal
+set (`c.plot_embedding()`, `c.plot_hasse()`, `c.plot_causal_matrix()`); `pc.plot` and `pc.show`
+are functions only:
 
 | function | what it draws |
 |---|---|
@@ -154,6 +155,8 @@ For example, with matplotlib, the links of a sprinkle with a longest chain in or
 ```py
 import numpy as np
 from matplotlib.figure import Figure
+
+import pycauset as pc
 
 c = pc.spacetime.MinkowskiDiamond(2).sprinkle(120, seed=4)
 t, x = c.coordinates().T
