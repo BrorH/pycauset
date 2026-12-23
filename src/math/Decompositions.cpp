@@ -200,7 +200,8 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
             using T = typename decltype(tag)::type;
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
-            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, lt->is_file_backed(), n);
+            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, lt->is_file_backed(), n,
+                                  plan.claimed());
         });
         return lt->transpose();
     };
@@ -227,7 +228,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
         debug_trace::set_last(f->is_file_backed() ? "ooc.slab_lu" : "ram.slab_lu");
         visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f->is_file_backed(), m, n, pv);
+            ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f->is_file_backed(), m, n, pv, plan.claimed());
         });
         return std::make_tuple(f->transpose(), std::move(piv));
     });

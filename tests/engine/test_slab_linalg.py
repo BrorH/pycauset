@@ -175,6 +175,51 @@ def test_cholesky_by_slabs(dtype, rng):
     assert np.allclose(_np(ram), np.linalg.cholesky(a), rtol=tol, atol=tol * np.sqrt(n))
 
 
+@pytest.mark.parametrize("group", [2, 3, 64])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_groups_of_slabs_same_bits(group, dtype, rng):
+    """Past the memory the slabs go a group at a time (SlabLu.hpp; the group from the plan's claim,
+    fixed here): the factor's bits are the RAM route's, a slab at a time, for every group size."""
+    previous = native._set_slab_group(group)
+    try:
+        for shape in [(300, 300), (340, 230), (230, 340)]:
+            ram, disk = _both(pc.lu_factor, lambda: pc.matrix(_rand(np.random.default_rng(7), shape, dtype)))
+            _same_bits(ram[0], disk[0])
+            _same_bits(ram[1], disk[1])
+        g = _rand(rng, (300, 300), dtype)
+        a = g @ g.conj().T + 300 * np.eye(300, dtype=dtype)
+        ram, disk = _both(pc.cholesky, lambda: pc.matrix(a))
+        _same_bits(ram, disk)
+    finally:
+        native._set_slab_group(previous)
+
+
+@pytest.mark.parametrize("group", [2, 3])
+def test_groups_whose_chunks_cross_a_group_boundary_same_bits(group, rng):
+    """Slabs of 576 columns, chunks of 128: groups of 3 start at column 1728, inside a chunk (the
+    Cholesky's chunk across the group's first column), and chunks cross the slabs' boundaries."""
+    n = 2000
+    native._set_slab_bytes(576 * n * 8)  # (the fixture restores it)
+    previous = native._set_slab_group(group)
+    g = rng.standard_normal((n, n))
+    a = g @ g.T / n + np.eye(n)
+
+    def on_disk(fn, x):  # every new storage a file (the working memory of 23 MB is no small one)
+        threshold = native._set_thread_placement(0)
+        try:
+            r = fn(pc.matrix(x))
+        finally:
+            native._set_thread_placement(threshold)
+        assert _file_backed(r if not isinstance(r, tuple) else r[0])
+        return r
+
+    try:
+        _same_bits(pc.cholesky(pc.matrix(a)), on_disk(pc.cholesky, a))
+        _same_bits(pc.lu_factor(pc.matrix(g))[0], on_disk(pc.lu_factor, g)[0])
+    finally:
+        native._set_slab_group(previous)
+
+
 @pytest.mark.parametrize("lower", [True, False])
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_cho_solve_by_slabs(lower, dtype, rng):
