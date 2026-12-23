@@ -6,7 +6,8 @@
 // absolute positions (column j: rows 0 .. j - 1, ceil(j / 64) words), n^2 / 16 bytes; then each
 // row i, written at absolute positions too, meets the column of every j in its future with one
 // AND and popcount per word of (i, j): no masks (row i holds only bits above i, column j only bits
-// below j). With a bound kmax a pair stops counting once it passes kmax.
+// below j). With a bound kmax a pair stops counting once it passes kmax. That schedule reads every
+// related pair whatever kmax; a small kmax on a dense relation takes schedule "walk" (below).
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -85,6 +86,100 @@ Columns columns_of(const Relation& m) {
     return c;
 }
 
+// Schedule "walk" (a small bound kmax on a dense relation: walk_is_cheaper): row i's future in increasing order, each j
+// counted against the futures of the elements of i's future met so far that hold at most kmax
+// (the links walk, Reduction.cpp, is kmax = 0 with one plane). Plane k (1 .. kmax + 1) holds, at
+// absolute positions, the columns below which at least k such elements lie: adding row j is
+// plane k |= plane k - 1 & row j. A j outside plane kmax + 1 has |I(i, j)| = the planes it is in;
+// one inside it holds more than kmax: every element of I(i, j) precedes j, and if fewer than
+// kmax + 1 of them were counted, an uncounted one had more than kmax of its own below it, which
+// all precede j too (the least such one's are all counted). Cost: kmax + 1 word operations per
+// word of each counted element's row, against one AND-popcount per word of every related pair's
+// interval in the rows and columns schedule (which reads every related pair whatever kmax: the
+// abundances to kmax = 0 of a 2D set of 150,000 took 46 s there, links() 0.2 s; catalog 640).
+void walk_rows(const Relation& m, uint64_t i0, uint64_t i1, uint64_t kmax, uint64_t layers, std::vector<uint64_t>& hist,
+               std::vector<EdgesBuilder::Range>& ranges) {
+    const uint64_t n = m.rows(), nw = (n + 63) / 64 + 1, K = kmax + 1;
+    const std::unique_ptr<RowCursor> rows = m.cursor(), futures = m.cursor();
+    core::PoolScratch<uint64_t> planes(K * nw);  // plane k - 1 at planes + (k - 1) * nw
+    uint64_t* const U = planes.get();
+    std::fill(U, U + K * nw, uint64_t{0});
+    const auto bit = [&](uint64_t k, uint64_t j) { return (U[(k - 1) * nw + (j >> 6)] >> (j & 63)) & 1ULL; };
+    for (uint64_t i = i0; i < i1; ++i) {
+        std::vector<uint64_t> found(layers, 0);
+        const uint64_t nbits = n - 1 - i;
+        const uint64_t* row = nbits ? rows->words(i) : nullptr;
+        uint64_t lo = ~uint64_t{0}, hi = 0;  // the planes' words written for this row
+        for (uint64_t q = 0; q * 64 < nbits; ++q) {
+            uint64_t bits = row[q];
+            const uint64_t rem = nbits - q * 64;
+            if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
+            while (bits) {
+                const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
+                bits &= bits - 1;
+                if (bit(K, j)) continue;  // more than kmax
+                uint64_t size = 0;
+                while (size < kmax && bit(size + 1, j)) ++size;  // (plane k + 1 inside plane k)
+                ++hist[size];
+                if (size < layers) {
+                    ranges[size].cols.push_back(static_cast<uint32_t>(j));
+                    ++found[size];
+                }
+                const uint64_t jb = n - 1 - j;
+                if (jb == 0) continue;
+                const uint64_t* rj = futures->words(j);
+                const uint64_t s0 = j + 1, sw = s0 >> 6, sh = s0 & 63, np = (jb + 63) / 64;
+                lo = std::min(lo, sw), hi = std::max(hi, sw + np);
+                for (uint64_t p = 0; p <= np; ++p) {  // row j's word at absolute word sw + p
+                    uint64_t w = p < np ? rj[p] : 0;
+                    if (p < np && jb - p * 64 < 64) w &= (uint64_t{1} << (jb - p * 64)) - 1;
+                    uint64_t v = sh ? w << sh : w;
+                    if (sh && p > 0) {
+                        uint64_t prev = rj[p - 1];
+                        if (jb - (p - 1) * 64 < 64) prev &= (uint64_t{1} << (jb - (p - 1) * 64)) - 1;
+                        v |= prev >> (64 - sh);
+                    }
+                    if (!v) continue;
+                    uint64_t* const at = U + sw + p;
+                    for (uint64_t k = K; k > 1; --k) at[(k - 1) * nw] |= at[(k - 2) * nw] & v;
+                    at[0] |= v;
+                }
+            }
+        }
+        for (uint64_t k = 0; k < layers; ++k) ranges[k].counts.push_back(static_cast<uint32_t>(found[k]));
+        if (lo <= hi)
+            for (uint64_t k = 0; k < K; ++k) std::fill(U + k * nw + lo, U + k * nw + std::min(nw, hi + 1), uint64_t{0});
+    }
+}
+
+// The walk against the rows and columns schedule, from the relation's density rho (its related
+// pairs over n^2 / 2; one popcount of the rows): the walk while kmax + 1 <= 16 rho. Measured
+// (4 cores, sprinkled diamonds, both exact): 2D (rho ~0.5) the walk is faster to kmax ~10 (n =
+// 80,000: kmax 0 1.3 s vs 9.9 s, kmax 8 5.3 s vs 10.6 s), 3D (~0.2) to kmax ~3, 4D (~0.1) level
+// at kmax 0 (0.26 s vs 0.28 s) and slower above.
+bool walk_is_cheaper(const Relation& m, uint64_t kmax) {
+    const uint64_t n = m.rows();
+    if (n < 2 || kmax >= 16) return false;
+    std::atomic<uint64_t> related{0};
+    ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+        const std::unique_ptr<RowCursor> cur = m.cursor();
+        uint64_t c = 0;
+        for (uint64_t i = i0; i < i1; ++i) {
+            const uint64_t nb = n - 1 - i;
+            if (!nb) continue;
+            const uint64_t* w = cur->words(i);
+            for (uint64_t q = 0; q * 64 < nb; ++q) {
+                uint64_t v = w[q];
+                if (nb - q * 64 < 64) v &= (uint64_t{1} << (nb - q * 64)) - 1;
+                c += cpu_detail::popcount_word(v);
+            }
+        }
+        related += c;
+    }, 64);
+    // kmax + 1 <= 16 rho = 32 related / n^2
+    return static_cast<double>(kmax + 1) * static_cast<double>(n) * static_cast<double>(n) <= 32.0 * static_cast<double>(related.load());
+}
+
 }  // namespace
 
 IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
@@ -104,6 +199,20 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
             b->add({0, std::vector<uint32_t>(n, 0), {}});
             out.layers.push_back(b->finish());
         }
+        return out;
+    }
+    if (walk_is_cheaper(m, kmax)) {
+        std::mutex merge_walk;
+        ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+            std::vector<uint64_t> hist(kmax + 1, 0);
+            std::vector<EdgesBuilder::Range> ranges(layers);
+            for (auto& r : ranges) r.i0 = i0;
+            walk_rows(m, i0, i1, kmax, layers, hist, ranges);
+            for (uint64_t k = 0; k < layers; ++k) builders[k]->add(std::move(ranges[k]));
+            const std::lock_guard<std::mutex> lock(merge_walk);
+            for (uint64_t k = 0; k <= kmax; ++k) out.abundances[k] += hist[k];
+        }, 8);
+        for (auto& b : builders) out.layers.push_back(b->finish());
         return out;
     }
     const Columns cols = columns_of(m);
