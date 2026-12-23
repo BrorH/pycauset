@@ -1327,14 +1327,16 @@ def test_eigvals_arnoldi_raises_for_an_inf_or_nan_element_on_every_route():
 def test_eigvals_skew_and_eig_skew_raise_for_an_infinite_element():
     # An exactly skew-symmetric matrix with inf (A[0, 1] = inf, A[1, 0] = -inf) gave nan
     # eigenvalues without an error (?heevd returns info 0). NumPy's eigvalsh / eigh raise there.
-    a = np.zeros((4, 4))
-    a[0, 1], a[1, 0] = np.inf, -np.inf
-    a[2, 3], a[3, 2] = 1.0, -1.0
-    M = pc.matrix(a)
-    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
-        pc.eigvals_skew(M, 2)
-    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
-        pc.eig_skew(M, 2)
+    # Catalog 642: through the top-k solver, its error (as eig with k), naming the entry.
+    for n in (4, 400):  # (the dense route; the block solver's products)
+        a = np.zeros((n, n))
+        a[0, 1], a[1, 0] = np.inf, -np.inf
+        a[2, 3], a[3, 2] = 1.0, -1.0
+        M = pc.matrix(a)
+        with pytest.raises(RuntimeError, match="eigvals_skew: .*(inf or nan|not finite)"):
+            pc.eigvals_skew(M, 2)
+        with pytest.raises(RuntimeError, match="eig_skew: .*(inf or nan|not finite)"):
+            pc.eig_skew(M, 2)
 
 
 def test_a_scaled_skew_hermitian_view_casts_to_a_real_dtype():
@@ -1880,7 +1882,7 @@ def test_top_k_eigenvectors_with_k():
     assert w.dtype == "float64" and V.dtype == "float64"
     np.testing.assert_allclose(np.asarray(w), _topk_reference(S, 6, True), rtol=1e-6)
     _assert_eigenpairs(S, w, V, 6)
-    # (eigvalsh's default tol is 1e-6, eigh's 1e-10: the values agree to about 1e-12.)
+    # (eigvalsh's default tol is 1e-6, eigh's 1e-8: the values agree to about 1e-12.)
     np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.matrix(S), k=6)), np.asarray(w), rtol=1e-10)
     K = rng.standard_normal((n, n))
     K = K - K.T
@@ -2247,7 +2249,7 @@ def test_topk_finds_more_copies_than_its_block_sees():
 def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
     # Bror (2026-12-22): float32 in, float32 work (no silent promotion); dtype= asks for more,
     # and a single-precision top-k solve says so once (a PyCausetWarning naming dtype=). The
-    # default tol: 1e-10 with eigenvectors in double precision, else 1e-6.
+    # default tol: 1e-8 with eigenvectors in double precision, else 1e-6 (Bror, 2026-12-22).
     import warnings
 
     rng = np.random.default_rng(0)
@@ -2277,9 +2279,9 @@ def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
         warnings.simplefilter("error")
         double = np.asarray(pc.eigvalsh(pc.matrix(x32), k=3, dtype="float64"))
         np.testing.assert_allclose(double, ref, rtol=1e-12)
-        W, V = pc.eigh(pc.matrix(x), k=2)  # float64: tol 1e-10, no warning
+        W, V = pc.eigh(pc.matrix(x), k=2)  # float64: tol 1e-8, no warning
         W, V = np.asarray(W), np.asarray(V)
-        assert np.abs(x @ V - V * W).max() <= 1e-10 * np.abs(W).max()
+        assert np.abs(x @ V - V * W).max() <= 1e-8 * np.abs(W).max()
         np.testing.assert_allclose(np.asarray(pc.eigvals_arnoldi(pc.matrix(x32), 3, dtype="float64")), ref, rtol=1e-12)
         np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.matrix(x32), dtype="float64")), w, rtol=1e-12, atol=1e-12)
     with pytest.raises(TypeError, match="floating dtype"):
@@ -2342,3 +2344,33 @@ def test_astype_complex_to_real_warns_as_numpy():
         warnings.simplefilter("error")
         pc.matrix([[1j, 2]]).astype("complex64")
         pc.matrix([[1j, 0]]).astype("bool")  # NumPy: no warning to bool
+
+
+def test_the_skew_entries_take_the_top_k_solver_with_k():
+    # Catalog 642: eigvals_skew / eig_skew solved the whole n x n -iA densely whatever k was
+    # (n = 3,000, k = 4: 3.0 s against 0.085 s for eigvalsh(iD, k=4)), and under a memory limit
+    # they refused with "use k" though k was given. Now through eig_topk: past a 4 MB limit
+    # (the dense solve needs about 50 MB at n = 1,500) the products answer, the values equal
+    # the dense spectrum's to rounding, the pairs exact, the vectors' residuals at the tolerance.
+    rng = np.random.default_rng(5)
+    x = rng.standard_normal((1500, 1500))
+    a = x - x.T
+    mu = np.linalg.eigvalsh(1j * a)  # ascending; A's eigenvalues are -i mu
+    top = np.sort(np.abs(mu))[::-1][:4]
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(4 << 20)
+    try:
+        w = np.asarray(pc.eigvals_skew(pc.matrix(a), 4))
+        w2, v = pc.eig_skew(pc.matrix(a), 4)
+    finally:
+        pc.set_memory_limit(old)
+    assert w.dtype == np.complex128 and np.all(w.real == 0)
+    np.testing.assert_allclose(np.abs(w.imag), top, rtol=1e-12)
+    assert w[0] == np.conj(w[1]) and w[2] == np.conj(w[3])
+    v = np.asarray(v)
+    for t in range(4):
+        r = np.linalg.norm(a @ v[:, t] - np.asarray(w2)[t] * v[:, t])
+        assert r <= 1e-9 * abs(np.asarray(w2)[t])
+    # Single precision is read in double: the same values as the float64 matrix.
+    w32 = np.asarray(pc.eigvals_skew(pc.matrix(a.astype(np.float32)), 4))
+    assert w32.dtype == np.complex128

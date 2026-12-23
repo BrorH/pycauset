@@ -15,7 +15,7 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
     solved in single precision, and the warning names `dtype="float64"` for double
     ([[guides/Linear Algebra Operations#Dtypes and precision|Dtypes and precision]]).
     *   **PyCausetDTypeWarning**: a result dtype or a cast you should know about: `float32`
-        with `float64` stays `float32`, a NumPy array assigned into a matrix of another dtype is
+        (or `complex_float32`) with a double-precision type stays single precision, a NumPy array assigned into a matrix of another dtype is
         cast ([[guides/Differences from NumPy|Differences from NumPy]]).
     *   **PyCausetOverflowRiskWarning**: a cast that can lose values, such as float to integer
         in an assignment.
@@ -24,7 +24,7 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
     *   **PyCausetLinAlgWarning**: a linear-algebra result that may be inaccurate, as SciPy's
         `LinAlgWarning`: the square root (`pc.sqrtm`) of a singular matrix.
     *   **PyCausetStorageWarning**: files and memory, such as objects left in an old directory
-        after `pc.set_backing_dir`, or the saved derived values (determinant, norms) that `pc.load` drops because the file's payload changed after it was saved.
+        after `pc.set_backing_dir`, or saved derived values (determinant, norms) dropped at their first use after `pc.load` because the file's payload changed after it was saved.
 
 All six are attributes of `pycauset` (`pc.PyCausetDTypeWarning`).
 

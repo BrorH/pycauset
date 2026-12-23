@@ -14,6 +14,7 @@
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -48,10 +49,14 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <process.h>  // _getpid
 #else
 #include <sys/mman.h>
+#ifdef __GLIBC__
+#include <malloc.h>  // malloc_trim
+#endif
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <cstring>
 #include <cerrno>
 #include <atomic>
@@ -103,6 +108,17 @@ long mapper_process_id() {
     return static_cast<long>(getpid());
 #endif
 }
+
+#ifndef _WIN32
+// This process's id and the forks it has made, kept by fork handlers (MemoryMapper::
+// shared_with_fork asks them at every write gate: loads, not system calls).
+std::atomic<uint64_t> g_fork_generation{0};
+std::atomic<long> g_process_id = [] {
+    pthread_atfork(nullptr, [] { g_fork_generation.fetch_add(1, std::memory_order_relaxed); },
+                   [] { g_process_id.store(static_cast<long>(getpid()), std::memory_order_relaxed); });
+    return static_cast<long>(getpid());
+}();
+#endif
 
 // A new backing file that could not be given its size: the file is closed and removed, and the
 // error raised. No room (a full disk, a quota, a size past the file system's limit) is a
@@ -377,6 +393,16 @@ void MemoryMapper::realize_now() const {
     });
 }
 
+bool MemoryMapper::shared_with_fork() const {
+#ifdef _WIN32
+    return false;  // (no fork)
+#else
+    ensure();
+    return owner_pid_ != 0 && (owner_pid_ != g_process_id.load(std::memory_order_relaxed) ||
+                               fork_generation_ != g_fork_generation.load(std::memory_order_relaxed));
+#endif
+}
+
 void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(filename_, src.filename_);
     std::swap(data_size_, src.data_size_);
@@ -392,6 +418,8 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(ro_view_, src.ro_view_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
     std::swap(unlink_pid_, src.unlink_pid_);
+    std::swap(owner_pid_, src.owner_pid_);
+    std::swap(fork_generation_, src.fork_generation_);
     std::swap(unlinked_, src.unlinked_);
     std::swap(heap_, src.heap_);
     std::swap(heap_bytes_, src.heap_bytes_);
@@ -672,6 +700,21 @@ bool drain_closing_temporaries() {
     return true;
 }
 }  // namespace
+
+bool pycauset::core::budget::give_back() {
+    const bool closed = drain_closing_temporaries();
+    const size_t pooled = pool_held();
+    if (pooled) {
+        const size_t limit = pool_limit();
+        set_pool_limit(0);  // (frees every block at once; the limit as it was after)
+        set_pool_limit(limit);
+#ifdef __GLIBC__
+        malloc_trim(0);  // (glibc keeps freed heap blocks in the process: given back to the system)
+#endif
+    }
+    if (closed || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
+    return closed || pooled;
+}
 
 #ifdef _WIN32
 
@@ -1173,6 +1216,10 @@ void MemoryMapper::open_file(bool create_new) {
     if (private_) map_flags |= MAP_NORESERVE;
     base_ptr_ = mmap(NULL, map_size, private_ ? PROT_READ : PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd,
                      aligned_offset);
+    if (!private_) {
+        owner_pid_ = g_process_id.load(std::memory_order_relaxed);
+        fork_generation_ = g_fork_generation.load(std::memory_order_relaxed);
+    }
     writable_.store(!private_, std::memory_order_release);
 #ifdef __linux__
     // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap

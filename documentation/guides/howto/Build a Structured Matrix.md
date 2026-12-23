@@ -20,7 +20,9 @@ DenseMatrix([[1., 2.],
 ## The constructors
 
 Each structure has a function that takes the values (a nested list or a NumPy array) and checks
-them once:
+them once. These functions take no `dtype=`: they keep the dtype of their data, so give them a
+NumPy array or a PyCauset matrix of the dtype you want
+(`pc.symmetric(pc.matrix(data, dtype="float32"))`):
 
 ```pycon
 >>> pc.symmetric([ [2.0, 1.0], [1.0, 3.0] ])
@@ -49,7 +51,7 @@ TriangularMatrix([[0, 1, 1],
 | function | class | stores |
 |---|---|---|
 | [`pc.symmetric`](../../docs/functions/pycauset.symmetric.md) | [`SymmetricMatrix`](../../docs/classes/matrix/pycauset.SymmetricMatrix.md) | one triangle, n(n+1)/2 values |
-| [`pc.antisymmetric`](../../docs/functions/pycauset.antisymmetric.md) | [`AntiSymmetricMatrix`](../../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md) | the strict upper triangle (the diagonal is zero) |
+| [`pc.antisymmetric`](../../docs/functions/pycauset.antisymmetric.md) | [`AntiSymmetricMatrix`](../../docs/classes/matrix/pycauset.AntiSymmetricMatrix.md) | the upper triangle, n(n+1)/2 values (the diagonal is stored as zeros) |
 | [`pc.hermitian`](../../docs/functions/pycauset.hermitian.md) | [`HermitianMatrix`](../../docs/classes/matrix/pycauset.HermitianMatrix.md) | one triangle (`H` equals `H.conj().T`) |
 | [`pc.diag`](../../docs/functions/pycauset.diag.md) | [`DiagonalMatrix`](../../docs/classes/matrix/pycauset.DiagonalMatrix.md) | n values |
 | [`pc.identity`](../../docs/functions/pycauset.identity.md) | [`IdentityMatrix`](../../docs/classes/matrix/pycauset.IdentityMatrix.md) | a size, no values; `pc.identity(3) * 5.0` is still an identity matrix |

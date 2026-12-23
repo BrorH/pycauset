@@ -2,7 +2,7 @@
 
     python benchmarks/explicit_reads.py --file /scratch/c600k.pycauset [--rounds 3] [--ops rowsum matvec]
     python benchmarks/explicit_reads.py --n 600000 --dir /scratch          # sprinkles and saves the file first
-    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1
+    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1 winsum
     python benchmarks/explicit_reads.py --dense 30000 --dir /scratch --ops sum --squeeze 9   # E4 site 28
 
 Each measurement runs in a fresh process that loads the saved matrix (a causal matrix, or with
@@ -49,6 +49,8 @@ fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0),
        # dense files: the single-scan families (reductions, element-wise into a file past the memory)
        "sum": lambda: pc.sum(C), "max": lambda: pc.max(C), "norm": lambda: pc.norm(C),
        "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C),
+       # a narrow window of a file (its rows' runs asked for, not whole rows: catalog 551)
+       "winsum": lambda: pc.sum(C[:, : n // 8]),
        # the payload's walks as plain bytes: save's (written into a file in tmp) and load's checksum
        "save": lambda: pc.save(C, os.path.join(tmp, "explicit_reads_save.pycauset")),
        "checksum": lambda: pc._native._payload_checksum(C)}

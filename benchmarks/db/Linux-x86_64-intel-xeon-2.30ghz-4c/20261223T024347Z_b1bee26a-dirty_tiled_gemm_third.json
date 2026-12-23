@@ -1,0 +1,238 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b1bee26a800109eb38218ae40c926a82740274aa",
+  "time": "2026-12-23T01:05:18+00:00",
+  "author_time": "2026-12-23T02:05:18+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-n2isbh",
+  "subject": "One refusal for RAM: the text names what bounded the room; one export check and ceiling (G4) (#492)"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "A[:9380]@A[old]",
+   "fullname": "tiled_gemm_third::::A[:9380]@A[old]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 49700000000,
+    "written_bytes": 4100000000
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 158.3,
+    "max": 158.3,
+    "mean": 158.3,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 158.3,
+    "iqr": 0.0,
+    "q1": 158.3,
+    "q3": 158.3,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 158.3,
+    "hd15iqr": 158.3,
+    "ops": 0.0063171193935565376,
+    "total": 158.3,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "A[:9380]@A[new]",
+   "fullname": "tiled_gemm_third::::A[:9380]@A[new]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 22500000000,
+    "written_bytes": 2700000000
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 132.4,
+    "max": 132.4,
+    "mean": 132.4,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 132.4,
+    "iqr": 0.0,
+    "q1": 132.4,
+    "q3": 132.4,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 132.4,
+    "hd15iqr": 132.4,
+    "ops": 0.007552870090634441,
+    "total": 132.4,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "A[:9380]@A[new,repeat]",
+   "fullname": "tiled_gemm_third::::A[:9380]@A[new,repeat]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 22400000000,
+    "written_bytes": 2700000000,
+    "cpu_check_s": 0.217
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 117.7,
+    "max": 117.7,
+    "mean": 117.7,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 117.7,
+    "iqr": 0.0,
+    "q1": 117.7,
+    "q3": 117.7,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 117.7,
+    "hd15iqr": 117.7,
+    "ops": 0.008496176720475786,
+    "total": 117.7,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "A[:9380]@A[new,cached,no_disk]",
+   "fullname": "tiled_gemm_third::::A[:9380]@A[new,cached,no_disk]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 2100000000,
+    "written_bytes": 2800000000,
+    "gemm_s": 92.5,
+    "copy_s": 1.7,
+    "note": "no balloon, file cached, _set_available_override(5 GiB): the BLAS calls 1.34x their in-RAM time (69 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 94.9,
+    "max": 94.9,
+    "mean": 94.9,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 94.9,
+    "iqr": 0.0,
+    "q1": 94.9,
+    "q3": 94.9,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 94.9,
+    "hd15iqr": 94.9,
+    "ops": 0.01053740779768177,
+    "total": 94.9,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "A[:9380]@A[new,balloon,split]",
+   "fullname": "tiled_gemm_third::::A[:9380]@A[new,balloon,split]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 22700000000,
+    "written_bytes": 2700000000,
+    "gemm_s": 123.5,
+    "copy_s": 13.8
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 139.4,
+    "max": 139.4,
+    "mean": 139.4,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 139.4,
+    "iqr": 0.0,
+    "q1": 139.4,
+    "q3": 139.4,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 139.4,
+    "hd15iqr": 139.4,
+    "ops": 0.007173601147776184,
+    "total": 139.4,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T02:43:47.018862+00:00",
+ "version": "5.1.0",
+ "suite": "tiled_gemm_third",
+ "argv": [],
+ "profile": {
+  "name": "cloud-balloon10",
+  "timer": "time.perf_counter",
+  "note": "A[:9380] @ A of a 7.2 GB n=30,000 float64 file, --balloon 10 (5 GB free), page cache dropped and memory compacted before each; same build, old = the two fixes switched off by a temporary env switch (PYC_OLD); CPU check (one 469x2048x30000 dgemm) 0.209-0.216 s around both",
+  "script": "/mnt/project-files/handoff/past-ram-waits/exp_aa.py",
+  "env": {
+   "PYCAUSET_GUARD_PID": "1748"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.186
+}
