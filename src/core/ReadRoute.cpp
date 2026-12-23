@@ -396,7 +396,7 @@ void StoredRows::Cursor::prefetch(size_t q) {
     // The next piece read in the walk's direction: kept ones are read through the mapping (get),
     // so the read in flight while they are computed on is the next one past them.
     const size_t np = s_.pieces();
-    while (q < np && s_.kept(q)) q = s_.pieces_.backward ? q - 1 : q + 1;  // (q - 1 at 0: past np)
+    while (q < np && s_.kept_part(q)) q = s_.pieces_.backward ? q - 1 : q + 1;  // (q - 1 at 0: past np)
     if (q >= np || (pending_ && pending_p_ == q)) return;
     const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
 #ifdef _WIN32
@@ -423,7 +423,7 @@ RowPiece StoredRows::Cursor::get(size_t p) {
         finish(buf_[cur_]);
         return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
     }
-    if (r_.explicit_route() && s_.kept(p)) {  // a kept piece: in the mapping (asked for while not in memory yet)
+    if (r_.explicit_route() && s_.kept_part(p)) {  // a kept piece: in the mapping (asked for while not in memory yet)
         const uint64_t len = s_.end_of(r0, r1) - pos;
         if (len && r_.file_backed && resident_bytes(r_.data + pos, static_cast<size_t>(len)) < len)
             read_ahead(r_.data + pos, static_cast<size_t>(len));

@@ -281,7 +281,10 @@ private:
     bool explicit_walk() const { return route_ && route_->explicit_route(); }  // for_each reads on it
     uint64_t widest() const;       // the widest piece's bytes
     void choose_kept();            // kept_ (a walk made again of a file), from the memory plan
-    bool kept(size_t p) const { return keep_all_ || (!kept_.empty() && kept_[p]); }
+    bool kept(size_t p) const { return keep_all_ || kept_part(p); }
+    // A piece of a part kept (not the whole walk): the explicit route reads it through the mapping.
+    // (A walk kept whole is on the explicit route only when explicit reads are forced: it reads.)
+    bool kept_part(size_t p) const { return !kept_.empty() && kept_[p]; }
     void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
     void let_go(size_t p) const;   // piece p's pages, unless it is kept (the mapped route)
