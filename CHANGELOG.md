@@ -95,6 +95,10 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- An element-wise, map, scan or gather result past the memory that the backing directory's disk
+  cannot hold is refused before its file, with the same message as the linear algebra entries
+  (`abs(A @ B)`, `A + B`, `(A @ B)[idx]`, `cumsum`, `flip` on a small disk failed at the file's sizing,
+  or after writing the product's file first).
 - An identity matrix (no stored bytes) loaded from a file could not be
   pickled or deep-copied ("storage holds 676 bytes, 0 expected").
 - `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
