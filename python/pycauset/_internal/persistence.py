@@ -849,7 +849,6 @@ def _load_once(path: Path, *, verify: bool) -> Any:
 def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
     """The causal set a container holds: its bits (`obj`), its points (`obj`, representation
     "points"), or both (representation "points+bits": the points a section)."""
-    import numpy as np
 
     from ..spacetime import _SPACES, _rebuild
 
@@ -870,7 +869,8 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         # the limit in NumPy work (catalog 658).
         from . import export_guard
 
-        P = _native._EmbeddedPoints(spacetime._native_spacetime(), export_guard.export_to_numpy(points, allow_huge=True))
+        coords = export_guard.export_to_numpy(points, allow_huge=True)
+        P = _native._EmbeddedPoints(spacetime._native_spacetime(), coords)
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
             from ..spacetime import _sampler_version
