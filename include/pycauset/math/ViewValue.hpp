@@ -10,11 +10,10 @@
 
 namespace pycauset {
 
-// Complex element types of matrix storage (std::complex and the interleaved complex_half).
+// Complex element types of matrix storage.
 template <typename T>
 inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<float>> ||
-                                             std::is_same_v<T, std::complex<double>> ||
-                                             std::is_same_v<T, complex_half>;
+                                             std::is_same_v<T, std::complex<double>>;
 
 // MSVC leaves the rule a call per element in the readers' loops (GCC and Clang inline it there,
 // asked by `flatten` where needed): a complex diagonal under a factor cost 9 ns an element. The
@@ -36,7 +35,7 @@ inline constexpr bool is_complex_storage_v = std::is_same_v<T, std::complex<floa
 // re-derive it.
 namespace detail {
 // A scaled value is the product rounded to the storage's precision, then widened: float32 and
-// float16 storage (each part for complex64 and complex32) give the value the eager result and
+// float16 storage (each part for complex64) give the value the eager result and
 // export hold, by every route (element reads, rows, max / min and comparisons).
 // float64, complex128, bool and integers
 // are returned as they are.
@@ -44,8 +43,6 @@ template <typename T>
 struct storage_part { using type = T; };
 template <typename P>
 struct storage_part<std::complex<P>> { using type = P; };
-template <>
-struct storage_part<complex_half> { using type = pycauset::float16_t; };
 template <typename T>
 PYCAUSET_VIEW_INLINE double round_to_storage(double x) {
     using P = typename storage_part<T>::type;

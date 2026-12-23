@@ -33,7 +33,7 @@ AntiSymmetricMatrix([[ 0.,  1.],
                      [-1.,  0.]], dtype=float64)
 >>> pc.hermitian([ [2.0, 1j], [-1j, 3.0] ])
 HermitianMatrix([[2.+0.j, 0.+1.j],
-                 [0.-1.j, 3.+0.j]], dtype=complex_float64)
+                 [0.-1.j, 3.+0.j]], dtype=complex128)
 >>> pc.diag([1.0, 2.0, 3.0])
 DiagonalMatrix([[1., 0., 0.],
                 [0., 2., 0.],

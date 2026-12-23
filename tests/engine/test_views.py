@@ -108,14 +108,8 @@ def test_both_operands_views(rng):
 def _structured(kind, dtype, rng):
     n = 7
     if kind == "dense":
-        if dtype == "complex_float16":
-            m = pc.DenseMatrix(n, n, dtype=dtype)
-            for i in range(n):
-                for j in range(n):
-                    m[i, j] = complex(int(rng.integers(-4, 5)), int(rng.integers(-4, 5)))
-            return m
         np_dt = {"float16": np.float16, "float32": np.float32, "float64": np.float64,
-                 "complex_float32": np.complex64, "complex_float64": np.complex128}[dtype]
+                 "complex64": np.complex64, "complex128": np.complex128}[dtype]
         data = rng.integers(-4, 5, (n, n)).astype(np_dt)
         if dtype.startswith("complex"):
             data = data + 1j * rng.integers(-4, 5, (n, n))
@@ -131,7 +125,7 @@ def _structured(kind, dtype, rng):
 
 
 STRUCT_CASES = [
-    ("dense", d) for d in ("float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64")
+    ("dense", d) for d in ("float16", "float32", "float64", "complex64", "complex128")
 ]
 STRUCT_CASES += [(k, "float64") for k in ("triangular", "symmetric", "antisymmetric", "diagonal")]
 SCALAR_VIEWS = {"T": lambda m: m.T, "conj": lambda m: m.conj(), "H": lambda m: m.H, "scaled_T": lambda m: (m * 2.0).T}
