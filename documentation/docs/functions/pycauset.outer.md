@@ -21,7 +21,7 @@ NumPy does. Integer results are exact (the dtype widens instead of wrapping).
 
 ## Returns
 
-* **DenseMatrix**: Of shape `(len(a), len(b))`, in NumPy's multiply dtype or a wider integer.
+* **DenseMatrix**: Of shape `(len(a), len(b))`, in the dtype of `a * b` (PyCauset's: float32 with float64 is float32), integers wider where a product needs it.
 
 ## Raises
 
