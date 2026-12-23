@@ -161,19 +161,21 @@ void refuse(const std::string& what, uint64_t need, const char* why, const char*
     msg += ", and about " + h(room_now) + " is free for it: ";
     const std::string machine_text = "the machine's free memory (" + h(free_now) + ") less the reserve kept for the system (" +
                                      h(keep) + ")" + (ours ? " and the " + h(ours) + " running calls hold" : std::string());
-    if (by_limit) {
-        // (The limit counts the whole process: say how much of it is PyCauset's, its storage and
-        // scratch from the pool and what running calls claim or the engine holds.)
-        const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+    // How much of what the process holds is PyCauset's: its storage and scratch from the pool
+    // (the objects alive, the operands a pending result keeps included) and what running calls
+    // claim or the engine holds. Said on both bounds: under the machine's alone, a solve refused
+    // with 637 MB held by a pending `A + A.T`'s operand gave no hint of it (catalog 724).
+    const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+    const std::string share = h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory (a pending " +
+                              "result's operands included), " + h(less(priv, mine)) + " Python's, NumPy's and other libraries'";
+    if (by_limit)
         msg += "set_memory_limit(" + h(cap) + ") less the " + h(holds) + " the process holds bounds it (the limit counts " +
-               "the whole process: " + h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory, " +
-               h(less(priv, mine)) + " Python's, NumPy's and other libraries'; " + machine_text + " would leave " +
-               h(machine) + "); refused, nothing was allocated";
-    }
+               "the whole process: " + share + "; " + machine_text + " would leave " + h(machine) +
+               "); refused, nothing was allocated";
     else
         msg += machine_text + " bounds it" +
                (cap ? " (set_memory_limit(" + h(cap) + ") would leave " + h(under_cap) + ")" : std::string()) +
-               "; refused rather than swap the machine, nothing was allocated";
+               "; the process holds " + h(holds) + ", " + share + "; refused rather than swap the machine, nothing was allocated";
     if (*hint) msg += std::string(". ") + hint;
     throw pycauset::storage_error(msg);
 }
