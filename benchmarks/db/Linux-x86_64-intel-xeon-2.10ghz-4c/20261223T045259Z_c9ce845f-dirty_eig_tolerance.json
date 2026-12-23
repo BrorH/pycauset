@@ -1,0 +1,275 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c9ce845f4536801ab6b9bf95b476c11ec1f61fd6",
+  "time": "2026-12-23T04:17:48+00:00",
+  "author_time": "2026-12-23T04:17:48+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "gbk",
+  "subject": "eigen_past_ram.py: docstring within 120 columns (ruff)"
+ },
+ "benchmarks": [
+  {
+   "group": "random symmetric-eigvalsh",
+   "name": "eigvalsh[matrix=random,call=eigvalsh,n=2000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random symmetric-eigvalsh::eigvalsh[matrix=random,call=eigvalsh,n=2000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "random",
+    "call": "eigvalsh",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "random,eigvalsh,2000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.6911714998387916e-08,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.sgemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23218776100111427,
+    "max": 0.23218776100111427,
+    "mean": 0.23218776100111427,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.23218776100111427,
+    "iqr": 0.0,
+    "q1": 0.23218776100111427,
+    "q3": 0.23218776100111427,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.23218776100111427,
+    "hd15iqr": 0.23218776100111427,
+    "ops": 4.306859223278358,
+    "total": 0.23218776100111427,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random symmetric-eigh",
+   "name": "eigh[matrix=random,call=eigh,n=2000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random symmetric-eigh::eigh[matrix=random,call=eigh,n=2000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "random",
+    "call": "eigh",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "random,eigh,2000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.6911714998387916e-08,
+    "vectors_error": 4.453917813347633e-06,
+    "subspace_error": 4.4539178133473665e-06,
+    "vectors_bound": 0.00048486516787685035,
+    "route": "cpu.block.sgemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2737086969991651,
+    "max": 0.2737086969991651,
+    "mean": 0.2737086969991651,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2737086969991651,
+    "iqr": 0.0,
+    "q1": 0.2737086969991651,
+    "q3": 0.2737086969991651,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2737086969991651,
+    "hd15iqr": 0.2737086969991651,
+    "ops": 3.653519274190437,
+    "total": 0.2737086969991651,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random symmetric-eigvalsh",
+   "name": "eigvalsh[matrix=random,call=eigvalsh,n=5000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random symmetric-eigvalsh::eigvalsh[matrix=random,call=eigvalsh,n=5000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "random",
+    "call": "eigvalsh",
+    "n": 5000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "random,eigvalsh,5000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.238330596840303e-08,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.sgemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1464413539997622,
+    "max": 1.1464413539997622,
+    "mean": 1.1464413539997622,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1464413539997622,
+    "iqr": 0.0,
+    "q1": 1.1464413539997622,
+    "q3": 1.1464413539997622,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1464413539997622,
+    "hd15iqr": 1.1464413539997622,
+    "ops": 0.872264417635625,
+    "total": 1.1464413539997622,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random symmetric-eigh",
+   "name": "eigh[matrix=random,call=eigh,n=5000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random symmetric-eigh::eigh[matrix=random,call=eigh,n=5000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "random",
+    "call": "eigh",
+    "n": 5000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "random,eigh,5000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.238330596840303e-08,
+    "vectors_error": 2.7027194824627013e-05,
+    "subspace_error": 5.468024788511645e-06,
+    "vectors_bound": 0.010965568738194476,
+    "route": "cpu.block.sgemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1552958560005209,
+    "max": 1.1552958560005209,
+    "mean": 1.1552958560005209,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.1552958560005209,
+    "iqr": 0.0,
+    "q1": 1.1552958560005209,
+    "q3": 1.1552958560005209,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.1552958560005209,
+    "hd15iqr": 1.1552958560005209,
+    "ops": 0.8655791456414167,
+    "total": 1.1552958560005209,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:52:59.857357+00:00",
+ "version": "5.1.0",
+ "suite": "eig_tolerance",
+ "argv": [
+  "--n",
+  "2000",
+  "5000",
+  "--k",
+  "10",
+  "--dims",
+  "--tols",
+  "1e-6",
+  "--dtype",
+  "float32",
+  "--full-max",
+  "5000",
+  "--profile",
+  "f32-block-new"
+ ],
+ "profile": {
+  "name": "f32-block-new",
+  "timer": "time.perf_counter",
+  "tols": [
+   1e-06
+  ],
+  "seeds": [
+   1,
+   2,
+   3
+  ],
+  "full_max": 5000,
+  "dtype": "float32",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "22121"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "c9ce845f4536-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.389
+}
