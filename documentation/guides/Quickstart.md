@@ -194,6 +194,8 @@ os.chdir(tempfile.mkdtemp())
 <CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
+`pc.save(c, path, attrs={"note": "..."})` adds notes to the file, and
+[`pc.info(path)`](../docs/functions/pycauset.info.md) shows them without opening it.
 Opening a file does not read it: values are read as they are used, so a file far larger than
 memory opens at once. [[guides/Storage and Memory|Storage and Memory]] covers files, memory
 and matrices that do not fit in RAM.
