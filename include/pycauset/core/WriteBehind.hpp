@@ -86,13 +86,13 @@ void set_write_budget_override(uint64_t bytes);
 // memory now, in large requests, so a kernel scanning rows in order finds them resident
 // instead of faulting them in a page at a time (out of core, page faults kept the disk "100%
 // busy" at a third of its bandwidth). A hint that never changes a value; on Windows it blocks
-// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/RangeReader.hpp).
+// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/ReadRoute.hpp).
 void read_ahead(const void* p, size_t bytes);
 // The bytes from `base` (a registered view's start) the write-behind keeps resident: its `keep`,
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.
 uint64_t write_behind_keep(const void* base);
 // Writes every dirty page of the registered writable view at `base` to its file, for readers that
-// bypass the file cache (direct explicit reads, core/RangeReader.hpp): under the write-behind's
+// bypass the file cache (direct explicit reads, core/ReadRoute.hpp): under the write-behind's
 // lock (no pass flushes it at the same time), FlushViewOfFile retried while another write of
 // those pages holds them (ERROR_LOCK_VIOLATION); any other failure throws pycauset::io_error (OSError).
 // A view that is not registered as writable (a copy-on-write file) has nothing to write.
