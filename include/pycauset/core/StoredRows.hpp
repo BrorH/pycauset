@@ -106,13 +106,20 @@ public:
         const uint64_t keep = keep_from();
         for (size_t k = 0; k < np; ++k) {
             const size_t p = pieces_.backward ? np - 1 - k : k;
-            if (k == 0) ask_first(p);
-            if (k + 1 < np) ask(pieces_.backward ? p - 1 : p + 1);
+            reached(p);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
             f(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
         }
     }
+
+    // For a routine that owns its loop (the value reader: its rows come one call at a time, from
+    // any thread): reached(p) as it starts on piece p, before reading it (for_each calls it for
+    // every piece). The walk's first piece is asked for unless it is in memory already, and the
+    // next piece in the walk's order is asked for. [b0, b1): the bytes of each stored row it reads
+    // now, a part of them (rows a stride apart only): piece p's part is asked for, as the next
+    // piece's part is not known yet (0, 0: whole pieces, or their run).
+    void reached(size_t p, uint64_t b0 = 0, uint64_t b1 = 0) const;
 
     // Byte offsets of rows [r0, r1) (Layout::offset; with a run, their end is the last row's run,
     // not a stride past it: past the mapping's end for a negative step; no rows: begin = end).
@@ -163,7 +170,7 @@ public:
 private:
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
-    void ask(size_t p) const;      // piece p's bytes asked for (a file only)
+    void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
     void let_go(size_t p, uint64_t keep) const;
     access::Layout layout_;
     Pieces pieces_;

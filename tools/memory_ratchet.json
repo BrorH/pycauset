@@ -19,7 +19,7 @@
     "src/math/LinearAlgebra.cpp": 1,
     "src/math/MatVec.cpp": 1,
     "src/math/ReduceFamily.hpp": 2,
-    "src/math/Values.hpp": 2,
+    "src/math/Values.hpp": 1,
     "src/math/ViewReadKernels.hpp": 3
   },
   "python_fit": {},
@@ -30,8 +30,7 @@
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Elementwise.cpp": 2,
-    "src/math/Gather.cpp": 2,
-    "src/math/Values.hpp": 2
+    "src/math/Gather.cpp": 2
   },
   "shared_layer": {
     "include/pycauset/core/IOAccelerator.hpp": 1,
