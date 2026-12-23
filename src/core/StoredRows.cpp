@@ -130,6 +130,14 @@ bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes) {
     return read_by_pieces(m.is_file_backed(), p, bytes);
 }
 
+std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {
+    if (!first || !m.shared_mapper()) return std::nullopt;
+    const core::ReadRoute r = core::choose_read_route(*m.shared_mapper());
+    if (r.data != static_cast<const char*>(first)) return std::nullopt;
+    if (r.explicit_route() || read_by_pieces(m, static_cast<const char*>(first) + at, bytes)) return Walk{r};
+    return std::nullopt;
+}
+
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
     const size_t np = pieces_.starts.size() - 1;
     if (!layout_.file || p >= np) return;

@@ -484,9 +484,9 @@ Acc run(const MatrixBase& a, const Acc& init) {
     bool dense_values = !upper && !bulk && !S.bits && spans == 1 && S.r.reads_stored();
     if constexpr (rules::Rules<C>::scaled_reads) dense_values = dense_values && !S.r.scaled_row(0, 0);
     const std::optional<access::Layout> file = dense_values ? io::dense_file_rows(a) : std::nullopt;
-    const core::ReadRoute route = file ? core::choose_read_route(*a.shared_mapper()) : core::ReadRoute{};
-    const bool walk = file && route.data == file->base &&
-                      (route.explicit_route() || io::read_by_pieces(true, file->base, file->bytes));
+    const std::optional<io::Walk> by = file ? io::walk_of(a, file->base, 0, file->bytes) : std::nullopt;
+    const bool walk = by.has_value();
+    const core::ReadRoute route = walk ? by->route : core::ReadRoute{};
     const access::Layout stored = walk ? *file : access::Layout{};
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {

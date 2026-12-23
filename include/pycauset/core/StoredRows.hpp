@@ -106,6 +106,17 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // The same for a span of m's storage (whether m is a file is asked here).
 bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes);
 
+// How a walk over [first + at, first + at + bytes) of m's storage (`first` its first byte) reads
+// it, asked once on the calling thread: none when it is read in place at once (RAM, or a file
+// that stays in memory: read_by_pieces), else by pieces of the stored-rows source, on the
+// explicit route when that is m's (explicit_route(): the route a StoredRows takes; null for the
+// mapping, whose route is `route`, choose_read_route's).
+struct Walk {
+    core::ReadRoute route;
+    const core::ReadRoute* explicit_route() const { return route.explicit_route() ? &route : nullptr; }
+};
+std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes);
+
 // Pieces of whole stored rows [r0, r1) for a walk whose values do not depend on them: at least
 // min_rows rows each (the last may be shorter), then as many as `bytes` holds (end_of: a run's
 // rows end at their run).
