@@ -15,7 +15,7 @@ namespace pycauset {
 uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
     // The rulebook's stored width: one bit for bool, kept as bits by the dense and triangular
     // classes (a byte each in the others).
-    const uint64_t width = static_cast<uint64_t>(element_bits(dtype));
+    const uint64_t width = static_cast<uint64_t>(rules::element_bits(dtype));
     const bool bits = width == 1 && (structure == Structure::DENSE || structure == Structure::TRIANGULAR);
     uint64_t values = rows * cols;
     switch (structure) {
