@@ -177,11 +177,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
         case LapackWork::Eigh: copies = 3.0; break;
         case LapackWork::Eig: case LapackWork::Eigvals: copies = 2.2; break;
         case LapackWork::Qr: copies = 2.6; break;
-        // ?gesdd with vectors: 5.4 copies inside the routine (measured: 387 MB above the process
-        // at 3,000 float64, its outputs placed in files; 4.0 counted it less the outputs, which it
-        // writes after its workspace is gone).
-        case LapackWork::Svd: case LapackWork::Pinv: copies = 5.4; break;
-        case LapackWork::Svdvals: case LapackWork::Eigvalsh: copies = 1.4; break;
+        case LapackWork::Eigvalsh: copies = 1.4; break;
         // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
         // input, Z, their complex forms, the product's scratch and the result, in complex (a
         // real operand's Schur form is taken in complex: twice its width).
@@ -192,11 +188,30 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     double bytes = copies * mn;
     if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
     if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
-    double width = 0.0;
-    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(
-            dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
+    // ?gesdd (svd, svdvals, pinv): what svd_dense holds while it runs, from LAPACK's own workspace
+    // query (blas::gesdd_lwork): the input's copy, the factors' buffers (m x k and k x n), the work
+    // array LAPACKE allocates, iwork (8k) and a complex routine's rwork (its documented length).
+    // (Copies measured at 3,000 claimed 4.0 then 5.4: the routine used 387 MB, its outputs in files.)
+    const bool sdd = w == LapackWork::Svd || w == LapackWork::Pinv || w == LapackWork::Svdvals;
+    const double k = static_cast<double>(std::min(m, n));
+    double width = 0.0, sdd_bytes = 0.0;
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
+            using T = typename decltype(t)::type;
+            width = sizeof(T);
+            if (!sdd || m == 0 || n == 0) return;
+            const char job = w == LapackWork::Svdvals ? 'N' : 'S';
+            const lapack_int lwork = blas::gesdd_lwork(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n),
+                                                       static_cast<lapack_int>(std::max<uint64_t>(1, std::min(m, n))),
+                                                       static_cast<T*>(nullptr));
+            // (a failed query: ?gesdd's documented largest minimum, 4k^2 + 6k + max(m, n))
+            const double work = lwork > 0 ? double(lwork) : 4.0 * k * k + 6.0 * k + double(std::max(m, n));
+            const double rwork = !is_complex_dtype(dt) ? 0.0
+                                 : job == 'N' ? 7.0 * k : k * std::max(5.0 * k + 7.0, 2.0 * double(std::max(m, n)) + 2.0 * k + 1.0);
+            const double factors = job == 'N' ? 0.0 : static_cast<double>(m) * k + k * static_cast<double>(n);
+            sdd_bytes = (mn + factors + work) * width + 8.0 * k * sizeof(lapack_int) + rwork * (width / (is_complex_dtype(dt) ? 2 : 1));
+        }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
-    bytes *= width;
+    bytes = sdd ? sdd_bytes : bytes * width;
     static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
                                             "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
@@ -214,7 +229,6 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // (k = min(m, n) each way); qr Q and R; a real matrix's eigenvectors, complex (twice its
     // width); otherwise one copy of the operand. (U, V^H, R and complex vectors were counted as one
     // copy: 65 MB short at n = 3,000.)
-    const double k = static_cast<double>(std::min(m, n));
     double out = mn;
     if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * k;
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
