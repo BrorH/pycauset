@@ -286,7 +286,7 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
     std::vector<Acc> part((total + chunk - 1) / chunk, init);
     // (explicit only: a file that does not stay in memory; pieces of whole parts when made or read)
     const std::optional<core::ReadRoute> route = io::explicit_route(stored, flat);
-    io::Pieces pieces = zip::flat_pieces(total, chunk, sizeof(C), made.make || route);
+    io::Pieces pieces = map::flat_pieces(total, chunk, sizeof(C), made.make || route);
     std::atomic<bool> stop{false};
     io::StoredRows(io::pitched_rows(flat, total, sizeof(C), route.has_value()), std::move(pieces), io::Passes::once, made,
                    route ? &*route : nullptr)
