@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <atomic>
 #include <complex>
@@ -346,13 +347,15 @@ public:
     explicit Lazy(uint64_t n) : n_(n) {}
     void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
-        if (!buf_) buf_.emplace(n_);
+        if (!buf_) buf_ = std::make_unique<core::PoolScratch<T>>(n_);
         return buf_->get();
     }
 
 private:
     uint64_t n_ = 0;
-    std::optional<core::PoolScratch<T>> buf_;
+    // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
+    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 
 enum class Mode { Bits, Const, Values };
@@ -787,6 +790,11 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            const pycauset::io::BandAsk ask_a = read_a ? pycauset::io::ask_band(A.r.layout(), k.g, first) : pycauset::io::BandAsk{};
+            const pycauset::io::BandAsk ask_b = read_b ? pycauset::io::ask_band(B.r.layout(), k.g, first) : pycauset::io::BandAsk{};
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0;
             Scratch<C> sc(w, A.r.segments_cheap() ? w : a.cols(), B.r.segments_cheap() ? w : b.cols());
@@ -1139,6 +1147,12 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            std::array<pycauset::io::BandAsk, N> asks;
+            for (size_t q = 0; q < N; ++q)
+                if (read[q]) asks[q] = pycauset::io::ask_band(S[q].r.layout(), k.g, first);
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0, h = x.i1 - x.i0;
             ScratchN<C, N> sc;

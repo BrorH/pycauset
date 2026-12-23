@@ -4,7 +4,6 @@ container format is container.py."""
 from __future__ import annotations
 
 import contextlib
-import math
 import os
 import re
 import secrets
@@ -19,8 +18,8 @@ from typing import Any
 
 from ..causet import CausalSet
 from . import provenance as _provenance
+from . import stored as _stored
 from .container import (
-    _ELEMENT_BITS,
     _HEADER_BYTES,
     _PAYLOAD_LAYOUT,
     _align_up,
@@ -39,8 +38,8 @@ def _derived_for(meta: dict) -> str:
     1 x 9, the same bytes) served the 3 x 3 matrix's norms and rank."""
     import json
 
-    return json.dumps([meta.get("rows"), meta.get("cols"), meta.get("dtype"), meta.get("structure"),
-                       meta.get("has_diagonal"), meta.get("view")], sort_keys=True)
+    return json.dumps([meta.get(k) for k in ("rows", "cols", "dtype", "structure", "has_diagonal", "is_transposed",
+                                             "is_conjugated", "scalar", "bit_view")], sort_keys=True)
 
 
 def _engine_stamp(native: Any) -> str:
@@ -219,50 +218,17 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
-def _describe_section(o: Any) -> dict[str, Any]:
-    """What `_open_section` needs to map a derived value's payload back: the same
-    fields as a container's own metadata."""
-    is_vector = isinstance(o, _native.VectorBase)
-    rows, cols = (o.size, 1) if is_vector else (o.rows(), o.cols())
-    scalar = getattr(o, "scalar", 1.0)
-    desc: dict[str, Any] = {
-        "structure": _native._structure_of(o),
-        "dtype": str(o.dtype),
-        "rows": int(rows),
-        "cols": int(cols),
-        "seed": int(getattr(o, "seed", 0)),
-        "is_transposed": False if is_vector else bool(o.is_transposed()),
-        "is_conjugated": bool(o.is_conjugated()),
-        "scalar": {"real": float(complex(scalar).real), "imag": float(complex(scalar).imag)},
-    }
-    if desc["structure"] == "triangular":
-        desc["has_diagonal"] = bool(o.has_diagonal)
-    return desc
-
-
 def _open_section(desc: dict[str, Any], path: Path) -> Any:
-    """A derived value's payload section mapped from the container (copy-on-write, as the
-    container's own payload), or None when it does not match its description."""
-    structure, dtype = desc["structure"], desc["dtype"]
-    rows, cols = int(desc["rows"]), int(desc["cols"])
-    transposed = bool(desc["is_transposed"])
-    if structure == "vector":
-        srows, scols = rows, 1
-    else:
-        srows, scols = (cols, rows) if transposed else (rows, cols)
-    sc = desc["scalar"]
-    scalar = complex(float(sc["real"]), float(sc["imag"]))
-    if scalar.imag == 0.0:
-        scalar = scalar.real
-    o = _native._open_storage(structure, dtype, srows, scols, str(path), int(desc["offset"]), int(desc["seed"]),
-                                  scalar, transposed, bool(desc.get("has_diagonal", False)))
-    if structure != "identity":  # (it stores nothing: no bytes to check)
-        if _native._storage_bytes(o) != int(desc["length"]):
-            return None
-        if format(int(_native._payload_checksum(o)), "016x") != desc["checksum"]:
-            return None
-    if desc["is_conjugated"]:
-        o._restore_conjugated()
+    """A section (a derived value, a set's points or labels, a block's leaf) mapped from the
+    container (copy-on-write, as its own payload), or None when it does not match its
+    description or its checksum."""
+    try:
+        o = _stored.open_stored(_stored.parse(desc), path, int(desc["offset"]), int(desc["length"]))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not _stored.parse(desc).stores_nothing and \
+            format(int(_native._payload_checksum(o)), "016x") != desc.get("checksum"):
+        return None
     return o
 
 
@@ -300,11 +266,10 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             else:
                 payload_obj = points_obj  # built bits too are left out: they take n / (8 d) times the points' bytes
 
-    # Closure views read another object's storage; save their packed result.
-    if isinstance(payload_obj, _native.MatrixBase):
-        payload_obj = _native._materialize_for_save(payload_obj)
-    if not isinstance(payload_obj, (_native.MatrixBase, _native.VectorBase)):
-        raise TypeError(f"save: not a PyCauset matrix or vector: {type(payload_obj).__name__}")
+    # What the payload is (stored.py, as pickle has it): a lazy view over a causal matrix's bits
+    # its bits and the view (iΔ at n = 4000: 1 MB, not 128 MB), other closure views and windows
+    # their packed result, anything else its storage with its view.
+    rec, payload_obj = _stored.stored_form(payload_obj)
 
     # The staging file is unique to this call and the only file it ever deletes (fixed names
     # let two saves swap payloads, and saving to "x.raw_tmp" deleted the result).
@@ -314,36 +279,10 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # The storage version before anything is read: if it moves while the payload is copied
         # (another thread writes), the derived values are dropped.
         version_before = _native._storage_version(payload_obj)
-        is_transposed = getattr(payload_obj, "is_transposed", False)
-        if callable(is_transposed):
-            is_transposed = is_transposed()
-
-        is_conjugated = getattr(payload_obj, "is_conjugated", False)
-        if callable(is_conjugated):
-            is_conjugated = is_conjugated()
-
-        if isinstance(payload_obj, _native.MatrixBase):
-            rows, cols = payload_obj.rows(), payload_obj.cols()
-        else:  # a vector
-            rows, cols = payload_obj.size, 1  # the stored length
-
-        scalar = getattr(payload_obj, "scalar", 1.0)
-        view: dict[str, Any] = {
-            "is_transposed": bool(is_transposed),
-            "is_conjugated": bool(is_conjugated),
-        }
-        if isinstance(scalar, complex):
-            view["scalar"] = {"real": float(scalar.real), "imag": float(scalar.imag)}
-        else:
-            view["scalar"] = float(scalar)
-
         meta: dict[str, Any] = _stamp({
-            "rows": int(rows),
-            "cols": int(cols),
-            "seed": int(getattr(payload_obj, "seed", 0)),
+            **_stored.describe(rec),
             "payload_uuid": uuid.uuid4().hex,
-            "view": view,
-            "payload_layout": {"kind": "raw_native", "params": {}},
+            "payload_layout": {"kind": _PAYLOAD_LAYOUT[rec.structure], "params": {}},
         }, attrs)
 
         # Derived values (determinant, sums, norms, ...) of the
@@ -355,13 +294,12 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # A points set's derived values are its causal matrix's (eigenvalues, sums, ...), whichever
         # payload carries the order: they are a function of the points.
         derived_source = causet_obj.causal_matrix if causet_obj is not None else payload_obj
-        if isinstance(payload_obj, _native.MatrixBase):
+        # (A bit view's are its own, not its bits': none are carried, as for a written-out view.)
+        if isinstance(payload_obj, _native.MatrixBase) and rec.bit_view is None:
             derived = [list(e) for e in _native._derived_cache_export(derived_source)]
             if derived:
                 meta["derived"] = derived
             for key, sig, objs in _native._derived_cache_export_objects(derived_source):
-                objs = [_native._materialize_for_save(o) if isinstance(o, _native.MatrixBase) else o
-                        for o in objs]
                 derived_objects.append((key, sig, objs))
             if derived or derived_objects:
                 meta["derived_engine"] = _engine_stamp(_native)
@@ -385,15 +323,6 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
 
                     meta["sampler"] = _sampler_version(causet_obj.spacetime)
 
-        # Structure and dtype come straight from the object (one class per structure).
-        structure = _native._structure_of(payload_obj)
-        meta["structure"] = structure
-        meta["dtype"] = str(payload_obj.dtype)
-        meta["payload_layout"]["kind"] = _PAYLOAD_LAYOUT[structure]
-        if structure == "triangular":
-            # The packed layout depends on it: a diagonal-including triangle loaded as strict
-            # read shifted values.
-            meta["has_diagonal"] = bool(payload_obj.has_diagonal)
         if "derived_engine" in meta:
             meta["derived_for"] = _derived_for(meta)
 
@@ -414,7 +343,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # (the old file's metadata block) in as a payload.
         # A lazy product is computed straight into its section (530): it is then the saved file's.
         computed = _save_pending(payload_obj, part, payload_offset, fd, path)
-        if structure == "identity":
+        if rec.stores_nothing:
             payload_length, payload_checksum = 0, format(int(_native._payload_checksum(payload_obj)), "016x")
         elif computed is not None:
             payload_length, payload_checksum = computed
@@ -528,15 +457,15 @@ def _abandon(fd: int, part: Path | None) -> None:
 
 
 def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
-    """`o` written as a section after `end` (64-byte aligned), described for `_open_section`."""
+    """`o` written as a section after `end` (64-byte aligned), in its stored form (stored.py),
+    described for `_open_section`."""
     offset = _align_up(end, 64)
-    if _native._structure_of(o) == "identity":  # (it stores nothing)
+    rec, o = _stored.stored_form(o)
+    if rec.stores_nothing:
         length, checksum = 0, format(int(_native._payload_checksum(o)), "016x")
     else:
         length, checksum = _write_payload(o, handle, offset, path)
-    desc = _describe_section(o)
-    desc.update(offset=offset, length=length, checksum=checksum)
-    return desc
+    return {**_stored.describe(rec), "offset": offset, "length": length, "checksum": checksum}
 
 
 def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
@@ -556,7 +485,7 @@ def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
                     if isinstance(leaf, _native.BlockMatrix):
                         leaves.append({"block": describe(leaf)})
                         continue
-                    desc = _write_section(_native._materialize_for_save(leaf), handle, end, path)
+                    desc = _write_section(leaf, handle, end, path)
                     end = int(desc["offset"]) + int(desc["length"])
                     leaves.append(desc)
             return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
@@ -604,18 +533,18 @@ def info(path: str | Path) -> dict[str, Any]:
         raise ValueError("unsupported file format (expected a .pycauset container)")
     slot, _, meta = _read_active_slot_and_typed_metadata(path)
     if meta.get("matrix_type") == "BLOCK":
-        kind, structure = "block matrix", "block"
+        kind, structure, dtype = "block matrix", "block", meta.get("dtype")
     elif meta.get("object_type") == "CausalSet":
-        kind, structure = "causal set", meta.get("structure")
-    else:
-        structure = meta.get("structure")
+        kind, structure, dtype = "causal set", meta.get("structure"), "bool"
+    else:  # the class and dtype it loads as (a bit view's, over its stored bits)
+        structure, dtype = _stored.parse(meta).logical
         kind = "vector" if structure == "vector" else "matrix"
     rows, cols = meta.get("rows"), meta.get("cols")
     out: dict[str, Any] = {
         "kind": kind,
         "shape": (meta.get("n"), meta.get("n")) if kind == "causal set"
         else (rows,) if kind == "vector" else (rows, cols),
-        "dtype": "bool" if kind == "causal set" else meta.get("dtype"),
+        "dtype": dtype,
         "structure": structure,
         "format": int(slot["format"]),
         "bytes": path.stat().st_size,
@@ -673,123 +602,13 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
-        if active_slot["format"] == 1:
-            raise ValueError(f"{path} is a block matrix saved by PyCauset 0.8 (file format revision 1), whose "
-                             "block layout this version does not read: load it with 0.8 and save its blocks "
-                             "one by one, or save_npy the assembled matrix")
         return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
-    if "rows" not in metadata or "cols" not in metadata:
-        raise ValueError("invalid file: missing rows/cols in typed metadata")
-
-    # Integers, not anything int() takes: a string "2" is refused.
-    if any(type(metadata[k]) is not int for k in ("rows", "cols")):
-        raise ValueError(f"invalid file: rows / cols must be integers (got {metadata['rows']!r}, {metadata['cols']!r})")
-    rows = int(metadata["rows"])
-    cols = int(metadata["cols"])
-    seed = metadata.get("seed", 0)
-    if type(seed) is not int or not -(2**63) <= seed < 2**64:
-        raise ValueError(f"invalid file: the seed must be a 64-bit integer (got {seed!r})")
-
-    view = metadata.get("view", {})
-    if not isinstance(view, dict):  # (a string loaded as no view: the factor was dropped)
-        raise ValueError(f"invalid file: the view must be a map (got {view!r})")
-
-    scalar = view.get("scalar", 1.0)
-    if isinstance(scalar, dict) and "real" in scalar and "imag" in scalar:
-        scalar = complex(float(scalar["real"]), float(scalar["imag"]))
-    # A number (a string raised the binding's TypeError "incompatible function arguments").
-    if type(scalar) not in (int, float, complex):
-        raise ValueError(f"invalid file: the view's scalar factor must be a number (got {scalar!r})")
-
-    flags = (view.get("is_transposed", False), view.get("is_conjugated", False))
-    if any(type(f) is not bool for f in flags):  # ("yes" and 2 loaded transposed)
-        raise ValueError(f"invalid file: the view's flags must be booleans (got {flags!r})")
-    is_transposed, is_conjugated = flags
-
+    rec = _stored.parse(metadata)  # the stored form, checked (stored.py)
     payload_uuid = metadata.get("payload_uuid")
     if not isinstance(payload_uuid, str) or not payload_uuid:
         raise ValueError("invalid file: missing payload_uuid in typed metadata")
-
-
-    # The header records the *logical* shape plus the view flags, while the rectangular
-    # `_from_storage` constructors take the *storage* shape and then apply the transpose.
-    # Swap for transposed views, otherwise A.T loaded back as A.
-    storage_rows, storage_cols = (cols, rows) if is_transposed else (rows, cols)
-
-    structure = metadata.get("structure")
-    dtype = metadata.get("dtype")
-    if not isinstance(structure, str) or structure not in _PAYLOAD_LAYOUT or not isinstance(dtype, str):
-        raise ValueError(f"invalid file: unknown structure/dtype {structure!r}/{dtype!r}")
-    if structure == "vector":
-        storage_rows, storage_cols = rows, 1
-    elif structure not in ("dense", "identity") and rows != cols:
-        raise ValueError(f"{structure} matrix requires rows == cols (got rows={rows}, cols={cols})")
-    # The shape against the payload in exact integers, before the engine sizes the storage in
-    # 64-bit arithmetic: cols = 2**61 + 6 of a 1 x 6 float64 file wrapped to 48 bytes, loaded, and
-    # read past the payload (a segfault); a negative or 2**32-scale shape raised RuntimeError.
-    # Every layout stores at least its elements (the strict triangle for the packed classes).
-    if not (0 <= rows < 2**63 and 0 <= cols < 2**63):
-        raise ValueError(f"invalid file: shape {(rows, cols)} out of range")
-    width = _ELEMENT_BITS.get(dtype)
-    if width is None:
-        raise ValueError(f"invalid file: unknown dtype {dtype!r}")
-    # A factor the dtype cannot carry: a complex one on real storage, a non-integer one on integer
-    # storage (an int32 matrix under 0.5 loaded [[3, 4], [4, 5]], under nan or 1j zeros).
-    c = complex(scalar)
-    if (not dtype.startswith("complex") and c.imag != 0) or (
-        dtype.startswith(("int", "uint")) and not (math.isfinite(c.real) and c.real == int(c.real) and c.imag == 0)
-    ):
-        raise ValueError(f"invalid file: the factor {scalar!r} on {dtype} storage")
-    count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[
-        _PAYLOAD_LAYOUT[structure]]
-    need = (count * width + 7) // 8
-    if dtype == "bool" and _PAYLOAD_LAYOUT[structure] == "raw_dense" and structure != "vector":
-        # A dense bit matrix's stored rows are 512-bit aligned.
-        need = storage_rows * ((storage_cols + 511) // 512) * 64
-    # Identities and unit vectors store nothing: a payload under one is another file's header
-    # edited (a dense matrix whose structure read "identity" loaded as the identity).
-    if structure == "identity" and int(active_slot["payload_length"]) != 0:
-        raise ValueError(
-            f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} stores none"
-        )
-    if structure != "identity" and need > int(active_slot["payload_length"]):
-        raise ValueError(
-            f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
-            f"{dtype} matrix of shape {(rows, cols)} needs at least {need}"
-        )
-    try:
-        obj = _native._open_storage(
-            structure, dtype, storage_rows, storage_cols, str(path), data_offset, seed, scalar, is_transposed,
-            bool(metadata.get("has_diagonal", False)),
-        )
-    except TypeError as e:  # a metadata value of a type the engine does not take
-        raise ValueError(
-            f"invalid file: the metadata's values do not open a {structure} {dtype} matrix ({e})"
-        ) from None
-    except RuntimeError as e:
-        # A layout the check above bounds from below only (the bit classes' padding): the
-        # storage does not fit the file (the engine raises RuntimeError "File smaller than expected").
-        if "smaller than expected" not in str(e) and "too small" not in str(e):
-            raise
-        raise ValueError(
-            f"invalid file: the payload is {active_slot['payload_length']} bytes, smaller than a {structure} "
-            f"{dtype} matrix of shape {(rows, cols)} needs"
-        ) from e
-
-    # The payload must be exactly the storage the metadata describes: a shape larger than the
-    # payload read the metadata block as values.
-    # (Identity matrices and unit vectors store nothing: their payload is empty.)
-    if structure != "identity" and _native._storage_bytes(obj) != int(
-        active_slot["payload_length"]
-    ):
-        raise ValueError(
-            f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
-            f"{dtype} matrix of shape {(rows, cols)} needs {_native._storage_bytes(obj)}"
-        )
-
-    if is_conjugated:  # _open_storage applies the transpose (and factor) itself
-        obj._restore_conjugated()
+    obj = _stored.open_stored(rec, path, data_offset, int(active_slot["payload_length"]))
 
     # The payload against the checksum saved with it: one flipped bit loaded without error as
     # another matrix (a causal set: another, usually not transitive, order). One read of the
@@ -797,7 +616,7 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     # matrices and unit vectors have no payload (their metadata has its CRC).
     saved = metadata.get("payload_checksum")
     checksum = None
-    if verify and structure != "identity":
+    if verify and not rec.stores_nothing:
         if not isinstance(saved, str):
             raise ValueError(f"invalid file: {path} has no payload checksum (saved without one, or edited by hand); "
                              "load(path, verify=False) opens it unchecked")
@@ -849,7 +668,6 @@ def _load_once(path: Path, *, verify: bool) -> Any:
 def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
     """The causal set a container holds: its bits (`obj`), its points (`obj`, representation
     "points"), or both (representation "points+bits": the points a section)."""
-    import numpy as np
 
     from ..spacetime import _SPACES, _rebuild
 
@@ -865,7 +683,13 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
             points, bits = _open_section(metadata["points"], path), obj
             if points is None:
                 raise ValueError(f"invalid file: the points of {path} do not match their checksum")
-        P = _native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
+        # The load's own read of its points, not a user's export: the export guard's room (half
+        # the reserve, under the limit) refused a 1.6 MB read once the session held more than
+        # the limit in NumPy work (catalog 658).
+        from . import export_guard
+
+        coords = export_guard.export_to_numpy(points, allow_huge=True)
+        P = _native._EmbeddedPoints(spacetime._native_spacetime(), coords)
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
             from ..spacetime import _sampler_version
