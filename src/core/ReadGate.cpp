@@ -237,12 +237,24 @@ Counts stop() {
     return c;
 }
 
+bool covers(const void* p, size_t bytes) {
+    const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+    while (g_lock.test_and_set(std::memory_order_acquire)) {
+    }
+    bool out = false;
+    if (g_active)
+        for (const Range& r : g_ranges) out |= a < r.begin + r.pages * kPage && r.begin < a + bytes;
+    g_lock.clear(std::memory_order_release);
+    return out;
+}
+
 #else
 
 bool supported() { return false; }
 void start(const std::vector<Region>&, double, double) {
     throw std::runtime_error("read gate: Linux and Windows only (page protection and a fault handler)");
 }
+bool covers(const void*, size_t) { return false; }
 Counts stop() { return Counts{}; }
 
 #endif

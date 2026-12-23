@@ -453,3 +453,24 @@ machine's noise, int8 included, where the SSE transposes had been measured again
 and not against the planner's 8-row gather). What still reads whole rows and not `tiles()`: a
 triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
 after the week).
+
+### As built: a transposed bit matrix into a result in memory by whole rows (2026-12-24)
+
+A map of a transposed `DenseMatrix<bool>` (`B.T.astype(...)`, `square`, `round`, ...) reads B by
+the planner's mirror pieces at every size (`values::Reader::piece_bits`, PR 677): one reader, no
+second route (PR 706 read B by `raw_rows` in memory, and lost 20-35% on narrow results). What its
+residency decides is only the shape of the walk. Where B stays in memory for the call
+(`Reader::resident`: `core::Plan::of`) and the result is dense and in memory (`io::Stored::direct`:
+its sink's bytes are the storage's own), `map::run` takes whole rows: about 32 bands of 64-row
+blocks, each band one piece as wide as the result, and a copy (`astype`) hands the piece the
+result's rows as its block, so `piece_bits` writes the values in place. Pieces `kWide` stored rows
+wide had the workers write parts of the same fresh rows, and a copy wrote each value twice.
+Past the memory a band reads a part of every stored page of B, so a band's height is a pass over
+B: the planner's bands and `kWide` pieces stay (in bands of 64 rows the read gate counts 16+
+passes). The read gate stands in for past the memory: a storage it covers is Streamed
+(`read_gate::covers`).
+
+In RAM at n = 20,000 (old r2 vs new, in turns, best of 5): astype(float64) 643-722 -> 303-317 ms,
+int32 435-461 -> 163-178, int8 195-221 -> 77-78, square 199-217 -> 68-70
+(`benchmarks/bool_transposed.py --ram`). Past the memory (n = 60,000 under 300 MB) unchanged:
+B read 30.3 times, about 20 s.

@@ -1,0 +1,161 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "238b9781fa60ada8e3fd1af7337bd358718b262e",
+  "time": "2026-12-23T20:54:46+00:00",
+  "author_time": "2026-12-23T21:54:46+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-adu9wh",
+  "subject": "E2: the stored-rows source reads on the explicit route; reductions of files and of pending results walk through it (#515)"
+ },
+ "benchmarks": [
+  {
+   "group": "maps",
+   "name": "B.T.astype(int8)[n=60000]",
+   "fullname": "bool_transposed::maps::B.T.astype(int8)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 13704261632,
+    "reads": 30.24389808508514
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.868548634000035,
+    "max": 19.868548634000035,
+    "mean": 19.868548634000035,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.868548634000035,
+    "iqr": 0.0,
+    "q1": 19.868548634000035,
+    "q3": 19.868548634000035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.868548634000035,
+    "hd15iqr": 19.868548634000035,
+    "ops": 0.050330802637931535,
+    "total": 19.868548634000035,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "maps",
+   "name": "square(B.T)[n=60000]",
+   "fullname": "bool_transposed::maps::square(B.T)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 13741355008,
+    "reads": 30.325759356673544
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.869273280000016,
+    "max": 19.869273280000016,
+    "mean": 19.869273280000016,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.869273280000016,
+    "iqr": 0.0,
+    "q1": 19.869273280000016,
+    "q3": 19.869273280000016,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.869273280000016,
+    "hd15iqr": 19.869273280000016,
+    "ops": 0.05032896703910045,
+    "total": 19.869273280000016,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T23:07:21.717785+00:00",
+ "version": "5.1.0",
+ "suite": "bool_transposed",
+ "argv": [
+  "--n",
+  "60000",
+  "--dir",
+  "/home/user/work",
+  "--label",
+  "new"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "label": "new",
+  "n": 60000,
+  "bits_bytes": 453124845,
+  "ram": false,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "30450"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 299999232,
+   "git": "238b9781fa60-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 40.665
+}

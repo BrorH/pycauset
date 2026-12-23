@@ -229,6 +229,8 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
                 return;
             }
         }
+        if constexpr (kDirect)
+            if (read && read + (j0 - r0) == o) return;  // (the piece put them in place)
         store(g, read ? read + (j0 - r0) : reader.segment(i, j0, j1, buf), j1 - j0, o);
     };
     // A diagonal result of a diagonal or an identity (Pattern.hpp: no other class gives one): its
@@ -310,7 +312,16 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
         const access::Bands bands = access::bands(reader.layout(), sizeof(Out));  // (held for the loops)
         result_io.hold(bands);
-        const uint64_t h = bands.rows;
+        // A dense result in memory (io::Stored::direct) of a bit storage in memory (Reader::resident)
+        // by its mirror pieces (a piece gathers 64 rows' words at a time: its scratch is a word per
+        // stored row, whatever its width) takes whole rows: bands of 64-row blocks, about 32 of
+        // them, each one piece as wide as the result, on the pool however few (ParallelForFew).
+        // Pieces kWide columns wide had the workers write parts of the same fresh rows:
+        // B.T.astype(float64) in memory at n = 20,000 670 -> 310 ms, astype(int8) 210 -> 78. Past
+        // the memory each band reads a part of every stored page, so the planner's bands stay (a
+        // band's height is a pass over B: 16+ passes through the read gate in bands of 64 rows).
+        const bool whole = !packed && st == Structure::DENSE && result_io.direct() && reader.layout().elem == 0 && reader.resident();
+        const uint64_t h = whole ? std::clamp<uint64_t>(rows / 32 / 64 * 64, 64, std::max<uint64_t>(bands.rows, 64)) : bands.rows;
         const auto region = [&](uint64_t i0) {
             return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
         };
@@ -320,16 +331,27 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             // stripes all open): the workers go on into the next band while the sink writes the
             // last one's stripes. A loop per band waited for its last piece, then for its stripes
             // all at once: A.T.copy() of a 51 GB file 19% slower on Windows.
+            // A copy into a dense result in memory (its sink's bytes are the storage's: io::Stored::direct)
+            // gives the pieces its band as their block, so they put the values in place (row() then
+            // has nothing to copy): B.T.astype(float64) in memory wrote each value twice.
+            Out* in_place = nullptr;
+            if constexpr (kDirect)
+                if (st == Structure::DENSE && !fz && result_io.direct()) in_place = dst.span(0, rows * n);
             std::vector<std::pair<uint64_t, access::Piece>> all;
             for (uint64_t i0 = 0; i0 < rows; i0 += h)
-                for (const access::Piece& p : access::plan(reader.layout(), region(i0))) all.emplace_back(i0, p);
+                for (const access::Piece& p : access::plan(reader.layout(), region(i0), whole ? n : access::kStrip)) all.emplace_back(i0, p);
             std::atomic<size_t> next{0};
-            loop(all.size(), [&](size_t) {
+            const auto one_piece = [&](size_t) {
                 const size_t t = next.fetch_add(1, std::memory_order_relaxed);
-                reader.piece(region(all[t].first), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                const uint64_t i0 = all[t].first;
+                C* tile = nullptr;
+                if constexpr (kDirect) tile = in_place ? in_place + i0 * n : nullptr;
+                reader.piece(region(i0), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
                     through(i, j0, j1, [&](Out* o) { row(i, j0, j1, nullptr, x, o, 0, j0); });
-                });
-            });
+                }, tile);
+            };
+            if (whole && !serial) ParallelForFew(all.size(), one_piece);
+            else loop(all.size(), one_piece);
         }
         const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
         for (uint64_t i0 = 0; packed && i0 < rows; i0 += h) {

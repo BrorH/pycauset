@@ -7,6 +7,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/ReadGate.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -270,6 +271,8 @@ Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
 Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get_data_size()); }
 
 Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
+    // (The read gate measures a storage as if past the memory: tests/atlas/reads.py.)
+    if (read_gate::covers(storage.get_data(), storage.get_data_size())) return Residency::Streamed;
     State* const s = t_governing;
     if (!s) {
         const bool in_memory = storage.is_pending() || storage.is_heap() || budget::fits(bytes);

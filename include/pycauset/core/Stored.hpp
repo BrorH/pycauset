@@ -69,6 +69,9 @@ public:
     void done(const Span& s);
     // Writes what is left and waits for every write; on the calling thread, after the loop.
     void finish() { sink_.finish(); }
+    // Whether write() is the storage's own bytes (its memory or mapping: not the explicit route's
+    // stripes), so a caller may write any part of it before done() (that only accounts the bytes).
+    bool direct() const { return !sink_.explicit_route(); }
     // The band of the result's rows the caller holds was claimed (access::bands): the writer's
     // bound counts that memory as its own, so a band past the bound's floor is not spilled.
     void hold(const access::Bands& b) {
