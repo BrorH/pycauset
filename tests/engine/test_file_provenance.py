@@ -24,7 +24,7 @@ def test_info_reads_the_writer_the_date_and_the_attrs(tmp_path):
     pc.save(pc.matrix(np.eye(3)), p, attrs=attrs)
     i = pc.info(p)
     assert i["kind"] == "matrix" and i["shape"] == (3, 3) and i["dtype"] == "float64"
-    assert i["format"] == _FORMAT_VERSION == 3
+    assert i["format"] == _FORMAT_VERSION == 4
     assert i["attrs"] == {**attrs, "seed": 4}
     w = i["writer"]
     assert set(w) >= {"pycauset", "platform", "machine", "python", "numpy", "blas", "sampler"}
@@ -69,9 +69,9 @@ def test_a_file_of_another_revision_says_so(tmp_path):
     """One revision is read (no user data to carry over): any other is refused with what to do."""
     p = tmp_path / "m.pycauset"
     pc.save(pc.matrix(np.eye(2)), p)
-    older = "written by an older PyCauset; this PyCauset reads revision 3 only: export it with pc.save_npy"
-    newer = "written by a newer PyCauset; this PyCauset reads revision 3 only: upgrade PyCauset"
-    for revision, says in ((1, older), (2, older), (4, newer), (99, newer)):
+    older = "written by an older PyCauset; this PyCauset reads revision 4 only: export it with pc.save_npy"
+    newer = "written by a newer PyCauset; this PyCauset reads revision 4 only: upgrade PyCauset"
+    for revision, says in ((1, older), (3, older), (5, newer), (99, newer)):
         _set_revision(p, revision)
         with pytest.raises(ValueError, match=f"m.pycauset: this file has format revision {revision}, {says}"):
             pc.load(p)

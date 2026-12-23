@@ -213,7 +213,7 @@ def test_float_symmetric_divided_by_a_scalar_stays_packed():
         assert not np.signbit(to_np(a.T)[0, 0])  # the antisymmetric diagonal is +0.0 (F-078)
 
 
-@pytest.mark.parametrize("dtype", ["int32", "float64", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["int32", "float64", "complex128"])
 def test_lower_triangular_results_stay_lower_triangular(dtype):
     """A lower triangular matrix (a transposed upper one)
     plus a diagonal, the identity or another lower one, and times anything, came out dense; the
@@ -400,7 +400,7 @@ def test_cast_view_scalar_ops_read_the_bits():
         assert np.array_equal(np.asarray(f()), want)
 
 
-@pytest.mark.parametrize("dt", ["float32", "float64", "complex_float32", "complex_float64", "int32"])
+@pytest.mark.parametrize("dt", ["float32", "float64", "complex64", "complex128", "int32"])
 def test_packed_matvec_one_fused_pass_for_every_layout(dt):
     # The packed matrix-vector kernel has one pass for every stored layout (the
     # symmetric family gathers and scatters, an upper triangle gathers, a transposed one scatters
@@ -422,7 +422,7 @@ def test_packed_matvec_one_fused_pass_for_every_layout(dt):
                 v = np.random.default_rng(n).integers(-3, 4, n).astype(np.asarray(X).dtype)
                 V = pc.vector(v)
                 vv = v.astype(np.complex128)
-                tol = 1e-5 if dt in ("float32", "complex_float32") else 1e-12
+                tol = 1e-5 if dt in ("float32", "complex64") else 1e-12
                 scale = max(np.max(np.abs(x)) * np.max(np.abs(vv)) * n, 1.0)
                 for got, want in ((X @ V, x @ vv), (V @ X, vv @ x), (X.T @ V, x.T @ vv)):
                     assert np.max(np.abs(np.asarray(got) - want)) <= tol * scale, (st, n)
@@ -679,9 +679,9 @@ def test_materialize_computes_a_pending_product():
     np.testing.assert_allclose(to_np(Q), to_np(A) @ to_np(A))
 
 
-@pytest.mark.parametrize("dtype", ["int32", "float32", "float64", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["int32", "float32", "float64", "complex64", "complex128"])
 def test_astype_of_a_bit_view_keeps_the_structure(dtype):
-    # (C - C.T).astype("complex_float32") came back dense: the complex64 Pauli-Jordan matrix took
+    # (C - C.T).astype("complex64") came back dense: the complex64 Pauli-Jordan matrix took
     # twice the memory of the complex128 one built as 0.5j * (C - C.T).
     C = pc.causal_matrix(200, seed=4)
     for view, cls in ((C - C.T, pc.AntiSymmetricMatrix), (C + C.T, pc.SymmetricMatrix),
@@ -700,8 +700,8 @@ def test_packed_matrices_written_out_dense_by_tiles(cls, n):
     # 32 x 32 tiles, in parallel from 2 MiB (n = 400 complex128). Every class, orientation and
     # tile edge; the mirror's signed zeros (IEEE negation).
     rng = np.random.default_rng(n)
-    dtypes = ("int8", "int64", "float32", "float64", "complex_float32", "complex_float64", "float16")
-    for dtype in dtypes if n < 400 else ("float64", "complex_float64"):
+    dtypes = ("int8", "int64", "float32", "float64", "complex64", "complex128", "float16")
+    for dtype in dtypes if n < 400 else ("float64", "complex128"):
         np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
         cplx = np_dt.kind == "c"
         if cls in ("hermitian", "skew_hermitian") and not cplx:
@@ -751,7 +751,7 @@ def test_matmul_of_scaled_and_conjugated_packed_operands(cls):
     # NumPy 1.0). Real and complex factors, conjugation, transposition, against NumPy.
     n = 70
     rng = np.random.default_rng(len(cls))
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         cplx = dtype.startswith("complex")
         if cls in ("hermitian", "skew_hermitian") and not cplx:
             continue
@@ -780,7 +780,7 @@ def test_matmul_of_scaled_and_conjugated_packed_operands(cls):
         for p, q in views:
             got = to_np(p @ q)
             want = to_np(p) @ to_np(q)
-            tol = 1e-4 if dtype in ("float32", "complex_float32") else 1e-12
+            tol = 1e-4 if dtype in ("float32", "complex64") else 1e-12
             np.testing.assert_allclose(got, want, rtol=tol, atol=tol * np.abs(want).max(), err_msg=f"{dtype} {cls}")
 
 
@@ -876,7 +876,7 @@ def test_antisymmetric_constructor_refuses_the_value_without_a_negative(dtype):
     np.testing.assert_array_equal(to_np(pc.antisymmetric(b)), b)
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float16", "complex64", "complex128"])
 def test_copy_and_astype_of_a_view_of_a_packed_class_keep_the_class(dt):
     # convert(Keep::Structure), behind copy(), materialize() and astype(), wrote the complex and
     # half-precision views of the packed classes out dense (2 * D of a complex diagonal, T.T of a
@@ -900,7 +900,7 @@ def test_copy_and_astype_of_a_view_of_a_packed_class_keep_the_class(dt):
                 assert to_np(c).tolist() == to_np(Y).tolist()
     if dt.startswith("complex"):
         Y = 2 * D
-        for other in ("complex_float32", "complex_float64"):
+        for other in ("complex64", "complex128"):
             c = Y.astype(other)
             assert type(c) is type(Y) and str(c.dtype) == other
 
