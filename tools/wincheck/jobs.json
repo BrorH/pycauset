@@ -1,7 +1,7 @@
 [
  {
-  "name": "leak-full-volume",
+  "name": "leak-disp-detail",
   "timeout": 90,
-  "run": "bash \"$WC/tools/wincheck/jobs/disk_leak_full.sh\""
+  "run": "for g in 1 4 8; do python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" $g posix-map-close disp-map-close latedisp-map-close posix-map-close latedisp-map-close; done; python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 4 latedisp-map-kill latedisp-map-exit"
  }
 ]

@@ -14,7 +14,8 @@ cached pages out of the standby list) and reads again.
 Case names: <delete>-<write>-<end>, e.g. posix-map-kill.
   delete: posix (the engine's temporaries: POSIX delete right after the open), named (no delete:
           the name stays and the parent removes it after the child is gone), doc (DELETE_ON_CLOSE),
-          disp (the classic delete disposition, FileDispositionInfo, right after the open)
+          disp (the classic delete disposition, FileDispositionInfo, right after the open),
+          latedisp (the same, once the file is mapped and written)
   write:  smap / smapflush / swritefile: the same on a sparse file
           map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
           writefile (WriteFile in 8 MiB blocks, no mapping)
@@ -73,6 +74,23 @@ def check(ok, what):
         raise OSError(f"{what}: Windows error {ctypes.get_last_error()}")
 
 
+def disposition(h):
+    d = k32.ReOpenFile(h, DELETE, SHARE_ALL, 0)
+    check(d not in (None, wintypes.HANDLE(-1).value), "ReOpenFile(DELETE)")
+    info = wintypes.BOOLEAN(1)
+    check(k32.SetFileInformationByHandle(d, 4, ctypes.byref(info), 1), "delete disposition")
+    k32.CloseHandle(d)
+    # the engine's later reopens (explicit reads / writes) on a delete-pending file
+    for name, access, fl in (("read", 0x80000000, 0x40000000 | 0x20000000),
+                             ("write", 0x40000000, 0x40000000 | 0x20000000 | 0x80000000)):
+        r = k32.ReOpenFile(h, access, SHARE_ALL, fl)
+        ok = r not in (None, wintypes.HANDLE(-1).value)
+        print(f"reopen {name} after disposition: {'ok' if ok else 'error ' + str(ctypes.get_last_error())}",
+              file=sys.stderr, flush=True)
+        if ok:
+            k32.CloseHandle(r)
+
+
 def child(path, gib, case):
     dele, write, end = case.split("-")
     size = int(gib * 2**30)
@@ -85,10 +103,7 @@ def child(path, gib, case):
         check(k32.SetFileInformationByHandle(d, FileDispositionInfoEx, ctypes.byref(info), 4), "POSIX delete")
         k32.CloseHandle(d)
     if dele == "disp":
-        d = k32.ReOpenFile(h, DELETE, SHARE_ALL, 0)
-        info = wintypes.BOOLEAN(1)
-        check(k32.SetFileInformationByHandle(d, 4, ctypes.byref(info), 1), "delete disposition")
-        k32.CloseHandle(d)
+        disposition(h)
     if write.startswith("s"):  # sparse first (PR 626's old head, RangeWriter's out-of-order stripes)
         ret = wintypes.DWORD()
         check(k32.DeviceIoControl(h, 0x000900C4, None, 0, None, 0, ctypes.byref(ret), None), "FSCTL_SET_SPARSE")
@@ -114,6 +129,8 @@ def child(path, gib, case):
                 print(f"at {off >> 20} MiB", file=sys.stderr, flush=True)
         if write == "mapflush":
             check(k32.FlushViewOfFile(v, 0), "FlushViewOfFile")
+    if dele == "latedisp":  # set once the file is mapped and written
+        disposition(h)
     print("WRITTEN", flush=True)
     if end in ("close", "trunc", "trunc2"):
         t = time.perf_counter()
