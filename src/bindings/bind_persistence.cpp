@@ -383,15 +383,23 @@ void bind_persistence(py::module_& m) {
     // A saved derived value's check (E6e): the storage's bytes against the checksum saved with
     // them, run by the value's first lookup, not by load (one read of the payload, against the
     // recomputation the value spares). `stale`: the warning when they differ (none: dropped silently).
+    // `owner`: the matrix whose cache holds the check. The check keeps the storage it reads alive
+    // (a section converted into lists on import, a causal set's points: nothing else holds them),
+    // except the owner's own storage, which would then hold itself (held weakly: it lives while
+    // its cache does).
     py::class_<MemoryMapper::CacheCheck, std::shared_ptr<MemoryMapper::CacheCheck>>(m, "_CacheCheck");
-    auto check_of = [](const std::shared_ptr<MemoryMapper>& mapper, uint64_t saved, std::string stale) {
+    auto check_of = [](const std::shared_ptr<MemoryMapper>& mapper, const pycauset::MatrixBase& owner,
+                       const std::string& saved_hex, std::string stale) {
+        const uint64_t saved = std::stoull(saved_hex, nullptr, 16);
         auto c = std::make_shared<MemoryMapper::CacheCheck>();
-        const std::weak_ptr<MemoryMapper> held = mapper;  // (the check lives in that storage's cache)
-        c->run = [held, saved, stale = std::move(stale)] {
-            const auto mapper = held.lock();
+        const bool own = mapper == owner.shared_mapper();
+        const std::weak_ptr<MemoryMapper> weak = mapper;
+        std::shared_ptr<MemoryMapper> strong = own ? nullptr : mapper;
+        c->run = [weak, strong = std::move(strong), saved, stale = std::move(stale)] {
+            const auto held = strong ? strong : weak.lock();
             bool ok = false;
             try {
-                ok = mapper && storage_hash(*mapper) == saved;
+                ok = held && storage_hash(*held) == saved;
             } catch (const std::exception&) {
                 ok = false;  // (a read that failed: recomputed, which reports the read's error)
             }
@@ -400,12 +408,14 @@ void bind_persistence(py::module_& m) {
         };
         return c;
     };
-    m.def("_payload_check", [check_of](const pycauset::MatrixBase& mat, const std::string& saved, std::string stale) {
-        return check_of(mat.shared_mapper(), std::stoull(saved, nullptr, 16), std::move(stale));
-    }, py::arg("obj"), py::arg("saved"), py::arg("stale") = "");
-    m.def("_payload_check", [check_of](const pycauset::VectorBase& vec, const std::string& saved, std::string stale) {
-        return check_of(vec.shared_mapper(), std::stoull(saved, nullptr, 16), std::move(stale));
-    }, py::arg("obj"), py::arg("saved"), py::arg("stale") = "");
+    m.def("_payload_check", [check_of](const pycauset::MatrixBase& obj, const pycauset::MatrixBase& owner,
+                                       const std::string& saved, std::string stale) {
+        return check_of(obj.shared_mapper(), owner, saved, std::move(stale));
+    }, py::arg("obj"), py::arg("owner"), py::arg("saved"), py::arg("stale") = "");
+    m.def("_payload_check", [check_of](const pycauset::VectorBase& obj, const pycauset::MatrixBase& owner,
+                                       const std::string& saved, std::string stale) {
+        return check_of(obj.shared_mapper(), owner, saved, std::move(stale));
+    }, py::arg("obj"), py::arg("owner"), py::arg("saved"), py::arg("stale") = "");
     m.def("_payload_checksum", [payload_checksum](const pycauset::MatrixBase& mat) { return payload_checksum(mat.shared_mapper()); },
           py::arg("obj"));
     m.def("_payload_checksum", [payload_checksum](const pycauset::VectorBase& vec) { return payload_checksum(vec.shared_mapper()); },

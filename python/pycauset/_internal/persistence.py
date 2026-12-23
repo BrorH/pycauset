@@ -240,10 +240,11 @@ def _describe_section(o: Any) -> dict[str, Any]:
     return desc
 
 
-def _open_section(desc: dict[str, Any], path: Path, check: bool = True) -> Any:
+def _open_section(desc: dict[str, Any], path: Path, check: bool = True, owner: Any = None) -> Any:
     """A derived value's payload section mapped from the container (copy-on-write, as the
     container's own payload), or None when it does not match its description. `check=False`:
-    (section, its checksum's check or None), the bytes read by the check, at first use."""
+    (section, its checksum's check or None), the bytes read by the check, at first use, the check
+    held by `owner`'s derived values."""
     structure, dtype = desc["structure"], desc["dtype"]
     rows, cols = int(desc["rows"]), int(desc["cols"])
     transposed = bool(desc["is_transposed"])
@@ -262,7 +263,7 @@ def _open_section(desc: dict[str, Any], path: Path, check: bool = True) -> Any:
         if _native._storage_bytes(o) != int(desc["length"]):
             return None if check else (None, None)
         if not check:
-            later = _native._payload_check(o, desc["checksum"])
+            later = _native._payload_check(o, owner, desc["checksum"])
         elif format(int(_native._payload_checksum(o)), "016x") != desc["checksum"]:
             return None
     if desc["is_conjugated"]:
@@ -831,14 +832,14 @@ def _load_once(path: Path, *, verify: bool) -> Any:
         # not trusted.
         if saved is not None and metadata.get("derived_for") == _derived_for(metadata):
             payload = [] if checksum is not None else [_native._payload_check(
-                obj, saved, f"{path}: the payload changed since it was saved; its saved derived values "
+                obj, target, saved, f"{path}: the payload changed since it was saved; its saved derived values "
                 "(determinant, norms, ...) are dropped and will be recomputed")]
             if derived:
                 _native._derived_cache_import(target, derived, payload)
             # Sections: each part mapped and checked against its own checksum at the entry's
             # first use; an entry with a part that does not match is dropped (recomputed).
             for entry in derived_objects or []:
-                parts = [_open_section(desc, path, check=False) for desc in entry["parts"]]
+                parts = [_open_section(desc, path, check=False, owner=target) for desc in entry["parts"]]
                 if all(o is not None for o, _ in parts):
                     checks = payload + [c for _, c in parts if c is not None]
                     _native._derived_cache_import_objects(target, entry["key"], entry["signature"],
