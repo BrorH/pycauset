@@ -1,10 +1,12 @@
 #include "pycauset/core/Stored.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 
 namespace pycauset::io {
@@ -82,6 +84,15 @@ void Stored::done(const Span& s) {
         buffers_.erase(s.p);
     }
     core::pool_release(s.p, static_cast<size_t>(s.bytes));
+}
+
+access::Bands Stored::held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t want_rows) {
+    row_bytes = std::max<uint64_t>(row_bytes, 1), min_rows = std::max<uint64_t>(min_rows, 1);
+    want_rows = std::max(want_rows, min_rows);
+    access::Bands b{0, std::make_unique<core::budget::Claim>(min_rows * row_bytes, want_rows * row_bytes, "io.stored: held rows")};
+    b.rows = std::clamp<uint64_t>(b.claim->bytes() / row_bytes, min_rows, want_rows);
+    hold(b);
+    return b;
 }
 
 }  // namespace pycauset::io

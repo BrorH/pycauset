@@ -14,7 +14,6 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/Stored.hpp"
@@ -39,9 +38,9 @@ using ooc::kPanelBytes;  // each buffer at most a panel (a few panels besides th
 // memory), and the band is put once, complete. Swept once per k-panel, the whole result was held
 // (memory review F11). A band is whole row blocks of A (the same blocks, so the same GEMM calls
 // and the same sums in the same order: bits unchanged), as many as the band's claim on the budget
-// grants, from one row block up to kBandBytes of the result; B's k-panels are read again for each
-// band (a result past the grant only). The claim is the writer's too (Stored::hold): the band's
-// rows stay pinned in its stripes until they are put, so they are counted against its bound.
+// grants the writer's held rows (Stored::held_rows), from one row block up to kBandBytes of the
+// result; B's k-panels are read again for each band (a result past the grant only). The band's
+// rows stay pinned in the sink's stripes until they are put: the claim counts them in its bound.
 constexpr uint64_t kBandBytes = uint64_t{256} << 20;
 
 template <typename F, typename R>
@@ -51,11 +50,9 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
     const uint64_t row_cap = std::max<uint64_t>(1, kPanelBytes / sizeof(F) / std::max<uint64_t>(n, 1));
     kc = std::clamp<uint64_t>(std::min(kc, row_cap), 1, std::max<uint64_t>(k, 1));
     const uint64_t mh = std::clamp<uint64_t>(std::min(row_cap, kPanelBytes / sizeof(F) / kc), 1, std::max<uint64_t>(m, 1));
-    const uint64_t block = std::max<uint64_t>(mh * n * sizeof(R), 1);
-    access::Bands claimed{0, std::make_unique<core::budget::Claim>(
-                                 block, std::max(block, std::min(kBandBytes, m * n * sizeof(R))), "product.band")};
-    const uint64_t band = mh * std::max<uint64_t>(1, claimed.claim->bytes() / block);
-    res.hold(claimed);
+    const uint64_t row = std::max<uint64_t>(n * sizeof(R), 1);
+    const access::Bands claimed = res.held_rows(row, mh, std::min(m, std::max(mh, kBandBytes / row)));
+    const uint64_t band = mh * std::max<uint64_t>(1, claimed.rows / mh);
     const bool whole_rows = !ooc::reads_window(a) && kc < k;
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n), arows(whole_rows ? mh * k : 1);
     std::vector<R*> held(std::min(band, m));  // the band's rows, where the writer put them

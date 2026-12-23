@@ -73,6 +73,10 @@ public:
     void hold(const access::Bands& b) {
         if (b.claim) sink_.widen(b.claim->bytes());
     }
+    // A band of rows of `row_bytes` the caller holds open (rows it adds into before it puts them):
+    // from `min_rows` up to `want_rows` of them, as the budget grants ("io.stored: held rows"), held
+    // as hold() holds a claimed band. The caller keeps the Bands for its band loop.
+    access::Bands held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t want_rows);
 
     // The typed view: stored row i's columns as T* (see the header).
     template <typename T>

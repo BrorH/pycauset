@@ -12,7 +12,7 @@
     "src/order/families/Products.cpp": 1
   },
   "placement_questions": {
-    "include/pycauset/math/Access.hpp": 2,
+    "include/pycauset/math/Access.hpp": 4,
     "include/pycauset/math/RawRows.hpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 2,
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
@@ -48,6 +48,7 @@
     "include/pycauset/core/IOAccelerator.hpp": 1,
     "include/pycauset/core/PersistentObject.hpp": 1,
     "include/pycauset/core/RangeReader.hpp": 1,
+    "include/pycauset/core/RangeWriter.hpp": 1,
     "include/pycauset/core/WriteBehind.hpp": 1,
     "src/core/IOAccelerator.cpp": 1,
     "src/core/LongRun.cpp": 1,
@@ -59,6 +60,7 @@
     "src/core/PersistentObject.cpp": 1,
     "src/core/RangeReader.cpp": 1,
     "src/core/RangeWriter.cpp": 1,
+    "src/core/Stored.cpp": 1,
     "src/core/StoredRows.cpp": 1,
     "src/core/WriteBehind.cpp": 1
   },
