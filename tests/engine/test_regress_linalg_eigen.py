@@ -55,10 +55,11 @@ def test_3_6_C10_skew_eigen_entries_check_their_input():
     with pytest.raises(ValueError, match="skew-symmetric"):
         pc.eig_skew(sym, 2)
     k = s - s.T
-    with pytest.raises(TypeError, match="real matrices only"):
-        pc.eigvals_skew(pc.matrix(1j * k), 3)
-    with pytest.raises(TypeError, match="real matrices only"):
-        pc.eigvals_arnoldi(pc.matrix(1j * k), 2, 4)
+    mixed = pc.matrix(k + 1j * k)  # (real and imaginary parts: the solvers work in real arithmetic)
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvals_skew(mixed, 3)
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvals_arnoldi(mixed, 2, 4)
     w = np.asarray(pc.eigvals_skew(pc.matrix(k), 6))
     want = np.linalg.eigvals(k)
     assert np.allclose(np.sort(np.abs(w.imag)), np.sort(np.abs(want.imag)))
