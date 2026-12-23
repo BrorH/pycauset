@@ -57,7 +57,7 @@ def test_matmul_results_are_written_whole_over_reused_storage():
     # writes every element): over storage that held NaN, every shape (k = 0, a row, a column)
     # comes out NumPy's.
     rng = np.random.default_rng(5)
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
         for m, k, n in ((300, 300, 300), (300, 0, 300), (1, 300, 300), (300, 300, 1), (2, 1, 2)):
             junk = pc.matrix(np.full((300, 300), np.nan, dtype=np_dt))

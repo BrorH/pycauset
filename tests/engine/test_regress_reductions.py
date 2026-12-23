@@ -151,8 +151,8 @@ def test_ndarray_methods_as_numpy():
         if a.ndim == 2:
             np.testing.assert_allclose(to_np(m.sum(axis=0)), a.sum(axis=0))
             np.testing.assert_allclose(to_np(m.mean(axis=1)), a.mean(axis=1))
-        for dt, np_dt in (("float32", np.float32), ("bool", bool), ("complex_float64", np.complex128)):
-            if np.iscomplexobj(a) and dt != "complex_float64":
+        for dt, np_dt in (("float32", np.float32), ("bool", bool), ("complex128", np.complex128)):
+            if np.iscomplexobj(a) and dt != "complex128":
                 continue
             r = m.astype(dt)
             assert to_np(r).dtype == np_dt
@@ -191,8 +191,8 @@ def test_max_min_and_value_bounds_as_numpy():
     rng = np.random.default_rng(13)
     pack = pc._native._pack_as
     for dt in ("bool", "int8", "int16", "int32", "int64", "uint8", "uint64", "float16", "float32", "float64",
-               "complex_float32", "complex_float64"):
-        npdt = {"complex_float32": np.complex64, "complex_float64": np.complex128}.get(dt, dt)
+               "complex64", "complex128"):
+        npdt = {"complex64": np.complex64, "complex128": np.complex128}.get(dt, dt)
         x = rng.integers(-50, 50, (7, 7))
         if dt == "bool":
             x = x > 0
@@ -551,14 +551,14 @@ def test_bool_extremes_word_scan_vector_chunk_sums_and_widened_triangles():
                     T[i, j] = True
             t = np.asarray(T)
             assert bool(pc.max(T)) == bool(t.max()) and bool(pc.min(T)) == bool(t.min())
-    for dt, npdt in (("complex_float32", np.complex64),
-                     ("complex_float64", np.complex128), ("float16", np.float32)):
+    for dt, npdt in (("complex64", np.complex64),
+                     ("complex128", np.complex128), ("float16", np.float32)):
         for n in (1, 4095, 4097, 20000):
             x = rng.standard_normal(n) + (1j * rng.standard_normal(n) if dt.startswith("complex") else 0)
             v = pc.vector(x.astype(npdt)).astype(dt)
             ref = np.asarray(v).astype(np.complex128)
             # (a scaled single-precision view holds the rounded products)
-            tol = 2e-3 if "16" in dt else 1e-6 if dt == "complex_float32" else 1e-9
+            tol = 2e-3 if "16" in dt else 1e-6 if dt == "complex64" else 1e-9
             for V, r in ((v, ref.sum()), (v * 2.5, 2.5 * ref.sum()), (v.conj(), np.conj(ref).sum())):
                 assert abs(complex(pc.sum(V)) - r) <= tol * (np.abs(ref).sum() + 1)
     for dt, npdt in (("uint8", np.uint8), ("int8", np.int8), ("int16", np.int16)):
@@ -716,7 +716,7 @@ def test_axis_reductions_of_a_transposed_or_empty_vector_follow_numpy():
         M.all(axis=1.0)
 
 
-@pytest.mark.parametrize("dt", ["complex_float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["complex64", "complex128"])
 def test_complex_axis_sums_add_so_inf_and_nan_stay_in_their_part(dt):
     # An axis sum was a product with ones: 0 * inf made inf + 0i nan + nan i.
     a = np.array([[np.inf + 0j, 1], [2, 3]])
@@ -1195,3 +1195,26 @@ def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
     for f, g in [(pc.argmax, np.argmax), (pc.argmin, np.argmin)]:
         assert f(s) == g(ref)
         assert f(s * -1) == g(-ref)
+
+
+@pytest.mark.parametrize("n", [700, 3001])
+def test_a_product_with_a_zero_is_zero_on_every_route_when_its_other_factors_overflow(n):
+    """Catalog 628: prod of a line with a zero whose other factors overflow (every element finite)
+    was 0 or nan by how the route cut the line into parts (a part that overflowed before its zero
+    read nan, and the zero was lost): dense axis 0 all 0, axis 1 mostly nan, symmetric nan. The
+    zero settles it on every route; an element that is not finite still makes it nan."""
+    rng = np.random.default_rng(7)
+    a = rng.integers(-100, 100, size=(n, n), endpoint=True).astype(np.int8)
+    a[np.arange(n), (np.arange(n) * 3) % n] = 0  # a zero in every row and column
+    ref = np.triu(a) + np.triu(a, 1).T
+    np.fill_diagonal(ref, 0)
+    for m in (pc.matrix(a), pc.symmetric(ref)):
+        v = m * 2.5
+        for axis in (0, 1):
+            assert np.array_equal(np.asarray(pc.prod(v, axis=axis)), np.zeros(n)), (type(m).__name__, axis)
+        assert float(pc.prod(v)) == 0.0
+    b = a.astype(np.float64) * 2.5
+    b[0, 1] = np.inf
+    with np.errstate(all="ignore"):
+        got = np.asarray(pc.prod(pc.matrix(b), axis=1))
+    assert np.isnan(got[0]) and np.array_equal(got[1:], np.zeros(n - 1))
