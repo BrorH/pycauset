@@ -115,7 +115,7 @@
     "src/core/StructureResolver.cpp": 9,
     "src/math/BlockOps.cpp": 4,
     "src/math/Conversions.cpp": 6,
-    "src/math/Decompositions.cpp": 9,
+    "src/math/Decompositions.cpp": 6,
     "src/math/Elementwise.cpp": 17,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 25,
