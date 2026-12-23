@@ -76,8 +76,12 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
 // column-major m x n factor (F's n x m row-major storage; a file when `f_file`), and `piv`, the
 // min(m, n) 0-based row interchanges. A zero pivot leaves a singular factor, as the LU kernel.
 // `work`: the plan's claim (the group's size past the memory; values never depend on it).
+// `rhs` (solve's B, any class, dtype and view, read in T): the LU of [A | B], n counting B's
+// columns after a's: A's factor as without them, and B's columns L^-1 P B (solve's forward pass,
+// done while the factor's slabs are in memory instead of one more pass over them).
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work);
+void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
+                    const MatrixBase* rhs = nullptr);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
 // X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
@@ -88,6 +92,12 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                    bool x_file, int trans, bool singular_raises);
+
+// X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
+// columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero
+// pivot raises (solve's LinAlgError).
+template <typename T>
+void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file);
 
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
 // and U (k x n), row-major (each a file when its flag says so), and p, the m row indices of

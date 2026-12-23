@@ -17,7 +17,7 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
-    "src/math/Decompositions.cpp": 10,
+    "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
