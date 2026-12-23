@@ -71,6 +71,9 @@ public:
 
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
+    // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
+    // the route (no claim of its own), the route's want.
+    uint64_t working() const;
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
@@ -96,6 +99,10 @@ public:
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
     // step (never governing); claimed() 0 when no more than `useful` is granted.
     static Plan step(const char* op, uint64_t useful, uint64_t want);
+    // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
+    // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
+    // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
+    static bool derived_fits(uint64_t bytes);
     // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
     // (budget::keep_resident), asked once per call: under the governing plan the first answer for
     // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine

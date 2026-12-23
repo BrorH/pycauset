@@ -7,11 +7,15 @@
 // the system from time to time, and the next result then pays the faults again: the same call
 // varied 2-5x, and blocks of 32 MiB and more were a fresh mapping every time (glibc's ceiling):
 // n = 2048 float64 A + B 4-5 ms with every page faulted, 1.4-1.9 ms reused. The pool keeps freed
-// blocks of at least 128 KiB and at most half its limit, grouped by size (rounded up to
-// 64 KiB), and hands the most recent one of the size to the next result. It holds at most a
+// blocks of at least 128 KiB and at most half its limit, their sizes rounded up to 64 KiB, and
+// hands the next result the most recent one of its size, else one that covers it at most twice
+// over, else one that can grow to it from at least half (a block of 4 MiB and more reserves twice its size). It holds at most a
 // configurable number of bytes (`set_pool_limit`, Python `pycauset.set_memory_pool`; 0 turns it
-// off), dropping the oldest blocks first. Blocks are not cleared on reuse unless the caller asks
-// for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,
+// off) and, above a 128 MiB floor, at most the memory budget's room (so at most half of what
+// PyCauset may still take, MemoryBudget.hpp), dropping the oldest blocks first. Blocks of the pooled sizes are the
+// system's pages (mmap, VirtualAlloc), given back whole when the pool lets them go: never the C
+// library's heap, which kept them (BufferPool.cpp). Blocks are not cleared on reuse unless the
+// caller asks for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,
 // CLAUDE.md's Windows rule).
 
 #include <algorithm>
@@ -25,7 +29,8 @@ namespace pycauset::core {
 // A block of at least `bytes` (its capacity is pool_capacity(bytes)), zeroed when `zero` is true.
 // nullptr when the allocation fails.
 void* pool_acquire(size_t bytes, bool zero);
-// Return a block from pool_acquire(bytes, ...): kept for reuse within the limit, else freed.
+// Return a block from pool_acquire(bytes, ...): kept for reuse within the limit and the room, else
+// freed.
 void pool_release(void* block, size_t bytes);
 // The same for buffers of direct (unbuffered) I/O: blocks aligned to kIoAlign, kept apart from
 // the others. The write sink's stripes and the explicit reader's pieces (RangeWriter.cpp,

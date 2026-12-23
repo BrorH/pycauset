@@ -68,7 +68,10 @@ Residency classify(const MemoryMapper& m, uint64_t bytes, uint64_t& room_left) {
 
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
 // Storage not made yet (a pending result, computed into its own place when first read) has no
-// record until it is made: Resident meanwhile (nothing of it to read).
+// record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
+// address for the call: a storage freed during the call and a new one made at the same address
+// inherit its record. That steers a route only (every route reads the same values), and the record
+// dies with the call.
 Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     if (m.is_pending()) return Residency::Resident;
     std::lock_guard<std::mutex> lock(s.records_m);
@@ -172,6 +175,8 @@ const Route& Plan::route() const {
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 
+uint64_t Plan::working() const { return !s_ ? 0 : s_->claim ? s_->claim->bytes() : s_->route.work_want; }
+
 namespace {
 thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
 
@@ -233,6 +238,7 @@ Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
     p.s_->claim = std::move(claim);
     return p;
 }
+bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     State* const s = t_governing;
