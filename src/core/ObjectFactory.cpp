@@ -28,6 +28,18 @@ std::unique_ptr<MatrixBase> ObjectFactory::create_matrix(
     return make_matrix(mtype, dtype, rows, cols, backing_file, opts);
 }
 
+uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
+                                     const MatrixOptions& opts) {
+    return visit_structure(mtype, [&](auto st) -> uint64_t {
+        constexpr Structure S = decltype(st)::value;
+        return visit_dtype(dtype, [&](auto tag) -> uint64_t {
+            using T = typename decltype(tag)::type;
+            if constexpr (!offered<S, T>()) throw_unsupported(S, dtype);
+            else return ClassOf<S, T>::type::storage_bytes(rows, cols, opts.has_diagonal);
+        });
+    });
+}
+
 // --- Vector Creation ---
 
 std::unique_ptr<VectorBase> ObjectFactory::create_vector(
