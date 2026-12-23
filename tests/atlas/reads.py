@@ -111,6 +111,12 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
 # (ACCESS_PLANNER.md "Budgets").
 MIRRORED = ("symmetric", "antisymmetric", "hermitian", "skew_hermitian")
 RULES: list[tuple] = [
+    (lambda c, out: c.op == "tensordot_crossed", CAP,
+     "sum(x * y.T): the zip family's crossed pair (one operand read across its stored order), 3.2-16 "
+     "reads; x * y.T alone reads the same (ACCESS_PLANNER.md, \"Known budgets: the crossed pair\")"),
+    (lambda c, out: c.op.startswith("norm3_axis"), CAP,
+     "norm(x, p, axis) of a generic p: AbsPower's term needs p, and the family's lanes are static "
+     "(no parameter), so its columns are read by the transposed tiles (ACCESS_PLANNER.md, as above)"),
     (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
      "symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts "
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
