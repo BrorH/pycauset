@@ -374,7 +374,7 @@ def test_F101_matrix_power_zero_keeps_dtype(dtype):
 def test_F099_identity_pair_every_dtype(dtype, op):
     """identity (+ - *) identity is a scaled identity for every dtype (it was float64 and int32
     only; the others went element by element)."""
-    pc_dtype = {"complex64": "complex_float32", "complex128": "complex_float64"}.get(dtype, dtype)
+    pc_dtype = dtype
     eye = pc.IdentityMatrix(4, dtype=pc_dtype)
     a, b = eye, eye
     na = nb = np.eye(4, dtype=dtype)
@@ -388,7 +388,7 @@ def test_F099_identity_pair_every_dtype(dtype, op):
 
 
 def test_F099_identity_pair_honours_conjugation():
-    eye = pc.IdentityMatrix(3, dtype="complex_float64")
+    eye = pc.IdentityMatrix(3, dtype="complex128")
     a = (eye * (1 + 2j)).conj()
     b = eye * (3 - 1j)
     na, nb = np.conj(np.eye(3) * (1 + 2j)), np.eye(3) * (3 - 1j)
@@ -451,11 +451,11 @@ def test_F099_upper_plus_diagonal_and_upper_times_dense():
     np.testing.assert_array_equal(to_np(t + t.T), rt + rt.T)  # upper + lower: dense
 
 
-@pytest.mark.parametrize("dtype", ["float64", "int32", "bool", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float64", "int32", "bool", "complex128"])
 def test_F112_integer_index_drops_the_axis_as_in_numpy(dtype):
     """`M[0, :]`, `M[:, 0]`, mixed integer / array and paired index arrays are 1-D in NumPy;
     PyCauset returned 1 x n / n x 1 matrices."""
-    a = (np.arange(12).reshape(3, 4) % 3).astype({"complex_float64": "complex128"}.get(dtype, dtype))
+    a = (np.arange(12).reshape(3, 4) % 3).astype(dtype)
     m = pc.matrix(a)
     keys = [(0, slice(None)), (slice(None), 2), (-1, slice(None, None, -2)), (np.array([0, 2]), 1),
             (1, np.array([3, 0])), (np.array([0, 1, 2]), np.array([3, 2, 1])), (slice(0, 1), slice(None))]
@@ -567,7 +567,7 @@ def test_F126_from_triangular_reads_the_view(cls, f):
 
 
 def test_F126_hermitian_from_a_conjugated_triangle():
-    t = pc.TriangularMatrix(2, dtype="complex_float64", has_diagonal=True)
+    t = pc.TriangularMatrix(2, dtype="complex128", has_diagonal=True)
     t[0, 0], t[0, 1], t[1, 1] = 1, 2 + 3j, 4
     u = np.conj(to_np(t))
     np.testing.assert_array_equal(
@@ -668,7 +668,7 @@ def test_F130_empty_vector_is_float64():
 
 
 @pytest.mark.parametrize("token, want", [("i8", "int64"), ("u8", "uint64"), ("f4", "float32"), ("f", "float32"),
-                                         ("<f8", "float64"), ("F", "complex_float32"), ("int", "int32"),
+                                         ("<f8", "float64"), ("F", "complex64"), ("int", "int32"),
                                          ("bit", "bool"), ("single", "float32"), ("INT16", "int16")])
 def test_F133_dtype_tokens_mean_what_numpy_says(token, want):
     """3.3 C-9: "i8" gave int8 (NumPy: int64), "u8" uint8; NumPy codes like "f4" raised."""
@@ -715,7 +715,7 @@ def test_F130_numpy_float64_scalars_are_numpy_scalars():
     # A NumPy scalar is an operand of its dtype (DType System §9): under the matrix rules a
     # scalar never widens a float matrix, and np.float64 with int8 is float64.
     assert str((m + np.float64(1)).dtype) == "float32"
-    assert str((m * np.complex128(1j)).dtype) == "complex_float32"
+    assert str((m * np.complex128(1j)).dtype) == "complex64"
     assert str((i + np.float64(1)).dtype) == "float64"
     assert str((i + np.float32(1)).dtype) == "float32"
 

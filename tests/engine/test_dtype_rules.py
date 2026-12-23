@@ -18,10 +18,10 @@ REAL = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", 
 OPS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "@": operator.matmul}
 _FLOAT_RANK = {"float16": 0, "float32": 1, "float64": 2}
 _FLOATS = ["float16", "float32", "float64"]
-COMPLEX = ["complex_float32", "complex_float64"]
+COMPLEX = ["complex64", "complex128"]
 # The complex dtype of a real precision: float16's is complex64, as NumPy's.
-_COMPLEX_OF = {"float16": "complex_float32", "float32": "complex_float32", "float64": "complex_float64"}
-_REAL_OF = {"complex_float32": "float32", "complex_float64": "float64"}
+_COMPLEX_OF = {"float16": "complex64", "float32": "complex64", "float64": "complex128"}
+_REAL_OF = {"complex64": "float32", "complex128": "float64"}
 
 
 def _float_for_int(dt: str) -> str:
@@ -62,7 +62,7 @@ def _expected(op: str, a: str, b: str) -> str | None:
 
 def _operand(dt: str):
     return pc.matrix(
-        np.ones((2, 2), dtype={"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt))
+        np.ones((2, 2), dtype=dt)
     )
 
 

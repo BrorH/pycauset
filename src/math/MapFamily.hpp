@@ -24,7 +24,7 @@
 #include <tuple>
 #include <type_traits>
 
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"

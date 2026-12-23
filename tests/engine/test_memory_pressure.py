@@ -500,6 +500,7 @@ a = np.random.default_rng(0).standard_normal((n, n))
 s = (a + a.T) / 2 if case == "pool" else None
 rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
 pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+pc._native._set_slab_bytes(32 << 20)  # det past the room by slabs: one 274 MB slab would need it all (PR 555)
 A = pc.matrix(a)  # 274 MB: a file
 time.sleep(1.5)
 if case == "pool":

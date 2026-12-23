@@ -25,8 +25,9 @@ namespace core {
 // parameters for tests.
 struct CgroupMemory {
     uint64_t limit;
-    uint64_t usage;          // less the inactive page cache (counted as room)
-    uint64_t inactive = 0;   // that inactive page cache
+    uint64_t usage;            // less the clean page cache (counted as room)
+    uint64_t reclaimable = 0;  // that clean page cache (file pages less dirty and writeback)
+    uint64_t unclean = 0;      // the dirty and under-writeback file pages (in the usage)
 };
 std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_file = "/proc/self/cgroup",
                                                const std::string& cgroup_root = "/sys/fs/cgroup");
@@ -84,7 +85,7 @@ public:
      * @brief The physical memory free for more pages, polled from the OS (at most every 20 ms).
      * One meaning on every system: PyCauset's own resident file pages are outside it. Windows'
      * available list never holds a working set's pages; Linux's MemAvailable (and a cgroup's
-     * inactive page cache) counts them as reclaimable, so they are taken off there. Counted
+     * clean page cache) counts them as reclaimable, so they are taken off there. Counted
      * inside on Linux only, the write-behind's and keep_resident's "the resident pages are
      * already outside" counted them twice: the room for a file's pages was its own size larger.
      */
