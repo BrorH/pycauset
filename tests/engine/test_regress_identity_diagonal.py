@@ -897,6 +897,21 @@ def test_a_rectangular_identity_times_a_complex_scalar_has_numpys_diagonal(shape
         want = np.eye(*shape) * k
     np.testing.assert_array_equal(np.diagonal(got), np.diagonal(want))
     assert np.count_nonzero(got[~np.eye(*shape, dtype=bool)]) == 0
+    if shape[0] != shape[1]:  # O(1): it stays an identity (a dense route took 16.9 s at 20,000 square)
+        for dt in ("float64", "int8", "float32", "complex64"):
+            with np.errstate(all="ignore"):
+                R = pc.identity(shape, dtype=dt) * k
+            assert type(R) is pc.IdentityMatrix, dt
+
+
+@pytest.mark.parametrize("dt", ["float32", "complex64", "int8"])
+def test_a_rectangular_identity_over_a_complex_scalar_divides_in_its_results_precision(dt):
+    # identity((2, 3), float32) / (2 - 3j) is complex64: NumPy divides in single precision (the
+    # quotient formed in double and rounded was an ulp off).
+    got = np.asarray(pc.identity((2, 3), dtype=dt) / (2 - 3j))
+    want = np.eye(2, 3, dtype=dt) / (2 - 3j)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(np.diagonal(got), np.diagonal(want))
 
 
 @pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")

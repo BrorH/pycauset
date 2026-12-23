@@ -552,15 +552,24 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         const bool finite_nonzero = std::isfinite(k.real()) && std::isfinite(k.imag()) && k != std::complex<double>(0.0, 0.0);
         if (op == ScalarOpKind::Mul || finite_nonzero) {
             const std::complex<double> v = view_value(1.0, a.get_scalar(), a.is_conjugated());
-            // (Real values in real arithmetic: (1 + 0j) * (inf + 0j) has a nan imaginary part.)
-            const bool real = v.imag() == 0.0 && k.imag() == 0.0;
-            const std::complex<double> r = real ? std::complex<double>(op == ScalarOpKind::Mul ? v.real() * k.real()
-                                                                                                : v.real() / k.real(), 0.0)
-                                           : op == ScalarOpKind::Mul ? v * k : v / k;
-            // A factor that is not finite would not read back: the complex identity's value is
-            // 1 * factor in the plain complex product, (1 + 0j) * (inf + nan j) = nan + nan j (catalog
-            // 635); such a product goes the kernels' way below, which puts v * k on the diagonal.
-            if ((is_complex_dtype(out) || r.imag() == 0.0) && std::isfinite(r.real()) && std::isfinite(r.imag())) {
+            // The identity made reads its value as (1 + 0j) * factor, NumPy's product of a real 1
+            // with it: a real v scales k's parts (its product in NumPy's terms read back, inf + 1j
+            // giving inf + nan j). A complex v times a factor that is not finite would not read
+            // back (v * k is multiplied by 1 again: nan + nan j); it goes the kernels' way below
+            // (catalog 635).
+            // A complex quotient in the result's precision, as NumPy divides (complex64 1 / (2 - 3j)
+            // rounded from double was an ulp off).
+            const auto quotient = [&] {
+                if (out == DataType::COMPLEX_FLOAT32)
+                    return std::complex<double>(scalar::true_divide(std::complex<float>(v), std::complex<float>(k)));
+                return scalar::true_divide(v, k);
+            };
+            const bool real = v.imag() == 0.0;
+            const std::complex<double> r =
+                real ? (op == ScalarOpKind::Mul ? std::complex<double>(v.real() * k.real(), k.imag() == 0.0 ? 0.0 : v.real() * k.imag())
+                                                : (k.imag() == 0.0 ? std::complex<double>(v.real() / k.real(), 0.0) : quotient()))
+                     : op == ScalarOpKind::Mul ? scalar::multiply(v, k) : quotient();
+            if ((is_complex_dtype(out) || r.imag() == 0.0) && (real || (std::isfinite(r.real()) && std::isfinite(r.imag())))) {
                 auto res = ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::IDENTITY, "");
                 res->set_scalar(r);
                 return res;
