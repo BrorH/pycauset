@@ -180,7 +180,6 @@ public:
 
 private:
     PyThreadState* state_;
-    pycauset::SharedBudget budget_;  // (after state_: counted with the GIL released)
 };
 
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
@@ -204,6 +203,7 @@ private:
 // Work::Cubic sizes a call by its work instead (bug catalog 681): each operand counts rows x cols x
 // min(rows, cols), the order of a factorization's or a product's work. Counted by elements, eig of
 // 500 x 500 (0.2 s) kept the GIL, and det / inv / svd below 512 x 512 ran one Python thread at a time.
+// Such calls take their turn on the BLAS budget (BlasTurn) once the GIL is let go.
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 enum class Release { Watched, Early };
 enum class Work { Elements, Cubic };
@@ -225,6 +225,8 @@ auto without_gil_over(double elements, const PersistentObject* const* operands, 
     if (elements < (from == Release::Early ? std::min(watch_from, static_cast<double>(kGilFreeElements)) : watch_from))
         return f();
     GilRelease release;
+    std::optional<pycauset::BlasTurn> turn;  // (after release: waited for with the GIL let go)
+    if (work == Work::Cubic) turn.emplace();
     if (elements < watch_from) return f();
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {

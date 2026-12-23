@@ -13,54 +13,28 @@
 // until the fork is done, or for good at exit (the thread that exits may still call BLAS).
 // Windows has no fork, and its exit ends the other threads before any library is unloaded.
 //
-// The process-wide BLAS thread count (set_num_threads, init_thread_budget, SharedBudget) is set
-// here too.
+// The process-wide BLAS thread count (set_num_threads, init_thread_budget) is set here too, and
+// the turn that factorizations and products from several Python threads take (BlasTurn).
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
-#include <algorithm>
-#include <atomic>
 #include <mutex>
 
 namespace pycauset {
 namespace {
-// The engine calls running with the GIL released (SharedBudget) and the count OpenBLAS was given.
-std::atomic<size_t> g_calls{0};
-std::atomic<int> g_blas_count{0};
-std::mutex g_count_mutex;
-
-// OpenBLAS's count for the calls running now: the budget shared among them. Setting it while
-// other threads are inside OpenBLAS is a store to its blas_cpu_number and no more, for every
-// count from 1 to the one it started with (goto_set_num_threads in driver/others/blas_server.c
-// and blas_server_win32.c, 0.3.30-0.3.34; NO_AFFINITY in scipy-openblas's builds): a call reads
-// it once, when it starts, and its workers and their buffers exist from the start. So a call in
-// flight keeps the threads it began with and the next one takes the new count.
-// The library's own symbol (Blas.hpp: scipy_ + name + 64_), not its wrapper: setting the count is
-// no BLAS call, and it must not wait while a fork or the exit holds the calls (below).
-void set_blas_count(int n) {
-    scipy_openblas_set_num_threads64_(n);
-    g_blas_count.store(n, std::memory_order_release);
-}
-
-void share_budget() {
-    const size_t calls = std::max<size_t>(1, g_calls.load(std::memory_order_acquire));
-    const int want = static_cast<int>(std::max<size_t>(1, blas_threads() / calls));
-    if (g_blas_count.load(std::memory_order_acquire) == want) return;
-    std::lock_guard<std::mutex> lock(g_count_mutex);
-    const size_t now = std::max<size_t>(1, g_calls.load(std::memory_order_acquire));
-    const int count = static_cast<int>(std::max<size_t>(1, blas_threads() / now));
-    if (g_blas_count.load(std::memory_order_relaxed) == count) return;
-    set_blas_count(count);
-}
+// One engine call at a time on the BLAS budget (BlasTurn, ParallelUtils.hpp). OpenBLAS's count is
+// process-wide and its sums are split by it (?gemv, ?getrf, ?gelsd), so a count that followed the
+// calls running at once would make a call's bits depend on the other threads' timing; it stays
+// the budget, and calls that would take it at once take turns instead.
+std::mutex g_turn;
 }  // namespace
 
-SharedBudget::SharedBudget() {
-    g_calls.fetch_add(1, std::memory_order_acq_rel);
-    share_budget();
+// On a budget of one thread the calls cannot take each other's threads: no turn, they run at once.
+BlasTurn::BlasTurn() : held_(blas_threads() > 1) {
+    if (held_) g_turn.lock();
 }
-SharedBudget::~SharedBudget() {
-    g_calls.fetch_sub(1, std::memory_order_acq_rel);
-    share_budget();
+BlasTurn::~BlasTurn() {
+    if (held_) g_turn.unlock();
 }
 }  // namespace pycauset
 
@@ -113,26 +87,18 @@ void wait_until_idle() {
         while (f->busy.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
 }
 
-// OpenBLAS restarts its workers in the child with the count it has at the fork: the whole budget
-// (one shared among calls in flight in the parent would stay, those calls are not in the child).
+// The turn first (a call holding it ends by itself; one waiting on the hold below would not): the
+// child starts with no call in its turn.
 void before_fork() {
+    g_turn.lock();
     g_registry_mutex.lock();
     g_hold.store(1, std::memory_order_seq_cst);
     wait_until_idle();
-    g_count_mutex.lock();
-    set_blas_count(static_cast<int>(blas_threads()));
 }
-void after_fork_parent() {  // the forking thread holds both mutexes in the parent and the child
-    g_count_mutex.unlock();
-    share_budget();
+void after_fork() {  // parent and child: the forking thread holds both mutexes in both
     g_hold.store(0, std::memory_order_seq_cst);
     g_registry_mutex.unlock();
-}
-void after_fork_child() {
-    g_calls.store(0);
-    g_count_mutex.unlock();
-    g_hold.store(0, std::memory_order_seq_cst);
-    g_registry_mutex.unlock();
+    g_turn.unlock();
 }
 void at_exit() {
     t_exiting_thread = true;
@@ -166,7 +132,7 @@ void install_blas_guard() {
     // libraries' destructors.
     static std::once_flag once;
     std::call_once(once, [] {
-        pthread_atfork(before_fork, after_fork_parent, after_fork_child);
+        pthread_atfork(before_fork, after_fork, after_fork);
         std::atexit(at_exit);
     });
 }
@@ -182,14 +148,17 @@ namespace pycauset {
 
 void set_num_threads(size_t n) {
     ThreadPool::set_num_threads(n);
-    share_budget();
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
 }
 
 void init_thread_budget() {
-    // The budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may use), as
-    // NumPy's OpenBLAS uses, at most the physical cores (blas_threads, ParallelUtils.hpp); shared
-    // by the calls running at once (SharedBudget).
-    share_budget();
+    // One count for every BLAS call, set here and by set_num_threads only:
+    // the budget (OPENBLAS_NUM_THREADS / OMP_NUM_THREADS, else the CPUs this process may
+    // use), as NumPy's OpenBLAS uses. The count is never changed around a call: a process-wide
+    // setting changed while other Python threads (the GIL is released) are inside OpenBLAS is
+    // not supported by OpenBLAS.
+    // At most the physical cores (blas_threads, ParallelUtils.hpp).
+    openblas_set_num_threads(static_cast<int>(blas_threads()));
 }
 
 }  // namespace pycauset

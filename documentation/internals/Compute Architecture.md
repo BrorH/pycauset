@@ -102,18 +102,17 @@ The LU is PyCauset's own (`src/compute/cpu/LuFactor.hpp`): the recursive algorit
 rule, unit lower `L`, 1-based interchanges). OpenBLAS's `?getrf` runs its threaded driver with
 the whole thread budget on every matrix above n = 100, and that loses to its serial one on
 small matrices (n = 384 on a 10-core CPU: 4.4 ms on ten threads, 1.4 ms on one); OpenBLAS's
-count is process-wide and read once when a call starts, so the factorization is split in the
-engine and the products pick their threads by size. That count is the budget shared by the calls
-running at once (`SharedBudget`, ParallelUtils.hpp): every engine call that lets the GIL go counts
-itself while it runs, and OpenBLAS gets `blas_threads() / calls` (at least one). Four Python
-threads each calling `det` of 600 x 600 with the whole budget each were 8.8x slower than the
-same calls in a row (catalog 680: OpenBLAS's workers taken four times over); sharing it, they
-are 2.2x faster. Changing the count while another thread is inside OpenBLAS is a store to its
-`blas_cpu_number`, read when a call starts, for any count from 1 to the one it began with
-(`goto_set_num_threads`, both thread servers, NO_AFFINITY builds such as scipy-openblas's): a call
-in flight keeps its threads. Factorizations and products let the GIL go by their work
-(`Work::Cubic` in bindings_common.hpp: rows x cols x min(rows, cols) per operand), not their
-elements (catalog 681: eig of 500 x 500 kept it for 0.2 s). Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
+count is process-wide and is never changed around a call (another Python thread may be inside
+OpenBLAS, and its sums are split by the count: `?gemv`, `?getrf`, `?gelsd` give other bits on
+another count, so a count that followed the load would make a call's bits depend on the other
+threads; catalog 698), so the factorization is split in the engine and the products pick their
+threads by size. Factorizations and products from several Python threads take turns instead
+(`BlasTurn`, ParallelUtils.hpp: the `Work::Cubic` calls of bindings_common.hpp, once the GIL is
+let go): four threads each calling `det` of 600 x 600 with the whole budget at once were 4.5x
+slower than the same calls in a row (catalog 680: OpenBLAS's workers taken four times over); in
+turns they take as long as in a row. Those calls let the GIL go by their work (rows x cols x
+min(rows, cols) per operand), not their elements (catalog 681: eig of 500 x 500 kept it for
+0.2 s). Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
 threads for an order of 8. Row exchanges of 4,096 elements or more go to `?laswp`, which shares
 the columns among OpenBLAS's threads: after a threaded `?gemm` the block is in the worker
 cores' caches, and one thread exchanging the rows fetched every cache line from another core

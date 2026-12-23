@@ -81,8 +81,8 @@ kernel) is [[internals/Compute Architecture]].
   `Release::Early` (the GIL released from 2^14 elements instead of 2^18), and factorizations
   and products `Work::Cubic` (sized by their work, rows x cols x min(rows, cols) per operand:
   `det` from n = 64, where by elements `eig` of 500 x 500 kept the GIL for 0.2 s). The
-  operands' storage is pinned and the GIL released, and the call counts itself in the BLAS
-  budget's share (`SharedBudget`, [[internals/Compute Architecture|Compute Architecture]]); from 2^18
+  operands' storage is pinned and the GIL released, and a `Work::Cubic` call takes its turn on
+  the BLAS budget (`BlasTurn`, [[internals/Compute Architecture|Compute Architecture]]); from 2^18
   operand elements the call runs through `core::run_watched`, on a thread of its own while the
   Python thread polls Ctrl-C and draws the progress line
   ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). Nothing in the call may touch

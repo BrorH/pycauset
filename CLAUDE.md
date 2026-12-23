@@ -107,9 +107,8 @@ same two cmake commands into `build/win_msvc18`; nothing is copied from there).
 MSVC has no `flatten` / `always_inline`: a per-element helper a loop relies on being inlined must
 say so (`PYCAUSET_SCALAR_INLINE`, `PYCAUSET_VIEW_INLINE`) or the loop must call the span form
 (`view_values`); float `min` / `max` reductions and `omp simd` float reductions stay scalar there.
-OpenBLAS threads tiny calls (`?trsm` from order 8, `?getrf` from n = 100); its thread count is
-set in one place only, BlasGuard.cpp (the budget, shared by the engine calls running at once:
-`SharedBudget`). The Windows heap gives back the pages of a freed block of
+OpenBLAS threads tiny calls (`?trsm` from order 8, `?getrf` from n = 100) and its thread count
+is never changed around a call. The Windows heap gives back the pages of a freed block of
 128 KiB or more (allocate, write, free: 33-200 us): a kernel's per-tile scratch buffer is a
 `core::PoolScratch<T>` (BufferPool.hpp), not `new[]` or a `std::vector`. Profiling on Windows:
 `tools/win_sampler.py`.
