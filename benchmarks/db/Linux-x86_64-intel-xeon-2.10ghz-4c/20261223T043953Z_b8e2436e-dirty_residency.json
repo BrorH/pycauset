@@ -1,0 +1,159 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b8e2436e07fe0d667083081e0618b3c74af1192e",
+  "time": "2026-12-23T04:22:23+00:00",
+  "author_time": "2026-12-23T04:22:23+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/band-floor-claim-487",
+  "subject": "487: the bands' step claim has a floor, a page of each stored row, granted past the room and counted (Plan::step's min; budget::Min::overdraft); the WIP's resident-pages room dropped"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3473252352,
+    "peak_bytes": 3515867136,
+    "written_bytes": 25600020480,
+    "read_bytes": 33088118784,
+    "device_written_bytes": 25603604480,
+    "device_read_bytes": 33088405504,
+    "temp_files_peak": 2,
+    "write_behind_passes": 180,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 54.44530532999988,
+    "max": 54.44530532999988,
+    "mean": 54.44530532999988,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 54.44530532999988,
+    "iqr": 0.0,
+    "q1": 54.44530532999988,
+    "q3": 54.44530532999988,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 54.44530532999988,
+    "hd15iqr": 54.44530532999988,
+    "ops": 0.018367056515504385,
+    "total": 54.44530532999988,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8.T*2[80k]",
+   "fullname": "residency::transposed_copy::I8.T*2[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3482144768,
+    "peak_bytes": 3524603904,
+    "written_bytes": 12800475136,
+    "read_bytes": 12804816896,
+    "device_written_bytes": 12801359872,
+    "device_read_bytes": 12804816896,
+    "temp_files_peak": 1,
+    "write_behind_passes": 73,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.446272028000294,
+    "max": 17.446272028000294,
+    "mean": 17.446272028000294,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.446272028000294,
+    "iqr": 0.0,
+    "q1": 17.446272028000294,
+    "q3": 17.446272028000294,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.446272028000294,
+    "hd15iqr": 17.446272028000294,
+    "ops": 0.05731883570283988,
+    "total": 17.446272028000294,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:39:53.619636+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8.T*2[80k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5646262272,
+  "env": {
+   "PYCAUSET_GUARD_PID": "4538"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 78.488
+}

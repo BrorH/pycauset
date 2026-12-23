@@ -417,7 +417,11 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   as before), logged as `access.bands: a file's` (tests/engine/test_file_bands.py: a file logs it
   and a RAM operand does not, the values equal NumPy's; under a memory limit the claim grants
   less and the bands are shorter). Gate cells at n = 4,133 and 12,000 with bands that tall: 3.0
-  and 7.1 reads to 1.0.
+  and 7.1 reads to 1.0. Past the memory the room is near zero, so the claim has a floor granted
+  whatever the room (an overdraft, counted: `Plan::step`'s `min`, `budget::Min::overdraft`): two
+  pages of each stored row, 8192 / elem rows, logged as `access.bands: a file's, floor N` (catalog
+  487: a 6.4 GB int8 file's transposed copy fell to 512-row bands, 59 GB read in 84 s; 32 GB in 54 s
+  with the floor).
 - **RAM keeps the 64 MB bands**: the RAM route's code is unchanged (an untimed trial of one band
   in RAM was slower; no committed run measures it). A
   file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs
