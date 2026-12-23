@@ -76,7 +76,7 @@ solve with K's diagonal block, the product with K's L columns below it: `?trsm`,
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
 interchanges of later slabs reach it in one pass at the end. The Cholesky is the same without
-pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
+pivots (each update `?syrk` / `?herk` on the slab's diagonal block and `?gemm` below it, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
 the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor

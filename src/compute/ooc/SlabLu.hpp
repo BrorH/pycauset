@@ -42,9 +42,10 @@ namespace pycauset::ooc {
 // room: 256 MiB keeps the least room of a factor past the memory near 400 MB (a slab, two
 // quarter-slab chunks, the reader's block), where 1 GiB slabs refused below about 1.6 GB (n =
 // 16,000 under a 1 GB cgroup: slogdet and cholesky refused, now 27 s and 15 s). In RAM it costs
-// nothing measurable against 1 GiB at n = 6,000-12,000 (128 MiB slabs: 15% slower), and past the
+// nothing measurable against 1 GiB at n = 6,000-12,000, cholesky too once its updates were rank-k on
+// the diagonal block (128 MiB slabs: 15% slower), and past the
 // memory the groups (slab_group) take as many slabs as the room holds (n = 30,000 under 4 GB:
-// solve 130 -> 115 s, slogdet 125 -> 116 s, cholesky 72 -> 75 s; benchmarks/db, 2026-12-23). Process-wide; the setter returns the previous value (0 restores the default).
+// solve 130 -> 115 s, slogdet 125 -> 116 s, cholesky 72 -> 62 s; benchmarks/db, 2026-12-23). Process-wide; the setter returns the previous value (0 restores the default).
 uint64_t slab_bytes();
 uint64_t set_slab_bytes(uint64_t bytes);
 

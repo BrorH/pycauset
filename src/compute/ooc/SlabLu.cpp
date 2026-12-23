@@ -611,12 +611,17 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     auto tick = [&](size_t steps) {
         if (slabs > 1) core::long_run_tick(std::chrono::steady_clock::now(), done += steps, total, started, reported);
     };
-    // S -= L[j0:n, K] L[J, K]^H with the chunk's L rows [j0, n) at l (leading dimension ld; the
-    // lower part is what is used).
+    // S -= L[j0:n, K] L[J, K]^H with the chunk's L rows [j0, n) at l (leading dimension lld): the
+    // diagonal block's lower triangle by the rank-k update (?syrk / ?herk), the rows below it by
+    // ?gemm. (A gemm over the whole slab computed the block's upper triangle too: 37% more flops
+    // for the last of two slabs, and in-RAM cholesky 15-25% slower than one ?potrf at n = 8,000.)
     auto update = [&](T* s, uint64_t ld, uint64_t wj, const T* l, uint64_t lld, uint64_t wk) {
-        blas::gemm(CblasColMajor, CblasNoTrans, CblasConjTrans, static_cast<blas_int>(ld), static_cast<blas_int>(wj),
-                   static_cast<blas_int>(wk), T(-1), l, static_cast<blas_int>(lld), l, static_cast<blas_int>(lld), T(1), s,
-                   static_cast<blas_int>(ld));
+        blas::herk(CblasColMajor, CblasLower, CblasNoTrans, static_cast<blas_int>(wj), static_cast<blas_int>(wk), -1.0, l,
+                   static_cast<blas_int>(lld), 1.0, s, static_cast<blas_int>(ld));
+        if (ld > wj)
+            blas::gemm(CblasColMajor, CblasNoTrans, CblasConjTrans, static_cast<blas_int>(ld - wj), static_cast<blas_int>(wj),
+                       static_cast<blas_int>(wk), T(-1), l + wj, static_cast<blas_int>(lld), l, static_cast<blas_int>(lld), T(1),
+                       s + wj, static_cast<blas_int>(ld));
     };
     for (uint64_t g0 = 0; g0 < n; g0 += g * w) {
         const uint64_t g1 = std::min(n, g0 + g * w), lg = n - g0;
