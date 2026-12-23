@@ -78,7 +78,8 @@ def test_complex_extremes_of_a_transpose_keep_the_first_nan_in_row_major_order(k
             a = (rng.integers(-3, 4, (n, m)) + 1j * rng.integers(-3, 4, (n, m))).astype(np.complex128)
             for _ in range(int(rng.integers(0, 4))):  # (payloads that tell the nans apart)
                 i, j = rng.integers(0, n), rng.integers(0, m)
-                a[i, j] = complex(np.nan, int(rng.integers(0, 9))) if rng.random() < 0.5 else complex(int(rng.integers(0, 9)), np.nan)
+                k = int(rng.integers(0, 9))
+                a[i, j] = complex(np.nan, k) if rng.random() < 0.5 else complex(k, np.nan)
             M = pc.matrix(a) if kind == "dense" else pc.triu(pc.matrix(a))
             ref = np.ascontiguousarray((a if kind == "dense" else np.triu(a)).T)  # (row-major: the logical order)
             for f, g in ((pc.max, np.max), (pc.min, np.min)):
