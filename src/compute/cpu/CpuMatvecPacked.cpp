@@ -529,11 +529,15 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
-        auto panels = [&](auto&& body) {  // (made rows: L is the made piece's)
-            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}).for_each([&](const io::RowPiece& q) {
-                if (src) L = rows_at.rebased(q.data, q.r0);
-                body(q.index, q.r0, q.r1);
-            });
+        // A file past the memory on the explicit route (io::explicit_route): each panel read into
+        // the walk's buffer. L is the walk's piece (made, read, or in the mapping).
+        const std::optional<core::ReadRoute> route = mp ? io::explicit_route(&m, mp->get_data()) : std::nullopt;
+        auto panels = [&](auto&& body) {
+            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}, route ? &*route : nullptr)
+                .for_each([&](const io::RowPiece& q) {
+                    L = rows_at.rebased(q.data, q.r0);
+                    body(q.index, q.r0, q.r1);
+                });
         };
         panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
