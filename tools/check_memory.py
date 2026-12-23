@@ -84,10 +84,11 @@ def _strip_cpp(text: str) -> str:
 
 # A namespace alias (namespace b = core::budget; b::fits) or a using-directive of the budget outside
 # core counts as a fit question of its own: it exists to ask one without saying budget::.
+# The fixed figures (limit, total: what the memory is, not what is free of it now) ask nothing.
 _PY_COMMENT = re.compile(r"#[^\n]*")
 RATCHETED_CPP = {
     "fit_questions": re.compile(
-        r"\bbudget::(?!(?:set_limit|limit|set_thread_request|hold|held|Held|Margin|kInRam|kSmallBytes)\b)\w+|"
+        r"\bbudget::(?!(?:set_limit|limit|total|set_thread_request|hold|held|Held|Margin|kInRam|kSmallBytes)\b)\w+|"
         r"\bnamespace\s+\w+\s*=\s*[\w:]*\bbudget\b|\busing\s+namespace\s+[\w:]*\bbudget\b"
     ),
     "placement_questions": re.compile(r"\bis_file_backed\s*\("),

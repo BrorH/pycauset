@@ -30,7 +30,6 @@
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
 #include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
-#include "pycauset/core/MemoryGovernor.hpp"  // the machine's memory: a file's band floor
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -226,7 +225,7 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // read again from the disk for each. A page-high band holds about what the page cache needs to
 // keep a shorter band's pages until their next use (a page of each stored row), so the floor
 // costs no memory that reading once does not, and it is taken without a claim: as many pages as
-// 1/16 of the machine's memory holds, up to the run (a run of k pages shares about one of them
+// 1/16 of the memory holds (budget::total), up to the run (a run of k pages shares about one of them
 // with the next band: (k + 1) / k reads). Past the memory the budget's room is near zero,
 // PyCauset's own pages being all the cache there is: a 12.8 GB transposed int16 temporary was
 // copied in 512-row bands, a 1 KB run of each stored row, and read 4 times, 71 s and 51 GB
@@ -237,7 +236,7 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     constexpr uint64_t kHeld = uint64_t{64} << 20;
     uint64_t floor = kTile;
     if (L.file && L.elem && L.elem < kPageBytes / kTile) {
-        const uint64_t page = kPageBytes / L.elem, pages = core::MemoryGovernor::instance().get_total_system_ram() / 16 / (page * row);
+        const uint64_t page = kPageBytes / L.elem, pages = core::budget::total() / 16 / (page * row);
         if (pages) floor = std::min(run, pages * page);
     }
     Bands out{0, nullptr};

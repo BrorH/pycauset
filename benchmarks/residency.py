@@ -1361,9 +1361,11 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # (a80k_i8, 6.4 GB at --balloon 10); the atlas marked it written out first by the copy's trace name.
     r8 = "A = pc.asarray(rng.integers(-100, 100, (16000, 16003), dtype=np.int8)); A[0, 0]; N = A.shape[0]\n"
     out["transposed_copy"] = ({
-        "pack_as(I8[:,:N-3].T*2)[16k,ram]": (r8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False); C[0, 0]", None),
+        "pack_as(I8[:,:N-3].T*2)[16k,ram]": (r8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False)\n"
+                                                 "C[0, 0]", None),
         "I8[:,:N-3].T.copy()[16k,ram]": (r8, "C = A[:, :N - 3].T.copy(); C[0, 0]", None),
-        "pack_as(I8[:,:N-3].T*2)[80k]": (i8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False); C[0, 0]", None),
+        "pack_as(I8[:,:N-3].T*2)[80k]": (i8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False)\n"
+                                             "C[0, 0]", None),
         "I8[:,:N-3].T.copy()[80k]": (i8, "C = A[:, :N - 3].T.copy(); C[0, 0]", None),
         "I8[:,:N-3].T*2[80k]": (i8, "C = A[:, :N - 3].T * 2; C[0, 0]", None),
         "I8.T*2[80k]": (i8, "C = A.T * 2; C[0, 0]", None),

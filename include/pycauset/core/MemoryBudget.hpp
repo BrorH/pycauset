@@ -63,6 +63,9 @@ inline constexpr uint64_t kSmallBytes = uint64_t{1} << 20;
 // process_private: Linux resident less shared, Windows private commit), less the claims.
 void set_limit(uint64_t bytes);
 uint64_t limit();
+// The memory PyCauset works in: the machine's (or its container's) total, at most the limit when
+// one is set. A size planned as a fraction of it (Access.hpp: a file's page-high bands).
+uint64_t total();
 
 // The calling thread's placement request (storage="disk", max_in_ram_bytes): a new storage of
 // more than `ram_up_to` bytes goes to a file (0: every one); -1, the default: no request, the

@@ -92,6 +92,10 @@ bool fits(uint64_t bytes, Margin margin) {
 
 void set_limit(uint64_t bytes) { g_limit.store(bytes, std::memory_order_relaxed); }
 uint64_t limit() { return g_limit.load(std::memory_order_relaxed); }
+uint64_t total() {
+    const uint64_t t = MemoryGovernor::instance().get_total_system_ram(), cap = limit();
+    return cap ? std::min(t, cap) : t;
+}
 
 int64_t set_thread_request(int64_t ram_up_to) {
     const int64_t previous = t_request;
