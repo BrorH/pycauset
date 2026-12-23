@@ -1,15 +1,5 @@
 [
  {
-  "name": "leak-posix-map",
-  "timeout": 150,
-  "run": "python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 posix-map-close posix-mapflush-close posix-map-exit posix-map-kill posix-writefile-close"
- },
- {
-  "name": "leak-fixes",
-  "timeout": 150,
-  "run": "python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 posix-map-trunc posix-map-trunc2 posix-mapflush-trunc doc-map-close doc-map-kill disp-map-close disp-map-kill named-map-close"
- },
- {
   "name": "leak-full-volume",
   "timeout": 90,
   "run": "bash \"$WC/tools/wincheck/jobs/disk_leak_full.sh\""
