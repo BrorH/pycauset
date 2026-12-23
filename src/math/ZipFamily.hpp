@@ -196,7 +196,7 @@ void zip_bits(const C* __restrict x, C kx, double sx, const C* __restrict y, C k
 }
 
 template <typename Out>
-inline constexpr bool is_half_v = std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>;
+inline constexpr bool is_half_v = std::is_same_v<Out, float16_t>;
 
 // Whether a dense integer result keeps its measured extremes (an operation whose results are
 // rarely bounded again, & | ^, opts out with `static constexpr bool kNoBounds = true`).
@@ -876,7 +876,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
 // the unsigned dtypes a float operand's result is narrowed to (promotion::compute_dtype_for).
 template <typename C> struct stored_as { using types = std::tuple<C>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 

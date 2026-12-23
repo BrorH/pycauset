@@ -49,7 +49,7 @@ import numpy as np
 
 from tests.atlas import atlas as A
 
-DTYPES = [d for d in A.DTYPES if d != "complex_float16"]  # shelved (see fuzz.py)
+DTYPES = list(A.DTYPES)
 MATRICES = [s for s in A.STRUCTURES if s != "vector"]
 SQUARE_VIEWS = ("plain", "plain", "plain", "T", "scaled_int", "scaled_float", "conj", "H", "lazy_sum", "conj_cscale")
 WINDOW_VIEWS = ("window0", "window1", "window_shift")
