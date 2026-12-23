@@ -155,7 +155,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // temporaries too while all of it fits. When they do not, the call's storage past the claim
     // goes to files (spill): placed one by one on the room, each new storage's pages untouched
     // until written, every one saw the same room (an int64 split product's nine buffers, all in
-    // RAM, OOM-killed in a 300 MB container: catalog 696).
+    // RAM, OOM-killed in a 300 MB container: catalog 696; an svd's U and V^H, placed in RAM
+    // beside gesdd's workspace on the room read before it: catalog 810).
     const uint64_t storage = sat_add(cost.result_bytes, s.route.temp_bytes);
     const bool all_in = pick == 0 && sat_add(s.route.work_want, storage) <= room;
     const uint64_t result_in = all_in ? storage
@@ -181,7 +182,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.governs = true;
         budget::plan_governs(1);
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
-        s.spill = known && s.route.temp_bytes > 0 && !all_in;
+        s.spill = known && !all_in;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);

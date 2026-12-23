@@ -519,7 +519,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
-    const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
+    const core::Plan plan(cpu::lapack_cost(!compute_uv ? cpu::LapackWork::Svdvals : full_matrices ? cpu::LapackWork::SvdFull : cpu::LapackWork::Svd, a.rows(),
                                            a.cols(), 0, want, {&a}));
     if (!cpu::lapack_reads_in_place(a, want))
         return svd_compute(*convert(a, want), full_matrices, compute_uv);
