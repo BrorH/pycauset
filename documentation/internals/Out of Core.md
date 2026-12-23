@@ -135,7 +135,7 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
 | `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
-| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), one that fitted in memory when it was mapped (`fits when mapped`, Linux: a descriptor per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), a file that fitted when it was mapped and was renamed over since (`renamed since mapped`, Linux, whose descriptor for such a file is opened by name on its first explicit read: one kept per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
 | `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
 | `explicit` | otherwise (out of core, Windows and Linux) |
 
@@ -154,7 +154,10 @@ first pass). At most 24 reads are in flight in the process. A read that fails or
 raises `OSError` naming the file offset, never stale bytes and never a change of route.
 
 On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
-descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
+descriptor for a file that did not fit when it was mapped; for one that did, on a descriptor opened
+by name on its first explicit read, kept only if it is still the mapped file (its device and inode,
+taken at map time: a save may rename another file over the name). So every file of 64 MiB or more
+is read the same way on both systems, whatever fitted when it was mapped (E4 site 28). They are coherent with a shared mapping, so
 nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
 kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker

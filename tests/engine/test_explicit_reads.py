@@ -272,3 +272,29 @@ def test_ctrl_c_during_explicit_scans_leaves_the_reader_usable():
         reads = native._explicit_reads_issued()
         assert np.array_equal(np.asarray(pc.sum(C, axis=1)), want)
         assert native._explicit_reads_issued() > reads
+
+
+def test_a_file_that_fit_when_mapped_is_read_explicitly_once_it_does_not(tmp_path):
+    # E4 site 28: Linux kept a read descriptor only for a file past the memory when it was mapped,
+    # so a file loaded while it fit was read through the mapping once memory was short, where
+    # Windows read it explicitly. Every such file now has one on both systems.
+    path = tmp_path / "c.pycauset"
+    pc.save(pc.causal_matrix(33001, seed=3), path)
+    explicit = native._explicit_reads()
+    native._set_explicit_reads(1, 0)  # automatic, any size
+    native._set_derived_cache(False)
+    try:
+        L = pc.load(path)  # fits: no descriptor taken now
+        want = int(np.asarray(L).sum())
+        native._set_available_override(native._get_ram_safety_margin() + (1 << 20))  # now it does not fit
+        try:
+            native._debug_kernel_log_start()
+            got = int(pc.sum(L))
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.") and not k.startswith("io.write.")}
+        finally:
+            native._set_available_override(0)
+    finally:
+        native._set_explicit_reads(*explicit)
+        native._set_derived_cache(True)
+    assert got == want
+    assert log == {"io.explicit"}, log

@@ -397,6 +397,11 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(heap_bytes_, src.heap_bytes_);
     std::swap(hRead_, src.hRead_);
     std::swap(read_why_, src.read_why_);
+#ifndef _WIN32
+    read_lazy_.store(src.read_lazy_.exchange(read_lazy_.load()));
+    std::swap(file_dev_, src.file_dev_);
+    std::swap(file_ino_, src.file_ino_);
+#endif
     std::swap(write_fd_, src.write_fd_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
@@ -1185,19 +1190,28 @@ void MemoryMapper::open_file(bool create_new) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }
-    // The explicit-read descriptor (core/RangeReader.hpp), kept from now while the name is this
-    // file's (a save may rename another file over it), for a file that does not fit in memory:
-    // the mapping reads one that fits from the file cache at memory speed, and a descriptor per
-    // object hit the 1,024 limit. Plain reads through the file cache, coherent with MAP_SHARED
-    // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
+    // The explicit-read descriptor (core/RangeReader.hpp), so that every such file has one, as on
+    // Windows, whatever fitted when it was mapped (E4 site 28: Linux kept one only for a file past
+    // the memory when mapped, so a result mapped while it fit was read through the mapping later
+    // and explicitly on Windows). A duplicate of the mapping's now for a file that does not fit
+    // (or mode Always); for one that fits, opened by name on its first use (read_handle(): one
+    // descriptor per object hit the 1,024 limit), and kept only if it is the mapped file still
+    // (its identity taken now: a save may rename another file over the name, and the mapping goes
+    // on reading the old one; that file is then read through the mapping). Plain reads through the
+    // file cache, coherent with MAP_SHARED (no flush), not O_DIRECT (measured: P16 in perf.md).
     if (base_ptr_ != MAP_FAILED && !anonymous && data_size_ >= pycauset::core::explicit_read_min_bytes()) {
+        struct stat id{};
         if (pycauset::core::explicit_reads_mode() == pycauset::core::ExplicitReads::Always ||
             !pycauset::core::budget::fits(map_size)) {
             const int r = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             hRead_ = r >= 0 ? reinterpret_cast<void*>(static_cast<intptr_t>(r) + 1) : nullptr;
             read_why_ = hRead_ ? "" : "reopen failed";
+        } else if (fstat(fd, &id) == 0) {
+            file_dev_ = static_cast<uint64_t>(id.st_dev), file_ino_ = static_cast<uint64_t>(id.st_ino);
+            read_lazy_.store(true);
+            read_why_ = "";
         } else {
-            read_why_ = "fits when mapped";
+            read_why_ = "reopen failed";
         }
     }
     close(fd);
@@ -1212,6 +1226,24 @@ void MemoryMapper::open_file(bool create_new) {
     // so an opened file's resident pages, outside the available figure (MemoryGovernor), were
     // never given back by the passes and never counted in the files still to come.
     if (!anonymous) pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
+}
+
+void MemoryMapper::open_read_handle() const {
+    std::lock_guard<std::mutex> lock(read_open_m_);
+    if (!read_lazy_.load()) return;
+    // By name (the mapping's descriptor was closed: one per object hit the 1,024 limit), checked
+    // to be the mapped file still. Plain reads through the file cache, coherent with MAP_SHARED
+    // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
+    const int r = open(filename_.c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat id{};
+    if (r >= 0 && fstat(r, &id) == 0 && static_cast<uint64_t>(id.st_dev) == file_dev_ &&
+        static_cast<uint64_t>(id.st_ino) == file_ino_) {
+        hRead_ = reinterpret_cast<void*>(static_cast<intptr_t>(r) + 1);
+    } else {
+        if (r >= 0) close(r);
+        read_why_ = r >= 0 ? "renamed since mapped" : "reopen failed";
+    }
+    read_lazy_.store(false, std::memory_order_release);  // (after hRead_: a reader that sees false sees it)
 }
 
 void MemoryMapper::close_file() {
@@ -1230,6 +1262,7 @@ void MemoryMapper::close_file() {
         close(static_cast<int>(reinterpret_cast<intptr_t>(hRead_)) - 1);
         hRead_ = nullptr;
     }
+    read_lazy_.store(false);
     if (base_ptr_) {
         const size_t granularity = get_granularity();
         const size_t adjustment = offset_ - (offset_ / granularity) * granularity;
