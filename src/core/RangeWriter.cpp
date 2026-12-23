@@ -77,6 +77,23 @@ void release_buffer(char* p, size_t bytes) {
     pool_release_aligned(p, bytes);
 }
 
+#ifdef _WIN32
+// The file marked sparse: a write past its valid data (the mapping's pages written back out of
+// file order, a stripe written early) no longer makes NTFS fill the gap below it with zeros first
+// (PC, 2026-12-22: shuffled 8 MB writes 1.00x written sparse, 2.00x not).
+void mark_sparse(void* handle, const char* why) {
+    HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    OVERLAPPED ov{};
+    ov.hEvent = ev;
+    DWORD ret = 0;
+    if (ev && (DeviceIoControl(static_cast<HANDLE>(handle), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, &ov) ||
+               GetLastError() == ERROR_IO_PENDING))
+        GetOverlappedResult(static_cast<HANDLE>(handle), &ov, &ret, TRUE);
+    if (ev) CloseHandle(ev);
+    debug_trace::log_only(why);
+}
+#endif
+
 }  // namespace
 
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
@@ -103,6 +120,17 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
         r.reason = "mapped: explicit writes off";
     } else if (!whole) {
         r.reason = "mapped: written in part";
+#ifdef _WIN32
+        // A fresh file written in any order through its mapping (rows gathered out of order:
+        // A.T[p]): the write-behind writes its pages back while the call runs, out of file order,
+        // and each write past the valid data had NTFS zero fill the gap first (A.T[p] at
+        // n = 40,000 past a 4 GB limit wrote 25.5 GB for its 12.8 GB, PC). Sparse, it has no fill.
+        if (r.tracked)
+            if (void* h = m.take_write_handle()) {
+                mark_sparse(h, "io.write.mapped: the file marked sparse (written in any order)");
+                m.release_write_handle(h);
+            }
+#endif
     } else if (m.is_private()) {
         r.reason = "mapped: copy-on-write file";
     } else if (r.size < explicit_read_min_bytes()) {
@@ -267,15 +295,7 @@ void RangeWriter::make_room(uint64_t bytes) {
 #ifdef _WIN32
             if (!sparse_) {  // no zero fill below a write past the valid data (NTFS)
                 sparse_ = true;
-                HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-                OVERLAPPED ov{};
-                ov.hEvent = ev;
-                DWORD ret = 0;
-                if (ev && (DeviceIoControl(static_cast<HANDLE>(r_.handle), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, &ov) ||
-                           GetLastError() == ERROR_IO_PENDING))
-                    GetOverlappedResult(static_cast<HANDLE>(r_.handle), &ov, &ret, TRUE);
-                if (ev) CloseHandle(ev);
-                debug_trace::log_only("io.write.explicit: the file marked sparse (stripes out of file order)");
+                mark_sparse(r_.handle, "io.write.explicit: the file marked sparse (stripes out of file order)");
             }
 #endif
             queue_.push_back(st);
