@@ -1,0 +1,1159 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868700160,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4190832f65f136eb642e4b5d31d714258e7eacaa",
+  "time": "2026-12-22T21:02:52+00:00",
+  "author_time": "2026-12-22T21:02:52+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/slot4-tol8",
+  "subject": "Default tol: 1e-6 for every values-only call (eigvalsh, eigvals with k, eigvals_arnoldi), 1e-8 with vectors"
+ },
+ "benchmarks": [
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "general,eigvals,2000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.12145505631463e-08,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5320123390010849,
+    "max": 0.5320123390010849,
+    "mean": 0.5320123390010849,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5320123390010849,
+    "iqr": 0.0,
+    "q1": 0.5320123390010849,
+    "q3": 0.5320123390010849,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5320123390010849,
+    "hd15iqr": 0.5320123390010849,
+    "ops": 1.8796556521181753,
+    "total": 0.5320123390010849,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-07
+   },
+   "param": "general,eigvals,2000,10,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.999913622292935e-09,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.552121115000773,
+    "max": 0.552121115000773,
+    "mean": 0.552121115000773,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.552121115000773,
+    "iqr": 0.0,
+    "q1": 0.552121115000773,
+    "q3": 0.552121115000773,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.552121115000773,
+    "hd15iqr": 0.552121115000773,
+    "ops": 1.8111968059736312,
+    "total": 0.552121115000773,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=10,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-08
+   },
+   "param": "general,eigvals,2000,10,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 3.169368012625315e-10,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8862899560008373,
+    "max": 0.8862899560008373,
+    "mean": 0.8862899560008373,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8862899560008373,
+    "iqr": 0.0,
+    "q1": 0.8862899560008373,
+    "q3": 0.8862899560008373,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8862899560008373,
+    "hd15iqr": 0.8862899560008373,
+    "ops": 1.1282989198165474,
+    "total": 0.8862899560008373,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "general,eig,2000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.12145505631463e-08,
+    "vectors_error": 3.7547287493256747e-06,
+    "subspace_error": 3.754728749325727e-06,
+    "vectors_bound": 4.963482674127153e-05,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.519888101000106,
+    "max": 0.519888101000106,
+    "mean": 0.519888101000106,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.519888101000106,
+    "iqr": 0.0,
+    "q1": 0.519888101000106,
+    "q3": 0.519888101000106,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.519888101000106,
+    "hd15iqr": 0.519888101000106,
+    "ops": 1.923490839810154,
+    "total": 0.519888101000106,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=10,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=10,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-07
+   },
+   "param": "general,eig,2000,10,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.999913622292935e-09,
+    "vectors_error": 1.2425055823122525e-07,
+    "subspace_error": 1.242505582312029e-07,
+    "vectors_bound": 4.963482674127153e-06,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.51441080999939,
+    "max": 0.51441080999939,
+    "mean": 0.51441080999939,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.51441080999939,
+    "iqr": 0.0,
+    "q1": 0.51441080999939,
+    "q3": 0.51441080999939,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.51441080999939,
+    "hd15iqr": 0.51441080999939,
+    "ops": 1.9439715895573535,
+    "total": 0.51441080999939,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=10,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=10,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 10,
+    "tol": 1e-08
+   },
+   "param": "general,eig,2000,10,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 3.169368012625315e-10,
+    "vectors_error": 3.115627995150289e-08,
+    "subspace_error": 3.115627995158311e-08,
+    "vectors_bound": 4.963482674127153e-07,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.9004059760009113,
+    "max": 0.9004059760009113,
+    "mean": 0.9004059760009113,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.9004059760009113,
+    "iqr": 0.0,
+    "q1": 0.9004059760009113,
+    "q3": 0.9004059760009113,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.9004059760009113,
+    "hd15iqr": 0.9004059760009113,
+    "ops": 1.1106101321555288,
+    "total": 0.9004059760009113,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-06
+   },
+   "param": "general,eigvals,2000,50,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.2219566460337515e-14,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.eigvals.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.268147759998101,
+    "max": 2.268147759998101,
+    "mean": 2.268147759998101,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.268147759998101,
+    "iqr": 0.0,
+    "q1": 2.268147759998101,
+    "q3": 2.268147759998101,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.268147759998101,
+    "hd15iqr": 2.268147759998101,
+    "ops": 0.44088838374482153,
+    "total": 2.268147759998101,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-07
+   },
+   "param": "general,eigvals,2000,50,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.2219566460337515e-14,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.eigvals.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.538171321997652,
+    "max": 2.538171321997652,
+    "mean": 2.538171321997652,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.538171321997652,
+    "iqr": 0.0,
+    "q1": 2.538171321997652,
+    "q3": 2.538171321997652,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.538171321997652,
+    "hd15iqr": 2.538171321997652,
+    "ops": 0.3939844372731137,
+    "total": 2.538171321997652,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=2000,k=50,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-08
+   },
+   "param": "general,eigvals,2000,50,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.2219566460337515e-14,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.eigvals.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.101930459997675,
+    "max": 2.101930459997675,
+    "mean": 2.101930459997675,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.101930459997675,
+    "iqr": 0.0,
+    "q1": 2.101930459997675,
+    "q3": 2.101930459997675,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.101930459997675,
+    "hd15iqr": 2.101930459997675,
+    "ops": 0.4757531321950138,
+    "total": 2.101930459997675,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=50,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=50,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-06
+   },
+   "param": "general,eig,2000,50,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": 4.434772251274815e-16,
+    "subspace_error": 1.7735273792603663e-15,
+    "vectors_bound": 4.963482674127153e-05,
+    "route": "cpu.eig.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.360439554999175,
+    "max": 4.360439554999175,
+    "mean": 4.360439554999175,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.360439554999175,
+    "iqr": 0.0,
+    "q1": 4.360439554999175,
+    "q3": 4.360439554999175,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.360439554999175,
+    "hd15iqr": 4.360439554999175,
+    "ops": 0.22933467770548863,
+    "total": 4.360439554999175,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=50,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=50,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-07
+   },
+   "param": "general,eig,2000,50,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": 4.434772251274815e-16,
+    "subspace_error": 1.7735273792603663e-15,
+    "vectors_bound": 4.963482674127153e-06,
+    "route": "cpu.eig.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.124711699998443,
+    "max": 4.124711699998443,
+    "mean": 4.124711699998443,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.124711699998443,
+    "iqr": 0.0,
+    "q1": 4.124711699998443,
+    "q3": 4.124711699998443,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.124711699998443,
+    "hd15iqr": 4.124711699998443,
+    "ops": 0.24244118685928462,
+    "total": 4.124711699998443,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=2000,k=50,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=2000,k=50,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 2000,
+    "k": 50,
+    "tol": 1e-08
+   },
+   "param": "general,eig,2000,50,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": 4.434772251274815e-16,
+    "subspace_error": 1.7735273792603663e-15,
+    "vectors_bound": 4.963482674127153e-07,
+    "route": "cpu.eig.geev"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.6879405960025906,
+    "max": 3.6879405960025906,
+    "mean": 3.6879405960025906,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.6879405960025906,
+    "iqr": 0.0,
+    "q1": 3.6879405960025906,
+    "q3": 3.6879405960025906,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.6879405960025906,
+    "hd15iqr": 3.6879405960025906,
+    "ops": 0.27115404220011396,
+    "total": 3.6879405960025906,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "general,eigvals,6000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.8665302382034282e-08,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.869299244001013,
+    "max": 10.869299244001013,
+    "mean": 10.869299244001013,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.869299244001013,
+    "iqr": 0.0,
+    "q1": 10.869299244001013,
+    "q3": 10.869299244001013,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.869299244001013,
+    "hd15iqr": 10.869299244001013,
+    "ops": 0.0920022512538626,
+    "total": 10.869299244001013,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-07
+   },
+   "param": "general,eigvals,6000,10,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 7.656389163042525e-10,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 20.196560937001777,
+    "max": 20.196560937001777,
+    "mean": 20.196560937001777,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 20.196560937001777,
+    "iqr": 0.0,
+    "q1": 20.196560937001777,
+    "q3": 20.196560937001777,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 20.196560937001777,
+    "hd15iqr": 20.196560937001777,
+    "ops": 0.04951338017988582,
+    "total": 20.196560937001777,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=10,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-08
+   },
+   "param": "general,eigvals,6000,10,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.984093961269164e-10,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.15086964100192,
+    "max": 19.15086964100192,
+    "mean": 19.15086964100192,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.15086964100192,
+    "iqr": 0.0,
+    "q1": 19.15086964100192,
+    "q3": 19.15086964100192,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.15086964100192,
+    "hd15iqr": 19.15086964100192,
+    "ops": 0.052216949869420284,
+    "total": 19.15086964100192,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=10,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=10,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-06
+   },
+   "param": "general,eig,6000,10,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 2.8665302382034282e-08,
+    "vectors_error": 3.0105184495239976e-06,
+    "subspace_error": 3.010518449523762e-06,
+    "vectors_bound": 4.9054305982134265e-05,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.404709377999097,
+    "max": 9.404709377999097,
+    "mean": 9.404709377999097,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.404709377999097,
+    "iqr": 0.0,
+    "q1": 9.404709377999097,
+    "q3": 9.404709377999097,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.404709377999097,
+    "hd15iqr": 9.404709377999097,
+    "ops": 0.10632970778866911,
+    "total": 9.404709377999097,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=10,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=10,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-07
+   },
+   "param": "general,eig,6000,10,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 7.656389163042525e-10,
+    "vectors_error": 4.3553940117558804e-08,
+    "subspace_error": 4.355394011658013e-08,
+    "vectors_bound": 4.680450705966357e-06,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.062261069997476,
+    "max": 16.062261069997476,
+    "mean": 16.062261069997476,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 16.062261069997476,
+    "iqr": 0.0,
+    "q1": 16.062261069997476,
+    "q3": 16.062261069997476,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.062261069997476,
+    "hd15iqr": 16.062261069997476,
+    "ops": 0.06225773542355685,
+    "total": 16.062261069997476,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=10,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=10,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 10,
+    "tol": 1e-08
+   },
+   "param": "general,eig,6000,10,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.984093961269164e-10,
+    "vectors_error": 3.69177256316143e-08,
+    "subspace_error": 3.691772563235836e-08,
+    "vectors_bound": 4.680450705966358e-07,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.22089197400055,
+    "max": 17.22089197400055,
+    "mean": 17.22089197400055,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.22089197400055,
+    "iqr": 0.0,
+    "q1": 17.22089197400055,
+    "q3": 17.22089197400055,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.22089197400055,
+    "hd15iqr": 17.22089197400055,
+    "ops": 0.05806900139143559,
+    "total": 17.22089197400055,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-06
+   },
+   "param": "general,eigvals,6000,50,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 3.532969825575682e-08,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 21.358332792999136,
+    "max": 21.358332792999136,
+    "mean": 21.358332792999136,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 21.358332792999136,
+    "iqr": 0.0,
+    "q1": 21.358332792999136,
+    "q3": 21.358332792999136,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 21.358332792999136,
+    "hd15iqr": 21.358332792999136,
+    "ops": 0.04682013384152257,
+    "total": 21.358332792999136,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-07
+   },
+   "param": "general,eigvals,6000,50,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.587379175310794e-09,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 86.10249578399817,
+    "max": 86.10249578399817,
+    "mean": 86.10249578399817,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 86.10249578399817,
+    "iqr": 0.0,
+    "q1": 86.10249578399817,
+    "q3": 86.10249578399817,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 86.10249578399817,
+    "hd15iqr": 86.10249578399817,
+    "ops": 0.011614065200951427,
+    "total": 86.10249578399817,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eigvals",
+   "name": "eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eigvals::eigvals[matrix=general,call=eigvals,n=6000,k=50,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eigvals",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-08
+   },
+   "param": "general,eigvals,6000,50,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.901806046095884e-10,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.868828666996706,
+    "max": 26.868828666996706,
+    "mean": 26.868828666996706,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.868828666996706,
+    "iqr": 0.0,
+    "q1": 26.868828666996706,
+    "q3": 26.868828666996706,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.868828666996706,
+    "hd15iqr": 26.868828666996706,
+    "ops": 0.037217848697227045,
+    "total": 26.868828666996706,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=50,tol=1e-06]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=50,tol=1e-06]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-06
+   },
+   "param": "general,eig,6000,50,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 3.532969825575682e-08,
+    "vectors_error": 2.8481526414723947e-06,
+    "subspace_error": 2.8481526414709386e-06,
+    "vectors_bound": 8.05743108377153e-05,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.718077452002035,
+    "max": 19.718077452002035,
+    "mean": 19.718077452002035,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.718077452002035,
+    "iqr": 0.0,
+    "q1": 19.718077452002035,
+    "q3": 19.718077452002035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.718077452002035,
+    "hd15iqr": 19.718077452002035,
+    "ops": 0.05071488345829918,
+    "total": 19.718077452002035,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=50,tol=1e-07]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=50,tol=1e-07]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-07
+   },
+   "param": "general,eig,6000,50,1e-07",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.587379175310794e-09,
+    "vectors_error": 4.265216501237832e-07,
+    "subspace_error": 4.2652165012369057e-07,
+    "vectors_bound": 8.05743108377153e-06,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 84.32801370599918,
+    "max": 84.32801370599918,
+    "mean": 84.32801370599918,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 84.32801370599918,
+    "iqr": 0.0,
+    "q1": 84.32801370599918,
+    "q3": 84.32801370599918,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 84.32801370599918,
+    "hd15iqr": 84.32801370599918,
+    "ops": 0.011858455524476072,
+    "total": 84.32801370599918,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "random general-eig",
+   "name": "eig[matrix=general,call=eig,n=6000,k=50,tol=1e-08]",
+   "fullname": "eig_tolerance::random general-eig::eig[matrix=general,call=eig,n=6000,k=50,tol=1e-08]",
+   "params": {
+    "matrix": "general",
+    "call": "eig",
+    "n": 6000,
+    "k": 50,
+    "tol": 1e-08
+   },
+   "param": "general,eig,6000,50,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.901806046095884e-10,
+    "vectors_error": 8.101628924369344e-08,
+    "subspace_error": 8.101628924388555e-08,
+    "vectors_bound": 8.05743108377153e-07,
+    "route": "cpu.block.gemm"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.426556976999564,
+    "max": 27.426556976999564,
+    "mean": 27.426556976999564,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27.426556976999564,
+    "iqr": 0.0,
+    "q1": 27.426556976999564,
+    "q3": 27.426556976999564,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.426556976999564,
+    "hd15iqr": 27.426556976999564,
+    "ops": 0.036461011159316103,
+    "total": 27.426556976999564,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T21:03:09.239233+00:00",
+ "version": "5.1.0",
+ "suite": "eig_tolerance",
+ "argv": [
+  "--n",
+  "2000",
+  "6000",
+  "--k",
+  "10",
+  "50",
+  "--dims",
+  "--random-max",
+  "0",
+  "--general-max",
+  "6000",
+  "--full-max",
+  "6000",
+  "--tols",
+  "1e-6",
+  "1e-7",
+  "1e-8"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tols": [
+   1e-06,
+   1e-07,
+   1e-08
+  ],
+  "seeds": [
+   1,
+   2,
+   3
+  ],
+  "full_max": 6000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "6396"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "4190832f65f1-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 453.975
+}

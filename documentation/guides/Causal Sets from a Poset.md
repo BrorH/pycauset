@@ -127,7 +127,7 @@ ValueError: poset string: claim 2 is empty: a claim is A < B (or a chain A < B <
 ```
 
 A string with no relation symbol at all, such as `"10"`, is not a poset string: `pc.causet`
-reads it as a number of elements and raises `TypeError`.
+takes it for a causal matrix and raises `TypeError`.
 
 ## Size
 
