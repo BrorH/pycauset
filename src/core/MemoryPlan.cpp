@@ -62,23 +62,36 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     State& s = *s_;
     s.op = name_of(cost);
     const bool known = budget::known();
-    const uint64_t room = budget::room();
+    uint64_t room = budget::room();
     State* const outer = t_governing;
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
-    const uint64_t avail = sat_add(room, outer_claim);
+    uint64_t avail = sat_add(room, outer_claim);
 
     // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
     // passes among the routes whose minimum fits (the result then goes where the room puts it, a
     // file past it); none: refused with the numbers. A route whose minimum is below
     // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
-    int pick = -1;
-    if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
-    if (pick < 0) {
-        for (int i = 0; i < cost.n_routes; ++i)
-            if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
-                pick = i;
+    const auto choose = [&] {
+        int pick = -1;
+        if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
+        if (pick < 0) {
+            for (int i = 0; i < cost.n_routes; ++i)
+                if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                    pick = i;
+        }
+        return pick;
+    };
+    int pick = choose();
+    // Short of room while freed temporaries are still closing (their pages in memory until their
+    // mapping goes, held as budget::Held::closing): their closes are waited for and the room read
+    // again, once, before a refusal (as the disk's room is: require_disk_room). A chain of calls
+    // past the memory was refused in the ~30 ms after a large result was freed.
+    if (pick < 0 && budget::settle_closing()) {
+        room = budget::room();
+        avail = sat_add(room, outer_claim);
+        pick = choose();
     }
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();

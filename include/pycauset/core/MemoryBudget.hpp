@@ -34,6 +34,10 @@ uint64_t claimed();
 enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
+// Waits for the freed temporaries still being closed (Held::closing; MemoryMapper's Closer), whose
+// memory and disk space are free only once they are; true when there were any. Asked once before a
+// refusal for lack of room (Plan, Claim), as the disk's check asks it (require_disk_room).
+bool settle_closing();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();

@@ -668,6 +668,8 @@ bool drain_closing_temporaries() {
 }
 }  // namespace
 
+bool pycauset::core::budget::settle_closing() { return drain_closing_temporaries(); }
+
 #ifdef _WIN32
 
 void MemoryMapper::open_file(bool create_new) {

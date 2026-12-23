@@ -55,13 +55,15 @@ bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0
 
 namespace {
 // What the available figure is still to lose to the claims and the held memory: the held resident
-// parts (Windows) less what of them is in memory already, which is outside the figure. The one
+// parts (Windows) and the closing temporaries' pages, less what of them is in memory already, which is outside the figure. The one
 // rule of room(), the export check and keep_resident. Counted twice, writing a 28.8 GB operand left 0.8 GB of room with 13 GB free
 // (its 10.5 GB of resident pages taken off again) and every call past RAM after it was refused.
 // The cap still counts them in full: they are pages PyCauset holds.
 uint64_t kept_back() {
-    const uint64_t in_memory =
-        std::min(held(Held::resident), MemoryGovernor::instance().read_pressure().process_file_resident);
+    // (The closing temporaries' pages too: still mapped, they are PyCauset's file pages, outside
+    // the figure already. Counted again, the room read 0 for ~30 ms after a large result was freed.)
+    const uint64_t in_memory = std::min(held(Held::resident) + held(Held::closing),
+                                        MemoryGovernor::instance().read_pressure().process_file_resident);
     return less(claimed(), in_memory);
 }
 }  // namespace
@@ -153,6 +155,8 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
     want = std::max(want, min);
+    // (Freed temporaries still closing waited for first, as the plan does, before a refusal.)
+    if (min >= kSmallBytes && min > room()) settle_closing();
     uint64_t r = room();
     switch (MemoryGovernor::instance().pressure()) {
         case MemoryPressure::high: r = 0; break;
