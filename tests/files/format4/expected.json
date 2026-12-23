@@ -1,9 +1,9 @@
 {
  "bit_view_pauli_jordan": {
   "class": "AntiSymmetricMatrix",
-  "dtype": "complex_float64",
+  "dtype": "complex128",
   "info": {
-   "dtype": "complex_float64",
+   "dtype": "complex128",
    "kind": "matrix",
    "shape": [
     20,
@@ -118,9 +118,9 @@
  },
  "hermitian_complex128": {
   "class": "DenseMatrix",
-  "dtype": "complex_float64",
+  "dtype": "complex128",
   "info": {
-   "dtype": "complex_float64",
+   "dtype": "complex128",
    "kind": "matrix",
    "shape": [
     4,
@@ -131,9 +131,9 @@
  },
  "identity_complex": {
   "class": "IdentityMatrix",
-  "dtype": "complex_float64",
+  "dtype": "complex128",
   "info": {
-   "dtype": "complex_float64",
+   "dtype": "complex128",
    "kind": "matrix",
    "shape": [
     3,

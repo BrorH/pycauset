@@ -62,7 +62,7 @@ static DataType value_dtype(const MatrixBase& k) {
     const DataType d = k.get_data_type();
     const std::complex<double> z = k.get_element_as_complex(0, 0);
     auto single = [](double v) { return static_cast<double>(static_cast<float>(v)) == v || std::isnan(v); };
-    if (is_complex_dtype(d)) return single(z.real()) && single(z.imag()) ? DataType::COMPLEX_FLOAT32 : d;
+    if (is_complex_dtype(d)) return single(z.real()) && single(z.imag()) ? DataType::COMPLEX64 : d;
     if (is_real_float_dtype(d)) return single(z.real()) ? DataType::FLOAT32 : d;
     if (d == DataType::BIT || d == DataType::UINT64) return d;
     if (const auto r = int_range(k)) {

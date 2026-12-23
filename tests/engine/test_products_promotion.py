@@ -46,7 +46,7 @@ def test_dense_matvec_of_another_dtype_reads_rows_and_gives_numpys_bits(md, vd, 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # float64 with float32 gives float32 (documented)
         y, kernels = _kernels(lambda: M @ x)
-    assert str(y.dtype).replace("complex_float64", "complex128").replace("complex_float32", "complex64") == rd
+    assert str(y.dtype).replace("complex128", "complex128").replace("complex64", "complex64") == rd
     # No whole-matrix conversion: the blocked row reader, in the result's type.
     assert "convert.map" not in kernels and not any(k.startswith("cpu.matmul") for k in kernels), kernels
     assert any(k.startswith("cpu.matvec.rows_") for k in kernels), kernels
