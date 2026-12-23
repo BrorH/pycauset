@@ -449,3 +449,28 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
     # (Two readings a few ms apart: 64 MB of slack for the rest of the machine.)
     assert r["available"] + r["process_file_resident"] <= mem_available + 64 * MIB
     assert r["commit_room"] == r["available"]  # (the commit room differs on Windows only)
+
+
+def test_a_freed_result_still_closing_does_not_refuse_the_next_call():
+    """A freed file-backed result's pages are held as closing until its mapping goes: they were
+    counted against the room a second time (the room read 0 for ~30 ms) and the next call past the
+    memory was refused (review F2: lu_factor, del, then slogdet: MemoryError)."""
+    n = 4000
+    g = np.random.default_rng(1).standard_normal((n, n))
+    A = pc.matrix(g)
+    margin = native._get_ram_safety_margin()
+    slab = native._set_slab_bytes(8 << 20)
+    native._set_ram_safety_margin(16 << 20)
+    native._set_available_override(120 << 20)  # the 128 MB factor past the room: slabs in files
+    try:
+        for _ in range(3):
+            r = pc.lu_factor(A)
+            del r
+            s = pc.slogdet(A)
+    finally:
+        native._set_available_override(0)
+        native._set_ram_safety_margin(margin)
+        native._set_slab_bytes(slab)
+    ref = np.linalg.slogdet(g)
+    assert s[0] == ref[0]
+    np.testing.assert_allclose(s[1], ref[1], rtol=1e-10)
