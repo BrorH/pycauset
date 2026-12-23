@@ -7,6 +7,7 @@
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
@@ -57,24 +58,34 @@ using cpu_detail::require_blas_dims;
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
-// dst (cols x rows, row-major) = src (rows x cols, row-major) transposed, conjugated when Conj:
-// a row-major buffer copied column-major for LAPACK, or a column-major result read back (the
-// eigenvectors of A from those of A^T). 64 x 64 tiles, the tile rows in parallel: the
-// element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+// Rows [i0, i1) of dst = src^T (dst cols x rows, row-major; src rows x cols, row-major), row i
+// at dst + (i - i0) * rows, conjugated when Conj: a row-major buffer copied column-major for
+// LAPACK, or a column-major result read back (the eigenvectors of A from those of A^T). 64 x 64
+// tiles: the element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+template <bool Conj, typename T>
+void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1, T* dst) {
+    constexpr size_t B = 64;
+    for (size_t t0 = i0; t0 < i1; t0 += B) {
+        const size_t t1 = std::min(i1, t0 + B);
+        for (size_t j0 = 0; j0 < rows; j0 += B) {
+            const size_t j1 = std::min(rows, j0 + B);
+            for (size_t i = t0; i < t1; ++i)
+                for (size_t j = j0; j < j1; ++j) {
+                    const T v = src[j * cols + i];
+                    if constexpr (Conj) dst[(i - i0) * rows + j] = rules::Rules<T>::conj(v);
+                    else dst[(i - i0) * rows + j] = v;
+                }
+        }
+    }
+}
+
+// All of dst = src^T, 64-row tiles of dst in parallel (into the kernels' own buffers).
 template <bool Conj, typename T>
 void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
     constexpr size_t B = 64;
     ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
-        const size_t i0 = bi * B, i1 = std::min(cols, i0 + B);
-        for (size_t j0 = 0; j0 < rows; j0 += B) {
-            const size_t j1 = std::min(rows, j0 + B);
-            for (size_t i = i0; i < i1; ++i)
-                for (size_t j = j0; j < j1; ++j) {
-                    const T v = src[j * cols + i];
-                    if constexpr (Conj) dst[i * rows + j] = rules::Rules<T>::conj(v);
-                    else dst[i * rows + j] = v;
-                }
-        }
+        const size_t i0 = bi * B;
+        transpose_rows<Conj, T>(src, rows, cols, i0, std::min(cols, i0 + B), dst + i0 * rows);
     });
 }
 
@@ -98,6 +109,32 @@ DenseMatrix<T>& out_matrix(MatrixBase& m) {
     auto& d = cls::expect<DenseMatrix<T>>(m);
     d.set_scalar(1.0);
     return d;
+}
+
+// An output the entry made, written whole through its io::Stored (core/Stored.hpp) from the
+// kernel's own buffers: fill(i0, i1, dst) writes rows [i0, i1), row i at dst + (i - i0) * cols.
+// Bands of at most 4 MiB, at least 4 per thread, in parallel: in RAM a band is the output's own
+// bytes; a file past the memory gets each stripe once, as an explicit write, never through dirty
+// mapped pages.
+template <typename T, typename F>
+void write_rows(MatrixBase& out, F&& fill) {
+    auto& d = out_matrix<T>(out);
+    const uint64_t rows = d.rows(), cols = d.cols();
+    if (rows == 0 || cols == 0) return;
+    io::Stored r(d, /*whole=*/true);
+    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+    const uint64_t band = std::max<uint64_t>(
+        1, std::min<uint64_t>((uint64_t{4} << 20) / (cols * sizeof(T)), (rows + 4 * threads - 1) / (4 * threads)));
+    const uint64_t bands = (rows + band - 1) / band;
+    ParallelBlocks(bands, band * cols, [&](size_t b0, size_t b1) {
+        for (size_t b = b0; b < b1; ++b) {
+            const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
+            const io::Span s = r.write({i0, i1});
+            fill(i0, i1, reinterpret_cast<T*>(s.p));
+            r.done(s);
+        }
+    });
+    r.finish();
 }
 
 template <typename T>
@@ -209,11 +246,11 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
-    if (v) {
-        auto& vm = out_matrix<T>(*v);
-        // The eigenvectors are the columns of the column-major result.
-        transpose_into<false, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), vm.data());
-    }
+    // The eigenvectors are the columns of the column-major result.
+    if (v)
+        write_rows<T>(*v, [&](uint64_t i0, uint64_t i1, T* dst) {
+            transpose_rows<false, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), i0, i1, dst);
+        });
 }
 
 // --- General eigen decomposition (?geev), right eigenvectors.
@@ -240,32 +277,29 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
-        if (v) {
-            auto& vm = out_matrix<C>(*v);
-            std::copy(vr.begin(), vr.end(), vm.data());
-        }
+        if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { std::copy(vr.data() + i0 * n, vr.data() + i1 * n, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
         C* wp = wv.data();
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
-        if (v) {
-            // A complex pair (j, j+1) stores v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
-            auto& vm = out_matrix<C>(*v);
-            C* dst = vm.data();
-            for (lapack_int j = 0; j < n; ++j) {
-                if (wi[j] != 0 && j + 1 < n) {
-                    for (lapack_int r = 0; r < n; ++r) {
-                        const C z(vr[r * n + j], vr[r * n + j + 1]);
-                        dst[r * n + j] = z;
-                        dst[r * n + j + 1] = std::conj(z);
+        // A complex pair (j, j+1) stores v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
+        if (v)
+            write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) {
+                for (uint64_t r = i0; r < i1; ++r) {
+                    const T* src = vr.data() + r * n;
+                    C* o = dst + (r - i0) * n;
+                    for (lapack_int j = 0; j < n; ++j) {
+                        if (wi[j] != 0 && j + 1 < n) {
+                            o[j] = C(src[j], src[j + 1]);
+                            o[j + 1] = std::conj(o[j]);
+                            ++j;
+                        } else {
+                            o[j] = C(src[j], 0);
+                        }
                     }
-                    ++j;
-                } else {
-                    for (lapack_int r = 0; r < n; ++r) dst[r * n + j] = C(vr[r * n + j], 0);
                 }
-            }
-        }
+            });
     }
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eig: illegal argument to ?geev");
@@ -300,12 +334,12 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
-    auto& r = out_matrix<T>(rm);
-    T* rp = r.data();
-    for (lapack_int i = 0; i < rr; ++i)
-        for (lapack_int j = 0; j < n; ++j) rp[static_cast<size_t>(i) * n + j] = (i < k && j >= i) ? c[static_cast<size_t>(j) * m + i] : T(0);
-    auto& qo = out_matrix<T>(qm);
-    T* q = qo.data();
+    // R: the upper triangle of the factored columns' first k rows (c's columns are R's rows).
+    write_rows<T>(rm, [&](uint64_t i0, uint64_t i1, T* dst) {
+        transpose_rows<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), i0, i1, dst);
+        for (uint64_t i = i0; i < i1; ++i)
+            std::fill(dst + (i - i0) * n, dst + (i - i0) * n + (i < static_cast<uint64_t>(k) ? i : n), T(0));
+    });
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
         core::long_run_check_interrupt();  // between the two LAPACK steps
@@ -315,7 +349,9 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }
-    transpose_into<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), q);
+    write_rows<T>(qm, [&](uint64_t i0, uint64_t i1, T* dst) {
+        transpose_rows<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), i0, i1, dst);
+    });
 }
 
 // --- LU with partial pivoting (LuFactor.hpp, ?getrf's result), held as SciPy's lu_factor: the
@@ -375,20 +411,23 @@ namespace {
 // factored as m x n, its U (m x uc) and Vh (vr x n) column-major, transposed into the row-major
 // outputs, so the factors are NumPy's bit for bit with the same LAPACK. (Factoring the row-major
 // buffer as A^T saved the copies but gave other rounding and, for some matrices, singular
-// vectors of the other sign.) One scratch buffer, the input's copy, is reused for the factors.
+// vectors of the other sign.) gesdd writes the factors into buffers of the kernel's own; the
+// outputs are written from them (write_rows), the input's copy freed first.
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     using R = real_of_t<T>;
-    auto* u = &cls::expect<DenseMatrix<T>>(U);
-    auto* vt = &cls::expect<DenseMatrix<T>>(VT);
     auto* s = &cls::expect<DenseVector<R>>(S);
     debug_trace::set_last("cpu.svd.gesdd");
     const uint64_t m = in.rows(), n = in.cols();
     if (m == 0 || n == 0) {
         // No singular values; the square factors of full_matrices=True are identities, as in
         // NumPy (job 'N' left them zero).
-        if (U.cols() == m) for (uint64_t i = 0; i < m; ++i) u->data()[i * m + i] = T(1);
-        if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
+        auto identity = [](uint64_t i0, uint64_t i1, uint64_t w, T* dst) {
+            std::fill(dst, dst + (i1 - i0) * w, T(0));
+            for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * w + i] = T(1);
+        };
+        if (U.cols() == m) write_rows<T>(U, [&](uint64_t i0, uint64_t i1, T* dst) { identity(i0, i1, m, dst); });
+        if (VT.rows() == n) write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { identity(i0, i1, n, dst); });
         return true;
     }
     std::vector<T> a;
@@ -403,24 +442,20 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     const char job = U.cols() == 0 ? 'N'
                    : (U.cols() == m && m != std::min(m, n)) || (VT.rows() == n && n != std::min(m, n)) ? 'A' : 'S';
     const uint64_t uc = U.cols(), vr = VT.rows();
-    // gesdd writes U and Vh column-major; each output's buffer holds its own column-major form
-    // (the same element count), transposed afterwards through the scratch.
+    // gesdd writes U and Vh column-major (m x uc, vr x n), transposed into the row-major outputs.
+    std::vector<T> uf(std::max<uint64_t>(m * uc, 1)), vf(std::max<uint64_t>(vr * n, 1));
     const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
     const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
         return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(),
-                           u->data(), (lapack_int)std::max<uint64_t>(1, m), vt->data(), (lapack_int)std::max<uint64_t>(1, vr));
+                           uf.data(), (lapack_int)std::max<uint64_t>(1, m), vf.data(), (lapack_int)std::max<uint64_t>(1, vr));
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge");
     if (info < 0) throw std::runtime_error("SVD: illegal argument to gesdd");
     if (job != 'N') {
-        auto to_row_major = [&](T* f, uint64_t rows, uint64_t cols) {
-            // f holds the column-major rows x cols factor, i.e. the row-major cols x rows one.
-            a.resize(std::max<size_t>(a.size(), rows * cols));
-            std::copy_n(f, rows * cols, a.data());
-            transpose_into<false, T>(a.data(), cols, rows, f);
-        };
-        to_row_major(u->data(), m, uc);
-        to_row_major(vt->data(), vr, n);
+        std::vector<T>().swap(a);
+        // A column-major rows x cols factor is the row-major cols x rows one.
+        write_rows<T>(U, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(uf.data(), uc, m, i0, i1, dst); });
+        write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(vf.data(), n, vr, i0, i1, dst); });
     }
     return true;
 }
@@ -572,12 +607,12 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     using R = real_of_t<T>;
     auto* A = &cls::expect<DenseMatrix<T>>(a);
     auto* B = &cls::expect<DenseMatrix<T>>(b);
-    auto* X = &cls::expect<DenseMatrix<T>>(x);
     debug_trace::set_last("cpu.lstsq.gelsd");
     const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
-    T* xp = X->data();
-    std::fill(xp, xp + n * k, T(0));
-    if (m == 0 || n == 0 || k == 0) return true;
+    if (m == 0 || n == 0 || k == 0) {
+        write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { std::fill(dst, dst + (i1 - i0) * k, T(0)); });
+        return true;
+    }
     const uint64_t ldb = std::max(m, n);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
     const T* ap = A->data();
@@ -599,8 +634,8 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
     if (info < 0) throw std::runtime_error("lstsq: illegal argument to gelsd");
-    for (uint64_t i = 0; i < n; ++i)
-        for (uint64_t c = 0; c < k; ++c) xp[i * k + c] = bc[c * ldb + i];
+    // X's rows are the first n of B's column-major ldb x k buffer, transposed.
+    write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(bc.data(), k, ldb, i0, i1, dst); });
     return true;
 }
 }  // namespace
