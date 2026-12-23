@@ -278,6 +278,11 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     const int64_t n = static_cast<int64_t>(in.rows());
     debug_trace::set_last(upper ? "cpu.expm.pade_triangular" : "cpu.expm.pade");
     if (n == 0) return;
+    if (n == 1) {  // scipy's expm of a 1 x 1 matrix: exp of its value (inf, 0 for -inf; Pade gave nan)
+        debug_trace::set_last("cpu.expm.scalar");
+        O.data()[0] = std::exp(A.data()[0]);
+        return;
+    }
     Powers<T> p;
     p.n = n;
     p.a.assign(A.data(), A.data() + n * n);
@@ -765,8 +770,6 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
                               : (upper ? "cpu.sqrtm.triangular" : "cpu.sqrtm.schur"));
     std::vector<T> t(nn);
     transpose_copy(A.data(), t.data(), n);
-    for (const T& v : t)
-        if (!rules::Rules<T>::isfinite(v)) throw std::invalid_argument("array must not contain infs or NaNs");
     std::vector<T> z, w(n);
     std::vector<R> wi(n, R(0));
     if (!upper) {

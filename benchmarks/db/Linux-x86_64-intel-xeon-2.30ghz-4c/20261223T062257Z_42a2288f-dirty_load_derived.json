@@ -1,0 +1,150 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2288faf129bd8a584a92325a6f3c1aee432e6",
+  "time": "2026-12-23T03:23:33+00:00",
+  "author_time": "2026-12-23T03:23:33+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "combo",
+  "subject": "Merge remote-tracking branch 'origin/claude/project-thread-10j7xu-disk' into combo"
+ },
+ "benchmarks": [
+  {
+   "group": "load_derived",
+   "name": "load[n=16384]",
+   "fullname": "load_derived::load_derived::load[n=16384]",
+   "params": {
+    "n": 16384
+   },
+   "param": "16384",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004596699999979137,
+    "max": 0.0010808060000044861,
+    "mean": 0.0006591573999969568,
+    "stddev": 0.00024455086693122246,
+    "rounds": 5,
+    "median": 0.0005956979999837131,
+    "iqr": 0.00010017499997161394,
+    "q1": 0.0005297190000135288,
+    "q3": 0.0006298939999851427,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0004596699999979137,
+    "hd15iqr": 0.0006298939999851427,
+    "ops": 1517.0883312614205,
+    "total": 0.0032957869999847844,
+    "iterations": 1,
+    "data": [
+     0.0010808060000044861,
+     0.0005297190000135288,
+     0.0004596699999979137,
+     0.0006298939999851427,
+     0.0005956979999837131
+    ]
+   }
+  },
+  {
+   "group": "load_derived",
+   "name": "first_use[n=16384]",
+   "fullname": "load_derived::load_derived::first_use[n=16384]",
+   "params": {
+    "n": 16384
+   },
+   "param": "16384",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27227598400000375,
+    "max": 0.3901909820000071,
+    "mean": 0.3290566242000068,
+    "stddev": 0.054586801819564636,
+    "rounds": 5,
+    "median": 0.3056877820000068,
+    "iqr": 0.09198407100001305,
+    "q1": 0.29257215100000167,
+    "q3": 0.3845562220000147,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.27227598400000375,
+    "hd15iqr": 0.3901909820000071,
+    "ops": 3.0389906370405755,
+    "total": 1.645283121000034,
+    "iterations": 1,
+    "data": [
+     0.29257215100000167,
+     0.3056877820000068,
+     0.27227598400000375,
+     0.3845562220000147,
+     0.3901909820000071
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T06:22:57.376959+00:00",
+ "version": "5.1.0",
+ "suite": "load_derived",
+ "argv": [
+  "--n",
+  "16384",
+  "--dir",
+  "/home/user/bench",
+  "--repeat",
+  "5",
+  "--db",
+  "/home/user/pycauset/benchmarks/db"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 2147488724,
+  "n": 16384,
+  "env": {
+   "PYCAUSET_GUARD_PID": "1962"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 2.483
+}

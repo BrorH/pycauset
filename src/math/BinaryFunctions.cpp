@@ -269,7 +269,9 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
     const DataType ad = integer ? DataType::INT64 : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
-    DataType d = promotion::scalar_dtype(ad, s);
+    // (A float function's result is not widened by the value: a Python int with a bool matrix is
+    // NumPy's int64 there, float64, never int8's float16: np.hypot(B, 2) was float16.)
+    DataType d = promotion::scalar_dtype(ad, s, !(f && info(*f).rule == Rule::Float));
     if (s.kind == ScalarArg::Kind::Int && !s.strong && is_integer_or_bit(d)) {
         const auto r = int_range(s);
         const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;

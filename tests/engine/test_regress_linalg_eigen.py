@@ -55,10 +55,11 @@ def test_3_6_C10_skew_eigen_entries_check_their_input():
     with pytest.raises(ValueError, match="skew-symmetric"):
         pc.eig_skew(sym, 2)
     k = s - s.T
-    with pytest.raises(TypeError, match="real matrices only"):
-        pc.eigvals_skew(pc.matrix(1j * k), 3)
-    with pytest.raises(TypeError, match="real matrices only"):
-        pc.eigvals_arnoldi(pc.matrix(1j * k), 2, 4)
+    mixed = pc.matrix(k + 1j * k)  # (real and imaginary parts: the solvers work in real arithmetic)
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvals_skew(mixed, 3)
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvals_arnoldi(mixed, 2, 4)
     w = np.asarray(pc.eigvals_skew(pc.matrix(k), 6))
     want = np.linalg.eigvals(k)
     assert np.allclose(np.sort(np.abs(w.imag)), np.sort(np.abs(want.imag)))
@@ -2295,6 +2296,24 @@ def test_top_k_dtype_computes_the_cast_once_also_past_the_room():
         pc.set_memory_limit(old)
     assert "cpu.block.gemm" in log and "cpu.block.pending_rows" not in log
     np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("n", [400, 800])
+def test_arnoldi_values_only_are_checked_like_the_vectors(n):
+    # A non-normal tridiagonal Toeplitz (2 on the diagonal, 1.5 above, 0.2 below; norm 3.7, real
+    # eigenvalues in [0.9, 3.1]): eigvals(B, k=4) and eigvals_arnoldi(B, 4) returned Spectra's
+    # converged values of modulus 28-30 with no error, where eig(B, k) refused them (its vectors'
+    # fresh products were checked, the values-only calls' were not). Every value is checked now.
+    b = np.diag(np.full(n, 2.0)) + np.diag(np.full(n - 1, 1.5), 1) + np.diag(np.full(n - 1, 0.2), -1)
+    B = pc.matrix(b)
+    norm = np.linalg.norm(b, 2)
+    for call in (lambda: pc.eigvals(B, k=4), lambda: pc.eigvals_arnoldi(B, 4)):
+        try:
+            w = np.asarray(to_np(call()))
+        except RuntimeError as e:
+            assert "residual" in str(e)
+        else:
+            assert np.abs(w).max() <= norm * (1 + 1e-9)
 
 
 @pytest.mark.parametrize("fn", ["eigvalsh", "eigh", "eigvals", "eig"])

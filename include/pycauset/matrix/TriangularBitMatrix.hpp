@@ -15,6 +15,10 @@ namespace pycauset {
 template <>
 class TriangularMatrix<bool> : public TriangularMatrixBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool has_diagonal) {
+        return triangular_bytes(n, has_diagonal, 1, kRowAlignmentBits);
+    }
     // Bit-packed upper triangle: strictly upper (a causal matrix) or, with has_diagonal, upper
     // including the diagonal (e.g. the reflexive closure C + I). Row i holds the bits of
     // columns first_col(i) .. n-1, padded to 64-bit words.
