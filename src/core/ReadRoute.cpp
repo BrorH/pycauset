@@ -95,8 +95,9 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
+    } else if (!m.flush_for_reads()) {  // direct reads see the file, not the mapping's dirty pages
+        r.reason = "mapped: being written (flush held off)";
     } else {
-        m.flush_for_reads();  // direct reads see the file, not the mapping's dirty pages
         r.handle = m.read_handle();
         r.file_offset = m.get_offset();
         r.resident = m.resident_data_bytes();

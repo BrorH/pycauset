@@ -141,6 +141,52 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
 
 
+def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_mapped():
+    """E4 step 2: a new file's write route is decided once, when it is mapped, by its call's plan
+    (core::Plan::writes): past the room it keeps its write handle and is written explicitly; the
+    map and the write no longer read the budget each on their own."""
+    n = 1500  # an 18 MB result
+    a = np.random.default_rng(3).standard_normal((n, n))
+    with _Explicit():
+        native._set_explicit_writes(1)
+        A = pc.matrix(a)
+        before = pc.set_memory_limit(None)
+        pc.set_memory_limit(8 << 20)  # the result does not fit: the plan writes it explicitly
+        try:
+            native._debug_kernel_log_start()
+            C = A + 1.0
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        finally:
+            pc.set_memory_limit(before)
+        assert log == {"io.write.explicit"}
+        np.testing.assert_array_equal(np.asarray(C), a + 1.0)
+
+
+def test_a_calls_mapped_files_together_stay_within_its_plans_room():
+    """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
+    F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
+    the first is Mapped and the second, past what is left, Explicit."""
+    n = 1500
+    a = np.random.default_rng(0).standard_normal((n, n))
+    margin = native._get_ram_safety_margin()
+    with _Explicit():
+        native._set_explicit_writes(1)
+        A = pc.matrix(a)
+        ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
+        native._set_ram_safety_margin(16 << 20)
+        native._set_available_override((16 + 30) << 20)
+        try:
+            native._debug_kernel_log_start()
+            P, L, U = pc.lu(A)
+            log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
+        finally:
+            native._set_available_override(0)
+            native._set_ram_safety_margin(margin)
+        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], log
+        for x, e in zip((P, L, U), ref, strict=True):
+            np.testing.assert_array_equal(np.asarray(x), e)
+
+
 @pytest.mark.parametrize("n", [7, 300, 1100])
 def test_the_lapack_kernels_write_their_factors_through_the_sink(n):
     """eigh / eig vectors, QR's Q and R, SVD's U and Vh and lstsq's X are computed in the kernel's

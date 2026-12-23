@@ -113,7 +113,7 @@ def test_3_10_C4_block_results_use_the_grids_dtype():
     np.testing.assert_allclose(np.asarray(G), np.full((2, 2), 20002.0))
     c = pc.matrix(np.ones((2, 2), np.complex128))
     Z = pc.matrix([[c, f32]])
-    assert Z.dtype == "complex_float32"  # the engine's rule (narrowest float precision)
+    assert Z.dtype == "complex64"  # the engine's rule (narrowest float precision)
     assert np.asarray(Z + Z).dtype == np.complex64
     b = pc.matrix(np.ones((2, 2), bool))
     i = pc.matrix(np.full((2, 2), 3, np.int16))
@@ -341,7 +341,7 @@ def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
         assert np.asarray(BM == pc.matrix(X)).all()
         assert BM[0:2, 0:2].dtype == "float32"
         C = BlockMatrix([[pc.matrix(a.astype(np.complex128)), pc.matrix(b.astype(np.complex64))]])
-        assert C.dtype == "complex_float32" and C[0, 0] == complex(np.complex64(0.1))
+        assert C.dtype == "complex64" and C[0, 0] == complex(np.complex64(0.1))
 
 
 def test_a_causal_set_and_a_block_matrix_print_their_values():
