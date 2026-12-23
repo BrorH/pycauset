@@ -210,17 +210,22 @@ rows goes through the one band writer on top of it, `io::write_rows<T>(out, row_
 (same header): bands of at most 4 MiB, at least 4 per thread, filled in parallel, a matrix's rows or
 a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg.cpp`: eigenvectors,
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
-(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
-selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
-planner's pieces: `pieces_into`, `points_pieces`) write a band's rows straight into the writer's
-bytes, its points through scratch in chunks of at most the band's claim, through `io::Stored` (the
-bound below); a bit result's words keep the mapping. Rows or points in another order than the
-result's are **scattered pieces**: the mapped route (stripes would each stay open until spilled),
-past the memory with the random-access hint while the call writes (no read-around beside a fault:
-it read back the pages the write-behind had paged out). At n = 20,000 (3.2 GB) under a 2 GB limit,
-`A[p]` went from 6.0 to 4.7 s, `A.T[p]` wrote its 3.2 GB once, not 5.6, `S[:, p]` of a symmetric
-file from 9-12 s to 3.4-4.6 s, and `S[p]`, its rows in random order, from 8.2-10.9 s to 7.0-9.3 s
-(reads 2.3 to 1.95 GB; benchmarks/gather_past_ram.py, PR 597).
+(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, a transpose's rows in order (`A.T[a:b]`), a dense
+line or point set, any class's selected rows read in order, `ravel` and `reshape`). The gathers whose
+values land in any order (the planner's pieces: `pieces_into`, `points_pieces`) write a band's rows
+straight into the writer's bytes, its points through scratch in chunks of at most the band's claim,
+through `io::Stored` (the bound below); a bit result's words keep the mapping. Rows or points in
+another order than the result's are **scattered pieces**: the mapped route (stripes would each stay
+open until spilled), past the memory with the random-access hint while the call writes (no
+read-around beside a fault: it read back the pages the write-behind had paged out). A transpose's
+rows in no order of its stored columns (`A.T[p]`) are scattered pieces too, taken by position so
+that a band of 32 rows reads one run of each stored row. At n = 20,000 (3.2 GB) under a 2 GB limit,
+`A[p]` went from 6.0 to 4.7 s, `S[:, p]` of a symmetric file from 9-12 s to 3.4-4.6 s, and `S[p]`,
+its rows in random order, from 8.2-10.9 s to 7.0-9.3 s (reads 2.3 to 1.95 GB;
+benchmarks/gather_past_ram.py, PR 597). `A.T[p]` in selection order read a value of every stored
+row's page a row, each value its own page walk: at n = 40,000 920 s on one thread and 150 s on 20
+(Windows); by position, at n = 28,000 under a 2 GB limit (Linux, 4 threads), 100-266 s of CPU-bound
+time went to 8-10 s.
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
   written in place, its reads see each write), a call that writes only part of its result or some
