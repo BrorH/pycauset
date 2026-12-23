@@ -32,7 +32,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -1818,15 +1818,13 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     MatrixOptions opts;
     opts.has_diagonal = cls::stored_diagonal(m);
     auto out = ObjectFactory::create_matrix(len, len, dt, st, "", opts);
-    const auto* dst = &cls::expect<TriangularMatrixBase>(*out);
     const bool diag = st != Structure::TRIANGULAR || opts.has_diagonal;
     const uint64_t esize = visit_dtype(dt, [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
-    MemoryMapper& om = *out->require_mapper();
-    const uint64_t total = om.get_data_size();
-    // (Both packed: stored row offsets from their Layouts, the result's as offsets only.)
+    io::Stored res(*out, /*whole=*/true);
+    const access::Layout& to = res.layout();
+    const uint64_t total = out->require_mapper()->get_data_size();
     const MemoryMapper& sm = *m.require_mapper();
     const access::Layout from = access::packed_layout(*src, esize, sm.get_data(), sm.get_data_size(), false);
-    const access::Layout to = access::packed_layout(*dst, esize, nullptr, total, false);
     auto end_of = [&](uint64_t i) { return to.offset(i + 1); };
     debug_trace::set_last("gather.packed_principal_window");
     // Parts of about equal bytes (rows shrink), each row's span written whole (its padding zeros).
@@ -1838,7 +1836,6 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             while (k < parts && end_of(i) * parts >= total * k) ++k;
         }
     if (cut.back() != len) cut.push_back(len);
-    core::RangeWriter sink(om, true);
     const bool file = m.is_file_backed();
     auto from_of = [&](uint64_t i) { return from.stored_row(a + i).ptr; };
     auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
@@ -1852,18 +1849,17 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             }
             core::read_soon_runs(at.data(), by.data(), at.size());
         }
+        // The part's whole rows, each its window's values and then zeros to the row's end (padding).
+        const io::Span s = res.write({cut[p], cut[p + 1]});
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
-            const uint64_t o0 = to.offset(i), span = end_of(i) - o0;
-            if (!span) continue;
+            char* o = s.p + (to.offset(i) - to.offset(cut[p]));
             const uint64_t bytes = bytes_of(i);
-            const char* from = from_of(i);
-            char* o = sink.get(o0, span);
-            std::memcpy(o, from, bytes);
-            std::memset(o + bytes, 0, span - bytes);
-            sink.put(o, o0, span);
+            std::memcpy(o, from_of(i), bytes);
+            std::memset(o + bytes, 0, end_of(i) - to.offset(i) - bytes);
         }
+        res.done(s);
     });
-    sink.finish();
+    res.finish();
     out->set_scalar(m.get_scalar());
     out->set_conjugated(m.is_conjugated());
     out->set_transposed(m.is_transposed());
