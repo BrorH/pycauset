@@ -286,7 +286,7 @@ def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> An
 
 # NumPy's dtype of a vector norm: a real float of a float or complex input's precision, float64
 # for integers and bool.
-_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex_float32": "float32", "complex64": "float32"}
+_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex64": "float32"}
 
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
@@ -652,7 +652,7 @@ def argmin(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
 
 # NumPy's dtype of var / std along an axis: a float input's own precision (complex: its real
 # part's), float64 otherwise.
-_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex_float32": "float32"}
+_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex64": "float32"}
 
 
 def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool) -> Any:
@@ -688,7 +688,8 @@ def var(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False
     `x.var(axis, ddof=...)`.
 
     `sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
-    span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+    span's mean and squared deviations about a value of the data, joined as Chan et al.; NumPy's
+    value to rounding, also far from zero; a
     complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
     ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 
@@ -995,11 +996,6 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
 
 # The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).
-def _np_name(dt: str) -> str:
-    """A PyCauset dtype's NumPy name."""
-    return {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
-
-
 def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     """`dtype=` of the scan `name` checked: a dtype the operand casts to safely (NumPy's
     can_cast(..., "safe")), not bool; None for NumPy's own."""
@@ -1008,7 +1004,7 @@ def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     dt = _normalize_dtype(dtype, np_module=_np)
     if dt is None or dt == "bool":
         raise TypeError(f"{name}: dtype={dtype!r} is not supported")
-    safe = dt == src or _np.can_cast(_np_name(src), _np_name(dt), "safe")
+    safe = dt == src or _np.can_cast(src, dt, "safe")
     if not safe:
         raise TypeError(f"{name}: dtype={dtype!r} is not a safe cast of {src} (only a dtype it casts to safely)")
     return dt

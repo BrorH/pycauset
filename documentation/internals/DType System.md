@@ -23,8 +23,8 @@ Examples:
 - `int16`, `int32`, `int64`
 - `uint16`, `uint32`, `uint64`
 - `float16`, `float32`, `float64`
-- `complex_float32` (a.k.a. `complex64`)
-- `complex_float64` (a.k.a. `complex128`)
+- `complex64` (a.k.a. `complex64`)
+- `complex128` (a.k.a. `complex128`)
 
 ### Supported scalar set (current)
 
@@ -32,7 +32,7 @@ Examples:
 - `int8`, `int16`, `int32`, `int64`
 - `uint8`, `uint16`, `uint32`, `uint64`
 - `float16`, `float32`, `float64`
-- `complex_float32`, `complex_float64`
+- `complex64`, `complex128`
 
 Complex permutations of non-float dtypes (`complex int*`, `complex bit`) are intentionally unsupported.
 
@@ -41,8 +41,8 @@ Complex permutations of non-float dtypes (`complex int*`, `complex bit`) are int
 Every dtype above is stored, read, converted, exported and saved, and every operation accepts
 it. They differ in how operations compute:
 
-- **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex_float32`,
-  `complex_float64`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
+- **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex64`,
+  `complex128`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
   `uint32` are compute types too, for a result stored in them: an integer operation whose
   exact result fits computes in the result's type (wrapping `+ - *` and casts are exact modulo
   2^bits; `promotion::compute_dtype_for`), so `uint8 A + B` is one pass of byte arithmetic.
@@ -291,7 +291,8 @@ decide the result (`promotion::resolve_scalar` in `core/PromotionResolver.cpp`, 
   matrix-vector products) in either order.
 - A **bool** (`True`, `np.True_`) is a bool operand: `B * True` is bool (as `B * B`), `B + True`
   counts in int8 (as `B + B`), `int8 M * True` is int8, as in NumPy.
-- A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix,
+- A **Python scalar** is weak: an `int` takes the matrix's dtype (int8 with a bool matrix, except
+  under a float function, `np.hypot(B, 2)`, where it is NumPy's int64 and the result float64,
   widened by the value bounds as the value needs; one beyond 64 bits is a float, so `float64 M + 2**64` computes and an
   integer matrix raises `OverflowError` for `+ - *`, as NumPy 2; `/` converts the integers to
   float64 first, so `int8 M / 2**64` is float64, as NumPy), a `float` the matrix's float dtype (float64 with an integer matrix), a

@@ -90,11 +90,20 @@ Built on the `r2` branch (Release 2).
   128 MB). The file format is revision 3 (one record for the view, at the top level as in
   sections), and only revision 3 is read: **files of earlier versions no longer load**; they are
   refused with a message saying to open them with that version and save them again.
+- The complex dtypes take NumPy's names: `complex64` and `complex128` (they were
+  `complex_float32` and `complex_float64`, with the NumPy names as aliases). The old names are gone,
+  with no aliases, and files saved under them no longer load. Every dtype's name is now its NumPy
+  dtype's, so the Python layer's name maps are gone. The file format is revision 4 (the
+  dtype names are in every file).
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- An element-wise, map, scan or gather result past the memory that the backing directory's disk
+  cannot hold is refused before its file, with the same message as the linear algebra entries
+  (`abs(A @ B)`, `A + B`, `(A @ B)[idx]`, `cumsum`, `flip` on a small disk failed at the file's sizing,
+  or after writing the product's file first).
 - An identity matrix (no stored bytes) loaded from a file could not be
   pickled or deep-copied ("storage holds 676 bytes, 0 expected").
 - `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's

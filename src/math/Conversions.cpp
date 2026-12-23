@@ -88,7 +88,7 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     auto holds = [&v](DataType t) {
         if (!is_complex_dtype(t) && v.imag() != 0.0) return false;
         auto exact = [](double x, DataType u) {
-            if (u == DataType::FLOAT32 || u == DataType::COMPLEX_FLOAT32) return static_cast<double>(static_cast<float>(x)) == x;
+            if (u == DataType::FLOAT32 || u == DataType::COMPLEX64) return static_cast<double>(static_cast<float>(x)) == x;
             if (u == DataType::FLOAT16)
                 return static_cast<double>(static_cast<float>(float16_t(x))) == x;
             return true;

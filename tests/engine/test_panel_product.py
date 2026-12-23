@@ -230,7 +230,7 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
 
 
 @pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
     # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
     # 501). The magnitudes are measured on the product's own read; a factor that takes a value
@@ -394,3 +394,23 @@ def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
     A = pc.matrix(np.zeros(shape, dtype=dt))
     y = np.asarray(A.T @ pc.vector(np.zeros(0)))
     np.testing.assert_array_equal(y, np.zeros(shape[1]))
+
+
+def test_an_int64_product_past_the_exact_panels_runs_under_a_memory_limit():
+    # Catalog 696: values past the exact float64 panels take the dense kernel's digit split
+    # (float64 digits of A and B, a 128-bit accumulator), storage undeclared in matmul_cost's plan:
+    # refused under any limit ("more than its plan declared ... please report the call").
+    rng = np.random.default_rng(696)
+    n = 1500
+    a = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    b = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    A, B = pc.matrix(a), pc.matrix(b)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(300 << 20)
+    try:
+        C = pc.materialize(A @ B)
+    finally:
+        pc.set_memory_limit(old)
+    assert pc._native._debug_last_kernel_trace() == "cpu.matmul.int_split_dgemm"
+    got = np.asarray(pc.to_numpy(C[:4, :]), dtype=object)
+    assert np.array_equal(got, a[:4].astype(object) @ b.astype(object))

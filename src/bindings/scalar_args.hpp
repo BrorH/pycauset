@@ -60,7 +60,7 @@ inline bool to_scalar_arg(const py::handle& obj, pycauset::ScalarArg& out) {
     if (!PyFloat_CheckExact(p) && !PyComplex_CheckExact(p) && is_numpy_scalar(obj)) {
         const pycauset::DataType dt = pycauset_bindings::dtype_from_numpy(obj.attr("dtype").cast<py::dtype>());
         if (dt == pycauset::DataType::UNKNOWN) return false;
-        if (dt == pycauset::DataType::COMPLEX_FLOAT32 || dt == pycauset::DataType::COMPLEX_FLOAT64) {
+        if (dt == pycauset::DataType::COMPLEX64 || dt == pycauset::DataType::COMPLEX128) {
             out = pycauset::ScalarArg::from_complex(obj.cast<std::complex<double>>());
         } else if (dt == pycauset::DataType::FLOAT16 || dt == pycauset::DataType::FLOAT32 || dt == pycauset::DataType::FLOAT64) {
             out = pycauset::ScalarArg::from_double(obj.cast<double>());

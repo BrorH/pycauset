@@ -137,7 +137,7 @@ New routes to known rows: catalog 7 (pybind dumps from `M.get(1.5, 0)`, `pc.caus
 `seed="x"` / -1 / 2.5, `pc.zeros(2**70)`, `M.astype(None)`, `M.hint(None)`, `v.dot("abc")`, ...);
 catalog 46 (no payload checksum for matrices other than causal sets: 84 of 111 payload bit flips
 loaded silently with changed values); catalog 35 (copy / deepcopy / pickle of a complex_float16
-`IdentityMatrix` view gives complex_float32).
+`IdentityMatrix` view gives complex64).
 
 
 ## Sixth round, tester C: indexing, element access, iteration (2026-12-06 night, snapshot b1598ca)

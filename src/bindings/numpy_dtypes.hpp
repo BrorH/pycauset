@@ -28,8 +28,8 @@ inline constexpr NumpyDtype kNumpyDtypes[] = {
     {pycauset::DataType::FLOAT16, 'f', 2, "float16"},
     {pycauset::DataType::FLOAT32, 'f', 4, "float32"},
     {pycauset::DataType::FLOAT64, 'f', 8, "float64"},
-    {pycauset::DataType::COMPLEX_FLOAT32, 'c', 8, "complex64"},
-    {pycauset::DataType::COMPLEX_FLOAT64, 'c', 16, "complex128"},
+    {pycauset::DataType::COMPLEX64, 'c', 8, "complex64"},
+    {pycauset::DataType::COMPLEX128, 'c', 16, "complex128"},
 };
 
 // The engine dtype of a NumPy dtype (UNKNOWN for dtypes the engine does not hold).
