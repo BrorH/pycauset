@@ -1,0 +1,300 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 9V45 96-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000019474",
+   "image": "win25-vs2026",
+   "run": "51390975448"
+  }
+ },
+ "commit_info": {
+  "id": "769311fdfd41c407e2eb4ac1accccda50fdc7dc1",
+  "time": "2026-12-23T17:10:04Z",
+  "author_time": "2026-12-23T17:10:04Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-r2dd12",
+  "subject": "The closure and transitive percolation write their rows through the sink and read them back (RangeWriter::read; catalog 744)"
+ },
+ "benchmarks": [
+  {
+   "group": "old",
+   "name": "percolation causal matrix[tree=old,n=120000,limit_bytes=400000000]",
+   "fullname": "causal_write::old::percolation causal matrix[tree=old,n=120000,limit_bytes=400000000]",
+   "params": {
+    "tree": "old",
+    "n": 120000,
+    "limit_bytes": 400000000
+   },
+   "param": "old,120000,400000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_bytes": 899992500,
+    "disk_written_bytes": [
+     1762906112,
+     1744568320
+    ],
+    "disk_read_bytes": [
+     0,
+     0
+    ],
+    "explicit_written_bytes": [
+     0,
+     0
+    ],
+    "written_x_result": [
+     1.959,
+     1.938
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.258940600000187,
+    "max": 6.4985954999997375,
+    "mean": 6.378768049999962,
+    "stddev": 0.1694616049342659,
+    "rounds": 2,
+    "median": 6.378768049999962,
+    "iqr": 0.11982744999977513,
+    "q1": 6.318854325000075,
+    "q3": 6.43868177499985,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.258940600000187,
+    "hd15iqr": 6.4985954999997375,
+    "ops": 0.1567700835273366,
+    "total": 12.757536099999925,
+    "iterations": 1,
+    "data": [
+     6.4985954999997375,
+     6.258940600000187
+    ]
+   }
+  },
+  {
+   "group": "new",
+   "name": "percolation causal matrix[tree=new,n=120000,limit_bytes=400000000]",
+   "fullname": "causal_write::new::percolation causal matrix[tree=new,n=120000,limit_bytes=400000000]",
+   "params": {
+    "tree": "new",
+    "n": 120000,
+    "limit_bytes": 400000000
+   },
+   "param": "new,120000,400000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_bytes": 899992500,
+    "disk_written_bytes": [
+     900702208,
+     900562944
+    ],
+    "disk_read_bytes": [
+     0,
+     0
+    ],
+    "explicit_written_bytes": [
+     900460544,
+     900460544
+    ],
+    "written_x_result": [
+     1.001,
+     1.001
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.717003499999919,
+    "max": 3.778468299999986,
+    "mean": 3.7477358999999524,
+    "stddev": 0.043462176884322315,
+    "rounds": 2,
+    "median": 3.7477358999999524,
+    "iqr": 0.030732400000033522,
+    "q1": 3.7323696999999356,
+    "q3": 3.763102099999969,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.717003499999919,
+    "hd15iqr": 3.778468299999986,
+    "ops": 0.2668277665990319,
+    "total": 7.495471799999905,
+    "iterations": 1,
+    "data": [
+     3.717003499999919,
+     3.778468299999986
+    ]
+   }
+  },
+  {
+   "group": "old",
+   "name": "percolation causal matrix[tree=old,n=200000,limit_bytes=1000000000]",
+   "fullname": "causal_write::old::percolation causal matrix[tree=old,n=200000,limit_bytes=1000000000]",
+   "params": {
+    "tree": "old",
+    "n": 200000,
+    "limit_bytes": 1000000000
+   },
+   "param": "old,200000,1000000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_bytes": 2499987500,
+    "disk_written_bytes": [
+     4845527040,
+     4844683264
+    ],
+    "disk_read_bytes": [
+     0,
+     0
+    ],
+    "explicit_written_bytes": [
+     0,
+     0
+    ],
+    "written_x_result": [
+     1.938,
+     1.938
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.218988600000102,
+    "max": 17.249814100000094,
+    "mean": 17.2344013500001,
+    "stddev": 0.021796920083460077,
+    "rounds": 2,
+    "median": 17.2344013500001,
+    "iqr": 0.015412749999995867,
+    "q1": 17.2266949750001,
+    "q3": 17.242107725000096,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.218988600000102,
+    "hd15iqr": 17.249814100000094,
+    "ops": 0.05802348336282619,
+    "total": 34.4688027000002,
+    "iterations": 1,
+    "data": [
+     17.249814100000094,
+     17.218988600000102
+    ]
+   }
+  },
+  {
+   "group": "new",
+   "name": "percolation causal matrix[tree=new,n=200000,limit_bytes=1000000000]",
+   "fullname": "causal_write::new::percolation causal matrix[tree=new,n=200000,limit_bytes=1000000000]",
+   "params": {
+    "tree": "new",
+    "n": 200000,
+    "limit_bytes": 1000000000
+   },
+   "param": "new,200000,1000000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_bytes": 2499987500,
+    "disk_written_bytes": [
+     2501173248,
+     2501492736
+    ],
+    "disk_read_bytes": [
+     0,
+     0
+    ],
+    "explicit_written_bytes": [
+     2500767744,
+     2500767744
+    ],
+    "written_x_result": [
+     1.0,
+     1.001
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.64314689999992,
+    "max": 9.708105499999874,
+    "mean": 9.675626199999897,
+    "stddev": 0.04593266655635226,
+    "rounds": 2,
+    "median": 9.675626199999897,
+    "iqr": 0.03247929999997723,
+    "q1": 9.659386549999908,
+    "q3": 9.691865849999886,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.64314689999992,
+    "hd15iqr": 9.708105499999874,
+    "ops": 0.10335248379066263,
+    "total": 19.351252399999794,
+    "iterations": 1,
+    "data": [
+     9.708105499999874,
+     9.64314689999992
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T18:01:04.163603+00:00",
+ "version": "5.1.0",
+ "suite": "causal_write",
+ "argv": [
+  "--trees",
+  "D:/wc_work/old",
+  "D:/wc_work/new",
+  "--labels",
+  "old",
+  "new",
+  "--n",
+  "120000",
+  "200000",
+  "--limit",
+  "4e8",
+  "1e9",
+  "--rounds",
+  "2",
+  "--dir",
+  "D:/wc_work/cb"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "4892"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 77.241
+}

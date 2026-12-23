@@ -400,6 +400,8 @@ void bind_math_ops(py::module_& m) {
     // raise). Returns the previous setting.
     m.def("_set_eigen_check_offset", [](double offset) { return pycauset::set_eigen_check_offset(offset); },
           py::arg("offset"));
+    // Tests and A/B measurements: the route of general top-k input, 0 the plan's, 1 Arnoldi, 2 block.
+    m.def("_set_eigen_general_route", [](int r) { return pycauset::set_eigen_general_route(r); }, py::arg("route"));
 
     m.def(
         "eigvals_arnoldi",
