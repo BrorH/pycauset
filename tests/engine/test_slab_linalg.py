@@ -113,6 +113,58 @@ def test_solve_det_slogdet_inv_by_slabs(dtype, rng):
     assert np.allclose(_np(i_ram), np.linalg.inv(a), rtol=tol * 10, atol=tol * 10)
 
 
+@pytest.mark.parametrize("group", [0, 2, 3])
+@pytest.mark.parametrize("shape", [(320, 1), (320, 70), (257, 3), (300, 200)])
+def test_solve_folds_its_forward_pass_into_the_factor(shape, group, rng, request):
+    """Past one slab, solve is the LU of [A | B] (B's columns L^-1 P B while the factor's slabs are in
+    memory), then U backwards: the same bits in memory and past it for every group size (B's columns
+    share a slab with A's last ones, or start one, or span several), and close to lu_solve's two
+    passes (the same bits when B starts a slab: n = 320 is 5 slabs of 64)."""
+    n, nrhs = shape
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    b = rng.standard_normal((n, nrhs))
+    previous = native._set_slab_group(group)
+    try:
+        ram, disk = _both(lambda m: pc.solve(m, pc.matrix(b)), lambda: pc.matrix(a))
+    finally:
+        native._set_slab_group(previous)
+    _same_bits(ram, disk)
+    two_pass = pc.lu_solve(pc.lu_factor(pc.matrix(a)), pc.matrix(b))
+    if n == 320 and request.node.callspec.params["small_slabs"] == SLAB:
+        _same_bits(ram, two_pass)
+    assert np.allclose(_np(ram), np.linalg.solve(a, b), rtol=1e-10, atol=1e-10)
+
+
+def test_det_without_the_fix_up_of_l_is_lu_factors_u(rng):
+    """det and slogdet past one slab factor without putting L's rows in LAPACK's order (their U and
+    interchanges are lu_factor's): lu_factor's diagonal's, the same on every route."""
+    n = 300
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    native._set_derived_cache(False)
+    try:
+        lu, piv = pc.lu_factor(pc.matrix(a))
+        d = np.diag(_np(lu))
+        sign = (-1) ** int(np.sum(_np(piv) != np.arange(n))) * np.prod(np.sign(d))
+        s_ram, l_ram = pc.slogdet(pc.matrix(a))
+        with _NoRam():
+            assert pc.slogdet(pc.matrix(a)) == (s_ram, l_ram)
+        assert s_ram == sign and np.isclose(l_ram, np.sum(np.log(np.abs(d))), rtol=1e-14, atol=0)
+    finally:
+        native._set_derived_cache(True)
+
+
+def test_solve_by_slabs_complex_b_real_a_and_singular(rng):
+    """A complex B with a real A: A read as complex through the value reader (no converted copy),
+    NumPy's values; an exact zero pivot raises LinAlgError."""
+    n = 300
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    b = _rand(rng, (n, 2), "complex128")
+    assert np.allclose(_np(pc.solve(pc.matrix(a), pc.matrix(b))), np.linalg.solve(a, b), atol=1e-10)
+    a[:, 7] = 0
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.solve(pc.matrix(a), pc.matrix(b))
+
+
 def test_disk_route_is_the_slab_route_and_writes_files(rng):
     n = 300
     a = rng.standard_normal((n, n)) + 4 * np.eye(n)
