@@ -908,6 +908,11 @@ _AXIS_REDUCTIONS = [  # (name, pc, np, compare)
     ("std", pc.std, np.std, "values"), ("nansum", pc.nansum, np.nansum, "values"),
     ("nanmax", pc.nanmax, np.nanmax, "own"), ("nanmin", pc.nanmin, np.nanmin, "own"),
     ("nanmean", pc.nanmean, np.nanmean, "values"),
+    ("norm", pc.norm, np.linalg.norm, "values"),
+    ("norm1", lambda x, axis: pc.norm(x, 1, axis=axis), lambda a, axis: np.linalg.norm(a, 1, axis=axis), "values"),
+    ("norm_inf", lambda x, axis: pc.norm(x, np.inf, axis=axis), lambda a, axis: np.linalg.norm(a, np.inf, axis=axis),
+     "values"),
+    ("norm3", lambda x, axis: pc.norm(x, 3, axis=axis), lambda a, axis: np.linalg.norm(a, 3, axis=axis), "values"),
 ]
 
 
@@ -1068,6 +1073,16 @@ OPS: list[Op] = [
     Op("matvec", "product", lambda x, y: x @ VEC[x.dtype], lambda a, b: a @ VEC_REF[DT[0]], 1),
     Op("vecmat", "product", lambda x, y: VEC[x.dtype] @ x, lambda a, b: VEC_REF[DT[0]] @ a, 1),
     Op("outer", "product", lambda x, y: pc.outer(x, y), lambda a, b: np.outer(a, b), 2, matrix=False, vector=True),
+    # An n^4 result: kron of two matrices, of two vectors (a vector), as NumPy's.
+    Op("kron", "product", lambda x, y: pc.kron(x, y), lambda a, b: np.kron(a, b), 2, vector=True, o_n2=False),
+    Op("inner", "product", lambda x, y: pc.inner(x, y), lambda a, b: np.inner(a, b), 2, vector=True, o_n2=False),
+    # One summed axis through the transposed views (a.T @ b), both summed (sum(a * b.T)).
+    Op("tensordot_00", "product", lambda x, y: pc.tensordot(x, y, axes=([0], [0])),
+       lambda a, b: np.tensordot(a, b, axes=([0], [0])), 2, o_n2=False),
+    Op("tensordot_crossed", "reduction", lambda x, y: pc.tensordot(x, y, axes=([0, 1], [1, 0])),
+       lambda a, b: np.tensordot(a, b, axes=([0, 1], [1, 0])), 2),
+    Op("multi_dot", "product", lambda x, y: pc.multi_dot([x, y, x]), lambda a, b: np.linalg.multi_dot([a, b, a]), 2,
+       o_n2=False),
     # linear algebra
     Op("inv", "linalg", lambda x, y: pc.inv(x), lambda a, b: np.linalg.inv(a), linalg=True, o_n2=False),
     Op(
@@ -1371,7 +1386,7 @@ def _match_spectra(got, ref, dtype: str) -> bool:
 
 # The memory limit of the past-memory cells (storage "disk"): far below what the process holds
 # (Python, NumPy and the engine's pools, ~100 MB), so the budget's room is 0 and every route that
-# asks it (placement, read_by_panels, the explicit writes' "past the memory") takes its disk
+# asks it (placement, read_by_pieces, the explicit writes' "past the memory") takes its disk
 # branch. The machine's available figure is overridden to the same: the limit does not cap a
 # file's clean pages (keep_resident), a full machine does. The engine's 1 MiB floor
 # (MemoryBudget.hpp kSmallBytes) still lets the atlas's small working memories through: the cells
