@@ -134,6 +134,34 @@ TEST(CgroupMemory, V1DiscountsTheHierarchicalInactiveCache) {
     std::filesystem::remove_all(root);
 }
 
+// A file just written or read sits on the active list: its clean pages are room too, its dirty
+// and under-writeback pages are not (bug catalog 688: counted as used, the call after making A
+// was refused with "about 0 bytes is free", and its rerun went through).
+TEST(CgroupMemory, CleanActiveCacheIsRoomDirtyIsNot) {
+    const auto root = std::filesystem::temp_directory_path() / ("pc_cg_act_" + std::to_string(::getpid()));
+    write_file(root / "self", "0::/job\n9:memory:/a\n");
+    write_file(root / "fs/job/memory.max", "10000000\n");
+    write_file(root / "fs/job/memory.current", "9000000\n");
+    write_file(root / "fs/job/memory.stat",
+               "anon 1000000\nfile 8000000\nactive_anon 1\nactive_file 5000000\ninactive_file 3000000\n"
+               "file_dirty 1500000\nfile_writeback 500000\n");
+    auto cg = pycauset::core::read_cgroup_memory((root / "self").string(), (root / "fs").string());
+    ASSERT_TRUE(cg.has_value());
+    EXPECT_EQ(cg->usage, 3000000u);        // 9 MB less the 6 MB of clean file pages
+    EXPECT_EQ(cg->reclaimable, 6000000u);
+    // v1: the hierarchical totals, not the cgroup's own lines.
+    write_file(root / "self", "9:memory:/a\n");
+    write_file(root / "fs/memory/a/memory.limit_in_bytes", "10000000\n");
+    write_file(root / "fs/memory/a/memory.usage_in_bytes", "9000000\n");
+    write_file(root / "fs/memory/a/memory.stat",
+               "active_file 1\ninactive_file 1\ndirty 1\ntotal_active_file 4000000\ntotal_inactive_file 2000000\n"
+               "total_dirty 1000000\ntotal_writeback 0\n");
+    cg = pycauset::core::read_cgroup_memory((root / "self").string(), (root / "fs").string());
+    ASSERT_TRUE(cg.has_value());
+    EXPECT_EQ(cg->usage, 4000000u);
+    std::filesystem::remove_all(root);
+}
+
 // The OS's pressure signal (MEMORY_SAFETY.md 3.1): the PSI file's totals, and no PSI.
 TEST(MemoryPressure, PsiTotalsParsed) {
     const auto root = std::filesystem::temp_directory_path() / ("pc_psi_" + std::to_string(::getpid()));
@@ -176,6 +204,11 @@ TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
 
 TEST(MemoryBudget, PlacementSeesTheClaims) {
     namespace b = pycauset::core::budget;
+    // The claims are the question, not the machine's pressure: under "high" (a CI runner after
+    // the build) a placement past 64 MB is refused whatever the claims.
+    MemoryGovernor& g = MemoryGovernor::instance();
+    g.set_pressure_override(0);
+    struct Restore { MemoryGovernor& g; ~Restore() { g.set_pressure_override(-1); } } restore{g};
     const uint64_t room = b::room();
     if (room < (uint64_t{64} << 20)) GTEST_SKIP() << "too little free memory";
     const uint64_t probe = room / 4;

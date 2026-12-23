@@ -205,54 +205,6 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
 // written out first: 0.05x NumPy at n = 2^20.
 static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const VectorBase& b, DataType r) {
     if (a.get_data_type() != b.get_data_type() || a.get_data_type() != r) return nullptr;
-    // complex32: blocks of halves widened to floats (F16C where the CPU has it), summed in double
-    // and rounded once to the half type (as the half matvec), not the general 1 x n @ n x 1
-    // product.
-    if (r == DataType::COMPLEX_FLOAT16) {
-        const complex_half* pa = cls::data<complex_half>(a);
-        const complex_half* pb = cls::data<complex_half>(b);
-        const auto one = std::complex<double>(1.0, 0.0);
-        if (!pa || !pb || a.get_scalar() != one || b.get_scalar() != one) return nullptr;
-        const bool ca = a.is_conjugated(), cb = b.is_conjugated();
-        const bool one_conj = ca != cb, both_conj = ca && cb;
-        const auto* x = reinterpret_cast<const uint16_t*>((cb && !ca) ? pb : pa);
-        const auto* y = reinterpret_cast<const uint16_t*>((cb && !ca) ? pa : pb);
-        const uint64_t n = a.size();
-        constexpr uint64_t kBlock = 4096;
-        const uint64_t blocks = (n + kBlock - 1) / kBlock;
-        std::vector<double> re(std::max<uint64_t>(blocks, 1), 0.0), im(std::max<uint64_t>(blocks, 1), 0.0);
-        ParallelFor(0, blocks, [&](size_t blk) {
-            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock), len = i1 - i0;
-            float fx[2 * kBlock], fy[2 * kBlock];
-            cpu_detail::halves_to_floats(x + 2 * i0, fx, 2 * len);
-            cpu_detail::halves_to_floats(y + 2 * i0, fy, 2 * len);
-            const double cx = one_conj ? -1.0 : 1.0;
-            // Four independent sums (a single chain of double additions ran at 1.1 ms for 2^20).
-            double sr[4] = {0.0, 0.0, 0.0, 0.0}, si[4] = {0.0, 0.0, 0.0, 0.0};
-            uint64_t k = 0;
-            for (; k + 4 <= len; k += 4)
-                for (int l = 0; l < 4; ++l) {
-                    const uint64_t e = 2 * (k + l);
-                    const double xr = fx[e], xi = cx * fx[e + 1], yr = fy[e], yi = fy[e + 1];
-                    sr[l] += xr * yr - xi * yi;
-                    si[l] += xr * yi + xi * yr;
-                }
-            for (; k < len; ++k) {
-                const double xr = fx[2 * k], xi = cx * fx[2 * k + 1], yr = fy[2 * k], yi = fy[2 * k + 1];
-                sr[0] += xr * yr - xi * yi;
-                si[0] += xr * yi + xi * yr;
-            }
-            re[blk] = (sr[0] + sr[1]) + (sr[2] + sr[3]);
-            im[blk] = (si[0] + si[1]) + (si[2] + si[3]);
-        });
-        double sr = 0.0, si = 0.0;
-        for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
-        if (both_conj) si = -si;
-        auto res = std::make_unique<DenseMatrix<complex_half>>(1, 1, std::string());
-        res->data()[0] = complex_half(std::complex<double>(sr, si));
-        debug_trace::set_last("cpu.dot.complex32");
-        return res;
-    }
     // Conjugated operands too (not the generic product, which is far slower): conj is exact, so conj(x) . y is ?dotc's sum, x . conj(y) the same with
     // the operands swapped, and conj(x) . conj(y) = conj(x . y). With a factor other than 1 each
     // element goes through the view rule first, as NumPy scales each element (dot_views).
@@ -260,7 +212,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         // A factor: each element through the view rule (dot_views).
         const auto z = dot_views<std::complex<double>>(a, b);
         if (!z) return nullptr;
-        if (r == DataType::COMPLEX_FLOAT64) {
+        if (r == DataType::COMPLEX128) {
             auto res = std::make_unique<DenseMatrix<std::complex<double>>>(1, 1, std::string());
             res->data()[0] = *z;
             return res;
@@ -312,8 +264,8 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
         out = std::move(res);
     };
-    if (r == DataType::COMPLEX_FLOAT64) run(type_tag<std::complex<double>>{});
-    else if (r == DataType::COMPLEX_FLOAT32) run(type_tag<std::complex<float>>{});
+    if (r == DataType::COMPLEX128) run(type_tag<std::complex<double>>{});
+    else if (r == DataType::COMPLEX64) run(type_tag<std::complex<float>>{});
     if (out) debug_trace::set_last("cpu.dot.complex");
     return out;
 }
@@ -364,7 +316,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     }
     if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
         if (auto out = int_dot(a, b, r)) return out;
-    if (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32 || r == DataType::COMPLEX_FLOAT16)
+    if (r == DataType::COMPLEX128 || r == DataType::COMPLEX64)
         if (auto out = complex_dot(a, b, r)) return out;
     auto row = as_row_matrix(a);
     auto col = as_row_matrix(b);
@@ -379,7 +331,7 @@ double norm(const VectorBase& v) {
 double norm(const MatrixBase& m) { return frobenius_norm(m); }
 
 // Cross product of two 3-vectors, NumPy's cross: NumPy's multiply dtype (bool raises, as
-// NumPy's subtract does); integers by the value bounds (int_plan). float16 / complex32: each
+// NumPy's subtract does); integers by the value bounds (int_plan). float16: each
 // product is rounded to the dtype, then the difference (NumPy computes every step in the dtype).
 std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase& b) {
     if (a.size() != 3 || b.size() != 3) throw std::invalid_argument("cross: vectors must have 3 elements");
