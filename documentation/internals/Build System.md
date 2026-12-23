@@ -76,17 +76,16 @@ and header changed after the build started and builds again before copying (a fa
 touches them too, so the next one does not keep an object compiled from the old text). Run one
 build at a time: two `make`s in one build directory race on the same objects.
 
-CMake fetches Eigen's and Spectra's headers as GitLab and GitHub release archives when no installed
-copy is found, under pip too, and pybind11 2.12 as well without pip's build environment
-(CMakeLists.txt, `FetchContent`). On Debian and Ubuntu, `apt install libeigen3-dev libspectra-dev`
-provides both headers. Where those downloads are refused (a sandbox or
+CMake fetches Eigen's headers as a GitLab release archive when no installed copy is found, under
+pip too, and pybind11 2.12 as well without pip's build environment (CMakeLists.txt,
+`FetchContent`). On Debian and Ubuntu, `apt install libeigen3-dev` provides the headers. Where those downloads are refused (a sandbox or
 proxy that allows `git clone` but not archive URLs), point CMake at local copies instead:
 
 ```
 pip install "pybind11<3"
-git clone --depth 1 -b v1.0.1 https://github.com/yixuan/spectra.git /tmp/spectra
+git clone --depth 1 -b 3.4.0 https://gitlab.com/libeigen/eigen.git /tmp/eigen
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release \
-      -Dpybind11_DIR=$(python -m pybind11 --cmakedir) -DSPECTRA_INCLUDE_DIR=/tmp/spectra/include
+      -Dpybind11_DIR=$(python -m pybind11 --cmakedir) -DFETCHCONTENT_SOURCE_DIR_EIGEN3=/tmp/eigen
 ```
 
 ### Compile time and memory
@@ -130,7 +129,7 @@ the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` 
 products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB (since split by family: the packed and half-precision kernels in units of their own, the dense LAPACK solvers all in `CpuLinalg.cpp`). That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
 2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
-`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.
+`CpuIterative.cpp` (Eigen and Spectra, then) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.
 
 **An operator in the row function.** The comparisons were once three kinds of unit per
 operator (18 units, each compiling every reader, tile loop and structure rule for its own
