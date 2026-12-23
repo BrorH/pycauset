@@ -68,7 +68,9 @@ routines they replaced are deleted): left-looking by column **slabs** of the fac
 each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
-copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
+and turned into the slab's columns in memory; another class or a transposed view as rows of its
+transposed view), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -183,7 +185,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
