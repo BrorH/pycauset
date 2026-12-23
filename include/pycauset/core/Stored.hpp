@@ -37,7 +37,7 @@ namespace pycauset::io {
 // Stored rows [r0, r1), bytes [b0, b1) of each (from the row's first stored byte). b1 = kRowEnd:
 // to each row's end, its padding included (whole rows: b0 = 0, of any storage, packed too).
 inline constexpr uint64_t kRowEnd = ~uint64_t{0};
-struct Piece {
+struct Part {
     uint64_t r0, r1, b0 = 0, b1 = kRowEnd;
 };
 
@@ -45,7 +45,7 @@ struct Piece {
 // storage's bytes from row r0's first to row r1's (Layout::offset).
 struct Span {
     char* p = nullptr;
-    Piece piece{};
+    Part part{};
     uint64_t bytes = 0;      // p's bytes
     bool scattered = false;  // rows not contiguous in the storage: p is a buffer, copied on done()
 };
@@ -63,7 +63,7 @@ public:
 
     // Where to put a piece (any thread; pieces never overlap; its bytes are not cleared). A piece
     // outside the storage (rows past its stored rows, bytes past a row's) is a logic_error.
-    Span write(Piece q);
+    Span write(Part q);
     // The piece write() returned is complete.
     void done(const Span& s);
     // Writes what is left and waits for every write; on the calling thread, after the loop.
