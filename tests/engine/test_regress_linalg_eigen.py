@@ -1327,14 +1327,16 @@ def test_eigvals_arnoldi_raises_for_an_inf_or_nan_element_on_every_route():
 def test_eigvals_skew_and_eig_skew_raise_for_an_infinite_element():
     # An exactly skew-symmetric matrix with inf (A[0, 1] = inf, A[1, 0] = -inf) gave nan
     # eigenvalues without an error (?heevd returns info 0). NumPy's eigvalsh / eigh raise there.
-    a = np.zeros((4, 4))
-    a[0, 1], a[1, 0] = np.inf, -np.inf
-    a[2, 3], a[3, 2] = 1.0, -1.0
-    M = pc.matrix(a)
-    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
-        pc.eigvals_skew(M, 2)
-    with pytest.raises(np.linalg.LinAlgError, match="did not converge"):
-        pc.eig_skew(M, 2)
+    # Catalog 642: through the top-k solver, its error (as eig with k), naming the entry.
+    for n in (4, 400):  # (the dense route; the block solver's products)
+        a = np.zeros((n, n))
+        a[0, 1], a[1, 0] = np.inf, -np.inf
+        a[2, 3], a[3, 2] = 1.0, -1.0
+        M = pc.matrix(a)
+        with pytest.raises(RuntimeError, match="eigvals_skew: .*(inf or nan|not finite)"):
+            pc.eigvals_skew(M, 2)
+        with pytest.raises(RuntimeError, match="eig_skew: .*(inf or nan|not finite)"):
+            pc.eig_skew(M, 2)
 
 
 def test_a_scaled_skew_hermitian_view_casts_to_a_real_dtype():
