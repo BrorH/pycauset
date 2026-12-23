@@ -1,10 +1,9 @@
 [
  {
-  "name": "pr626-8a7f",
-  "new": "8a7f9a51e24a464914ebf7f8d7ffe1b002f657c6",
-  "old": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "name": "rw626-8d9f",
+  "new": "8d9f0d21ee26625d7ea0cb825493dfa2732a8be2",
   "tests": true,
-  "timeout": 330,
-  "run": "bash \"$WC/tools/wincheck/jobs/w626.sh\""
+  "timeout": 120,
+  "run": "bash \"$WC/tools/wincheck/jobs/rw626.sh\""
  }
 ]
