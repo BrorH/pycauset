@@ -34,8 +34,9 @@ struct Decision {
 Decision resolve(BinaryOp op, DataType a, DataType b);
 
 // The dtype of a scalar operand s against a matrix of dtype a: a NumPy scalar (strong) its own, a
-// Python one (weak) the matrix's kind (NEP 50; a Python int with a bool matrix is int8).
-DataType scalar_dtype(DataType a, const ScalarArg& s);
+// Python one (weak) the matrix's kind (NEP 50; a Python int with a bool matrix is int8, widened
+// by its value after; int64 where nothing widens it, `bounded` false).
+DataType scalar_dtype(DataType a, const ScalarArg& s, bool bounded = true);
 
 // The result dtype of `a op s`, the scalar an operand of the table: a NumPy scalar (strong) of its
 // own dtype, a Python one (weak) of the matrix's kind (NEP 50).

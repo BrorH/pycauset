@@ -101,8 +101,8 @@ pace:
 - solving, inverting and factoring with an LU or Cholesky factor
   ([`pc.solve`](../../docs/functions/pycauset.solve.md), [`pc.inv`](../../docs/functions/pycauset.inv.md),
   [`pc.det`](../../docs/functions/pycauset.det.md), [`pc.lu`](../../docs/functions/pycauset.lu.md),
-  [`pc.cholesky`](../../docs/functions/pycauset.cholesky.md)): past about 1 GiB the factor is
-  built a few column slabs at a time in about 1.6 GB of RAM and written to a file. The cost
+  [`pc.cholesky`](../../docs/functions/pycauset.cholesky.md)): past about 256 MiB the factor is
+  built a few column slabs at a time in about 400 MB of RAM and written to a file. The cost
   still grows as n^3, so at n = 10^6 they are out of reach in any case.
 
 These need the matrix in RAM:
