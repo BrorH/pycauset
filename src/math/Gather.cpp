@@ -1667,12 +1667,13 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
 // ---------------------------------------------------------------- entry points
 
 namespace {
-// The one front of the gather entries (E4 site 31): the call's plan (a's record, a result of
-// `values` elements of a's dtype; pycauset::entry_plan), then kernel(tag) for a's element type.
+// The one front of the gather entries (E4 site 31): the call's plan (a's record, a dense result
+// of rows x cols elements of a's dtype, a vector one row; pycauset::entry_plan), then kernel(tag)
+// for a's element type. (Not values x 1: a bit result's rows are padded, 512 times its bits.)
 template <typename R, typename F>
-R gathered(const char* name, const MatrixBase& a, uint64_t values, F&& kernel) {
+R gathered(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(name, in, result_bytes_of(values, 1, a.get_data_type(), Structure::DENSE));
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, a.get_data_type(), Structure::DENSE));
     R out;
     visit_dtype(a.get_data_type(), [&](auto tag) { out = kernel(tag); });
     return out;
@@ -1683,7 +1684,7 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
     check_positions(rows, a.rows(), "gather_dense");
     check_positions(cols, a.cols(), "gather_dense");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<MatrixBase>>("gather_dense", a, rows.size() * cols.size(), [&](auto tag) {
+    return gathered<std::unique_ptr<MatrixBase>>("gather_dense", a, rows.size(), cols.size(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense");
@@ -1699,7 +1700,7 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
     if (count > 0 && ((rows.size() != 1 && rows.size() < count) || (cols.size() != 1 && cols.size() < count)))
         throw std::invalid_argument("gather_dense_points: fewer positions than values");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<VectorBase>>("gather_dense_points", a, count, [&](auto tag) {
+    return gathered<std::unique_ptr<VectorBase>>("gather_dense_points", a, 1, count, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if (auto out = points_pieces<T>(a, rows, cols, count)) return out;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
@@ -1717,7 +1718,7 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
                        static_cast<uint64_t>(start + static_cast<int64_t>(count - 1) * step) >= len)))
         throw std::out_of_range("gather_dense_line: position out of range");
     if (a.get_structure() != Structure::DENSE) return nullptr;
-    return gathered<std::unique_ptr<VectorBase>>("gather_dense_line", a, count, [&](auto tag) {
+    return gathered<std::unique_ptr<VectorBase>>("gather_dense_line", a, 1, count, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_line");
@@ -1746,7 +1747,7 @@ void bit_words(const MatrixBase& a, DenseMatrix<bool>& out) {
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols) {
     check_positions(rows, a.rows(), "gather_rows");
     check_positions(cols, a.cols(), "gather_rows");
-    return gathered<std::unique_ptr<MatrixBase>>("gather_rows", a, rows.size() * cols.size(), [&](auto tag) {
+    return gathered<std::unique_ptr<MatrixBase>>("gather_rows", a, rows.size(), cols.size(), [&](auto tag) {
         debug_trace::set_last("gather_rows");
         return rows_matrix<typename decltype(tag)::type>(a, rows, cols);
     });
@@ -1756,7 +1757,7 @@ std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions ro
     if (rows.size() != cols.size()) throw std::invalid_argument("gather_rows_points: as many rows as columns");
     check_positions(rows, a.rows(), "gather_rows_points");
     check_positions(cols, a.cols(), "gather_rows_points");
-    return gathered<std::unique_ptr<VectorBase>>("gather_rows_points", a, rows.size(), [&](auto tag) {
+    return gathered<std::unique_ptr<VectorBase>>("gather_rows_points", a, 1, rows.size(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if (auto out = points_pieces<T>(a, rows, cols, rows.size())) return out;
         debug_trace::set_last("gather_rows_points");
@@ -1767,7 +1768,7 @@ std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions ro
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols) {
     check_positions(rows, a.rows(), "gather_rows_flat");
     check_positions(cols, a.cols(), "gather_rows_flat");
-    return gathered<std::unique_ptr<VectorBase>>("gather_rows_flat", a, rows.size() * cols.size(), [&](auto tag) {
+    return gathered<std::unique_ptr<VectorBase>>("gather_rows_flat", a, 1, rows.size() * cols.size(), [&](auto tag) {
         debug_trace::set_last("gather_rows");
         return rows_vector<typename decltype(tag)::type>(a, rows, cols);
     });
@@ -1817,7 +1818,7 @@ std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, 
     if (rows * cols != a.rows() * a.cols() || (rows != 0 && cols > UINT64_MAX / rows))
         throw std::invalid_argument("gather_reshaped: the new shape must hold as many elements");
     const auto r = positions(a.rows()), c = positions(a.cols());
-    return gathered<std::unique_ptr<MatrixBase>>("gather_reshaped", a, rows * cols, [&](auto tag) {
+    return gathered<std::unique_ptr<MatrixBase>>("gather_reshaped", a, rows, cols, [&](auto tag) {
         debug_trace::set_last("gather_reshaped");
         return reshaped<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()),
                                                       rows, cols);
@@ -1829,7 +1830,7 @@ std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t
     lo = std::clamp<int64_t>(lo, -nr - 1, nc + 1);
     hi = std::clamp<int64_t>(hi, -nr - 1, nc + 1);
     const auto r = positions(a.rows()), c = positions(a.cols());
-    return gathered<std::unique_ptr<MatrixBase>>("gather_band", a, a.rows() * a.cols(), [&](auto tag) {
+    return gathered<std::unique_ptr<MatrixBase>>("gather_band", a, a.rows(), a.cols(), [&](auto tag) {
         debug_trace::set_last("gather_band");
         return banded<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()), lo, hi);
     });
