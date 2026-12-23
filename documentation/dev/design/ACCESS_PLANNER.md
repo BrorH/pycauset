@@ -421,7 +421,9 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   whatever the room (an overdraft, counted: `Plan::step`'s `min`, `budget::Min::overdraft`): two
   pages of each stored row, 8192 / elem rows, logged as `access.bands: a file's, floor N` (catalog
   487: a 6.4 GB int8 file's transposed copy fell to 512-row bands, 59 GB read in 84 s; 32 GB in 54 s
-  with the floor).
+  with the floor). The floor is memory a band holds (the sink's rows, a reduction's scratch); the
+  selections' pieces write straight into their result and take none (`access::Floor::none`): taller
+  bands there only crowded the cache (S[::3] of a 4.2 GB packed int8 file: 6.5 -> 7.4 GB read).
 - **RAM keeps the 64 MB bands**: the RAM route's code is unchanged (an untimed trial of one band
   in RAM was slower; no committed run measures it). A
   file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs
