@@ -269,13 +269,15 @@ Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
     return Writes::Mapped;
 }
 
-Residency Plan::of(const MemoryMapper& storage) {
+Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get_data_size()); }
+
+Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
     State* const s = t_governing;
     if (!s) {
-        const bool in_memory = storage.is_pending() || storage.is_heap() || budget::fits(storage.get_data_size());
+        const bool in_memory = storage.is_pending() || storage.is_heap() || budget::fits(bytes);
         return in_memory ? Residency::Resident : Residency::Streamed;
     }
-    return storage.is_pending() ? Residency::Resident : record(*s, storage, storage.get_data_size());
+    return storage.is_pending() ? Residency::Resident : record(*s, storage, bytes);
 }
 
 void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
