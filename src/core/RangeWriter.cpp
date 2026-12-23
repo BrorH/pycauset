@@ -149,7 +149,7 @@ struct RangeWriter::Stripe {
 };
 
 
-RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m, whole)) {
+RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool read_back) : r_(choose_write_route(m, whole)), read_back_(read_back) {
     if (!r_.explicit_route()) return;
     first_ = r_.file_offset / kStripe;
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
@@ -157,6 +157,7 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     written_ = std::vector<std::atomic<uint8_t>>(count);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
     pins_ = std::vector<std::atomic<int>>(count);
+    if (read_back_) parked_ = std::vector<std::atomic<Stripe*>>(count);
     // The bound's floor and the overshoot it allows (a stripe per worker past the bound, the one it
     // is opening while every other open stripe is pinned: make_room spills every stripe no piece is
     // being written into), claimed from the budget so the plan's room sees them. The floor is the
@@ -338,11 +339,43 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
     pool_release(p, static_cast<size_t>(len));
 }
 
+void RangeWriter::read(uint64_t pos, uint64_t len, char* dst) {
+    if (len == 0) return;
+    if (!r_.explicit_route()) {
+        std::memcpy(dst, r_.data + pos, static_cast<size_t>(len));
+        return;
+    }
+    if (!read_back_) throw std::logic_error("RangeWriter::read: a sink made without read_back");
+    const uint64_t a = r_.file_offset + pos;
+    const uint64_t k0 = a / kStripe - first_, k1 = (a + len - 1) / kStripe - first_;
+    for (uint64_t k = k0; k <= k1; ++k) {
+        const uint64_t lo = std::max(a, (first_ + k) * kStripe), hi = std::min(a + len, (first_ + k + 1) * kStripe);
+        char* to = dst + (lo - a);
+        for (;;) {
+            // Pinned, the stripe is neither spilled (spill() leaves a pinned one) nor freed by its
+            // writer (which waits for the pins once it is off parked_), and the bytes are put.
+            pins_[k].fetch_add(1, std::memory_order_seq_cst);
+            Stripe* st = stripes_[k].load(std::memory_order_seq_cst);
+            if (st == busy()) {  // being spilled: then in the mapping
+                pins_[k].fetch_sub(1);
+                std::this_thread::yield();
+                continue;
+            }
+            if (!st) st = parked_[k].load(std::memory_order_seq_cst);
+            if (st) std::memcpy(to, st->p + (lo - st->s * kStripe), static_cast<size_t>(hi - lo));
+            else std::memcpy(to, r_.data + (lo - r_.file_offset), static_cast<size_t>(hi - lo));  // written or spilled
+            pins_[k].fetch_sub(1);
+            break;
+        }
+    }
+}
+
 void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     if (st->filled.fetch_add(bytes, std::memory_order_acq_rel) + bytes != st->need) {
         pins_[k].fetch_sub(1);
         return;
     }
+    if (read_back_) parked_[k].store(st, std::memory_order_release);  // (before its slot is cleared: read() finds it)
     written_[k].store(1);
     // Off its slot (a spill that took it meanwhile sees this pin and gives it back).
     for (Stripe* e = st; !stripes_[k].compare_exchange_weak(e, nullptr); e = st) std::this_thread::yield();
@@ -350,6 +383,10 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     std::unique_lock<std::mutex> lk(m_);
     if (failed_) {
         held_.fetch_sub(st->bytes);
+        if (read_back_) {
+            parked_[k].store(nullptr, std::memory_order_seq_cst);
+            while (pins_[k].load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        }
         release_buffer(st->p, st->bytes);
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
@@ -432,9 +469,16 @@ void RangeWriter::writer() {
         }
         std::exception_ptr err;
         try {
-            if (!failed_) write(*st, r_.handle);
+            // (read_back: through the file cache, so that read() may read it from the mapping after)
+            void* cached = read_back_ ? r_.mapper->cached_write_handle() : nullptr;
+            if (!failed_) write(*st, cached ? cached : r_.handle);
         } catch (...) {
             err = std::current_exception();
+        }
+        if (read_back_) {  // off parked_ (a read now goes to the mapping), then no read left copying from it
+            const uint64_t k = st->s - first_;
+            parked_[k].store(nullptr, std::memory_order_seq_cst);
+            while (pins_[k].load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         }
         release_buffer(st->p, st->bytes);
         delete st;

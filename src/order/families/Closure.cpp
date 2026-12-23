@@ -14,7 +14,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/math/Access.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
 
@@ -42,7 +42,10 @@ template <class MakeDirect>
 std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect& make_direct) {
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
-    const access::Layout rows = access::layout_of(*out);  // written here, row j read once done[j]
+    // Through the result's sink, each row once (rows in any order: explicit past the memory), row j
+    // read back once done[j] (RangeWriter::read: from its stripe while held, else the mapping).
+    io::Stored res(*out, true, /*read_back=*/true);
+    io::Bits rows = res.bits();
     std::unique_ptr<std::atomic<bool>[]> done(new std::atomic<bool>[n]);
     for (uint64_t k = 0; k < n; ++k) done[k].store(k == n - 1, std::memory_order_relaxed);  // row n - 1: no bits
     std::atomic<uint64_t> next{n - 1};  // rows below it are unclaimed
@@ -50,7 +53,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
     const std::atomic<bool>* stop = core::stop_flag();
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
     ParallelBlocks(threads, kParallelBlocksWork + n * n / 64 / threads, [&](size_t, size_t) {
-        core::PoolScratch<uint64_t> scratch((n + 63) / 64 + 1);
+        core::PoolScratch<uint64_t> scratch((n + 63) / 64 + 1), back((n + 63) / 64);
         uint64_t* acc = scratch.get();
         try {
             auto direct = make_direct();
@@ -70,7 +73,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                         std::this_thread::yield();
                     }
                     // Row j's bit b is column j + 1 + b, bit b + s + 1 of row i.
-                    const auto* rj = reinterpret_cast<const uint64_t*>(rows.stored_row(j).ptr);
+                    const uint64_t* rj = rows.row(j, back.get());
                     const uint64_t t = s + 1, tw = t >> 6, th = t & 63, jw = (jb + 63) / 64;
                     const uint64_t last = (jb & 63) ? (uint64_t{1} << (jb & 63)) - 1 : ~uint64_t{0};
                     for (uint64_t p = 0; p < jw; ++p) {
@@ -79,7 +82,9 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                         if (th != 0) acc[tw + p + 1] |= w >> (64 - th);
                     }
                 });
-                std::memcpy(rows.writable_row(i), acc, nw * 8);
+                uint64_t* o = rows.get(i, 0, nw);
+                std::memcpy(o, acc, nw * 8);
+                rows.put(o, i, 0, nw);
                 done[i].store(true, std::memory_order_release);
             }
         } catch (const core_stop&) {
@@ -89,6 +94,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
             throw;
         }
     });
+    res.finish();
     return out;
 }
 

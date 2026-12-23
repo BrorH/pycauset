@@ -118,7 +118,9 @@ void copy_into(MemoryMapper& m, const void* src, size_t bytes);
 class RangeWriter {
 public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;
-    RangeWriter(MemoryMapper& m, bool whole);
+    // `read_back`: the caller reads bytes it has put (read()); the stripes are then written through
+    // the file cache (Windows: the file's own handle, as a spill), coherent with the mapping.
+    RangeWriter(MemoryMapper& m, bool whole, bool read_back = false);
     ~RangeWriter();  // without finish() (an exception): the buffers are freed, nothing written
     RangeWriter(const RangeWriter&) = delete;
     RangeWriter& operator=(const RangeWriter&) = delete;
@@ -128,6 +130,12 @@ public:
     char* get(uint64_t pos, uint64_t len);
     // The piece get() returned as `p` is written.
     void put(char* p, uint64_t pos, uint64_t len);
+    // Data bytes [pos, pos + len) the caller has put (a read_back sink; any thread) into `dst`: from
+    // the stripe's buffer while the sink holds it, else from the mapping (written through the cache).
+    // A builder that reads its own rows back (a closure's row ORs the rows above it) writes through
+    // the sink so: through the mapping, its rows written from the last up made Windows zero fill the
+    // whole file below the first (4.95 GB written for a 2.50 GB causal matrix: catalog 744).
+    void read(uint64_t pos, uint64_t len, char* dst);
     // Writes what is left and waits for every write; on the calling thread, after the loop.
     void finish();
     // Memory the caller claimed for the stripes it holds (a band of the result's rows:
@@ -166,7 +174,11 @@ private:
     size_t queue_cap_ = 0;
     // The bound (rule 1): bytes held in open stripes, against bound_.
     std::vector<std::atomic<uint8_t>> spilled_;  // per stripe: its pieces go through the mapping
-    std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it (spill() leaves it)
+    std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it, or read (spill() leaves it)
+    // read_back: per stripe, complete and not yet written through the cache (read() copies from it;
+    // its writer frees it once no read holds a pin).
+    bool read_back_ = false;
+    std::vector<std::atomic<Stripe*>> parked_;
     std::atomic<uint64_t> held_{0};
     std::atomic<uint64_t> bound_{0};
     bool fixed_bound_ = false;

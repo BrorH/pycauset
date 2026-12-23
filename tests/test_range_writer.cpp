@@ -43,8 +43,10 @@ struct Piece {
 // held peak and that every whole 4 KiB unit of the data went through the write handle, once (a
 // spilled stripe and one no piece reached too: no hole for a write through the mapping on a sparse
 // file, RangeWriter.hpp).
+// read_back: each worker, after each piece, reads back a piece put before (RangeWriter::read: from
+// its stripe while held, from the mapping once written through the cache or spilled) and checks it.
 void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4,
-                     bool spills = true) {
+                     bool spills = true, bool read_back = false) {
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     set_explicit_write_bound(bound);
@@ -54,20 +56,35 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         const uint64_t spilled = explicit_write_spilled_stripes();
         const uint64_t written = explicit_write_bytes();
         explicit_write_held_peak();
-        RangeWriter w(m, true);
+        RangeWriter w(m, true, read_back);
         ASSERT_TRUE(w.explicit_route()) << w.route().reason;
         std::atomic<size_t> next{0};
+        std::vector<std::atomic<uint8_t>> done(pieces.size());
+        std::atomic<uint64_t> read_wrong{0}, reads{0};
         std::vector<std::thread> threads;
         for (int t = 0; t < workers; ++t)
-            threads.emplace_back([&] {
+            threads.emplace_back([&, t] {
+                std::mt19937_64 rng(t);
+                std::vector<char> back;
                 for (size_t i; (i = next.fetch_add(1)) < pieces.size();) {
                     const Piece& q = pieces[i];
                     char* p = w.get(q.pos, q.len);
                     for (uint64_t b = 0; b < q.len; ++b) p[b] = value(q.pos + b);
                     w.put(p, q.pos, q.len);
+                    done[i].store(1, std::memory_order_release);
+                    if (!read_back) continue;
+                    const size_t j = rng() % (i + 1);  // (one put before, by any worker, or this one)
+                    if (!done[j].load(std::memory_order_acquire)) continue;
+                    const Piece& r = pieces[j];
+                    back.resize(r.len);
+                    w.read(r.pos, r.len, back.data());
+                    reads.fetch_add(1);
+                    for (uint64_t b = 0; b < r.len; ++b) read_wrong.fetch_add(back[b] != value(r.pos + b));
                 }
             });
         for (auto& t : threads) t.join();
+        EXPECT_EQ(read_wrong.load(), 0u);
+        if (read_back) EXPECT_GT(reads.load(), pieces.size() / 4);
         w.finish();
         // At most the bound, and one stripe per worker past it (RangeWriter.hpp: the overshoot).
         EXPECT_LE(explicit_write_held_peak(), bound + workers * RangeWriter::kStripe);
@@ -137,6 +154,20 @@ TEST(RangeWriterBound, ReviewStressSpillsRacePins) {
         std::shuffle(pieces.begin(), pieces.end(), rng);
         write_and_check(size, pieces, RangeWriter::kStripe);
     }
+}
+
+// A builder that reads its own rows back (a closure: rows from the last up, each ORing rows above
+// it): rows of 100 KiB put from the last, in any order between the workers, each worker reading
+// back rows put before, under a 2-stripe bound (spills) and a wide one (written stripes).
+TEST(RangeWriterBound, ReadBackSeesEveryPutPiece) {
+    const uint64_t rows = 700, row = 100 * 1024 + 8, size = rows * row;
+    std::vector<Piece> pieces;
+    for (uint64_t r = rows; r-- > 0;) pieces.push_back({r * row, row});
+    write_and_check(size, pieces, 2 * RangeWriter::kStripe, 8, false, true);
+    write_and_check(size, pieces, 64 * RangeWriter::kStripe, 8, false, true);
+    std::mt19937_64 rng(3);
+    std::shuffle(pieces.begin(), pieces.end(), rng);
+    write_and_check(size, pieces, 2 * RangeWriter::kStripe, 8, true, true);
 }
 
 // Pieces that leave two whole stripes and some of a third untouched (a producer that skips zeros):
