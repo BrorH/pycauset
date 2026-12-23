@@ -7,7 +7,7 @@
 //     pycauset::visit_matrix(m, [&](auto& typed) { ... typed.get(i, j) ... });
 //
 // `typed` is the concrete object (DenseMatrix<int8_t>&, TriangularMatrix<bool>&,
-// DenseMatrix<complex_half>&, ...). Which (structure, dtype) pairs exist is decided once, by the
+// DenseMatrix<std::complex<float>>&, ...). Which (structure, dtype) pairs exist is decided once, by the
 // catalogue below (`offered`, `ClassOf`); pairs it does not offer are never instantiated.
 
 #include <complex>
@@ -72,7 +72,7 @@ inline DataType parse_dtype_name(const std::string& s) {
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
                         DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64,
-                        DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
+                        DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
         if (s == dtype_name(dt)) return dt;
     }
     throw std::invalid_argument("unknown dtype: " + s);
@@ -94,7 +94,6 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
         case DataType::FLOAT16: return f(type_tag<float16_t>{});
         case DataType::FLOAT32: return f(type_tag<float>{});
         case DataType::FLOAT64: return f(type_tag<double>{});
-        case DataType::COMPLEX_FLOAT16: return f(type_tag<complex_half>{});
         case DataType::COMPLEX_FLOAT32: return f(type_tag<std::complex<float>>{});
         case DataType::COMPLEX_FLOAT64: return f(type_tag<std::complex<double>>{});
         default: throw std::invalid_argument("unsupported dtype");
@@ -111,15 +110,14 @@ bool visit_dtype_in(DataType dt, F&& f) {
 
 template <typename T>
 inline constexpr bool is_complex_element_v =
-    std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
-    std::is_same_v<T, std::complex<double>>;
+    std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
 
 // Storage-tier element types (Types.hpp's is_storage_tier, documentation/dev/design/TIERS.md): no typed
 // kernels; operations read them through the generic bulk readers.
 template <typename T>
 inline constexpr bool is_storage_tier_element_v =
     std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> || std::is_same_v<T, uint32_t> ||
-    std::is_same_v<T, uint64_t> || std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>;
+    std::is_same_v<T, uint64_t> || std::is_same_v<T, float16_t>;
 
 // Concrete classes per structure and element type.
 template <typename T> struct DenseMatrixOf { using type = DenseMatrix<T>; };
@@ -398,7 +396,7 @@ inline bool class_tags_agree(const MatrixBase& m) {
               detail::tag_agrees<IdentityMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
                         DataType::COMPLEX_FLOAT64}) {
         visit_dtype(dt, [&](auto tag) {
             using T = typename decltype(tag)::type;
@@ -421,7 +419,7 @@ inline bool class_tags_agree(const VectorBase& v) {
     bool ok = detail::tag_agrees<DenseVectorBase>(v);
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
                         DataType::COMPLEX_FLOAT64}) {
         visit_dtype(dt, [&](auto tag) {
             ok = ok && detail::tag_agrees<typename DenseVectorOf<typename decltype(tag)::type>::type>(v);

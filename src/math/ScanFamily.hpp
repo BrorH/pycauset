@@ -300,7 +300,6 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
 // precision R.
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 
 // Whether a line's leading structural zeros scan to 0 (so a triangle's empty part stays empty).
 template <typename R, typename F>
