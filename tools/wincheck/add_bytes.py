@@ -48,7 +48,8 @@ if a.op == "load_npy":
     del A
     pc._native._write_behind_flush_now()
 time.sleep(5)
-d0, p0 = psutil.disk_io_counters(), psutil.Process().io_counters()
+ewb = getattr(pc._native, "_explicit_write_bytes", lambda: 0)
+d0, p0, e0 = psutil.disk_io_counters(), psutil.Process().io_counters(), ewb()
 t = time.perf_counter()
 if a.op == "add":
     B = pc.materialize(A + 1)
@@ -58,7 +59,7 @@ else:
     B = pc.load_npy(npy, mmap_mode=None)
 pc._native._write_behind_flush_now()
 secs = time.perf_counter() - t
-d1, p1 = psutil.disk_io_counters(), psutil.Process().io_counters()
+d1, p1, e1 = psutil.disk_io_counters(), psutil.Process().io_counters(), ewb()
 res = {
     "op": a.op,
     "n": n,
@@ -68,6 +69,7 @@ res = {
     "read_GB": round((d1.read_bytes - d0.read_bytes) / 1e9, 2),
     "process_written_GB": round((p1.write_bytes - p0.write_bytes) / 1e9, 2),
     "process_read_GB": round((p1.read_bytes - p0.read_bytes) / 1e9, 2),
+    "explicit_written_GB": round((e1 - e0) / 1e9, 2),
     "limit_GB": round(a.limit / 1e9, 2),
 }
 res["written_x_result"] = round(res["written_GB"] / res["result_GB"], 2)

@@ -1,9 +1,9 @@
 [
  {
-  "name": "add626-8d9f",
-  "new": "8d9f0d21ee26625d7ea0cb825493dfa2732a8be2",
+  "name": "copy646-8efb",
+  "new": "8efb38d4b122e570a3a88c270a4da279d898b2a7",
   "old": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
-  "timeout": 200,
-  "run": "bash \"$WC/tools/wincheck/jobs/add626.sh\""
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/copy646.sh\""
  }
 ]
