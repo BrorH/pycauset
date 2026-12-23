@@ -62,8 +62,8 @@ The region's volume is 1/2, so the second call gives about 500 events, here 463.
 
 ### Seeds
 
-The same seed gives the same set. A seed is an integer or a string, and `c.seed` holds it,
-even when you gave none and one was picked at random, so any set you made can be made again
+The same seed gives the same set. A seed is an integer or a string, and `c.seed` holds it (a
+string as the integer it stands for), even when you gave none and one was picked at random, so any set you made can be made again
 (`.C` is the set's causal matrix, explained below):
 
 ```pycon
@@ -224,10 +224,12 @@ array([[False,  True,  True,  True],
        [False, False, False, False]])
 ```
 
-`c.C` is the set's own matrix, not a copy. The matrix of a sprinkled or generated set is
-read-only: to change it, edit a copy (`c.C.copy()`) and make a new set from it. Moving the
-points instead (`c.coordinates()` is writable) makes `c.seed` `None`, since the seed would no
-longer make this set.
+`c.C` is the set's own matrix, not a copy. The matrix of a sprinkle, or of a random generator
+such as `transitive_percolation`, is read-only: edit a copy (`c.C.copy()`) and make a new set
+from it. Moving the points instead (`c.coordinates()` is writable) makes `c.seed` `None`, since
+the seed would no longer make this set. Other sets (from a matrix, a poset string, `chain`,
+`product_order`, ...) are edited through `c.C`
+([Editing](../docs/classes/spacetime/pycauset.CausalSet.md#editing)).
 
 ## Saving and loading
 
