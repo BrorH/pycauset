@@ -887,7 +887,8 @@ def test_a_scaled_rectangular_identity_keeps_its_structural_zeros():
 
 
 @pytest.mark.parametrize("shape", [(2, 3), (3, 2), (2, 2)])
-@pytest.mark.parametrize("k", [complex(np.inf, 1), complex(1, np.inf), complex(np.nan, 0), complex(-np.inf, -np.inf), 2 - 3j])
+@pytest.mark.parametrize("k", [complex(np.inf, 1), complex(1, np.inf), complex(np.nan, 0), complex(-np.inf, -np.inf),
+                               2 - 3j])
 def test_a_rectangular_identity_times_a_complex_scalar_has_numpys_diagonal(shape, k):
     # Catalog 635: identity((2, 3)) * (inf + 1j) read nan + nan j on its diagonal (NumPy inf + nan j):
     # the complex identity it made read its factor inf + nan j as (1 + 0j) * factor again. The
