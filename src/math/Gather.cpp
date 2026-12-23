@@ -999,13 +999,14 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
 // pieces (A.T[A.T != 0] read its storage 16 times and more through the read gate, a row of
 // every stored row's page a point). Values through the view, rounded to T once, a band's points
 // through scratch to their places (put_points: a mask's points in order, one piece a run). Null
-// where the pieces do not apply. (One position of rows or cols: the same for every point.)
+// where the pieces do not apply. (One position of rows or cols: the same for every point.) A bool's
+// only on a file: in RAM the point reader is 1.2-2.2x faster (x[x] of C.T at n = 1024, 4096).
 template <typename T>
 std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
     constexpr bool bits = rules::Rules<T>::is_bool;
     if (count == 0 || count * 64 < a.rows() * a.cols()) return nullptr;
-    if (bits ? !(a.is_transposed() || reads_by_tiles<int64_t>(a)) : !reads_by_tiles<R>(a)) return nullptr;
+    if (bits ? !(a.is_transposed() || reads_by_tiles<int64_t>(a)) || !a.is_file_backed() : !reads_by_tiles<R>(a)) return nullptr;
     debug_trace::set_last("gather_points.pieces");
     const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
     const auto row = [&](uint64_t k) { return rows[k * rs]; };

@@ -66,8 +66,8 @@ def test_bool_gathers_read_the_storage_about_once(name):
 
 def _gated(x, ref, n, name):
     for case, got, want in _cases(x, ref, n):
-        if case in ("rows", "rows_cols"):  # (C.T[p]: the whole transposed copy, then its rows)
-            continue
+        if case in ("rows", "rows_cols", "mask"):  # (C.T[p]: the whole transposed copy, then its rows;
+            continue  # x[x] of a RAM operand: the point reader, its pieces a file's: test_a_files_bool_mask_...)
         nat._debug_read_gate_start([x], 1 / 8, 16)
         try:
             r = got()
@@ -75,6 +75,22 @@ def _gated(x, ref, n, name):
         finally:
             g = nat._debug_read_gate_stop()
         np.testing.assert_array_equal(np.asarray(r), want, err_msg=case)
-        # (x[x]: two passes, the mask's positions and then their values)
         reads = g["faults"] / g["stored_pages"]
-        assert reads < (2.5 if case == "mask" else 1.5), (name, case, reads)
+        assert reads < 1.5, (name, case, reads)
+
+
+@pytest.mark.parametrize("name", ["symmetric", "dense.T", "causal.T"])
+def test_a_files_bool_mask_is_read_by_pieces_and_a_ram_ones_by_points(name, tmp_path):
+    """x[x] of a bool reading across its storage: in the planner's pieces, a band of rows at a time,
+    on a file (one pass of its pages past the memory: gather_past_ram.py); in RAM the point reader,
+    the pieces' bands 1.7-2.2x slower there (C.T at n = 1024: 1.85 ms against 1.08)."""
+    n = 203
+    x, ref = _operands(n, 3)[name]
+    nat._debug_kernel_log_start()
+    np.testing.assert_array_equal(np.asarray(x[x]), ref[ref])
+    assert "gather_points.pieces" not in nat._debug_kernel_log_stop()
+    pc.save(x, tmp_path / "x.pycauset")
+    f = pc.load(tmp_path / "x.pycauset")
+    nat._debug_kernel_log_start()
+    np.testing.assert_array_equal(np.asarray(f[f]), ref[ref])
+    assert "gather_points.pieces" in nat._debug_kernel_log_stop()
