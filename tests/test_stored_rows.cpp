@@ -141,7 +141,8 @@ TEST(StoredRows, MadeRowsAreMadeAPieceAtATime) {
         std::vector<uint64_t> at;
         std::vector<char> file = std::vector<char>(40);
     } ctx;
-    const io::MadeRows made{[](const void* c, uint64_t from, uint64_t to, void* out) {
+    const io::MadeRows made{[](const void* c, uint64_t from, uint64_t to, void* out, const std::vector<io::HeldBytes>& held) {
+                                EXPECT_TRUE(held.empty());  // (a mapped input: asked for, not held)
                                 const_cast<Ctx*>(static_cast<const Ctx*>(c))->made.emplace_back(from, to);
                                 for (uint64_t b = from; b < to; ++b) static_cast<char*>(out)[b - from] = static_cast<char>(b);
                             },

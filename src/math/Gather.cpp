@@ -1705,9 +1705,11 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
 // ---------------------------------------------------------------- entry points
 
 namespace {
-// The one front of the gather entries (E4 site 31): the call's plan (a's record, a dense result
-// of rows x cols elements of a's dtype, a vector one row; pycauset::entry_plan), then kernel(tag)
-// for a's element type. (Not values x 1: a bit result's rows are padded, 512 times its bits.)
+// The one front of the gather entries (E4 site 31): the call's plan (a's record, a result of
+// rows x cols elements of a's dtype, a vector as one row; pycauset::entry_plan), then kernel(tag)
+// for a's element type. (The shape, not the count: a bit matrix's rows are padded to 64 bytes, so
+// N values as N rows of one were planned 512 times their size, and a band of a 33,000 causal
+// matrix was refused at 67 GB.)
 template <typename R, typename F>
 R gathered(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
     const MatrixBase* const in[] = {&a};

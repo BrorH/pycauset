@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
+#include <vector>
 
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -151,6 +153,7 @@ public:
             check(i, j, values[k * step]);
         });
         if (targets.size() == 0) return;
+        check_pairs(targets, values, step);
         ensure_unique();
         uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
@@ -287,6 +290,75 @@ private:
     }
     // An antisymmetric integer element must have a negative in its dtype: the most negative
     // value has none (-(-128) is not an int8), and the two triangles then disagreed by route.
+    // A block that writes both (i, j) and (j, i) gives them values of the class: the later write
+    // of each position (NumPy's order) must be the other's mirror. Else ValueError naming the
+    // pair, as pc.symmetric(data) raises: S[:, :] = [[1, 2], [3, 4]] stored 3 at both, and a
+    // Hermitian block's 2j was gone, without a word.
+    void check_pairs(const Targets& t, const T* values, size_t step) const {
+        if (t.size() < 2) return;  // (an element write)
+        const auto same = [](T a, T b) {
+            if constexpr (kComplex) {
+                return (a.real() == b.real() || (a.real() != a.real() && b.real() != b.real())) &&
+                       (a.imag() == b.imag() || (a.imag() != a.imag() && b.imag() != b.imag()));
+            } else {
+                return a == b || (a != a && b != b);
+            }
+        };
+        // One value for all (S[:, :] = 0.5): every pair compares it with itself.
+        if (step == 0 && same(mirror(values[0]), values[0])) return;
+        const auto clash = [&](uint64_t i, uint64_t j, size_t kij, size_t kji) {
+            const T a = values[kij * step], b = values[kji * step];
+            if (same(mirror(a), b)) return;
+            throw std::invalid_argument("the block gives (" + std::to_string(i) + ", " + std::to_string(j) + ") and (" +
+                                        std::to_string(j) + ", " + std::to_string(i) + ") values that are not mirrors of each " +
+                                        "other in " + kind_name() + " matrix");
+        };
+        if (t.paired) {  // (index arrays: few positions) the last write of each
+            std::unordered_map<uint64_t, size_t> last;
+            t.each([&](size_t k, uint64_t i, uint64_t j) { if (i != j) last[i * rows() + j] = k; });
+            for (const auto& [key, k] : last) {
+                const uint64_t i = key / rows(), j = key % rows();
+                if (i > j) continue;
+                if (const auto it = last.find(j * rows() + i); it != last.end()) clash(i, j, k, it->second);
+            }
+            return;
+        }
+        // A grid: positions both among its rows and its columns, each at its last place (sorted
+        // (index, place) lists, merged: no hash lookups in the pair loop).
+        const auto last_places = [](const auto& idx) {
+            std::vector<std::pair<uint64_t, size_t>> v(idx.size());
+            for (size_t a = 0; a < idx.size(); ++a) v[a] = {idx[a], a};
+            std::stable_sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            size_t w = 0;  // the last place of each index
+            for (size_t a = 0; a < v.size(); ++a)
+                if (a + 1 == v.size() || v[a + 1].first != v[a].first) v[w++] = v[a];
+            v.resize(w);
+            return v;
+        };
+        const auto rs = last_places(t.rows), cs = last_places(t.cols);
+        std::vector<uint64_t> both;
+        std::vector<size_t> ra, cb;  // each index's row place and column place
+        for (size_t p = 0, q = 0; p < rs.size() && q < cs.size();) {
+            if (rs[p].first < cs[q].first) ++p;
+            else if (cs[q].first < rs[p].first) ++q;
+            else both.push_back(rs[p].first), ra.push_back(rs[p].second), cb.push_back(cs[q].second), ++p, ++q;
+        }
+        // In 64 x 64 tiles: the (q, p) reads go down a column, which a tile keeps in the cache.
+        const size_t w = t.cols.size(), m = both.size(), tile = 64;
+        for (size_t p0 = 0; p0 < m; p0 += tile)
+            for (size_t q0 = p0; q0 < m; q0 += tile)
+                for (size_t p = p0; p < std::min(p0 + tile, m); ++p)
+                    for (size_t q = std::max(q0, p + 1); q < std::min(q0 + tile, m); ++q)
+                        clash(both[p], both[q], ra[p] * w + cb[q], ra[q] * w + cb[p]);
+    }
+    std::string kind_name() const {
+        switch (kind_) {
+            case Structure::ANTISYMMETRIC: return "an antisymmetric";
+            case Structure::HERMITIAN: return "a Hermitian";
+            case Structure::SKEW_HERMITIAN: return "a skew-Hermitian";
+            default: return "a symmetric";
+        }
+    }
     void check_mirror(T v) const {
         if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
             if (kind_ == Structure::ANTISYMMETRIC && v == std::numeric_limits<T>::min()) {
