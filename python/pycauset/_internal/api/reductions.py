@@ -307,7 +307,7 @@ def sum(x: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     print(A.sum(axis=1))  # [3 7]
     C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
     # the number of relations of a causal set
-    print(pc.sum(C))  # 248886
+    print(pc.sum(C))  # 242603
 
     See Also
     --------
@@ -452,7 +452,7 @@ def count_nonzero(a: Any, axis: int | None = None, *, keepdims: bool = False) ->
     --------
     import pycauset as pc
 
-    C = pc.causal_matrix(4)
+    C = pc.causal_matrix(4, populate=False)  # empty
     print(pc.count_nonzero(C))  # 0
     print(pc.count_nonzero(pc.matrix([ [0, 1], [2, 0] ]), axis=0))  # [1 1]
 

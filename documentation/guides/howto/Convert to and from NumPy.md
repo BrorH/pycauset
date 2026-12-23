@@ -87,8 +87,11 @@ DenseMatrix([[2., 3.],
 DenseVector([3., 7.], dtype=float64)
 ```
 
-(`M @ np.ones(2)` is the same product.) NumPy's element-wise math functions, such as `np.sin`
-and `np.exp`, compute in PyCauset and return a PyCauset object (`pc.sin`, `pc.exp`, ... are
+(`M @ np.ones(2)` is the same product.) An in-place operator on the NumPy array (`a += M`),
+and `out=` given a NumPy array, raise `TypeError`: PyCauset writes only into PyCauset objects.
+Write `a += np.asarray(M)` to stay in NumPy, or `a = a + M` for a PyCauset result.
+
+NumPy's element-wise math functions, such as `np.sin` and `np.exp`, compute in PyCauset and return a PyCauset object (`pc.sin`, `pc.exp`, ... are
 the same functions):
 
 ```pycon

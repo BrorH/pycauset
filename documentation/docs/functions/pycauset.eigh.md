@@ -26,9 +26,11 @@ a block Krylov solver that reads `a` through matrix-vector products only: `a` is
 copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
 operator `pc.pauli_jordan(c)` over the causal bits). Its memory, besides the matrix's own storage, is the
 Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures from
-32,768 elements, max(30, 2k + 2) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
-passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
-buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
+32,768 elements, max(30, 2k + 2) otherwise), the solver's other working vectors, the n x k
+result, and for a file-backed matrix the read buffers of the passes (up to a quarter of the
+free memory). For the Pauli-Jordan matrix with k = 10 that is about 300 vectors of length n
+(470 MB measured at n = 200,000; about 2.4 GB at n = 10^6) plus the buffers.
+Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
 This is not the full spectrum's order (ascending, as NumPy's): `w[-1]` is the largest
 eigenvalue without `k` and the k-th largest in magnitude with it, so read `w[0]` for the
 largest in magnitude of a top-k result, or sort it. For the Pauli-Jordan matrix, whose

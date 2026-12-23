@@ -25,7 +25,7 @@ it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 
 * **c** (*CausalSet or causal matrix*): The causal set, or its causal matrix: a strictly upper triangular bool `TriangularMatrix` (time-ordered), as `c.C` and `pc.causal_matrix(data)` give.
 * **d** (*int, optional*): The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
-* **density** (*float, optional*): ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a bare matrix and for a set built from a matrix (it has no density of its own).
+* **density** (*float, optional*): ρ for d = 4, positive and finite; given with d = 2 it raises ValueError (the 2D formula has no density). Default: a sprinkled set's `density`; required for a bare matrix and for a set built from a matrix (its `c.density` is only n over its region's volume, not a sprinkling density).
 
 ## Returns
 
@@ -34,7 +34,7 @@ it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 ## Raises
 
 * **TypeError**: `c` is neither a CausalSet nor a causal matrix (a dense or float matrix, a transposed or diagonal triangle, a NumPy array), or `density` is not a real number.
-* **ValueError**: For another dimension (the massless propagator is known in 2 and 4), d = 4 without a density, or a density that is not positive and finite.
+* **ValueError**: For another dimension (the massless propagator is known in 2 and 4), d = 4 without a density, a density given with d = 2, or a density that is not positive and finite.
 
 ## Examples
 
@@ -51,7 +51,7 @@ w, V = pc.eigh(iD, k=4)            # the 4 eigenpairs of largest magnitude: l1, 
 
 ## See also
 
-* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set, sprinkled or from a causal matrix
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set from a causal matrix or a poset string
 * [[docs/functions/pycauset.eigh.md|pycauset.eigh]]: eigenpairs of a symmetric or Hermitian matrix
 * [[docs/functions/pycauset.eigvalsh.md|pycauset.eigvalsh]]: eigenvalues of a symmetric or Hermitian matrix
 * [[docs/functions/pycauset.eigvals_skew.md|pycauset.eigvals_skew]]: the k largest eigenvalues of a skew-symmetric matrix
