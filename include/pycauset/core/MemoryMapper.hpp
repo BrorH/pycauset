@@ -119,8 +119,9 @@ public:
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
     // 62.5 GB view: each of the eigensolver's 31 passes paid it), and every write to existing
     // storage bumps the version (the write gate); a fresh result is written before anything
-    // reads it, and its first read flushes.
-    void flush_for_reads() const;
+    // reads it, and its first read flushes. False when pages being written held the flush off
+    // (WriteBehind.hpp): the caller reads through the mapping instead.
+    bool flush_for_reads() const;
     // Whether a copy-on-write (loaded) file has been written since it was mapped: its written
     // pages are private memory, not in the file, so it must be read through the mapping. Set by
     // bump_version, the write gate every write goes through.

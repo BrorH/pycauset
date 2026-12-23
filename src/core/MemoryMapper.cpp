@@ -525,13 +525,14 @@ bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
     return true;
 }
 
-void MemoryMapper::flush_for_reads() const {
+bool MemoryMapper::flush_for_reads() const {
     ensure();
-    if (heap_ || private_ || !base_ptr_) return;
+    if (heap_ || private_ || !base_ptr_) return true;
     const uint64_t v = version();  // read before the flush: a write during it bumps past v
-    if (flushed_version_.load(std::memory_order_acquire) == v) return;
-    pycauset::core::flush_view_for_reads(base_ptr_);
+    if (flushed_version_.load(std::memory_order_acquire) == v) return true;
+    if (!pycauset::core::flush_view_for_reads(base_ptr_)) return false;
     flushed_version_.store(v, std::memory_order_release);
+    return true;
 }
 
 void* MemoryMapper::take_write_handle() {
