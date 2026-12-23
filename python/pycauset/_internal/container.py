@@ -14,8 +14,9 @@ _MAGIC = b"PYCAUSET"  # 8 bytes
 # The file format's revision, the one this PyCauset reads and writes (no other: there is no user
 # data to carry over). 3 (R2): one stored-form record (stored.py; the view's flags and factor at
 # the top level, as in sections), a lazy view over a causal matrix's bits saved as its bits,
-# block matrices as one grid of sections, the writer record and user `attrs`.
-_FORMAT_VERSION = 3
+# block matrices as one grid of sections, the writer record and user `attrs`. 4: every dtype named as
+# NumPy names it (complex64, complex128; complex32 deleted).
+_FORMAT_VERSION = 4
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -43,7 +44,7 @@ _PAYLOAD_LAYOUT = {
 _ELEMENT_BITS = {
     "bool": 1, "int8": 8, "uint8": 8, "int16": 16, "uint16": 16, "int32": 32, "uint32": 32,
     "int64": 64, "uint64": 64, "float16": 16, "float32": 32, "float64": 64,
-    "complex_float16": 32, "complex_float32": 64, "complex_float64": 128,
+    "complex64": 64, "complex128": 128,
 }
 
 
