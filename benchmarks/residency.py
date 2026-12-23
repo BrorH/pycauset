@@ -1422,6 +1422,18 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         parts[f"(A@B)[:4][{where}]"] = (m8, "W = (A @ B)[:4]; W[0, 0]", lim)
         parts[f"(A@B)[:4,:4][{where}]"] = (m8, "W = (A @ B)[:4, :4]; W[0, 0]", lim)
     out["product_parts"] = (parts, 1)
+    # Read gate cells past the memory (planner D2): a transposed triangle into a triangle (tril,
+    # triu of T.T) and argmax / argmin of a transposed view, of an int8 n = 92,000 dense file
+    # (8.5 GB; a92k_i8 = the random .npy saved) and its triu (t92k_i8, 4.2 GB) at --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    t8 = "T = pc.load('t92k_i8.pycauset'); T[0, 0]\n"
+    out["transposed_reads"] = ({
+        "tril(T)": (t8, "C = pc.tril(T); C[0, 0]", None),
+        "triu(T.T)": (t8, "C = pc.triu(T.T); C[0, 0]", None),
+        "argmax(T.T)": (t8, "d = pc.argmax(T.T)", None),
+        "argmax(A.T)": (a8, "d = pc.argmax(A.T)", None),
+        "argmin(A.T*2)": (a8, "d = pc.argmin(A.T * 2)", None),
+    }, 1)
     return out
 
 
@@ -1474,7 +1486,7 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts")
+                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "transposed_reads")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

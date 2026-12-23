@@ -367,11 +367,62 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     return merge_parts(part);
 }
 
+// A positional accumulator over a transpose's storage, read in stored order: storage element
+// (i, j) of b (nb columns) is the logical (j, i) at j * rows + i. A span along a stored row is a
+// logical column (step rows), one down a stored column a logical row; a span crossing stored rows
+// is cut at them. Positions come out of C order, so nothing stops early (the accumulator keeps the
+// first of equal values by position). Without it argmax(A.T) read A's columns: 16+ reads of its
+// storage in the read gate, a pass a line past the memory.
+template <typename Acc>
+struct Transposed {
+    static constexpr bool kCounts = Acc::kCounts, kNegates = Acc::kNegates, kPositions = true, kStoredOrder = true;
+    Acc acc;
+    uint64_t nb = 1, rows = 1, p = 0, d = 1;
+    void at(uint64_t k, uint64_t step = 1) { p = k, d = step; }
+    template <typename F>
+    void each(uint64_t len, F&& f) {  // f(offset, length) after acc.at(mapped position, mapped step)
+        if (d != 1) {  // (down a stored column: contiguous logical positions)
+            acc.at((p % nb) * rows + p / nb, 1);
+            return f(0, len);
+        }
+        for (uint64_t q = 0; q < len;) {
+            const uint64_t k = p + q, l = std::min(len - q, nb - k % nb);
+            acc.at((k % nb) * rows + k / nb, rows);
+            f(q, l);
+            q += l;
+        }
+    }
+    template <typename C>
+    void values(const C* x, uint64_t len, Mirror m) {
+        each(len, [&](uint64_t q, uint64_t l) { acc.values(x + q, l, m); });
+    }
+    template <typename C>
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        each(len, [&](uint64_t q, uint64_t l) { acc.scaled(x + q, l, k, m); });
+    }
+    template <typename C>
+    void repeat(C v, uint64_t count, Mirror m) {
+        each(count, [&](uint64_t, uint64_t l) { acc.repeat(v, l, m); });
+    }
+    template <typename C>
+    bool covers(C) const { return false; }
+    void merge(const Transposed& o) { acc.merge(o.acc); }
+    bool done() const { return false; }
+};
+
 // The reduction of every logical element of a (a matrix the value reader reads), from `init`.
 template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     if (rows == 0 || n == 0) return init;
+    // A positional reduction of a transposed dense matrix or triangle: its storage in stored order.
+    if constexpr (positions_v<Acc> && !requires { Acc::kStoredOrder; }) {
+        const Structure st = a.get_structure();
+        if (a.is_transposed() && (st == Structure::DENSE || st == Structure::TRIANGULAR)) {
+            const auto b = a.transpose();
+            if (!b->is_transposed()) return run<C>(*b, Transposed<Acc>{init, b->cols(), b->rows()}).acc;
+        }
+    }
     if (a.shared_mapper() && a.shared_mapper()->is_pending())
         if (const auto src = elementwise_rows(a))
             if (auto r = run_rows<C>(*src, a, init)) return *r;
