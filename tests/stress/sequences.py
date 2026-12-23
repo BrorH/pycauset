@@ -269,7 +269,7 @@ def to_np(x):
 def tolerance(dtype: str, scale: float) -> float:
     if dtype in ("float32", "complex64"):
         return 2e-4 * scale
-    if dtype in ("float16", "complex_float16"):
+    if dtype == "float16":
         return 5e-2 * scale
     return 1e-9 * scale
 
