@@ -931,8 +931,12 @@ def mean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
         half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(m.dtype))
         if half and n > 0:
             # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean,
-            # 60000, is not); complex_float16 likewise in complex64. The means rounded once.
-            s = _native._reduce_axis(_native._cast(m, half), "sum", ax)
+            # 60000, is not); complex_float16 likewise in complex64. The means rounded once. The
+            # engine's sums rounded to single (no float32 copy of the operand); a pending product's
+            # by the product route in single.
+            s = _native._reduce_axis(m, "wide_sum", ax)
+            if s is None:
+                s = _sum_post(None, _native._cast(m, half), ax)
             return _native._cast(s / n, str(m.dtype))
         try:
             s = _sum_post(_native._reduce_axis(m, "sum", ax), m, ax)
