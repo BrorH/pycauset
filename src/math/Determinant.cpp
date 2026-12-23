@@ -51,7 +51,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
         read_diagonal(a, out.pivots.data());
         return out;
     }
-    const auto [f, piv] = lu_factor(a);  // (planned there, before anything is written)
+    const auto [f, piv] = lu_factor_u(a);  // (planned there, before anything is written; U alone is read)
     out.pivots.resize(n);
     read_diagonal(*f, out.pivots.data());
     const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();

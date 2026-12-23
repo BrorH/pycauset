@@ -1,6 +1,6 @@
 # Eigenvalues and eigenvectors past RAM (design and baseline, 2026-12-23)
 
-Status: **baseline recorded** (below); route a (§3) is built in a draft PR, open while its in-RAM cost on crowded spectra is (§3a). R2.md §0 group F lists
+Status: **baseline recorded; route a (§3) built** for general input the plan reads past the memory (Bror, 2026-12-23, option A: Arnoldi stays in memory, where it is faster on crowded spectra, §3a; the switch is the plan's, after review part 10 found a 1 GB constant 3.3x slower for a 1.15 GB matrix in RAM). R2.md §0 group F lists
 "the full spectrum beyond RAM (§1a, to decide)"; Bror asked (2026-12-22) for eigenvalues and
 eigenvectors past RAM to be on the list, starting from a design note and a measured baseline.
 SKEW_SPECTRA.md §3 already decides the Pauli-Jordan side (top-k, ChFSI, the spectral density);
@@ -28,10 +28,14 @@ top-k solve converges as on a matrix with a gap; pure noise, with no gap, is the
 | `eig(A, k=4)` general | the same, with vectors | 437.2 s | 495.3 GB | 68.8 | residuals 1.7e-15 |
 | `eigvalsh(S)`, `eigh(S)`, `eigvals(A)`, `eig(A)`, `svdvals(A)`, `svd(A)` | LAPACK, the whole matrix in RAM | 0.0 s | 0 | 0 | MemoryError before anything is written |
 | `eigvalsh(S, k=3479)` (a basis past the room) | block Krylov-Schur, basis planned | 8.6 s | 9.4 GB | 1.3 | MemoryError: the basis needs 3.2 GB |
+| **after route a:** `eigvals(A, k=4)` | block Krylov-Schur, general projection | **62.8 s** | 71.9 GB | **10.0** | values to 1.5e-4 of c (the same) |
+| **after route a:** `eig(A, k=4)` | the same, with vectors | **71.2 s** | 79.1 GB | **11.0** | residuals 1.7e-9 |
 
-Run `20261223T034133Z_4c91679b_eigen_past_ram.json` in
-`benchmarks/db/Linux-x86_64-intel-xeon-2.10ghz-4c/` (PR 535's head). The hour-long `eigh_k64`
-row is left out (its first run hit the run's time limit before it saved).
+Runs `20261223T034133Z_4c91679b_eigen_past_ram.json` (before: PR 535's head) and
+`20261223T040955Z_c587487e-dirty_eigen_past_ram.json` (after: every general input on the block
+solver; the 7.2 GB file at 2.1x the free memory takes it under the plan's rule too) in
+`benchmarks/db/Linux-x86_64-intel-xeon-2.10ghz-4c/`: 7.0x and 6.1x, 69 passes to 10-11. The
+hour-long `eigh_k64` row is left out of both (symmetric; its route did not change).
 
 **float32** (`--dtype float32`, n = 40,000: 6.4 GB dense, 3.2 GB packed, 1.9x and 0.95x the
 free memory; runs 20261223T042402Z before, 20261223T044839Z after the float32 block product):
@@ -89,8 +93,9 @@ block width rule (`matrix_block_width`: 4, 16 from 8 GB stored), the same start 
 checked pairs and the same memory plan as `block_krylov_schur`. The projected problem is a small
 dense Hessenberg (block upper Hessenberg) solved by LAPACK `?hseqr` / `?trevc` in RAM. Expected:
 passes divided by about the block width, so 69 passes become roughly 15-25, at disk
-speed (built in the draft PR: 10) (the symmetric rows above). It replaces Spectra's `GenEigsSolver` path in CpuIterative.cpp
-(and with it the second Krylov implementation: one solver for every kind, the R2 rule). Group F
+speed (built: 10, above). Built for general input the plan reads past the memory (`Plan::of` of the operand's own bytes);
+in memory Spectra's `GenEigsSolver` stays, for the measurement that follows (Bror chose this, option A, over
+deleting Spectra: one Krylov implementation would need the open item below first). Group F
 already names "block Arnoldi". Risk: non-normal matrices converge more slowly than symmetric ones
 under block methods; the checked pairs and the "no convergence" error stay as they are.
 *Measured (in RAM, n = 1,500 / 4,000, k = 4 / 10 / 30, same values against NumPy):* where the
@@ -132,9 +137,8 @@ error bars: they may warn, never decide a value (CLAUDE.md).
 
 ## 4. Recommendation
 
-1. Build **a** (the general top-k on the block solver) first: it is the one route past RAM that
-   is slow today by a factor of the block width or more, it deletes Spectra's general path, and it
-   is small. Gate: the eigen atlas cells, `eigvals(A, k=4)` and `eig(A, k=4)` of this benchmark
+1. Build **a** (the general top-k on the block solver) first (done, past the memory): it is the
+   one route past RAM that was slow by a factor of the block width or more, and it is small. Gate: the eigen atlas cells, `eigvals(A, k=4)` and `eig(A, k=4)` of this benchmark
    old vs new at 2x the free memory, and the in-RAM `eigvals_arnoldi` timing no worse.
 2. Then **b** for symmetric stored matrices and D together (one driver), when a workload asks for
    hundreds of pairs past RAM.

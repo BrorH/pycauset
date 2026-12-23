@@ -35,8 +35,32 @@ std::shared_ptr<const TriangularLayout> triangular_layout(uint64_t n, bool has_d
         const uint64_t num_elements = first > i ? first - i : 0;
         current_offset_bits += (num_elements * element_bits + round) & ~round;
     }
-    layout->size_in_bytes = (current_offset_bits + 7) / 8;
+    // The one size of a triangle (the plan's too: ObjectFactory::storage_bytes): the rows above
+    // end where it says.
+    layout->size_in_bytes = triangular_bytes(n, has_diagonal, element_bits, alignment_bits);
+    if (layout->size_in_bytes != (current_offset_bits + 7) / 8)
+        throw std::logic_error("triangular_layout: the rows' offsets and triangular_bytes disagree");
     return layout;
+}
+
+uint64_t triangular_bytes(uint64_t n, bool has_diagonal, uint64_t element_bits, uint64_t alignment_bits) {
+    if (alignment_bits == 0 || (alignment_bits & (alignment_bits - 1)) != 0)
+        throw std::invalid_argument("triangular_bytes: the alignment must be a power of two");
+    // Rows of first, first - 1, ..., 1 elements, each e * bits rounded up to the alignment: e * bits
+    // plus a padding that repeats with e every `period` rows (the alignment over its common power
+    // of two with the element's bits).
+    const uint64_t first = has_diagonal ? n : (n > 0 ? n - 1 : 0);
+    const uint64_t round = alignment_bits - 1;
+    uint64_t g = alignment_bits;
+    while (element_bits % g) g >>= 1;
+    const uint64_t period = alignment_bits / g;
+    auto pads = [&](uint64_t rows) {  // the padding of rows of 1 .. rows elements
+        uint64_t s = 0;
+        for (uint64_t e = 1; e <= rows; ++e) s += ((e * element_bits + round) & ~round) - e * element_bits;
+        return s;
+    };
+    const uint64_t bits = element_bits * (first * (first + 1) / 2) + (first / period) * pads(period) + pads(first % period);
+    return (bits + 7) / 8;
 }
 
 uint64_t TriangularMatrixBase::init_layout(uint64_t element_bits, uint64_t alignment_bits,

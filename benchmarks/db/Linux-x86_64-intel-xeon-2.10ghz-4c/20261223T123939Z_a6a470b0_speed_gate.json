@@ -1,0 +1,129 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "a6a470b0a753f88adaef495de86cefcb81b2b851",
+  "time": "2026-12-23T11:07:23+00:00",
+  "author_time": "2026-12-23T11:07:23+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-akmwo9",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-akmwo9"
+ },
+ "benchmarks": [
+  {
+   "group": "instructions",
+   "name": "bits C&C",
+   "fullname": "speed_gate::instructions::bits C&C",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 146330.66666666666,
+    "max": 146330.66666666666,
+    "mean": 146330.66666666666,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 146330.66666666666,
+    "iqr": 0.0,
+    "q1": 146330.66666666666,
+    "q3": 146330.66666666666,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 146330.66666666666,
+    "hd15iqr": 146330.66666666666,
+    "ops": 6.8338375186791566e-06,
+    "total": 146330.66666666666,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "complex128 A[idx]",
+   "fullname": "speed_gate::instructions::complex128 A[idx]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 238160.33333333334,
+    "max": 238160.33333333334,
+    "mean": 238160.33333333334,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 238160.33333333334,
+    "iqr": 0.0,
+    "q1": 238160.33333333334,
+    "q3": 238160.33333333334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 238160.33333333334,
+    "hd15iqr": 238160.33333333334,
+    "ops": 4.198852033853944e-06,
+    "total": 238160.33333333334,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T12:39:39.848094+00:00",
+ "version": "5.1.0",
+ "suite": "speed_gate",
+ "argv": [
+  "/home/user/bis/python",
+  "/home/user/base/python",
+  "--cases",
+  "bits C&C,complex128 A[idx]",
+  "--jobs",
+  "4"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tool": "valgrind callgrind",
+  "threads": 1,
+  "n": 1024,
+  "reps": 6,
+  "build": "/home/user/base/python",
+  "env": {
+   "PYCAUSET_GUARD_PID": "797"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.305
+}
