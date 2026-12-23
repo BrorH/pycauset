@@ -5,6 +5,7 @@
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,15 +79,19 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
 // (lu_factor, lu and cholesky are planned by their slabs: compute/ooc/SlabLu.hpp.)
-enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
+enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm, Pinv };
 // The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
 // Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
 // LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
 // the call. The entry functions (math/) make the plan before they write anything for the call (a
 // conversion of the operand, an output, a right-hand side), so a refusal past RAM costs nothing
 // and names the numbers; the kernels do not check again. The eigen routines' refusal points to
-// the top-k solvers, which work out of core.
-core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
+// the top-k solvers, which work out of core. `written`: the operands the entry writes out in `dt`
+// (those not lapack_reads_in_place), counted with the outputs as storage the call creates.
+core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
+                       std::initializer_list<const MatrixBase*> written = {});
+// Whether the LAPACK kernels read m as it is (plain dense storage of `dt`); else it is written out.
+bool lapack_reads_in_place(const MatrixBase& m, DataType dt);
 
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
 // X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H. F and B plain
