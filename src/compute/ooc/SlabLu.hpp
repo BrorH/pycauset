@@ -78,10 +78,13 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
 // `work`: the plan's claim (the group's size past the memory; values never depend on it).
 // `rhs` (solve's B, any class, dtype and view, read in T): the LU of [A | B], n counting B's
 // columns after a's: A's factor as without them, and B's columns L^-1 P B (solve's forward pass,
-// done while the factor's slabs are in memory instead of one more pass over them).
+// done while the factor's slabs are in memory instead of one more pass over them). `want_l`
+// false: each slab's L columns stay in the row order of its own interchanges (the later slabs'
+// are not applied: no pass over L to read and write them back); U, the diagonal and `piv` as
+// always (what solve's backward pass, det and slogdet read).
 template <typename T>
 void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
-                    const MatrixBase* rhs = nullptr);
+                    const MatrixBase* rhs = nullptr, bool want_l = true);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
 // X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;

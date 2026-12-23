@@ -217,11 +217,12 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
 // By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, below 1 GiB): A
 // (and rhs, solve's B: the LU of [A | B]) read through the value reader in ldt (no converted
 // copy), the factor's column-major storage (rows: A's and B's columns) in memory while it fits and
-// a file past it.
+// a file past it. Under the caller's plan (slab_lu_cost's of the m x n [A | rhs]): its claim sizes
+// the groups. `want_l` false: L's rows not in LAPACK's order (ooc::slab_lu_factor).
 static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_factor(const MatrixBase& a,
-                                                                                       const MatrixBase* rhs, DataType ldt) {
+                                                                                       const MatrixBase* rhs, DataType ldt,
+                                                                                       const core::Plan& plan, bool want_l) {
     const uint64_t m = a.rows(), n = a.cols() + (rhs ? rhs->cols() : 0);
-    const core::Plan plan(ooc::slab_lu_cost(m, n, lapack_elem(ldt)));
     order::build_planned(a);
     auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
     auto piv = ObjectFactory::create_vector(std::min(m, a.cols()), DataType::INT32, Structure::VECTOR, "");
@@ -230,17 +231,27 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
     debug_trace::set_last(f_file ? "ooc.slab_lu" : "ram.slab_lu");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.claimed(), rhs);
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.claimed(), rhs, want_l);
     });
     return {std::move(f), std::move(piv)};
 }
 
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a) {
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
-        auto [f, piv] = slab_factor(a, nullptr, lapack_dtype(a.get_data_type(), a.get_data_type()));
+        const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
+        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+        auto [f, piv] = slab_factor(a, nullptr, ldt, plan, true);
         return std::make_tuple(f->transpose(), std::move(piv));
     });
     return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
+}
+
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a) {
+    const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
+    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+    auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
+    return {f->transpose(), std::move(piv)};
 }
 
 // LU with partial pivoting, SciPy's lu with p_indices=True (NumPy has none): A = L[p] @ U with p
@@ -642,10 +653,17 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         if (ooc::slabbed(n, n, e)) {
             // Past one slab: the LU of [A | B] (B's columns L^-1 P B, the forward pass done while
             // the factor's slabs are in memory, a pass over the factor fewer), then U backwards. A
-            // function of the shape, so the same values on every route. (The factor of A and B is
-            // the call's own storage beside X.)
-            const core::Plan plan = solve_plan(n, b.cols(), dt, "solve", n * (n + b.cols()) * e + n * 4);
-            const auto [f, piv] = slab_factor(a, &b, dt);
+            // function of the shape, so the same values on every route. One plan, the factor's:
+            // its claim sizes the groups (a solve's plan around it had taken a block of X's
+            // columns from it), and the backward pass, after the factor's buffers are given back,
+            // needs less. The factor of A and B is placed as the result is (in memory while
+            // both fit: the factor's in-memory route), so both count as the result.
+            const uint64_t nrhs = b.cols();
+            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e);
+            cost.op = "solve";
+            cost.result_bytes += n * nrhs * e;
+            const core::Plan plan(cost);
+            const auto [f, piv] = slab_factor(a, &b, dt, plan, false);  // (U backwards: no L)
             auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
             const bool f_file = f->is_file_backed();
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");

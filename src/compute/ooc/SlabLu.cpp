@@ -287,7 +287,7 @@ void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, ui
 
 template <typename T>
 void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
-                    const MatrixBase* rhs) {
+                    const MatrixBase* rhs, bool want_l) {
     const uint64_t na = n - (rhs ? rhs->cols() : 0), k = std::min(m, na);
     if (m == 0 || n == 0) return;
     const uint64_t w = slab_columns(m, n, sizeof(T));
@@ -382,8 +382,8 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
         }
     }
     // The later slabs' interchanges on each slab's L columns (rows from the slab's end down), a
-    // chunk at a time.
-    for (uint64_t k0 = 0; k0 + w < k; k0 += w) {
+    // chunk at a time (a read and a write of L: not when L is not wanted).
+    for (uint64_t k0 = 0; want_l && k0 + w < k; k0 += w) {
         const uint64_t k1 = k0 + w;
         for (uint64_t c0 = k0; c0 < k1; c0 += u) {
             const uint64_t kc = std::min(k1, c0 + u) - c0;
@@ -730,7 +730,7 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
 
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
     template void slab_lu_factor<T>(const MatrixBase&, T*, bool, uint64_t, uint64_t, int32_t*, uint64_t,          \
-                                    const MatrixBase*);                                                          \
+                                    const MatrixBase*, bool);                                                    \
     template void slab_lu_back<T>(const T*, bool, uint64_t, uint64_t, T*, bool);                                \
     template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
                                    int, bool);                                                         \
