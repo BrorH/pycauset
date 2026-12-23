@@ -1,7 +1,7 @@
 #pragma once
 
 // The write half of the explicit I/O (documentation/internals/Out of Core.md, "Explicit writes";
-// the mirror of core/RangeReader.hpp): one sink every kernel writes a result through.
+// the mirror of core/ReadRoute.hpp): one sink every kernel writes a result through.
 //
 // A result written through its memory mapping past the memory ran at about half the disk's speed
 // on Windows, with up to one extra pass of reading (40 GB into a mapped file: 0.53-0.73 GB/s and
@@ -33,7 +33,8 @@
 // the stripes the sink holds (open ones, and on Windows complete ones waiting for an earlier one)
 // are counted against a bound, a floor of 256 MiB grown by claims from the memory budget (the
 // floor claimed too, with the overshoot allowed: at most one stripe per worker past the bound, the
-// stripe a worker opens while every other open stripe has a piece being written into it). At the
+// stripe a worker opens while every other open stripe has a piece being written into it; the
+// floor is held even when the claim is granted less, as the queue's least two stripes are). At the
 // bound the sink makes room: on Windows the waiting complete stripes are written at once, out of
 // file order, the file first marked sparse (no zero fill below them: PC, 2026-12-22, shuffled
 // 8 MB writes 0.82 GB/s and 1.00x written sparse against 0.51 GB/s and 2.00x not); then the
@@ -64,7 +65,7 @@ class Claim;
 
 // Off: always the mapped route. Auto: explicit for fresh results past the memory. Always:
 // explicit for every fresh result with a write handle (tests). Files of at least
-// explicit_read_min_bytes() get a write handle (RangeReader.hpp).
+// explicit_read_min_bytes() get a write handle (ReadRoute.hpp).
 enum class ExplicitWrites { Off = 0, Auto = 1, Always = 2 };
 void set_explicit_writes(ExplicitWrites mode);
 ExplicitWrites explicit_writes_mode();
