@@ -92,11 +92,11 @@ you, and the names become the set's labels:
 ```
 
 To see the rules for formatting these strings, visit
-[Writing the relations as text](Causal%20Sets.md#writing-the-relations-as-text).
+[the rules](Causal%20Sets%20from%20a%20Poset.md#the-rules).
 
 ### Drawing one
 
-The [causal set builder](../builder/) lets you place events and draw relations in the browser.
+The [causal set builder](../../builder/) lets you place events and draw relations in the browser.
 It exports what you draw to any of the three formats above, and lets you share causal sets with
 your peers. [`pc.build()`](../docs/functions/pycauset.build.md) opens the same builder from
 Python and returns the set you draw; [[guides/Drawing Causal Sets|Drawing Causal Sets]] shows
@@ -194,6 +194,8 @@ os.chdir(tempfile.mkdtemp())
 <CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
+`pc.save(c, path, attrs={"note": "..."})` adds notes to the file, and
+[`pc.info(path)`](../docs/functions/pycauset.info.md) shows them without opening it.
 Opening a file does not read it: values are read as they are used, so a file far larger than
 memory opens at once. [[guides/Storage and Memory|Storage and Memory]] covers files, memory
 and matrices that do not fit in RAM.
@@ -204,8 +206,8 @@ Physicists use the spectrum of a causal set to describe a quantum field on it. T
 question, the Pauli-Jordan matrix `iΔ`, is built from the causal matrix.
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md) returns it, and
 [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds the `k` eigenvalues of
-largest magnitude, as it does for any symmetric or Hermitian matrix, without making a dense
-copy:
+largest magnitude, as it does for any real symmetric matrix (and for `iΔ`, i times a real
+antisymmetric one), without making a dense copy:
 
 ```pycon
 >>> iD = c.pauli_jordan()

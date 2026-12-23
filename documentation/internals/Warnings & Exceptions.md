@@ -47,10 +47,13 @@ PyCauset warnings must use a package-specific category so users can filter them 
 
 **NumPy's own warnings keep NumPy's category and message.** Where NumPy warns for the same
 input (a `RuntimeWarning` for "Mean of empty slice", "All-NaN slice encountered",
-"Degrees of freedom <= 0 for slice", an invalid value), PyCauset issues the same category with
+"Degrees of freedom <= 0 for slice"), PyCauset issues the same category with
 NumPy's message: NumPy is the oracle, and a user's filter for NumPy's warning must work on
 PyCauset's. The PyCauset categories are for what NumPy does not say: a difference from NumPy,
 storage, performance, an inaccurate linear-algebra result. (Maintainer decision, 2026-12-21.)
+NumPy's floating-point warnings ("divide by zero encountered", "invalid value encountered") are not
+issued yet, and `np.errstate` has no effect: the user page says so (Differences from NumPy, "No
+floating-point warnings"); they are R2 group B work.
 
 Defined in `python/pycauset/_internal/warnings.py` and re-exported from `pycauset`. A new
 category is added in all four places: `warnings.py`, the import in `__init__.py`, its class line
@@ -164,4 +167,11 @@ Policy notes:
   `PyCausetDTypeWarning`, from the matrix operators and `matmul`. Integer division's float32
   for 8 / 16-bit operands (NumPy: float64) is warned the same way (`maybe_warn_narrow_division`).
 - narrowing / float→int cast on assignment (`PyCausetOverflowRiskWarning`)
+- NumPy's reduction warnings, with NumPy's category and message (`RuntimeWarning`: "Mean of empty
+  slice", "All-NaN slice encountered", "Degrees of freedom <= 0 for slice")
+- a plot that draws a sample of a large set, and an order-layer route that has to build a large
+  intermediate (`PyCausetPerformanceWarning`: `vis.py`, `bind_order.cpp`)
+- a backing directory changed while files live in the old one, a saved result or seed dropped at
+  load (`PyCausetStorageWarning`: `settings.py`, `persistence.py`)
+- `sqrtm` of a singular matrix (`PyCausetLinAlgWarning`, SciPy's message)
 

@@ -30,7 +30,7 @@ In scope:
 
 Number types come in two tiers. The fast tier (bool, int8-int64, float32, float64,
 complex64, complex128) is optimized and held to NumPy's speed. The storage tier (unsigned
-integers, float16, complex32) stores data compactly and computes through a fast-tier type:
+integers, float16) stores data compactly and computes through a fast-tier type:
 correct, not tuned.
 
 The R1 workloads, which must beat NumPy: building and analysing causal orders (sprinkling,
@@ -125,7 +125,7 @@ Not yet placed in a release:
 - AVX-512 kernels: on CPUs with AVX-512 some matrix-vector products, comparisons and norms
   are below NumPy at n = 1,024.
 - Speed for the storage-tier dtypes.
-- macOS (not supported in Release 1: no wheels, no CI job).
+- macOS (not supported yet: no wheels, no CI job; it may come later, with no date set).
 - Actions and the d'Alembertian, random walks and the spectral dimension; a release about
   visualization.
 - GPU (CUDA) acceleration, in Release 2 or later: the device code is parked in

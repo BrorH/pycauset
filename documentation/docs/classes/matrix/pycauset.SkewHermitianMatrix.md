@@ -1,12 +1,13 @@
 # pycauset.SkewHermitianMatrix
 
 ```python
-class pycauset.SkewHermitianMatrix(n, dtype="complex_float64")
+class pycauset.SkewHermitianMatrix(n, dtype="complex128")
 ```
 
 An `n × n` skew-Hermitian matrix (`A == -A.conj().T`, imaginary diagonal) that stores only
 the upper triangle; writing `A[i, j]` also sets `A[j, i] = -conj(value)`. Complex dtypes
-(`complex_float16`, `complex_float32`, `complex_float64`); for real dtypes a skew-Hermitian matrix is an
+only (`complex64`, `complex128`; a real dtype raises `ValueError`);
+a real skew-Hermitian matrix is an
 [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]].
 
 Writing a diagonal element with a non-zero real part raises `ValueError`. `A.T` is
@@ -34,7 +35,7 @@ Everything in [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]], plus
 ```python
 import pycauset as pc
 
-K = pc.SkewHermitianMatrix(2, dtype="complex_float64")
+K = pc.SkewHermitianMatrix(2, dtype="complex128")
 K[0, 1] = 2 + 1j                 # also sets K[1, 0] = -conj(2 + 1j)
 K[0, 0] = 1j                     # the diagonal is imaginary
 print(K)

@@ -1,13 +1,15 @@
 // Bindings for tests and measurements: the memory governor's margin and pressure, the
 // write-behind, explicit reads and IO hints, and the kernel / IO traces and the access counter.
 #include "../compute/ooc/TiledGemm.hpp"
+#include "../compute/ooc/SlabLu.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/core/AccessCounter.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -29,6 +31,12 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_gemm_panel_flops", [](double flops) { return pycauset::ooc::set_gemm_panel_flops(flops); },
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
                             "0 restores it). Returns the previous setting.");
+    m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
+          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 1 GiB, 0 restores it). "
+          "Returns the previous setting.");
+    m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
+          "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
+          "as many as the plan's claim holds). Returns the previous setting.");
     m.def("_write_behind_flush_now", []() {
         GilRelease nogil;
         pycauset::core::write_behind_flush_now();
@@ -61,6 +69,10 @@ void bind_diagnostics(py::module_& m) {
         d["throttled"] = w.throttled;
         d["write_speed"] = w.write_speed;
         d["resident"] = pycauset::core::resident_bytes();
+        using pycauset::core::budget::Held;  // (the budget's ledger of what the engine holds)
+        d["held_dirty"] = pycauset::core::budget::held(Held::dirty);
+        d["held_resident"] = pycauset::core::budget::held(Held::resident);
+        d["held_closing"] = pycauset::core::budget::held(Held::closing);
         return d;
     }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
     m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
@@ -68,6 +80,13 @@ void bind_diagnostics(py::module_& m) {
           py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
     m.def("_set_available_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_available_override(bytes); },
           py::arg("bytes"), "Internal (tests): every reading's available memory and commit room are `bytes`; 0: the system's.");
+    m.def("_set_held_resident", [](uint64_t bytes) {
+              using pycauset::core::budget::Held;
+              const uint64_t previous = pycauset::core::budget::held(Held::resident);
+              pycauset::core::budget::hold(Held::resident, bytes);
+              return previous;
+          },
+          py::arg("bytes"), "Internal (tests): sets the ledger's held resident bytes (the write-behind's, Windows); returns the previous.");
     m.def("_set_write_budget", [](uint64_t bytes) { pycauset::core::set_write_budget_override(bytes); },
           py::arg("bytes"), "Internal (tests): a fixed dirty-data budget in bytes; 0: the measured one.");
     m.def("_set_io_hints", [](bool write_behind, bool read_ahead, bool resident) {
@@ -77,6 +96,19 @@ void bind_diagnostics(py::module_& m) {
           "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
     m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
           "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    // Tests: one storage's pages in this process's memory now (IOAccelerator resident_bytes: Windows
+    // the working set's, Linux the page cache's), against which the process-wide reading
+    // (_memory_pressure's process_file_resident) is checked.
+    m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
+              const auto mapper = a.shared_mapper();
+              if (!mapper || mapper->is_heap()) return uint64_t{0};
+              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+          },
+          py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
+    // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
@@ -127,7 +159,7 @@ void bind_diagnostics(py::module_& m) {
                                           (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
             } else if (is_vector_object(o)) {
                 const auto& v = o.cast<const pycauset::VectorBase&>();
-                facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
+                facts[i] = py::make_tuple(py::make_tuple(v.size()),
                                           pycauset::dtype_name(v.get_data_type()), v.get_backing_file());
             } else {
                 facts[i] = py::none();

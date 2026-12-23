@@ -32,7 +32,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -475,7 +475,7 @@ constexpr uint64_t kRowTile = 16;
 // into dst (rows.size() x cols.size(), row-major); consecutive rows as one tile.
 template <typename T>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
     // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
@@ -546,7 +546,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
 // pieces do not apply. (One position of rows or cols: the same for every point.)
 template <typename T>
 std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if constexpr (rules::Rules<T>::is_bool) {
         return nullptr;
     } else {
@@ -985,7 +985,7 @@ uint64_t mask_row_count(const uint64_t* w, uint64_t cols) {
 // The values of read_rows for dtype T: T, or double / complex128 for half precision (no compute
 // type holds it; every non-zero half stays non-zero).
 template <typename T>
-using read_t = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+using read_t = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
 
 // Logical rows [i0, i1) of a non-bool `a` as the bits of `!= 0` (nan is non-zero, -0.0 zero, a
 // complex value with a non-zero part non-zero), into `words` (`stride` words a row, every word
@@ -1864,15 +1864,13 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     MatrixOptions opts;
     opts.has_diagonal = cls::stored_diagonal(m);
     auto out = ObjectFactory::create_matrix(len, len, dt, st, "", opts);
-    const auto* dst = &cls::expect<TriangularMatrixBase>(*out);
     const bool diag = st != Structure::TRIANGULAR || opts.has_diagonal;
     const uint64_t esize = visit_dtype(dt, [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
-    MemoryMapper& om = *out->require_mapper();
-    const uint64_t total = om.get_data_size();
-    // (Both packed: stored row offsets from their Layouts, the result's as offsets only.)
+    io::Stored res(*out, /*whole=*/true);
+    const access::Layout& to = res.layout();
+    const uint64_t total = out->require_mapper()->get_data_size();
     const MemoryMapper& sm = *m.require_mapper();
     const access::Layout from = access::packed_layout(*src, esize, sm.get_data(), sm.get_data_size(), false);
-    const access::Layout to = access::packed_layout(*dst, esize, nullptr, total, false);
     auto end_of = [&](uint64_t i) { return to.offset(i + 1); };
     debug_trace::set_last("gather.packed_principal_window");
     // Parts of about equal bytes (rows shrink), each row's span written whole (its padding zeros).
@@ -1884,7 +1882,6 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             while (k < parts && end_of(i) * parts >= total * k) ++k;
         }
     if (cut.back() != len) cut.push_back(len);
-    core::RangeWriter sink(om, true);
     const bool file = m.is_file_backed();
     auto from_of = [&](uint64_t i) { return from.stored_row(a + i).ptr; };
     auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
@@ -1898,18 +1895,17 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             }
             core::read_soon_runs(at.data(), by.data(), at.size());
         }
+        // The part's whole rows, each its window's values and then zeros to the row's end (padding).
+        const io::Span s = res.write({cut[p], cut[p + 1]});
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
-            const uint64_t o0 = to.offset(i), span = end_of(i) - o0;
-            if (!span) continue;
+            char* o = s.p + (to.offset(i) - to.offset(cut[p]));
             const uint64_t bytes = bytes_of(i);
-            const char* from = from_of(i);
-            char* o = sink.get(o0, span);
-            std::memcpy(o, from, bytes);
-            std::memset(o + bytes, 0, span - bytes);
-            sink.put(o, o0, span);
+            std::memcpy(o, from_of(i), bytes);
+            std::memset(o + bytes, 0, end_of(i) - to.offset(i) - bytes);
         }
+        res.done(s);
     });
-    sink.finish();
+    res.finish();
     out->set_scalar(m.get_scalar());
     out->set_conjugated(m.is_conjugated());
     out->set_transposed(m.is_transposed());

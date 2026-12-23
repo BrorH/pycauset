@@ -10,7 +10,7 @@ uint64, float results and unknown value ranges.
 Still naming a storage-tier element type in kernels:
 - `half_scalar_dense_t`, `half_scalar_rows_t`, `half_scalar_diag_t` and the half-result branch
   of `scalar_op_compute_raw` in `src/math/ScalarOps.cpp`;
-- the `float16_t` / `complex_half` branches of the sums, products and min / max in
+- the `float16_t` branches of the sums, products and min / max in
   `src/math/Reductions.cpp`;
 - the half readers in `src/math/ViewReadKernels.hpp` (`halves_to_floats`, the F16C span reads).
 
@@ -25,9 +25,9 @@ much of its time on them. They stay supported and correct; they stop having kern
 ## The rule
 - **Fast tier** F = bool, int8, int16, int32, int64, float32, float64, complex64, complex128:
   kernels, the speed gate.
-- **Storage tier** S = uint8, uint16, uint32, uint64, float16, complex32: storage, readers and
+- **Storage tier** S = uint8, uint16, uint32, uint64, float16: storage, readers and
   converters only. Each has a compute type c(s): uint8 -> int16, uint16 -> int32,
-  uint32 -> int64, uint64 -> int64 (see below), float16 -> float32, complex32 -> complex64.
+  uint32 -> int64, uint64 -> int64 (see below), float16 -> float32. (complex32 was deleted on 2026-12-22.)
 - **Nothing the user sees changes** except speed: result dtypes (NumPy's rule, value bounds),
   classes, values and warnings stay what the atlas records today.
 
@@ -51,7 +51,7 @@ much of its time on them. They stay supported and correct; they stop having kern
 ## Exactness
 - **Integers:** uint8/16/32 fit in the wider signed type exactly. The narrowing at the end is
   exact because r was chosen (NumPy's rule widened by value bounds) to hold the result.
-- **float16 / complex32:** + - * / computed in float32 and rounded once to float16 give the
+- **float16:** + - * / computed in float32 and rounded once to float16 give the
   correctly rounded float16 result (float32 has 24 bits >= 2 x 11 + 2: double rounding is
   harmless), which is also how NumPy computes float16 arithmetic. Reductions and products
   accumulate in float32 already. The atlas compares every cell; a cell that changes is a

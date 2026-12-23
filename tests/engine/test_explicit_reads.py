@@ -1,15 +1,14 @@
-"""Explicit reads (core/RangeReader.hpp; documentation/internals/Out of Core.md "Explicit reads").
+"""Explicit reads (core/ReadRoute.hpp; documentation/internals/Out of Core.md "Explicit reads").
 
 Kernels that scan large file-backed storage front to back (the bit row pass: C @ v, v @ C, row and
-column sums, the Pauli-Jordan products; the relation count) read it through a RangeReader. Out of
-core on Windows it reads the file with explicit reads instead of the mapping. The values never
+column sums, the Pauli-Jordan products; the relation count) read it through a stored-rows cursor. Out of
+core (Windows and Linux) it reads the file with explicit reads instead of the mapping. The values never
 depend on the route: every test here runs the same calls with explicit reads forced on (for files
 of any size) and switched off, and requires bitwise-equal results, and checks from the kernel log
 that each route really ran.
 """
 from __future__ import annotations
 
-import sys
 import warnings
 
 import pycauset as pc
@@ -21,7 +20,6 @@ from tests.conftest import requires_lazy
 
 native = pc._native
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="explicit reads are the Windows route in R1")
 
 
 class _Explicit:
@@ -106,7 +104,7 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
 
 @pytest.mark.parametrize("n", [1, 257, 4097, 33001])
 def test_chains_and_layers_are_the_same_on_both_routes(n):
-    # The chain-rank walk reads 256-row blocks through a RangeReader on the calling thread, the
+    # The chain-rank walk reads 256-row blocks through a stored-rows cursor on the calling thread, the
     # next block read while the column tasks push the current one.
     with _Explicit():
         c = _stored(n, seed=n + 1)
@@ -274,3 +272,29 @@ def test_ctrl_c_during_explicit_scans_leaves_the_reader_usable():
         reads = native._explicit_reads_issued()
         assert np.array_equal(np.asarray(pc.sum(C, axis=1)), want)
         assert native._explicit_reads_issued() > reads
+
+
+def test_a_file_that_fit_when_mapped_is_read_explicitly_once_it_does_not(tmp_path):
+    # E4 site 28: Linux kept a read descriptor only for a file past the memory when it was mapped,
+    # so a file loaded while it fit was read through the mapping once memory was short, where
+    # Windows read it explicitly. Every such file now has one on both systems.
+    path = tmp_path / "c.pycauset"
+    pc.save(pc.causal_matrix(33001, seed=3), path)
+    explicit = native._explicit_reads()
+    native._set_explicit_reads(1, 0)  # automatic, any size
+    native._set_derived_cache(False)
+    try:
+        L = pc.load(path)  # fits: no descriptor taken now
+        want = int(np.asarray(L).sum())
+        native._set_available_override(native._get_ram_safety_margin() + (1 << 20))  # now it does not fit
+        try:
+            native._debug_kernel_log_start()
+            got = int(pc.sum(L))
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.") and not k.startswith("io.write.")}
+        finally:
+            native._set_available_override(0)
+    finally:
+        native._set_explicit_reads(*explicit)
+        native._set_derived_cache(True)
+    assert got == want
+    assert log == {"io.explicit"}, log

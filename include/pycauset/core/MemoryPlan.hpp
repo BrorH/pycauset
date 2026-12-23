@@ -18,9 +18,29 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <string>
 #include <memory>
 
+class MemoryMapper;
+
 namespace pycauset::core {
+
+// How a new file is written (E4 step 2: a result's write route is its call's plan's).
+enum class Writes : uint8_t {
+    Mapped,    // it fits in memory: written through the mapping, its pages written back once by the system
+    Explicit,  // past the memory: written by the sink (RangeWriter's explicit route), nothing faulted
+};
+
+// Where a storage the call reads is for the call (E4, "the plan decides resident or streamed"):
+// its pages may stay in memory (Resident), or it is read past the memory and only a part of it
+// kept (Streamed). Decided once a call per storage, by the plan, from one reading of the room.
+enum class Residency : uint8_t { Resident, Streamed };
+
+// A storage the call reads, declared in its Cost: the bytes of it that it reads.
+struct Operand {
+    const MemoryMapper* storage = nullptr;
+    uint64_t bytes = 0;
+};
 
 struct Route {
     const char* name = "ram";
@@ -28,6 +48,14 @@ struct Route {
     uint64_t temp_bytes = 0;               // storage the route writes out beside its result
     double passes = 1.0;                   // reads of the operands' storage
     bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
+    // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
+    // claim so that keeping those pages (budget::keep_resident) does not count it against them.
+    const void* pages = nullptr;
+    uint64_t pages_bytes = 0;
+    // The route works only with its result in RAM (the result's storage is its working memory: the
+    // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
+    // takes a route that claims the buffers it then needs (catalog 658).
+    bool result_in_ram = false;
 };
 
 struct Cost {
@@ -38,10 +66,13 @@ struct Cost {
     bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
     const char* why = "";       // a refusal's explanation, after the need ("LAPACK works ...")
     const char* hint = "";      // what to do instead, a sentence at the refusal's end
+    const Operand* operands = nullptr;  // the storages it reads (any number; a storage once or more)
+    int n_operands = 0;
 };
 
 class Plan {
 public:
+    struct State;
     Plan();  // no plan (to be assigned one)
     explicit Plan(const Cost& cost);
     Plan(Plan&&) noexcept;
@@ -50,10 +81,69 @@ public:
 
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
+    // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
+    // the route (no claim of its own), the route's want.
+    uint64_t working() const;
 
-    // Called where a new storage of `bytes` is created on this thread: throws past the bound of
-    // the thread's governing plan; returns true when the bytes come out of its claim (RAM).
-    static bool charge(uint64_t bytes);
+    // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
+    // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
+    // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
+    // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
+    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    static bool place(uint64_t bytes);
+    // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
+    // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
+    // writes it by the same answer). Under the governing plan: Mapped while it fits in what is left
+    // of the room the plan read, less its claim; its bytes are then drawn from that remainder, held
+    // by `share` and given back when `share` goes (the file unmapped), so a call's Mapped files
+    // together stay within one reading (two results of 0.6 of it each, QR's Q and R, both went
+    // Mapped). Explicit past it. The map and the write each read the budget before, a moment
+    // apart, and disagreed: a result mapped as fitting and written as not went through the mapping
+    // on Linux and explicitly on Windows. With no plan, the budget's room now (the same rule) and
+    // nothing drawn. Any thread may ask (no placement).
+    static Writes writes(uint64_t bytes, std::shared_ptr<void>& share);
+    // Where `storage` is for the call (Residency): the governing plan's record, made when the plan
+    // was (its declared operands, against the room it read less its claim, each Resident one
+    // drawing that room down), or on the first ask for a storage it did not declare (a result
+    // read back, a nested plan's operand: against what is left), then kept for the call: a call
+    // never re-decides halfway. RAM storage is Resident. With no plan, the budget's room now
+    // (the same rule). Any thread may ask (no placement).
+    static Residency of(const MemoryMapper& storage);
+    // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
+    // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
+    // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
+    static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
+    // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
+    // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
+    static bool derived_fits(uint64_t bytes);
+    // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
+    // (budget::keep_resident), asked once per call: under the governing plan the first answer for
+    // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
+    // that asks per panel or per operand pays one page scan of the range, not one each time (the
+    // page scan of a 16 GB file is 60 ms: (A + A) @ v spent 30 s of 44 asking it per 64 MB panel).
+    // With no plan, the budget's answer now. The answer is keyed by (p, bytes, in_flight) and kept
+    // for the call: a range freed and mapped again at the same address in a long call gets the first
+    // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
+    static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
+    // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
+    // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
+    static void serve_only();
+
+    // The thread pool carries the calling thread's governing plan into the workers running its
+    // loop's chunks, for the chunk (storage is created and sources are opened on workers too: a
+    // worker with no plan was a second decider). The caller outlives its chunks (ParallelUtils).
+    static State* governing_state();
+    class OnWorker {
+    public:
+        explicit OnWorker(State* s);
+        ~OnWorker();
+        OnWorker(const OnWorker&) = delete;
+        OnWorker& operator=(const OnWorker&) = delete;
+
+    private:
+        State* saved_;
+    };
 
     // Storage made inside a call that is the user's, not the call's (a lazy result realized).
     class Outside {
@@ -63,8 +153,6 @@ public:
         Outside(const Outside&) = delete;
         Outside& operator=(const Outside&) = delete;
     };
-
-    struct State;
 
 private:
     std::unique_ptr<State> s_;

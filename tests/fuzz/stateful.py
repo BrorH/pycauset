@@ -13,9 +13,8 @@ equal its mirror: a write that reaches a copy or a view, a cached value that out
 a file that reads back differently all show as another object's mirror differing.
 
 Known and open (22 December 2026), stepped around below so the rest stays checked: an
-IdentityMatrix loaded from a file does not pickle; an element write into a BlockMatrix whose
-diagonal leaf is symmetric (after `B += B.T`) is mirrored by the leaf; `M ^= True` on a bool
-matrix. In place on a window returns a new object (NOTES)."""
+IdentityMatrix loaded from a file does not pickle (PR 380). In place on a window returns a new
+object (NOTES). (The symmetric-leaf block write and `M ^= True` were fixed by PRs 386 and 399.)"""
 
 import contextlib
 import copy
@@ -36,8 +35,8 @@ from tests.atlas import atlas as A
 warnings.simplefilter("ignore")
 TMP = tempfile.mkdtemp()
 NOTES = set()
-DT = [d for d in A.DTYPES if d != "complex_float16"]
-ST = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+DT = list(A.DTYPES)
+ST = [s for s in A.STRUCTURES if s != "vector"]
 
 
 def E(x):
@@ -289,7 +288,7 @@ def act(rng, slots, log):
                 and r.shape[0] == r.shape[1]
                 and r.shape[0] > 0
                 and r.dtype.kind in "fc"
-                and dt.endswith("64")
+                and dt in ("float64", "complex128")
             ):
                 g, e = pc.det(o), np.linalg.det(r)
                 if not np.isclose(complex(g), complex(e), rtol=1e-6, atol=1e-6 * max(1, abs(e))):
@@ -313,7 +312,8 @@ def act(rng, slots, log):
         if gd in ("int",) or (gd in A.DTYPES and A.kind(gd) in "biu"):
             ok = ge.shape == np.asarray(e).shape and bool(np.all(ge.astype(object) == np.asarray(e).astype(object)))
         else:
-            tol = 5e-2 if "16" in dt else 1e-3 if "32" in dt else 1e-9
+            bits = np.finfo(dt).bits if dt in A.DTYPES and A.kind(dt) in "fc" else 64
+            tol = 5e-2 if bits == 16 else 1e-3 if bits == 32 else 1e-9
             ee = np.asarray(e).astype(complex)
             gg = ge.astype(complex)
             ok = gg.shape == ee.shape and bool(
@@ -340,9 +340,6 @@ def act(rng, slots, log):
         m = mirror_rule(o)
         nr = r.copy()
         nr[i, j] = v
-        if type(o).__name__ == "BlockMatrix":  # known: a symmetric leaf mirrors the write
-            if r.shape[0] == r.shape[1]:
-                nr[j, i] = E(o)[j, i]
         if m is not None and i != j and r.shape[0] == r.shape[1]:
             nr[j, i] = m(v)
         if m is not None and i == j:
@@ -445,8 +442,6 @@ def act(rng, slots, log):
             oo = t.obj
             oref = t.ref.astype(object) if t.ref.dtype.kind in "iu" else t.ref
             other_kind += str(slots.index(t))
-        if op == "^=" and dt == "bool" and other_kind == "scalar":
-            return  # known: M ^= True
         log.append(f"inplace {k} {op} {other_kind} ({oo if other_kind == 'scalar' else ''})")
         import operator
 

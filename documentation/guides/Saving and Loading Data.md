@@ -89,10 +89,32 @@ it was sprinkled into and its seed, so it comes back with the coordinates of its
 array([[0.02547155, 0.00926721]])
 ```
 
-The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.
+A sprinkled set's file holds its points (n x d float64), its spacetime and its seed: 8 KB for
+these 200 elements, half of it the file's 4 KB header. `pc.save(c, path, keep_matrix=True)` also
+writes the causal matrix, about n(n-1)/16 bytes, so that a load does not rebuild it.
 
-A set whose causal matrix you edited by hand is no longer the sprinkle its seed describes, so
-it is saved, and comes back, without a seed or coordinates.
+A sprinkled set whose points you moved (`c.coordinates()` is writable) is no longer the sprinkle
+its seed describes, so it is saved, and comes back, with its points and spacetime but without a
+seed.
+
+## Notes in a file
+
+`pc.save(obj, path, attrs={...})` keeps your own notes in the file: the run's parameters, where
+the data came from, anything you would otherwise write in a separate notes file that can drift
+from the data. [`pc.info`](../docs/functions/pycauset.info.md) reads them back without loading
+the values, beside what PyCauset records itself (its version, the machine and the settings, the
+date):
+
+```pycon
+>>> pc.save(c, "c.pycauset", attrs={"note": "first sprinkle", "run": 12})
+>>> pc.info("c.pycauset")["attrs"]
+{'note': 'first sprinkle', 'run': 12}
+```
+
+A causal set drawn in the causal set builder carries a note of where it was drawn
+(`c.drawn`: "Drawn with pc.build()", or "Drawn in the online causal set builder"), kept
+through saves, loads and copies and shown as `pc.info(path)["drawn"]`, apart from your attrs.
+`c.drawn = None` removes it before a save.
 
 ## Computed results come back
 
@@ -116,7 +138,9 @@ loaded matrix discards them, as it does for any matrix.
 ## Opening files larger than RAM
 
 [`pc.load`](../docs/functions/pycauset.load.md) does not read the data up front, so opening a very large file is fast and only the
-parts you use are read from disk.
+parts you use are read from disk, unless the file carries results computed before the save (a determinant, a sum, eigenvalues):
+those are trusted only after one read of the values against their checksum, so such a load reads
+the whole file once.
 
 By default the values are not checked at load. [`pc.load(path, verify=True)`](../docs/functions/pycauset.load.md) reads them all once
 and compares them with the checksum that [`pc.save`](../docs/functions/pycauset.save.md) wrote, and raises `ValueError` if the file was
@@ -177,7 +201,6 @@ A NumPy file holds the values and nothing else:
 |---|---|
 | a symmetric or other structured matrix | it comes back as a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md); build the class again with [`pc.symmetric`](../docs/functions/pycauset.symmetric.md) |
 | a transposed or scaled matrix, a seed, computed results | they are not stored |
-| `complex_float16` | NumPy has no such type: it is written as `complex64` and reads back as `complex_float32` |
 | a causal set | it is not an array: write its causal matrix with [`pc.save_npy(c.C, path)`](../docs/functions/pycauset.save_npy.md) |
 
 Writing a NumPy file streams the values into it a panel of rows at a time, so a matrix larger

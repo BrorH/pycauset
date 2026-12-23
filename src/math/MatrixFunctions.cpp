@@ -1,7 +1,7 @@
 // Matrix functions: scipy.linalg's expm, sqrtm and logm (MatrixFunctions.hpp). The entry decides
 // the result dtype and class from the operand's class; the work is the map family (a diagonal),
-// eigh (the symmetric family), the engine's products (a strictly triangular expm) or the
-// kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle, everything else).
+// eigh (the symmetric family) or the kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle,
+// a strict one such as a causal matrix included; everything else).
 #include "pycauset/math/MatrixFunctions.hpp"
 
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -33,7 +33,7 @@ enum class Fn { Exp, Sqrt, Log };
 MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn::Sqrt : MathFn::Log; }
 
 DataType complex_of(DataType d) {
-    return d == DataType::FLOAT32 ? DataType::COMPLEX_FLOAT32 : d == DataType::FLOAT64 ? DataType::COMPLEX_FLOAT64 : d;
+    return d == DataType::FLOAT32 ? DataType::COMPLEX64 : d == DataType::FLOAT64 ? DataType::COMPLEX128 : d;
 }
 
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
@@ -41,7 +41,7 @@ DataType complex_of(DataType d) {
 DataType compute_dtype(Fn f, DataType in) {
     const DataType d = lapack_dtype(in, in);
     if (f != Fn::Log) return d;
-    return is_complex_dtype(d) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+    return is_complex_dtype(d) ? DataType::COMPLEX128 : DataType::FLOAT64;
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative
@@ -80,7 +80,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     read_diagonal(a, d.data());
     const bool cplx = needs_complex(f, real, d);
     auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? complex_of(cd) : cd);
-    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     debug_trace::set_last("matfn.diagonal");
     return out;
 }
@@ -107,7 +107,7 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const bool cplx = needs_complex(f, true, ev);
     auto row = as_row_matrix(*w);
     if (cplx) row = convert(*row, complex_of(w->get_data_type()));
-    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     auto vd = dispatch_matmul(*v, *d);
     auto vh = v->transposed_clone();
     if (is_complex_dtype(vh->get_data_type())) vh->set_conjugated(!vh->is_conjugated());
@@ -118,24 +118,6 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const bool hermitian_input = is_complex_dtype(a.get_data_type());
     if (cplx && hermitian_input) return r;
     return pack_as(*r, cplx || !hermitian_input ? Structure::SYMMETRIC : Structure::HERMITIAN);
-}
-
-// e^C of a strictly upper triangular C (nilpotent: C^n = 0), such as a causal matrix: the finite
-// series I + C + C^2 / 2! + ..., ending at the first power that is exactly zero, through the
-// engine's triangular products. Every term of a non-negative C (a causal matrix's paths) adds, so
-// no term cancels another.
-std::unique_ptr<MatrixBase> nilpotent_exp(const MatrixBase& a, DataType cd) {
-    const uint64_t n = a.rows();
-    const auto cf = convert(a, cd, Keep::Structure);
-    auto sum = add(*make_matrix(Structure::IDENTITY, cd, n, n), *cf);
-    std::unique_ptr<MatrixBase> term = cf->view_clone();
-    for (uint64_t k = 2; k <= n; ++k) {
-        term = scalar_op(*dispatch_matmul(*term, *cf), ScalarOpKind::TrueDiv, ScalarArg::from_int64(static_cast<int64_t>(k)));
-        if (norm(*term) == 0.0) break;
-        sum = add(*sum, *term);
-    }
-    debug_trace::set_last("matfn.nilpotent_series");
-    return sum->get_structure() == Structure::TRIANGULAR ? std::move(sum) : pack_as(*sum, Structure::TRIANGULAR, true);
 }
 
 // The operand as the kernels read it: plain dense in `dt`, after the plan of the dense kernel
@@ -171,10 +153,6 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         if (a.is_transposed()) {  // a lower triangle: f(A) = f(A^T)^T
             res = apply(*a.transposed_clone(), f);
             res.value = res.value->transpose();
-            return res;
-        }
-        if (f == Fn::Exp && !cls::stored_diagonal(a)) {
-            res.value = nilpotent_exp(a, cd);
             return res;
         }
         core::Plan plan;

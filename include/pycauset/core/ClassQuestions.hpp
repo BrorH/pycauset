@@ -13,7 +13,7 @@
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
 // `bit_view`, `closure`, `lazy_closure`, `causal`, `bit_triangle`, `dense_bits`, `unit`, `view_bits`,
-// `plain_bits`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
+// `plain_bits`, `typed_window`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
 // The tags are checked against RTTI: in a debug build on every call, and by
@@ -38,7 +38,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset::cls {
 
@@ -142,10 +141,6 @@ template <typename T>
 struct Tag<DenseVector<T>> {
     static bool of(const VectorBase& v) { return v.get_structure() == Structure::VECTOR && dtype_is<T>(v); }
 };
-template <>
-struct Tag<UnitVector> {
-    static bool of(const VectorBase& v) { return v.get_structure() == Structure::UNIT_VECTOR; }
-};
 
 template <typename C, typename B>
 using like_t = std::conditional_t<std::is_const_v<B>, const C, C>;
@@ -232,9 +227,6 @@ inline const TriangularMatrix<bool>* bit_triangle(const MatrixBase& m) { return 
 // Bit storage as dense rows of words (fixed stride), or nullptr.
 inline const DenseMatrix<bool>* dense_bits(const MatrixBase& m) { return as<DenseMatrix<bool>>(m); }
 
-// A standard basis vector e_k, or nullptr.
-inline const UnitVector* unit(const VectorBase& v) { return as<UnitVector>(v); }
-
 // A causal matrix as the order layer reads it: a strictly upper bool triangle (no diagonal) with
 // no view (not transposed, no window, the factor 1); nullptr for anything else.
 inline const TriangularMatrix<bool>* causal(const MatrixBase& m) {
@@ -286,6 +278,13 @@ bool with_view(const MatrixBase& m, F&& f) {
         return true;
     if constexpr (kind_v<V<int8_t>> != Kind::BitScaled) return detail::view_as<V, std::complex<double>>(m, f);
     return false;
+}
+
+// Whether the typed readers read a window of `m` (windowed_clone) as a typed operand: dense storage
+// of a byte-addressed dtype. Every other class's window, bits included, reads through the virtual
+// accessor (or is copied: block::cut).
+inline bool typed_window(const MatrixBase& m) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() != DataType::BIT;
 }
 
 // Bit storage the bit kernels read whole: a causal (triangular) or dense bool matrix.

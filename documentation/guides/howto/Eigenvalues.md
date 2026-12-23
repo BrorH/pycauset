@@ -35,11 +35,11 @@ real eigenvalue is printed as `-1.+0.j`:
 ```pycon
 >>> B = pc.matrix([ [0.0, 1.0], [-2.0, -3.0] ])
 >>> pc.eigvals(B)
-DenseVector([-1.+0.j, -2.+0.j], dtype=complex_float64)
+DenseVector([-1.+0.j, -2.+0.j], dtype=complex128)
 >>> w, V = pc.eig(B)
 >>> V
 DenseMatrix([[ 0.70710678+0.j, -0.4472136 +0.j],
-             [-0.70710678+0.j,  0.89442719+0.j]], dtype=complex_float64)
+             [-0.70710678+0.j,  0.89442719+0.j]], dtype=complex128)
 ```
 
 ## Only the largest few
@@ -61,8 +61,9 @@ call that would not fit is refused with a `MemoryError` that points to `k`.
 ![Top-k against the whole spectrum](../../docs/assets/figures/linalg_topk.png)
 
 Here the matrix is a 2000 x 2000 Hermitian matrix that PyCauset builds from a causal set, the
-Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any symmetric or Hermitian matrix
-works the same way:
+Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any real symmetric matrix works the
+same way, and so does a complex one whose values are all real or all imaginary (with `k`, a
+general complex Hermitian matrix raises `TypeError`; leave `k` out for it):
 
 ```pycon
 >>> P = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1).pauli_jordan()
@@ -86,7 +87,7 @@ this for sets of a million elements.
 
 | matrix | all eigenvalues | the k largest by magnitude |
 |---|---|---|
-| real symmetric or complex Hermitian | `eigvalsh(A)`, `eigh(A)` | `eigvalsh(A, k=k)`, `eigh(A, k=k)` |
+| real symmetric or complex Hermitian | `eigvalsh(A)`, `eigh(A)` | `eigvalsh(A, k=k)`, `eigh(A, k=k)` (complex: only when the values are all real or all imaginary, such as iΔ) |
 | general square | `eigvals(A)`, `eig(A)` | `eigvals(A, k=k)`, `eig(A, k=k)` |
 | singular values instead | `svdvals(A)`, `svd(A)` | |
 
@@ -114,7 +115,7 @@ eigenvalues themselves, the `k` of largest magnitude:
 
 ```pycon
 >>> pc.eigvals_skew(K, 2)
-DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
+DenseVector([0.+2.j, 0.-2.j], dtype=complex128)
 ```
 
 ## See also

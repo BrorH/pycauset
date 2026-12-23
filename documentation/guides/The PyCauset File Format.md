@@ -2,11 +2,11 @@
 
 A `.pycauset` file keeps a matrix as PyCauset holds it:
 
-- **Compact.** A causal set of 1,000 elements takes about 66 KB, against 8 MB as a dense
+- **Compact.** The causal matrix of 1,000 elements takes about 70 KB, against 8 MB as a dense
   float64 NumPy array.
 - **Complete.** The class, the dtype and the results already computed from it come back on load.
 - **Quick to open.** Loading takes milliseconds whatever the size, and the file can be larger
-  than RAM.
+  than RAM. A file that carries computed results is read once at load, to check them.
 
 A file written by one PyCauset version may not load in another (see
 [Versions and NumPy files](#versions-and-numpy-files)). This page describes what is inside, what survives a save and a load, and how to check that a file
@@ -46,7 +46,8 @@ keeps the values, class and dtype only.
     | class | follows the operation ([[guides/Matrix Guide|Matrix Guide]]) | kept | kept |
     | dtype | follows the operation | kept | kept |
     | view (factor, `.T`, `.conj()`) | a view of a view folds into one (`2 * (3 * A)` has factor 6) | written into the values | kept as a view |
-    | lazy result (`C - C.T`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
+    | lazy result over a causal matrix's bits (`C - C.T`, `C + C.T`, `2.5 * C`, the Pauli-Jordan operator) | read directly where it can be | stored | kept as the same lazy view: the file holds the bits (iΔ of 4,000 elements: 1 MB, not 128 MB) |
+    | other lazy results (`A + A`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
     | seed | kept by views of the same storage (`C.T`); a computed result has none | dropped | kept |
     | computed results (determinant, inverse, ...) | answered for scaled and transposed views where the math allows (`det(2.5 * A)` from `det(A)`) | not carried | kept, for the same version and the same values |
     | a write into the matrix | discards its computed results (a causal set's matrix is written through its source: the matrix of a set made from one, the coordinates of a sprinkled set, which drops its seed) | | the file is never changed by it |
@@ -72,8 +73,9 @@ Results such as the determinant, trace, norms and eigenvalues are saved with a m
 back on load, so they are not computed again
 ([[guides/Saving and Loading Data|Saving and Loading Data]] shows it). A saved result is never
 wrong for the values you load: it is used only when the file comes from the same PyCauset
-version, with the same shape, class and view, and values that still match their checksum.
-Otherwise it is dropped with a
+version, with the same shape, class and view, and values that still match their checksum. The
+load checks that with one read of the values, so a file with saved results is read whole when it
+is loaded. Otherwise it is dropped with a
 [`PyCausetStorageWarning`](../docs/classes/core/pycauset.PyCausetWarning.md) and computed again
 when you ask for it.
 
@@ -82,7 +84,8 @@ when you ask for it.
 For a file that came over a network, from a USB stick or from a backup, load it with
 [`pc.load(path, verify=True)`](../docs/functions/pycauset.load.md): it checks the values against
 the checksum every save writes, and raises `ValueError` if a single bit has changed. Without it,
-a load checks only the header and the metadata, since the values can be tens of gigabytes. Here
+a load checks only the header and the metadata, since the values can be tens of gigabytes (and
+the values too when the file carries saved results, above). Here
 one bit of `A[0, 1]` is flipped on disk (the values start at byte 4,096):
 
 ```pycon
@@ -108,7 +111,7 @@ values.
 
 [`pc.load`](../docs/functions/pycauset.load.md) does not read the payload. It checks the header and metadata and maps the payload into
 memory: the operating system reads from disk only the parts an operation touches, and keeps the
-ones used last in memory. So opening a very large file is fast, it can be larger than RAM,
+ones used last in memory. So opening a very large file is fast (unless it carries saved results, which are checked first), it can be larger than RAM,
 and a scan over it runs at the disk's speed the first time and can be faster after that
 ([[guides/Storage and Memory|Storage and Memory]]).
 
@@ -120,7 +123,7 @@ it, and that replaces it whole.
 | File | What it is |
 |---|---|
 | `name.pycauset` | a saved snapshot, written only by [`pc.save`](../docs/functions/pycauset.save.md) |
-| a hidden `.name.pycauset.<machine>-<process>.<random>.part` | a save in progress; one a killed save left is deleted by the next save into that directory on the same machine |
+| a hidden `.name.pycauset.<machine>-<process>.<random>.part` | a save in progress; one a killed save left is deleted by the first save into that directory from a PyCauset process started after it, on the same machine |
 
 A save writes a new file next to the target and renames it over the target when it is complete,
 so a reader sees the old file or the new one, not a mixture. The temporary files of large working
@@ -129,8 +132,12 @@ matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]
 ## Where a file comes from
 
 Every file records the PyCauset version that wrote it (with its git commit when PyCauset runs
-from a source checkout), the date, the platform, the NumPy and BLAS versions and the revision of
-the sampler that draws sprinkled points. [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
+from a source checkout), when it was saved (local time with its offset from UTC), the platform,
+the NumPy and BLAS versions, the revision of the sampler that draws sprinkled points, the
+machine's cores and RAM, and the settings at the save (the memory limit, lazy mode, the thread
+count): what helps to tell why two files differ. Nothing names you or your machine: no user or
+host name, no paths, no place. A causal set drawn in the causal set builder also records where
+(`pc.info(path)["drawn"]`, [[guides/Drawing Causal Sets|Drawing Causal Sets]]). [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
 keeps your own record beside it, such as the run's parameters, so it cannot drift from the data
 the way a separate notes file can. [`pc.info`](../docs/functions/pycauset.info.md) reads all of it
 from the file's header, without loading the values:
@@ -145,7 +152,10 @@ from the file's header, without loading the values:
 ## Versions and NumPy files
 
 PyCauset is in an early stage, and a file written by one version may not load in another
-(`pc.info` shows the format revision; a file from a newer revision says so when it is loaded). For
+(`pc.info` shows the format revision). A PyCauset reads its own revision only (this one: 3) and
+refuses any other with a message saying so. Saving again in the PyCauset that wrote it writes the
+same revision, so the way across is the values: `pc.save_npy` there and `pc.load_npy` here (a
+file of a newer revision needs a newer PyCauset). For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

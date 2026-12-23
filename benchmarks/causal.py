@@ -181,10 +181,10 @@ def pauli_jordan_rows(n, repeat, only, k):
     Cd = np.asarray(sp.sprinkle(n, seed=1234).C).astype(np.float64)  # the same points, another set
     iD = 0.5j * (C - C.T)                     # complex128, a view over C's bits
     iD_np = 0.5j * (Cd - Cd.T)
-    iD64 = (C - C.T).astype("complex_float32") * np.complex64(0.5j)
+    iD64 = (C - C.T).astype("complex64") * np.complex64(0.5j)
     iD64_np = iD_np.astype(np.complex64)
     A = 0.5 * (C - C.T)                        # the real antisymmetric D, for the Krylov solver
-    v_pc = pc.ones(n, dtype="complex_float64")
+    v_pc = pc.ones(n, dtype="complex128")
     v_np = np.ones(n, dtype=np.complex128)
     want = lambda key: not only or key in only  # noqa: E731
 
@@ -204,6 +204,10 @@ def pauli_jordan_rows(n, repeat, only, k):
     if want("eigvals_skew"):
         row("PJ", "eigvals_skew(D), all", n, lambda: pc.eigvals_skew(A, n), lambda: np.linalg.eigvalsh(iD_np), 1,
             "np: eigvalsh(iD)")
+        row("PJ", f"eigvals_skew(D, {k})", n, lambda: pc.eigvals_skew(A, k),
+            lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")
+        row("PJ", f"eig_skew(D, {k})", n, lambda: pc.eig_skew(A, k),
+            lambda: spla.eigsh(iD_np, k=k, which="LM"), 1, "np: scipy eigsh, dense iD")
     if want("topk"):
         row("PJ", f"top {k} eigenvalues (Krylov)", n, lambda: pc.eigvals_arnoldi(A, k),
             lambda: spla.eigsh(iD_np, k=k, which="LM", return_eigenvectors=False), 1, "np: scipy eigsh, dense iD")

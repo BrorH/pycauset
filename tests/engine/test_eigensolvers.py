@@ -13,7 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import LAZY, requires_lazy, to_np
+from tests.conftest import requires_lazy, to_np
 
 
 def _top_k(vals, k):
@@ -100,31 +100,22 @@ def test_arnoldi_is_deterministic(rng):
 
 @pytest.mark.filterwarnings("ignore:pycauset subtract")  # documented: C - C.T counts its bits
 def test_arnoldi_default_subspace_on_the_pauli_jordan_closure():
-    # The default subspace, max(2k + 1, 30) (measured by product counts, benchmarks/arnoldi_subspace.py),
-    # on the closure 0.5 (C - C^T) of a 4D sprinkle, a view over C's bits: the dense solver's
-    # top 10 to the tolerance, as with m = 2k + 1. The eigenvalues are +-i mu pairs, compared as
-    # sorted imaginary parts (the order within a pair rests on real parts that are rounding noise).
+    # The default subspace, max(16 w, 2k + 4w) with blocks of w = 4 on every operator, on the
+    # closure 0.5 (C - C^T) of a 4D sprinkle (lazy: a view over C's bits; eager: a stored
+    # antisymmetric matrix): the dense solver's top 10 to the tolerance, also with the smallest
+    # subspace 2k + 2w. The eigenvalues are +-i mu pairs, compared as sorted imaginary parts (the
+    # order within a pair rests on real parts that are rounding noise).
     cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(1500, seed=5)
     D = 0.5 * (cs.C - cs.C.T)
     c = to_np(cs.C).astype(np.float64)
     mu = np.linalg.eigvalsh(0.5j * (c - c.T))  # iD is Hermitian; D's eigenvalues are -i mu
     ref = np.sort(_top_k(mu, 10))
     scale = np.abs(ref).max()
-    # Single products (block width 1): eager, D is a stored antisymmetric matrix, whose default
-    # width is 4 (the panel product) and its default subspace max(64, 2k + 4w).
-    previous = pc._native._set_eigen_block_width(1)
-    try:
-        default = to_np(pc.eigvals_arnoldi(D, 10))
-        np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 30)))
-        for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 21))):
-            assert np.abs(w.real).max() <= 1e-6 * scale
-            np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
-        # Small k: the default is 30, not 2k + 1.
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 4)), to_np(pc.eigvals_arnoldi(D, 4, 30)))
-    finally:
-        pc._native._set_eigen_block_width(previous)
-    if not LAZY:  # the stored matrix's blocks of 4: the default subspace max(64, 2k + 4w)
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 10)), to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    default = to_np(pc.eigvals_arnoldi(D, 10))
+    np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 28))):
+        assert np.abs(w.real).max() <= 1e-6 * scale
+        np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
 
 
 def test_arnoldi_small_problem_uses_exact_fallback(rng):
@@ -239,7 +230,7 @@ def test_pauli_jordan_top_k_with_block_products(big_causet):
             passes8 = native._debug_kernel_log_stop().count("cpu.matvec.bit_closure_block")
     finally:
         native._set_eigen_block_width(previous)
-    assert passes8 <= 16, passes8
+    assert passes8 <= 17, passes8  # (17 at eigvals_arnoldi's default tol 1e-10, 16 at 1e-6)
     np.testing.assert_allclose(w8, w, rtol=0, atol=1e-9 * abs(w[0]))
     assert w.dtype == np.complex128 and np.all(w.real == 0.0)
     np.testing.assert_array_equal(w.imag[0::2], -w.imag[1::2])
@@ -471,3 +462,38 @@ def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
             ev = np.linalg.eigvalsh(a) if ref is None else np.linalg.eigvalsh(-1j * a)
             want = np.sort(np.abs(ev))[::-1][:4]
             np.testing.assert_allclose(w, want, rtol=1e-5)
+
+
+# ------------------------------------------------------------------ float32 block product
+@pytest.mark.parametrize("cls", ["dense", "symmetric"])
+def test_float32_top_k_takes_the_float32_block_product(cls, rng):
+    # A block of 4 vectors on float32 storage is one ?sgemm a panel (packed: one pass of the
+    # float32 kernel), in single precision as float32's matrix-vector product: past the memory 40
+    # passes became 10 (EIGEN_PAST_RAM.md). Values as NumPy's in float64 to float32 rounding.
+    n = 600
+    x = rng.standard_normal((n, n))
+    x = (x + x.T) / np.sqrt(2 * n)
+    x[:4, :4] += np.diag([30.0, 25.0, 20.0, 15.0])
+    a = pc.matrix(x.astype(np.float32))
+    if cls == "symmetric":
+        a = pc.symmetric(a)
+    pc._native._debug_clear_kernel_trace()
+    w = np.sort(to_np(pc.eigvalsh(a, k=4)))
+    assert pc._native._debug_last_kernel_trace() in ("cpu.block.sgemm", "cpu.block.packed")
+    want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-4:]
+    np.testing.assert_allclose(w, want, rtol=2e-6)
+
+
+def test_float32_top_k_residual_floor_is_float32s(rng):
+    # The solver's block products (?sgemm) and the check's fresh ones round apart by about
+    # eps32 sqrt(n) of the largest value, the size of the default tol 1e-6: with float64's floor
+    # eigh(float32, k=7) at n = 900 raised "failed its residual check" on 15 of 20 seeds (PR 590's
+    # review). The floor is 4 eps32 sqrt(n) |w_1| for float32 storage.
+    n, k = 900, 7
+    for _ in range(6):
+        x = rng.standard_normal((n, n))
+        x = (x + x.T) / np.sqrt(2 * n)
+        x[:k, :k] += np.diag(rng.uniform(5, 30, size=k))
+        w, v = pc.eigh(pc.matrix(x.astype(np.float32)), k=k)
+        want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-k:]
+        np.testing.assert_allclose(np.sort(to_np(w)), want, rtol=1e-5)

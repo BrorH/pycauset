@@ -1,13 +1,13 @@
 # pycauset.HermitianMatrix
 
 ```python
-class pycauset.HermitianMatrix(n, dtype="complex_float64")
+class pycauset.HermitianMatrix(n, dtype="complex128")
 ```
 
 An `n × n` Hermitian matrix (`A == A.conj().T`, real diagonal) that stores only the upper
 triangle; writing `A[i, j]` also sets `A[j, i] = conj(value)`. Complex dtypes
-(`complex_float16`, `complex_float32`, `complex_float64`); for real dtypes a Hermitian matrix is a
-[[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]].
+only (`complex64`, `complex128`; a real dtype raises `ValueError`);
+a real Hermitian matrix is a [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]].
 
 A complex `SymmetricMatrix` (`A == A.T`) is a different structure. In causal set theory,
 `i` times the Pauli-Jordan operator is Hermitian.
@@ -45,7 +45,7 @@ its diagonal must be real).
 ```python
 import pycauset as pc
 
-H = pc.HermitianMatrix(2, dtype="complex_float64")
+H = pc.HermitianMatrix(2, dtype="complex128")
 H[0, 0], H[1, 1] = 2, 3
 H[0, 1] = 1 + 2j                 # also sets H[1, 0] to the conjugate
 print(H)

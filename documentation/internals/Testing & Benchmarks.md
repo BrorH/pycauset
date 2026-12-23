@@ -10,7 +10,7 @@ Run everything with `PYTHONPATH=python python -m pytest -q -p no:cacheprovider` 
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; since 2026-12-21 CI runs it too, in `ci.yml`'s Linux job, with the read gate); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
 | `tests/fuzz/` | the atlas's cells drawn at random, nightly (`.github/workflows/fuzz.yml`): random sides (6-260), seeds, value profiles (full-range integers, wide floats, nan / inf), dtype and structure pairs, every operation of the atlas and every element-wise function and operator ufunc `ufuncs.py` declares; crashes and hangs are findings too. Findings are filed as issues labelled `fuzz`; `python -m tests.fuzz.fuzz --repro SEED/INDEX` replays one, `--minutes M` runs locally | NumPy oracle (the atlas's) |
 | `tests/fuzz/expr.py` | whole expressions, nightly beside the fuzz above: programs of up to eight steps over a pool of operands (the atlas's structures and views, rectangular matrices, vectors; values used by two consumers), with operators, element-wise functions, products, casts, slices, stacks, in-place operators and NumPy's surface (`cumsum`, `sort`, `kron`, ...: each drawn from the day `pycauset` has it). Every value is compared with NumPy's function on exact integers or doubles, rounded to the dtype PyCauset gave it; a wrong result is replayed step by step and the finding names the first step that differs. `python -m tests.fuzz.expr --minutes M`, `--repro SEED/INDEX`; open findings are listed in `expr.KNOWN`; `tests/fuzz/test_expr.py` is a fixed 4,000 programs | NumPy oracle, exact arithmetic |
 | `tests/fuzz/inplace.py`, `tests/fuzz/stateful.py` | the write routes. `inplace.py`: every element-wise call with `out=` or as `A op= x` against the same call without it (the output a copy of the result, the first operand or the second; the second operand often the first itself, its transpose, a row or a 1x1 window of it); a refused call must leave its operands unchanged. `stateful.py`: up to nine live objects with NumPy mirrors through random views, copies, cached reads, element / slice / mask writes, in-place operators, pickle, save and load, every object compared after every step (`DISK=1`: past the memory). `python -m tests.fuzz.inplace --cases N`, `--repro SEED/INDEX`; `python -m tests.fuzz.stateful FIRST LAST [SIDE]`; open findings are in `inplace.KNOWN`; `tests/fuzz/test_writes.py` is a fixed 3,000 calls and 60 histories | PyCauset's own plain call; NumPy mirrors |
@@ -33,11 +33,27 @@ Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, whi
 reads for its own count as well), so the parallel loops are sanitized too. A test that changes
 a process-wide setting (the thread count, the memory limit, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
-The workflow does not start for a push that changes only prose (`documentation/`,
-Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a
+Pull requests do not run it: the batch benchmark (`batch-bench.yml`) calls it on r2 every 5
+merged PRs, next to CI, and a failure opens a `batch-ci-failure` issue listing those PRs. It
+does not start for a push to main that changes only prose (`documentation/`, Markdown files) or
+another workflow. CI has two tiers, chosen by a small `scope` job in `ci.yml`. **Every push
+to a pull request**: ruff and the other lint checks, the documentation build and, when the PR
+changes code, the build, the suites, the atlas and the RAM test on Linux and Windows. **The
+batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
+all of that, plus the read gate, the suites with lazy results disabled, the parity report and
+the C++ unit tests (together ~70 of the ~155 runner minutes a push took, when about 20 threads
+pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
+meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
+core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on
+25 of 62 open PRs and brought the old load back). The
+engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
+another branch (they run when its base becomes r2 or `main`), or for a PR changing only
+`documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or
+`benchmarks/db/`. A newer push to a pull request cancels its older runs in every PR
+workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
-build, as a user would. There is no macOS job (not supported in Release 1).
+build, as a user would. There is no macOS job (macOS is not supported yet).
 
 **The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
 run locally; in the background, each step's output in its own file, and never while building):
@@ -51,8 +67,8 @@ PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
 
-The full list, with which of them CI runs (the atlas and, on three dtypes against its snapshot, the
-read gate, since 2026-12-21) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
+The full list, with which of them CI runs (the atlas on every push; on three dtypes against its
+snapshot, the read gate, in the batch and on `full-ci` PRs) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
 other page that lists gates (Contributing, Adding Types, `CLAUDE.md`) points to it or is a part of it.
 
 **Adding a gate.** A check of the tree goes in `tools/check_<what>.py` with a row in

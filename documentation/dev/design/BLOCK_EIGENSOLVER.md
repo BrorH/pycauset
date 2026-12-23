@@ -126,12 +126,16 @@ for w float64 vectors, **column c bit for bit `matrix_vector_multiply(a, X[:, c]
   the available memory, between 1 and 4 GiB (a wave's end leaves the disk idle: §6, Windows);
   n = 10^6, w = 8: ~2.7 GB, one wave on a machine with 11 GB available. `heavy_items` runs a wave of fewer than 32 ranges on the pool
   (ParallelFor runs fewer than 32 items inline).
-- **Every other class: w single products** through the matvec entry, and the solver uses
-  **w = 1** for them: w single products cost w passes, and the block method needs more products
-  in all (k = 10: 96 against 29). So block width 8 only where one pass serves 8 vectors.
-  (`matrix_block_width`.) The thin matmul for dense out-of-core matrices is a later step, not R1.
-- Below 32,768 rows the closure's single products are bit_gather + bit_scatter (other summation
-  orders): w = 1 there too (in RAM, a pass is milliseconds).
+- **Every other class: w single products** through the matvec entry, with the same w = 4. It
+  was w = 1 (w single products cost w passes, and the block method needs more products in all:
+  k = 10, 96 against 29), until catalog 641: a Krylov space from one start vector holds one
+  direction of each eigenspace, so a repeated eigenvalue came back once (10, 10, -10 gave 10,
+  -10, 7 on float32, on any window, on a small closure). A block of w finds up to w copies, so
+  there is no width 1. It cost 1.3-1.6x on float32 (n = 2,000-5,000, k = 10), nothing on a
+  float64 window, 1.4x on a small closure (milliseconds). (`matrix_block_width`.) float32
+  storage (dense, triangle, symmetric, antisymmetric) now has its block product, in single
+  precision (X rounded to float32, one ?sgemm a panel or the packed kernel in float32): past the
+  memory 40 passes became 10 (3.3-4.3x, EIGEN_PAST_RAM.md); in RAM 5-7% (n = 2,000-5,000).
 
 ### 4.4 The independent residual check, and the threshold
 
@@ -153,10 +157,10 @@ docstring says so.
 
 ### 4.5 Defaults
 
-- Block width: 4 for the closure from 32,768 rows, else 1 (above; 8 until the Windows
-  measurements of §6: out of core a 4-wide pass costs a single pass, an 8-wide one 1.4-1.5).
+- Block width: 4 (above; 8 until the Windows measurements of §6: out of core a 4-wide pass costs
+  a single pass, an 8-wide one 1.4-1.5), never 1 (catalog 641).
 - m: `m=None` now means "the engine's default for the solver it takes" (Python passes 0):
-  max(2k + 1, 30) for w = 1 and Arnoldi (as today), max(64, 2k + 4w) for w > 1 (w = 4: k = 20 gives 64).
+  max(2k + 1, 60) for Arnoldi, max(64, 2k + 4w) for the block solver (w = 4: k = 20 gives 64).
   A given m is used as given, raised to 2k + 2w (room for the wanted values plus a block).
 
 ### 4.6 Determinism, platforms
@@ -179,7 +183,8 @@ Five lenses, answered.
 
 1. **"The block method needs more products: in RAM it is slower."** True for in-RAM operators
    whose product costs w passes (k = 10: 96 products against 29); hence w = 1 there and w = 8
-   only for the one-pass closure kernel. For the closure in RAM from 32,768 rows the question is
+   only for the one-pass closure kernel (later: w = 4 everywhere, since one vector misses the
+   copies of a repeated eigenvalue, catalog 641). For the closure in RAM from 32,768 rows the question is
    whether an 8-wide pass costs less than 2.4 single passes: measured in §6.
 2. **"Bit-identical is asserted, not shown."** The outer pass is the same code for both, the
    inner loop's order argument is in §4.3; the test multiplies 4D and 2D closures (float64 and

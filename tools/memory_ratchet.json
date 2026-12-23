@@ -1,0 +1,57 @@
+{
+  "fit_questions": {
+    "include/pycauset/math/Access.hpp": 3,
+    "src/math/LinearAlgebra.cpp": 1
+  },
+  "placement_questions": {
+    "include/pycauset/math/Access.hpp": 2,
+    "include/pycauset/math/RawRows.hpp": 1,
+    "src/compute/cpu/CpuMatmul.cpp": 2,
+    "src/compute/cpu/CpuMatvecHalf.cpp": 2,
+    "src/compute/cpu/CpuSolverMatvec.cpp": 1,
+    "src/compute/ooc/PanelProduct.cpp": 2,
+    "src/math/Decompositions.cpp": 10,
+    "src/math/Elementwise.cpp": 1,
+    "src/math/Gather.cpp": 7,
+    "src/math/LinearAlgebra.cpp": 1,
+    "src/math/MatVec.cpp": 1,
+    "src/math/ReduceFamily.hpp": 2,
+    "src/math/Values.hpp": 1,
+    "src/math/ViewReadKernels.hpp": 3
+  },
+  "python_fit": {},
+  "raw_io": {
+    "src/bindings/bind_persistence.cpp": 2
+  },
+  "read_loops": {
+    "include/pycauset/math/Access.hpp": 4,
+    "src/compute/ooc/SlabLu.cpp": 2,
+    "src/compute/ooc/TiledGemm.hpp": 1,
+    "src/math/Gather.cpp": 2
+  },
+  "shared_layer": {
+    "include/pycauset/core/IOAccelerator.hpp": 1,
+    "include/pycauset/core/PersistentObject.hpp": 1,
+    "include/pycauset/core/RangeWriter.hpp": 1,
+    "include/pycauset/core/WriteBehind.hpp": 1,
+    "src/core/BufferPool.cpp": 1,
+    "src/core/IOAccelerator.cpp": 1,
+    "src/core/LongRun.cpp": 1,
+    "src/core/MemoryBudget.cpp": 1,
+    "src/core/MemoryGovernor.cpp": 1,
+    "src/core/MemoryMapper.cpp": 1,
+    "src/core/MemoryPlan.cpp": 1,
+    "src/core/ParallelUtils.cpp": 1,
+    "src/core/PersistentObject.cpp": 1,
+    "src/core/RangeWriter.cpp": 1,
+    "src/core/ReadRoute.cpp": 1,
+    "src/core/StoredRows.cpp": 1,
+    "src/core/WriteBehind.cpp": 1
+  },
+  "write_loops": {
+    "src/compute/cpu/CpuMatmul.cpp": 1,
+    "src/compute/ooc/SlabLu.cpp": 5,
+    "src/compute/ooc/TiledGemm.cpp": 1,
+    "src/compute/ooc/TiledGemm.hpp": 4
+  }
+}

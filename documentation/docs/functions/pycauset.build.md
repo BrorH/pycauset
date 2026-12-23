@@ -21,12 +21,12 @@ session.
 
 ## Parameters
 
-* **c** (*CausalSet or None*): A set to start from (at most 500 elements): one with 2D coordinates is drawn at its points with the light cones, any other as its Hasse diagram in layers; labels it has (`c.labels`) are kept, and names (a poset string's) are shown on the points. None starts with the last set drawn in this browser (or an example).
+* **c** (*CausalSet or None*): A set to start from (at most 500 elements): a sprinkle into the 2D `MinkowskiDiamond` is drawn at its points with the light cones, any other as its Hasse diagram in layers; labels it has (`c.labels`) are kept, and names (a poset string's) are shown on the points. None starts with the last set drawn in this browser (or an example).
 * **open_browser** (*bool*): Open the page: in a browser tab, or inline in a Jupyter notebook. False only prints its address (to open it yourself, for example on another machine through a tunnel).
 
 ## Returns
 
-* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the page, or the points' names, come back as `c.labels`. None when cancelled.
+* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the page, or the points' names, come back as `c.labels`. `c.drawn` is "Drawn with pc.build()" (saved with the set; `c.drawn = None` removes it), unless the set sent back is the one given, unchanged: it then keeps that set's note. None when cancelled.
 
 ## Notes
 

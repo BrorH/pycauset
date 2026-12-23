@@ -44,7 +44,7 @@ def test_product_is_lazy_with_the_eager_class_and_values(mats):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float32", "complex128"])
 def test_product_dtypes(dt):
     rng = np.random.default_rng(2)
     a = rng.standard_normal((N, 40)).astype(np.float64)
@@ -237,3 +237,86 @@ def test_float_matrix_power_times_a_vector_is_k_matvecs(mats):
     y = P @ pc.vector(x)
     assert native._debug_last_kernel_trace() == "lazy.matvec" and P._pending
     np.testing.assert_allclose(to_np(y), np.linalg.matrix_power(a / N, 6) @ x, rtol=1e-9, atol=1e-12)
+
+
+# Catalog 492: parts of a pending float product from its operands, the product left pending.
+# Windows and elements are bit for bit the whole product's values: the blocks of its grid they
+# touch, each the same BLAS call. Small panels give these small products the grid of large ones.
+@pytest.fixture
+def small_grid():
+    previous = native._set_gemm_panel_flops(1e7)
+    yield
+    native._set_gemm_panel_flops(previous)
+
+
+def _grid_operands(dt, transposed_left=False):
+    rng = np.random.default_rng(7)
+    m, k, n = 1100, 40, 4300  # 4 row panels by 3 column blocks (the last 204 wide)
+    a = rng.standard_normal((k, m) if transposed_left else (m, k))
+    b = rng.standard_normal((k, n))
+    if dt.startswith("complex"):
+        a = a + 1j * rng.standard_normal(a.shape)
+        b = b + 1j * rng.standard_normal(b.shape)
+    A, B = pc.matrix(a, dtype=dt), pc.matrix(b, dtype=dt)
+    return (A.T if transposed_left else A), B
+
+
+@requires_lazy
+@pytest.mark.filterwarnings("ignore:pycauset matmul")  # f32@f64 is float32 (the case's point)
+@pytest.mark.parametrize("case", ["float64", "float32", "complex128", "A.T@B", "A.H@B", "2*P", "P.T", "f32@f64"])
+def test_windows_of_a_float_product_are_its_values_bit_for_bit(small_grid, case):
+    dt = case if case in ("float32", "complex128") else "float64"
+    A, B = _grid_operands("complex128" if case == "A.H@B" else dt, transposed_left=case in ("A.T@B", "A.H@B"))
+    if case == "A.H@B":
+        A = A.conj()
+    if case == "f32@f64":
+        A = A.astype("float32")
+    view = {"2*P": lambda q: 2 * q, "P.T": lambda q: q.T}.get(case, lambda q: q)
+
+    def make():  # the part's matrix and the pending product it reads (a factor view is always "lazy")
+        q = A @ B
+        return view(q), q
+
+    whole = to_np(make()[0])  # computed whole: the oracle, bit for bit
+    keys = [(0, 0), (300, 2100), (1099, 4299), (slice(10, 20), slice(2040, 2060)), (slice(270, 280), slice(5, 9)),
+            (slice(0, 4), slice(None))]
+    if case == "P.T":
+        keys = [(j, i) for i, j in keys[:5]] + [(slice(None), slice(0, 4))]
+    for key in keys:
+        P, Q = make()
+        got = P[key]
+        np.testing.assert_array_equal(got if np.isscalar(got) else to_np(got), whole[key])
+        assert Q.is_lazy, key  # only the blocks the part touches were computed
+    # Element reads: the first quarter of the blocks' count, then the product is computed once.
+    P, Q = make()
+    vals = [P[i, 17] for i in range(0, 1100, 100)]
+    assert vals == list(whole[0:1100:100, 17]) and not Q.is_lazy
+
+
+@requires_lazy
+def test_parts_of_a_product_of_one_call_compute_it():
+    rng = np.random.default_rng(3)
+    a, b = rng.standard_normal((200, 30)), rng.standard_normal((30, 200))
+    P = pc.matrix(a) @ pc.matrix(b)
+    assert P[2:5, 7:9].shape == (3, 2) and not P.is_lazy  # one BLAS call: a window is the whole call
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex128"])
+@pytest.mark.parametrize("offset", [0, 5, -7])
+def test_diagonal_of_a_product_does_not_compute_it(dt, offset):
+    rng = np.random.default_rng(4)
+    a, b = rng.standard_normal((310, 90)), rng.standard_normal((90, 280))
+    if dt.startswith("complex"):
+        a, b = a + 1j * rng.standard_normal(a.shape), b + 1j * rng.standard_normal(b.shape)
+    A, B = pc.matrix(a, dtype=dt), pc.matrix(b, dtype=dt)
+    tol = dict(rtol=1e-4, atol=1e-4) if dt == "float32" else dict(rtol=1e-12, atol=1e-10)
+    for view, want in ((lambda q: q, a @ b), (lambda q: q.T, (a @ b).T), (lambda q: 3 * q, 3 * (a @ b)),
+                       (lambda q: q.H, (a @ b).conj().T)):
+        Q = A @ B
+        P = view(Q)
+        d = pc.diagonal(P, offset)
+        # (A conjugated complex view of a product reads its elements.)
+        assert d.dtype == dt and Q.is_lazy == (not (P.is_conjugated() and dt.startswith("complex")))
+        np.testing.assert_allclose(np.asarray(d), np.diagonal(want, offset), **tol)
+    assert pc.diagonal(A @ B, 400).shape == (0,)

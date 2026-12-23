@@ -16,19 +16,23 @@ products, sums, ranks and the eigensolvers through the same dominance sweeps as 
 
 ## Parameters
 
-*   **k** (*int*): $k \ge 1$. An integer (NumPy's too): a float, a string or a bool raises
-    `TypeError`, $k < 1$ `ValueError`.
+*   **k** (*int*): $k \ge 1$. An integer (NumPy's too, or a float that holds one, such as `2.0`): another
+    float, a string or a bool raises `TypeError`, $k < 1$ `ValueError`.
 
 ## Methods
 
 *   **dimension()** → *int*: $k$.
-*   **volume()** → *float*: 1.
+*   **volume()** → *float*: 1; **log_volume()**: 0.
 *   **is_causal(u, v)** → *bool*: whether every coordinate of `v` is larger than `u`'s.
-*   **sprinkle(n, seed=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
+*   **sprinkle(n, seed=None, \*, density=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
     points drawn uniformly in the cube, labelled in order of their first coordinate, stored as
     points; as for [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]].
 *   **boundary()**, **display_axes()**: the square (k = 2) or the cube's edges (k = 3), none
     above; axis labels `["x0", "x1", ...]` up to k = 4.
+
+`pauli_jordan` reads k as the dimension: `KOrder(2)` gives the 2D formula (2-orders are 2D
+Minkowski in light-cone coordinates); for k = 4 the flat 4D link formula is used, which is not a
+propagator of a random 4-order.
 
 ## Example
 

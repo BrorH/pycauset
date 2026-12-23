@@ -13,6 +13,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 native = pc._native
 
 # Past one 64 MB panel: a dense float64 3000 x 3000 is 72 MB (two panels), a packed symmetric
@@ -84,12 +86,13 @@ def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, 
 
     y_ram = np.asarray(product(ram))
     assert np.array_equal(y_ram, np.asarray(product(file)))  # the file stays in memory: one panel
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)  # no room: the file is read by panels, each let go after use
+    # No room on the machine (the available figure's override: a memory limit does not cap the
+    # file's clean pages): the file is read by panels, each let go after use.
+    native._set_available_override(1)
     try:
         y_panels = product(file)
     finally:
-        pc.set_memory_limit(old)
+        native._set_available_override(0)
     assert np.array_equal(y_ram, np.asarray(y_panels))
 
 
@@ -192,11 +195,12 @@ def test_the_block_krylov_basis_is_planned():
     want = np.linalg.eigvalsh(a + a.T)
     want = want[np.argsort(-np.abs(want))][:3]
     old = pc.get_memory_limit()
-    native._debug_kernel_log_start()
-    try:
-        got = pc.eigvalsh(s, k=3)
-    finally:
-        log = list(native._debug_kernel_log_stop())
+    with pinned_room(256 << 20):  # (the basis fits whatever the machine holds: ASan's shards)
+        native._debug_kernel_log_start()
+        try:
+            got = pc.eigvalsh(s, k=3)
+        finally:
+            log = list(native._debug_kernel_log_stop())
     assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
     pc.set_memory_limit(1)  # no room: the basis is a file
@@ -226,7 +230,7 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
 
 
 @pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
     # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
     # 501). The magnitudes are measured on the product's own read; a factor that takes a value
@@ -267,7 +271,7 @@ def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
 @pytest.mark.parametrize("vt", [np.float16, np.float32, np.float64])
 @pytest.mark.parametrize("n", [1, 5, 130, 1001])
 def test_half_packed_matvec_reads_the_stored_rows(vt, n):
-    # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
+    # Catalog 588: a float16 packed matrix times a vector went through the half rows'
     # reader, a stored row and its column at a time (a 4.2 GB float16 symmetric file at 1.2x the
     # memory read 298 GB in 300 s); now the packed kernel, its rows converted as they are read.
     rng = np.random.default_rng(n)
@@ -281,18 +285,6 @@ def test_half_packed_matvec_reads_the_stored_rows(vt, n):
         for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
             np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
         assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
-    c = rng.random((n, n)) + 1j * rng.random((n, n))
-    H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
-    ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
-    if vt == np.float32:  # a complex64 vector: a complex64 result (catalog 591)
-        z = z.astype(np.complex64)
-    tol = 1e-5 if vt == np.float32 else 1e-12
-    Z = pc.vector(z)
-    for got, want in [(H @ Z, ref @ z), (H.T @ Z, ref.T @ z), (H.conj() @ Z, ref.conj() @ z), (Z @ H, z @ ref),
-                      ((H * 1j).T @ Z, (1j * ref).T @ z)]:
-        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
-    for product in (lambda: H @ Z, lambda: H.T @ Z, lambda: Z @ H):
-        assert _route(product) == "cpu.matvec.packed_half"
 
 
 @pytest.mark.parametrize("vt", [np.float32, np.float64])
@@ -320,7 +312,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
     # the rounded view out whole first; now read by its values, each rounded once, the same bits.
     rng = np.random.default_rng(shape[0])
     a = ((rng.random(shape) - 0.5) * 300).astype(np.float16)
-    z = (a + 1j * a[::-1]).astype(np.complex64)
     pc.save(pc.matrix(a), str(tmp_path / "h.pycauset"))
     for H in (pc.matrix(a), pc.load(str(tmp_path / "h.pycauset"))):
         u, v = (pc.vector(((rng.random(k) - 0.5) * 3).astype(np.float16)) for k in shape)
@@ -340,11 +331,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
             inside = np.abs(want) < 6e4  # (a float16 result past 65504 is inf)
             scale = np.abs(want[inside]).max(initial=1)
             np.testing.assert_allclose(got[inside], want[inside], rtol=2e-3, atol=2e-3 * scale)
-    Z = pc.matrix(z).astype(pc.complex_float16)
-    w = pc.vector(((rng.random(shape[1]) - 0.5) * 3).astype(np.float16)).astype(pc.complex_float16)
-    for M in (Z * 2.7182818, Z.conj() * 0.1, Z * (0.5 + 2j)):
-        assert "write_out" not in _log(lambda: M @ w)
-        assert np.array_equal(np.asarray(M @ w), np.asarray(M.copy() @ w), equal_nan=True)
 
 
 def _log(product) -> list:
@@ -398,3 +384,13 @@ def _route_any(product) -> str:
     finally:
         log = list(native._debug_kernel_log_stop())
     return next(k for k in log if k.startswith("cpu.matmul."))
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "int64"])
+@pytest.mark.parametrize("shape", [(0, 5), (0, 1)])
+def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
+    # The stored panels of A.T @ x with no stored row: no panel at all (PR 401 read past an empty
+    # list of panel starts and crashed; NumPy gives zeros).
+    A = pc.matrix(np.zeros(shape, dtype=dt))
+    y = np.asarray(A.T @ pc.vector(np.zeros(0)))
+    np.testing.assert_array_equal(y, np.zeros(shape[1]))

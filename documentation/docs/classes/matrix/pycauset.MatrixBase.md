@@ -6,7 +6,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
 ## Attributes
 
 * **dtype** (*str*): element type, e.g. `"float64"`, `"int32"`, `"bool"`,
-  `"complex_float32"`. It also compares equal to NumPy's dtypes and to every dtype token the
+  `"complex64"`. It also compares equal to NumPy's dtypes and to every dtype token the
   constructors accept: `A.dtype == np.float64`, `C.dtype == "complex64"`, `== pc.float64`.
 * **shape** (*tuple*): `(rows, cols)`; **size** (*int*): `rows * cols` (attributes, as in NumPy). Also `rows()`, `cols()`.
 * **T**, **H**: transpose and conjugate transpose (also `A.transpose()`). O(1) views: they share
@@ -32,9 +32,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `TriangularMatrix`) raises `ValueError`.
 * NumPy's indexing for every structure: `A[0]` (a row), slices, index arrays and boolean
   masks (`A[A > 5]`), for reading and assignment: `A[0:2, 1:3] = 0`,
-  `A[ [0, 1], [2, 3] ] = [5, 6]`. Dense slices with step 1 are views (copy-on-write: writing into
-  either one does not change the other; see the [[guides/Matrix Guide|Matrix Guide]]), everything
-  else a copy; a principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure.
+  `A[ [0, 1], [2, 3] ] = [5, 6]`. Slices of a dense matrix (any step, negative included) are views
+  (copy-on-write: writing into either one does not change the other; see the
+  [[guides/Matrix Guide|Matrix Guide]]); index arrays and masks give a copy; a principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure.
 * `A.fill(v)`: set every element (`DenseMatrix` only; the other classes raise `TypeError`).
 * NumPy's reductions, each with `axis` (None, 0 or 1) and `keepdims` (with an axis): `A.max()`
   and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.sum()`, `A.prod()`,
@@ -50,7 +50,10 @@ Base class of every matrix. Not constructed directly; its methods are available 
   ([[docs/functions/pycauset.reshape.md|pycauset.reshape]]), `A.ravel()`, `A.flatten()` (always a copy), `A.item(*index)` and
   `float(A)` / `int(A)` / `complex(A)` of a one-element matrix and `A.nonzero()` ([[docs/functions/pycauset.nonzero.md|nonzero]]), each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.std(A)`, `np.argmax(A)`); their `dtype`, `out`,
-  `initial` and `where` keywords are not supported (TypeError when given).
+  `initial` and `where` keywords are not supported (TypeError when given). NumPy functions
+  without a PyCauset method (`np.trace`, `np.nansum` and the other `nan` functions,
+  `np.count_nonzero`, `np.median`) export a copy: call `pc.trace(A)`, `pc.nansum(A)`,
+  `pc.count_nonzero(A)`.
 
 ## Storage and views
 
@@ -65,7 +68,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * `A.seed`: the seed a random matrix was drawn with (`causal_matrix(n, seed=7).seed == 7`; 0
   otherwise).
 * `A.close()`: drop this object's hold on the storage now (other views keep it). Its
-  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  elements are not read afterwards (`ValueError`); an identity matrix, which
   stores nothing, still takes part in operations.
 * `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `A.ndim`: 2 (NumPy's attribute).
@@ -83,9 +86,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   element raises `ValueError`, as in NumPy.
 * `len(A)` is the number of rows, iteration gives the rows (vectors), and `x in A` tests the
   elements. Matrices can be pickled and copied (`copy.deepcopy`); they are not hashable.
-* `abs(A)`, `A ** k`, `//`, `%` and NumPy's ufuncs (`np.abs(A)`, `np.sin(A)`, `np.add(A, 1)`)
-  raise `TypeError`; [[guides/Differences from NumPy|Differences from NumPy]] gives the
-  replacements.
+* `abs(A)`, `A ** k`, `//`, `%`, the shifts and NumPy's math ufuncs (`np.abs(A)`, `np.sin(A)`,
+  `np.add(A, 1)`) work element-wise and return PyCauset matrices
+  ([[guides/Element-wise Math|Element-wise Math]]).
 
 ## Linear algebra
 

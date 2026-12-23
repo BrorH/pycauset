@@ -87,8 +87,8 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     auto holds = [&v](DataType t) {
         if (!is_complex_dtype(t) && v.imag() != 0.0) return false;
         auto exact = [](double x, DataType u) {
-            if (u == DataType::FLOAT32 || u == DataType::COMPLEX_FLOAT32) return static_cast<double>(static_cast<float>(x)) == x;
-            if (u == DataType::FLOAT16 || u == DataType::COMPLEX_FLOAT16)
+            if (u == DataType::FLOAT32 || u == DataType::COMPLEX64) return static_cast<double>(static_cast<float>(x)) == x;
+            if (u == DataType::FLOAT16)
                 return static_cast<double>(static_cast<float>(float16_t(x))) == x;
             return true;
         };
@@ -115,8 +115,7 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
 static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
     const DataType d = a.get_data_type();
     const Structure st = a.get_structure();
-    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT ||
-        d == DataType::COMPLEX_FLOAT16 || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
+    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
         cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 || a.rows() * a.cols() < (uint64_t{1} << 16) ||
         (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
         return nullptr;
@@ -132,6 +131,11 @@ static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
                               [dt](const ElementwiseRecipe& r) { return convert_body(*r.a, dt, Keep::Structure); });
     debug_trace::set_last("lazy.cast");
     return out;
+}
+
+std::unique_ptr<MatrixBase> convert_operand(const MatrixBase& a, DataType dt, Keep keep) {
+    const core::Destination::Aside not_the_result;
+    return convert(a, dt, keep);
 }
 
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {

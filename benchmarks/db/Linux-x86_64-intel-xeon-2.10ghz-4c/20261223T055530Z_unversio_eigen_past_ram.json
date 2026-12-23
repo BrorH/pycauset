@@ -1,0 +1,179 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "unversioned",
+  "time": null,
+  "author_time": null,
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "(unknown)"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4[n=40000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4[n=40000,operand=S]",
+   "params": {
+    "n": 40000,
+    "operand": "S"
+   },
+   "param": "40000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 13860864,
+    "files_bytes": 40960000,
+    "read_bytes": 229186838528,
+    "written_bytes": 24600576,
+    "passes": 35.81,
+    "result": "max |w - c| / c = 1.17e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 217.3653634379998,
+    "max": 217.3653634379998,
+    "mean": 217.3653634379998,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 217.3653634379998,
+    "iqr": 0.0,
+    "q1": 217.3653634379998,
+    "q3": 217.3653634379998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 217.3653634379998,
+    "hd15iqr": 217.3653634379998,
+    "ops": 0.0046005489751601335,
+    "total": 217.3653634379998,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4_packed[n=40000,operand=P]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4_packed[n=40000,operand=P]",
+   "params": {
+    "n": 40000,
+    "operand": "P"
+   },
+   "param": "40000,P",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 5795840,
+    "files_bytes": 40960000,
+    "read_bytes": 127962034176,
+    "written_bytes": 24473600,
+    "passes": 39.988,
+    "result": "max |w - c| / c = 1.17e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 115.98992126599978,
+    "max": 115.98992126599978,
+    "mean": 115.98992126599978,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 115.98992126599978,
+    "iqr": 0.0,
+    "q1": 115.98992126599978,
+    "q3": 115.98992126599978,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 115.98992126599978,
+    "hd15iqr": 115.98992126599978,
+    "ops": 0.008621438734376749,
+    "total": 115.98992126599978,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:55:30.202827+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--n",
+  "40000",
+  "--dtype",
+  "float32",
+  "--ops",
+  "eigvalsh_k4",
+  "eigvalsh_k4_packed",
+  "--balloon",
+  "12",
+  "--dir",
+  "/tmp/big/eig",
+  "--db",
+  "/tmp/b590/db",
+  "--profile",
+  "review-r2"
+ ],
+ "profile": {
+  "name": "review-r2",
+  "timer": "time.perf_counter",
+  "n": 40000,
+  "dtype": "float32",
+  "ram_sizes": [],
+  "balloon_gib": 12.0,
+  "ram_bytes": 16868499456,
+  "available_bytes": 3456475136,
+  "backing_dir_free_bytes": 62060130304,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "17632"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 453.773
+}

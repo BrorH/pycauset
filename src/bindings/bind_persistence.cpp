@@ -14,9 +14,10 @@
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -76,6 +77,35 @@ private:
     uint64_t tail_len_ = 0;
 };
 
+// A payload walked whole as plain bytes through the stored-rows source, in stream pieces (each but
+// the last a multiple of PayloadHash's 32-byte block).
+static_assert(pycauset::io::kStreamPieceBytes % 32 == 0);
+pycauset::io::StoredRows payload_bytes(const pycauset::core::ReadRoute& route) {
+    const pycauset::access::Layout L = pycauset::io::pitched_rows(route.data, route.size, 1, route.file_backed);
+    return {L, pycauset::io::pieces_by_bytes(L, 0, route.size, 1, pycauset::io::kStreamPieceBytes), pycauset::io::Passes::once};
+}
+
+// The checksum of a storage's bytes (load's check; a saved derived value's check, run by the
+// first lookup). Watched: one pass over a file can take minutes.
+uint64_t storage_hash(const MemoryMapper& mapper) {
+    const uint64_t n = mapper.get_data_size();
+    const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(mapper);
+    pycauset::core::OperationPhase phase("checking the checksum");
+    const auto started = std::chrono::steady_clock::now();
+    bool reported = false;
+    PayloadHash hash;
+    const pycauset::io::StoredRows bytes = payload_bytes(route);
+    pycauset::io::StoredRows::Cursor reader(bytes, route);
+    for (size_t p = 0; p < bytes.pieces(); ++p) {
+        const pycauset::io::RowPiece q = reader.get(p);
+        pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, n, started, reported);
+        if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
+        hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);
+    }
+    if (reported) pycauset::core::long_run_finish(started);
+    return hash.finish();
+}
+
 // A 128-bit integer as decimal text and back (the container's integers are 64-bit).
 std::string int128_digits(pycauset::int128 v) {
     const bool neg = v < 0;
@@ -129,7 +159,8 @@ void bind_persistence(py::module_& m) {
         }
         return out;
     }, py::arg("mat"));
-    m.def("_derived_cache_import", [](const pycauset::MatrixBase& mat, const py::list& entries) {
+    m.def("_derived_cache_import", [](const pycauset::MatrixBase& mat, const py::list& entries,
+                                      const MemoryMapper::CacheChecks& checks) {
         const auto& mapper = mat.shared_mapper();
         if (!mapper) return;
         const uint64_t version = mapper->version();
@@ -163,9 +194,9 @@ void bind_persistence(py::module_& m) {
             } else {
                 throw py::value_error("derived-value entry of unknown kind: " + kind);
             }
-            mapper->cache_put(key, version, std::move(value));
+            mapper->cache_put(key, version, std::move(value), checks);
         }
-    }, py::arg("mat"), py::arg("entries"));
+    }, py::arg("mat"), py::arg("entries"), py::arg("checks"));
     // Saving the object-valued entries (eigenvalue vectors, the inverse, eigenvector
     // matrices, factorizations) as payload sections of the container: [(key, signature,
     // [objects])], the signature naming the held form ("M", "V", "VM", "MM", "VMM", "MVM";
@@ -219,7 +250,8 @@ void bind_persistence(py::module_& m) {
         return out;
     }, py::arg("mat"));
     m.def("_derived_cache_import_objects", [](const pycauset::MatrixBase& mat, const std::string& key,
-                                              const std::string& sig, const py::list& objs) {
+                                              const std::string& sig, const py::list& objs,
+                                              const MemoryMapper::CacheChecks& checks) {
         using MP = std::shared_ptr<const pycauset::MatrixBase>;
         using VP = std::shared_ptr<const pycauset::VectorBase>;
         const auto& mapper = mat.shared_mapper();
@@ -257,8 +289,8 @@ void bind_persistence(py::module_& m) {
                 rows, std::vector<uint64_t>(pd, pd + rows + 1), std::vector<uint32_t>(cd, cd + pd[rows])));
         }
         else throw py::value_error("derived-value objects of unknown signature: " + sig);
-        mapper->cache_put(key, mapper->version(), std::move(value));
-    }, py::arg("mat"), py::arg("key"), py::arg("signature"), py::arg("objects"));
+        mapper->cache_put(key, mapper->version(), std::move(value), checks);
+    }, py::arg("mat"), py::arg("key"), py::arg("signature"), py::arg("objects"), py::arg("checks"));
     m.def("_storage_version", [](const pycauset::MatrixBase& mat) -> uint64_t {
         return mat.shared_mapper() ? mat.shared_mapper()->version() : 0;
     }, py::arg("obj"));
@@ -273,8 +305,9 @@ void bind_persistence(py::module_& m) {
     // descriptor on POSIX, the OS handle on Windows): a positioned write into it, so the file is
     // opened once per save (an open costs ~2.5 ms on Windows). Returns (bytes written,
     // checksum). The GIL is released during the write.
-    // The storage is read through the shared reader (RangeReader: read-ahead on the mapping,
-    // explicit reads on Windows), the next chunk in flight while this one is hashed and written.
+    // The storage is read through the stored-rows source as plain bytes (StoredRows::Cursor:
+    // read-ahead on the mapping, or explicit reads), the next piece in flight while this one is
+    // hashed and written.
     auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const uint64_t size = mapper->get_data_size();
@@ -310,21 +343,20 @@ void bind_persistence(py::module_& m) {
         };
         PayloadHash hash;
         pycauset::core::OperationPhase phase("writing");
-        released_and_watched(static_cast<double>(size) / 8.0, [&] {
-            constexpr uint64_t chunk = 64ull << 20;  // a multiple of the hash's 32-byte block
+        without_gil(static_cast<double>(size) / 8.0, [&] {
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
-            pycauset::core::RangeReader reader(route);
-            std::future<void> writing;  // the previous chunk's write (joined before its buffer is reused)
-            for (uint64_t at = 0; at < size; at += chunk) {
-                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, size, started, reported);  // Ctrl-C, progress
-                const uint64_t len = std::min(chunk, size - at);
-                const char* data = reader.get(at, len);
-                hash.update(reinterpret_cast<const unsigned char*>(data), len);  // its pages read in
+            const pycauset::io::StoredRows bytes = payload_bytes(route);
+            pycauset::io::StoredRows::Cursor reader(bytes, route);
+            std::future<void> writing;  // the previous piece's write (joined before its buffer is reused)
+            for (size_t p = 0; p < bytes.pieces(); ++p) {
+                const pycauset::io::RowPiece q = reader.get(p);
+                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, size, started, reported);  // Ctrl-C, progress
+                hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);  // its pages read in
                 if (writing.valid()) writing.get();
                 if (!ok) break;
-                if (at + len < size) reader.prefetch(at + len, std::min(chunk, size - at - len));
-                writing = std::async(std::launch::async, write_chunk, data, len, offset + at);  // from the cache
+                if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
+                writing = std::async(std::launch::async, write_chunk, q.data, q.r1 - q.r0, offset + q.r0);  // from the cache
             }
             if (writing.valid()) writing.get();
             if (reported) pycauset::core::long_run_finish(started);
@@ -345,27 +377,45 @@ void bind_persistence(py::module_& m) {
     // The checksum of an object's storage on its own (load's check; a section of an identity).
     auto payload_checksum = [](const std::shared_ptr<MemoryMapper>& mapper) -> uint64_t {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
-        const uint64_t n = mapper->get_data_size();
-        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
-        // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
-        pycauset::core::OperationPhase phase("checking the checksum");
-        return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
-            constexpr uint64_t chunk = 64ull << 20;
-            const auto started = std::chrono::steady_clock::now();
-            bool reported = false;
-            PayloadHash hash;
-            pycauset::core::RangeReader reader(route);
-            for (uint64_t at = 0; at < n; at += chunk) {
-                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, n, started, reported);
-                const uint64_t len = std::min(chunk, n - at);
-                const auto* p = reinterpret_cast<const unsigned char*>(reader.get(at, len));
-                if (at + len < n) reader.prefetch(at + len, std::min(chunk, n - at - len));
-                hash.update(p, len);
-            }
-            if (reported) pycauset::core::long_run_finish(started);
-            return hash.finish();
-        });
+        // `mapper` (by value) keeps the storage alive.
+        return without_gil(static_cast<double>(mapper->get_data_size()) / 8.0, [&] { return storage_hash(*mapper); });
     };
+    // A saved derived value's check (E6e): the storage's bytes against the checksum saved with
+    // them, run by the value's first lookup, not by load (one read of the payload, against the
+    // recomputation the value spares). `stale`: the warning when they differ (none: dropped silently).
+    // `owner`: the matrix whose cache holds the check. The check keeps the storage it reads alive
+    // (a section converted into lists on import, a causal set's points: nothing else holds them),
+    // except the owner's own storage, which would then hold itself (held weakly: it lives while
+    // its cache does).
+    py::class_<MemoryMapper::CacheCheck, std::shared_ptr<MemoryMapper::CacheCheck>>(m, "_CacheCheck");
+    auto check_of = [](const std::shared_ptr<MemoryMapper>& mapper, const pycauset::MatrixBase& owner,
+                       const std::string& saved_hex, std::string stale) {
+        const uint64_t saved = std::stoull(saved_hex, nullptr, 16);
+        auto c = std::make_shared<MemoryMapper::CacheCheck>();
+        const bool own = mapper == owner.shared_mapper();
+        const std::weak_ptr<MemoryMapper> weak = mapper;
+        std::shared_ptr<MemoryMapper> strong = own ? nullptr : mapper;
+        c->run = [weak, strong = std::move(strong), saved, stale = std::move(stale)] {
+            const auto held = strong ? strong : weak.lock();
+            bool ok = false;
+            try {
+                ok = held && storage_hash(*held) == saved;
+            } catch (const std::exception&) {
+                ok = false;  // (a read that failed: recomputed, which reports the read's error)
+            }
+            if (!ok && !stale.empty()) pycauset_bindings::notice(stale, "PyCausetStorageWarning", false);
+            return ok;
+        };
+        return c;
+    };
+    m.def("_payload_check", [check_of](const pycauset::MatrixBase& obj, const pycauset::MatrixBase& owner,
+                                       const std::string& saved, std::string stale) {
+        return check_of(obj.shared_mapper(), owner, saved, std::move(stale));
+    }, py::arg("obj"), py::arg("owner"), py::arg("saved"), py::arg("stale") = "");
+    m.def("_payload_check", [check_of](const pycauset::VectorBase& obj, const pycauset::MatrixBase& owner,
+                                       const std::string& saved, std::string stale) {
+        return check_of(obj.shared_mapper(), owner, saved, std::move(stale));
+    }, py::arg("obj"), py::arg("owner"), py::arg("saved"), py::arg("stale") = "");
     m.def("_payload_checksum", [payload_checksum](const pycauset::MatrixBase& mat) { return payload_checksum(mat.shared_mapper()); },
           py::arg("obj"));
     m.def("_payload_checksum", [payload_checksum](const pycauset::VectorBase& vec) { return payload_checksum(vec.shared_mapper()); },
@@ -387,7 +437,7 @@ void bind_persistence(py::module_& m) {
     // A pending (lazy) result saved (530): computed straight into its payload section of the
     // staging file `path` at `offset` (the section is the call's destination, core/Destination.hpp),
     // then its checksum read back: (bytes, checksum). None when the storage is not pending, the
-    // budget would place it in RAM, or its route did not take the section (another class): save
+    // save's plan would place it in RAM, or its route did not take the section (another class): save
     // then writes it as it writes any storage (computed first, as a realize computes it).
     m.def("_save_pending", [payload_checksum](const pycauset::MatrixBase& mat, const std::string& path,
                                               uint64_t offset) -> py::object {
@@ -402,9 +452,13 @@ void bind_persistence(py::module_& m) {
             section = pycauset::open_matrix(mat.get_structure(), mat.get_data_type(), rows, cols, path, offset, 0, 1.0,
                                             false, opts);
         }
-        // A result the budget places in RAM is computed there and written once (the faster way:
-        // a file mapping's first writes fault page by page); one it sends to a file goes here.
-        if (pycauset::core::budget::place_in_ram(section->shared_mapper()->get_data_size())) return py::none();
+        // The save's plan (its operands' records, the result's place: pycauset::entry_plan): a result
+        // it places in RAM is computed there and written once (the faster way: a file mapping's
+        // first writes fault page by page); one it sends to a file goes here, under that plan.
+        const pycauset::MatrixBase* const in[] = {&mat};
+        const uint64_t payload = section->shared_mapper()->get_data_size();
+        const pycauset::core::Plan plan = pycauset::entry_plan("save", in, payload);
+        if (pycauset::core::Plan::place(payload)) return py::none();
         std::shared_ptr<MemoryMapper> produced;
         {
             pycauset::core::Destination into(*section);
@@ -438,7 +492,7 @@ void bind_persistence(py::module_& m) {
     // into the section of `path` at `offset` (a .npy's payload, save_npy): the write-out's result
     // is the section (a Destination), so each value is written once, at the disk's speed. A
     // write-out of one dense panel of rows at a time made each panel a new storage first, a file
-    // of its own past the memory: the result written twice (catalog 600). False when the budget
+    // of its own past the memory: the result written twice (catalog 600). False when the plan
     // places the values in RAM (the export's panels are the faster way there).
     m.def("_write_dense_section", [](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
         const pycauset::DataType dt = mat.get_data_type();
@@ -450,7 +504,9 @@ void bind_persistence(py::module_& m) {
                                             1.0, false, pycauset::MatrixOptions{});
         }
         const uint64_t bytes = section->shared_mapper()->get_data_size();
-        if (pycauset::core::budget::place_in_ram(bytes)) return false;
+        const pycauset::MatrixBase* const in[] = {&mat};
+        const pycauset::core::Plan plan = pycauset::entry_plan("save_npy", in, bytes);  // (as _save_pending's)
+        if (pycauset::core::Plan::place(bytes)) return false;
         py::gil_scoped_release nogil;
         std::unique_ptr<pycauset::MatrixBase> out;
         {

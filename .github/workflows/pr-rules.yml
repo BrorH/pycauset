@@ -3,10 +3,12 @@ name: PR rules
 # The R2 rules a reviewer would otherwise check by hand, on every PR: no new hand-written dtype
 # switch, class question (dynamic_cast, cls::as) or type branch outside the shared operator layer (tools/check_dispatch.py;
 # the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), no memory
-# figure read outside the memory budget (tools/check_memory.py; MEMORY_PLAN.md), and no
-# net-positive engine delta in a migration PR without the `net-positive-ok` label
-# (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
-# BENCHMARKS.md, "The database"). It diagnoses and alerts, never fixes: a failure fails this check and
+# figure read outside the memory budget (tools/check_memory.py; MEMORY_PLAN.md), no
+# net-positive engine delta in a migration PR, and no engine growth past 150 lines in any PR, without
+# the `net-positive-ok` label; an engine PR that adds a file or grows past 60 lines changes a page
+# under documentation/ or carries `docs-unchanged` (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
+# BENCHMARKS.md, "The database"), and the bug catalog's files are valid and BUG_CATALOG.md is not edited by hand
+# (tools/catalog.py; the page is rebuilt on r2 by catalog.yml). It diagnoses and alerts, never fixes: a failure fails this check and
 # opens (or comments on) an issue labelled `rule-violation` that names the PR.
 
 on:
@@ -47,6 +49,8 @@ jobs:
           python tools/check_memory.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_pr_rules.py'; echo '```'; } >> report.md
           python tools/check_pr_rules.py "$BASE" "$HEAD" --title "$TITLE" --labels "$LABELS" >> report.md 2>&1 || rc=1
+          { echo '```'; echo '### catalog.py check'; echo '```'; } >> report.md
+          python tools/catalog.py check --base "$BASE" >> report.md 2>&1 || rc=1
           echo '```' >> report.md
           cat report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"

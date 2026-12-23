@@ -308,7 +308,7 @@ inline ReductionValue::Kind value_kind(const MatrixBase& m) {
 inline DataType reduce_compute(const MatrixBase& m, ReductionValue::Kind k) {
     const DataType dt = m.get_data_type();
     if (k == ReductionValue::Kind::Real && !is_real_float_dtype(dt)) return DataType::FLOAT64;
-    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX_FLOAT64;
+    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX128;
     if (k == ReductionValue::Kind::Int) return dt == DataType::BIT ? DataType::INT8 : dt;  // (read as stored)
     return promotion::resolve_compare(dt, dt);
 }
@@ -421,7 +421,7 @@ template <typename C>
 struct IntSum {
     // (An antisymmetric span: each element and its mirror, the dtype's wrapped negation: a signed
     // minimum stored through a cast is its own, an unsigned x its 2^k - x.)
-    static constexpr bool kCounts = true, kNegates = true;
+    static constexpr bool kCounts = true, kNegates = true, kExact = true;  // (int128: any grouping)
     using Line = int128;
     int128 s = 0;
     Line line() const { return s; }
@@ -540,7 +540,7 @@ struct ComplexSum {
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -664,8 +664,112 @@ struct SquareSum {
         add((a0 + a1) + (a2 + a3), m);
     }
     void repeat(C v, uint64_t count, Mirror m) { add(static_cast<double>(count) * R::abs2(v), m); }
+    // Column sums of |x|^2, a row at a time (each_column: the stored order, NumPy's along axis 0).
+    static constexpr uint64_t kLanesFrom = 0;  // (each_row: ReduceFamily.hpp)
+    using Lane = double;
+    static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
+        for (uint64_t q = 0; q < len; ++q) z[q] += R::abs2(x[q]);
+    }
+    void absorb(double z) { s += z; }
     bool covers(C) const { return false; }
     void merge(const SquareSum& o) { s += o.s; }
+    bool done() const { return false; }
+};
+
+// |x|^p in double, summed: NumPy's vector p-norm before its root (p = 1; 0.5 and -1 as NumPy's
+// power takes them, sqrt and 1 / |x|; any other p by pow); with p = +-inf the largest / least |x|
+// instead (a nan makes it nan, as NumPy's max). |-x| = |conj x| = |x|: a mirrored span counts
+// twice in a sum, once in an extreme. (p = 2 is SquareSum's, p = 0 Count's.)
+// kOrd, picked once a call: 1 (p = 1), kInf (p = inf), -kInf (p = -inf) or 0 (any other p). The
+// first three give each_column its lanes (|x| summed, or the largest / least |x|, a row at a
+// time down the columns: the stored order); any other p's |x|^p needs the runtime p, which the
+// family's static lanes() cannot see, so its columns take the family's other routes.
+inline constexpr int kInfOrd = 1 << 20;
+template <typename C, int kOrd = 0>
+struct AbsPower {
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
+    static constexpr bool kMirrorBlind = true;  // (|-x| = |conj x| = |x|)
+    // Lanes from every order (they read the symmetric family's stored rows: each_row); without
+    // lanes the family's kMirroredRows (6,144).
+    static constexpr uint64_t kLanesFrom = kOrd == 0 ? 6144 : 0;
+    using R = rules::Rules<C>;
+    struct ExtLane {  // the largest / least |x| of a column part (seen: any row; a nan stays)
+        double v = 0.0;
+        bool seen = false;
+    };
+    using Lane = std::conditional_t<kOrd == 1, double, std::conditional_t<kOrd == kInfOrd || kOrd == -kInfOrd, ExtLane, void>>;
+    static PYCAUSET_SCALAR_INLINE void into_lane(ExtLane& l, double a) {
+        if (l.seen && l.v != l.v) return;
+        if (!l.seen || a != a || (kOrd > 0 ? a > l.v : a < l.v)) l.v = a;
+        l.seen = true;
+    }
+    template <typename L = Lane>
+    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+        if constexpr (kOrd == 1) {
+            for (uint64_t q = 0; q < len; ++q) z[q] += R::abs(x[q]);
+        } else {
+            for (uint64_t q = 0; q < len; ++q) into_lane(z[q], R::abs(x[q]));
+        }
+    }
+    template <typename L = Lane>
+    static void join(L& z, const L& y) {
+        if constexpr (kOrd == 1) {
+            z += y;
+        } else if (y.seen) {
+            into_lane(z, y.v);
+        }
+    }
+    template <typename L = Lane>
+    void absorb(const L& z) {
+        if constexpr (kOrd == 1) {
+            s += z;
+        } else if (z.seen) {
+            take(z.v, 1, Mirror::None);
+        }
+    }
+    double p = 1.0;
+    double s = 0.0;    // the sum, or the extreme seen so far
+    bool any = false;  // (an extreme: whether a value was seen)
+    double term(double a) const { return p == 1 ? a : p == 0.5 ? std::sqrt(a) : p == -1 ? 1.0 / a : std::pow(a, p); }
+    void take(double a, double count, Mirror m) {
+        if (!std::isinf(p)) {
+            s += term(a) * (m == Mirror::None ? count : 2 * count);
+        } else if (std::isnan(a) || std::isnan(s)) {
+            s = std::nan(""), any = true;
+        } else if (!any || (p > 0 ? a > s : a < s)) {
+            s = a, any = true;
+        }
+    }
+    template <typename Get>
+    void span(uint64_t len, const Get& get, Mirror m) {
+        if (std::isinf(p)) {
+            for (uint64_t q = 0; q < len; ++q) take(get(q), 1, m);
+            return;
+        }
+        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;  // (four running sums: one chain is the adds' latency)
+        uint64_t q = 0;
+        for (; q + 4 <= len; q += 4) a0 += term(get(q)), a1 += term(get(q + 1)), a2 += term(get(q + 2)), a3 += term(get(q + 3));
+        for (; q < len; ++q) a0 += term(get(q));
+        const double t = (a0 + a1) + (a2 + a3);
+        s += m == Mirror::None ? t : 2 * t;
+    }
+    void values(const C* x, uint64_t len, Mirror m) {
+        span(len, [x](uint64_t q) { return R::abs(x[q]); }, m);
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        span(len, [x, k](uint64_t q) { return R::abs(R::scaled(x[q], k)); }, m);
+    }
+    void repeat(C v, uint64_t count, Mirror m) {
+        if (count) take(R::abs(v), static_cast<double>(count), m);
+    }
+    bool covers(C) const { return false; }
+    void merge(const AbsPower& o) {
+        if (std::isinf(p)) {
+            if (o.any) take(o.s, 1, Mirror::None);
+        } else {
+            s += o.s;
+        }
+    }
     bool done() const { return false; }
 };
 
@@ -888,7 +992,7 @@ W power(W v, uint64_t count) {
 
 template <typename C>
 struct IntProd {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = false, kExact = true;
     using Line = int128;
     int128 p = 1;
     bool zero = false, big = false;
@@ -955,17 +1059,25 @@ struct FloatProd {
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
-    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
-    // mirror negates.
+    // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
+    // element that is not finite, and for a zero, which a running product that overflowed first
+    // turns into nan; the zero settles the line however the route cuts it into parts, catalog
+    // 628), times its mirror's: t again, its conjugate, and (-1)^count where the mirror negates.
     template <typename E>
     void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
-        if (!finite(t))
-            for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
+        if (!finite(t)) {
+            bool z = false;
+            for (uint64_t q = 0; q < len && !special; ++q) {
+                const Line v = e(q);
+                special = !finite(v);
+                z = z || v == Line(0.0);
+            }
+            zero = zero || z;
+        }
         if (m == Mirror::None) { p = times(p, t); return; }
         Line u = t;
         if constexpr (R::is_complex) {
@@ -1010,7 +1122,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 template <typename C, bool kNan = false>
 struct Count {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
-    static constexpr bool kMirrorBlind = true;
+    static constexpr bool kMirrorBlind = true, kExact = true;  // (an integer count: any grouping)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }
@@ -1192,6 +1304,36 @@ struct ArgOf {
         if (o.any) take(o.best, o.pos);
     }
     bool done() const { return nan; }
+    // Each column's lane (real and integer C): its best value and row so far, a row at a time
+    // (each_column's whole rows, as the extremes' lanes: without them argmax(A, axis=0) of a file
+    // read each row in 8-32 KB parts and transposed tiles, 1.7x max's time on Windows). A row
+    // replaces the lane's value where it is better or the first nan; a nan stays (no comparison
+    // with it holds). Lane{}: none seen (pos kNone).
+    static constexpr uint64_t kNone = ~uint64_t{0};
+    struct ArgLane {
+        C best{};
+        uint64_t pos = kNone;
+    };
+    using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ArgLane, void>;
+    template <typename L = Lane>
+    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+        for (uint64_t q = 0; q < len; ++q) {
+            const C v = x[q], b = z[q].best;
+            const bool take = b == b && (z[q].pos == kNone || (kMax ? b < v : v < b) || v != v);
+            z[q].best = take ? v : b;
+            z[q].pos = take ? row : z[q].pos;
+        }
+    }
+    template <typename L = Lane>
+    static void join(L& z, const L& y) {  // (z: the earlier rows)
+        if (y.pos == kNone || (z.pos != kNone && (z.best != z.best || !(y.best != y.best || (kMax ? z.best < y.best : y.best < z.best)))))
+            return;
+        z = y;
+    }
+    template <typename L = Lane>
+    void absorb(const L& z) {
+        if (z.pos != kNone) take(z.best, z.pos);
+    }
 };
 
 

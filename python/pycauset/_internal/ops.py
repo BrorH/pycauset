@@ -16,14 +16,6 @@ def _as_pycauset_array(obj: Any) -> Any:
     return _ctx.native._asarray(obj)
 
 
-def _row_as_matrix(x: Any) -> Any:
-    """A transposed vector as the (1, n) matrix it is (solve and lstsq must not read it as a
-    column: `solve(A, v.T)` raises as NumPy and `A @ v.T` do)."""
-    if isinstance(x, _ctx.native.VectorBase) and x.is_transposed():
-        return _as_pycauset_array(np.asarray(x))
-    return x
-
-
 def _traced(op: str, n_operands: int = 1):
     """Write an IO trace around the call: the first `n_operands` positional
     arguments are the operands; the engine's kernel log says what ran."""
@@ -105,22 +97,25 @@ def _is_causet(x: Any) -> bool:
 
 
 def _is_scalar(x: Any) -> bool:
-    return isinstance(x, (bool, int, float, complex, np.generic))
+    """The one scalar rule of the public functions: a Python or NumPy number, or a 0-d array
+    (NumPy's scalar; `_scalar` unwraps it). Anything else is an operand for `_import_operand`."""
+    return isinstance(x, (numbers.Number, np.generic)) or (isinstance(x, np.ndarray) and x.ndim == 0)
+
+
+def _scalar(x: Any) -> Any:
+    """A scalar of `_is_scalar` as the engine takes it (a 0-d array as its NumPy scalar)."""
+    return x[()] if isinstance(x, np.ndarray) else x
 
 
 def elementwise(op: Any, a: Any, b: Any, name: str) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
     `pc.divide(ndarray, ndarray)` is computed in the engine, not in NumPy."""
-    # A 0-d array is its NumPy scalar, as for the operators (not imported as a matrix, which
-    # raises "expects 2-D input, got 0-D").
-    np_ = np
-    a = a[()] if isinstance(a, np_.ndarray) and a.ndim == 0 else a
-    b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
+    # (A 0-d array is its NumPy scalar, as for the operators.)
     if _is_scalar(a) and _is_scalar(b):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
-    a = a if _is_scalar(a) else _import_operand(a)
-    b = b if _is_scalar(b) else _import_operand(b)
+    a = _scalar(a) if _is_scalar(a) else _import_operand(a)
+    b = _scalar(b) if _is_scalar(b) else _import_operand(b)
     return op(a, b)
 
 
@@ -185,7 +180,6 @@ def lstsq(a: Any, b: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))
-    a, b = _row_as_matrix(a), _row_as_matrix(b)
     _refuse_one_dimensional(a, "lstsq")
     b_rows = b.size if isinstance(b, _ctx.native.VectorBase) else b.rows()
     if a.rows() != b_rows:  # NumPy's LinAlgError (a ValueError)
@@ -242,11 +236,28 @@ def _engine_matrix(a: Any) -> Any:
     return _Matrix(np.asarray(a))
 
 
-def _linalg_matrix(a: Any) -> Any:
+def _linalg_matrix(a: Any, dtype: Any = None) -> Any:
     """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
-    LinAlgError, not "matrix() expects 2-D input, got 1-D"."""
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        return _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
+    LinAlgError, not "matrix() expects 2-D input, got 1-D". `dtype`: the solver's working dtype
+    (the `dtype=` of the solvers): the operand as `astype(dtype)` reads it (lazy: nothing is
+    converted here), so the work is in that dtype; None, the operand's own (never promoted)."""
+    if dtype is not None:
+        from .dtypes import FLOAT_DTYPES, normalize_dtype
+
+        name = normalize_dtype(dtype, np_module=np)
+        if name not in FLOAT_DTYPES:
+            raise TypeError(
+                f"dtype={dtype!r}: a solver works in a floating dtype (float32, float64, complex64, complex128)"
+            )
+        m = _linalg_matrix(a)
+        if str(m.dtype).startswith("complex") and not name.startswith("complex"):
+            # astype would take the real part (with NumPy's ComplexWarning): the eigenvalues of
+            # another matrix ([[2, 1j], [-1j, 3]] gave 2, 3 for 1.38, 3.62; catalog 656).
+            raise TypeError(
+                f"dtype={dtype!r}: a complex matrix is solved in a complex dtype "
+                f"(complex64, complex128); a real dtype would drop the imaginary parts"
+            )
+        return m if m.dtype == name else m.astype(name)
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -261,13 +272,16 @@ def _linalg_matrix(a: Any) -> Any:
 # compute/cpu/CpuLinalg.cpp) for every dtype, structure and view, in NumPy's LAPACK dtype;
 # no NumPy fallback. eigh/eigvalsh/cholesky read the lower triangle, as NumPy does.
 
-def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, name: str) -> Any:
+def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, name: str, dtype: Any = None) -> Any:
     """The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k): the
     iterative solvers of eigvals_arnoldi, through matrix-vector products only (native eig_topk,
-    math/Decompositions.cpp)."""
+    math/Decompositions.cpp). tol None: default_tol of the working dtype."""
     k_given = k
     k = _eigen_count(k)
-    a = _linalg_matrix(a)
+    a = _linalg_matrix(a, dtype)
+    if tol is None:
+        tol = default_tol(a, not vectors)
+        _warn_single_precision(name, a)
     if k < 1:
         raise ValueError(f"{name}: k must be positive, got {operator.index(k_given)}")
     if k > a.rows():  # before the subspace is sized from k
@@ -283,6 +297,34 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
     _warn_tol_below_floor(name, float(tol), a.rows())
     w, v = _ctx.native._eig_topk(a, k, m, float(tol), vectors, hermitian)
     return (w, v) if vectors else w
+
+
+def default_tol(a: Any, values_only: bool) -> float:
+    """The iterative eigensolvers' default residual tolerance, the one rule (documented in
+    "Linear Algebra Operations", "Dtypes and precision"; measured: benchmarks/eig_tolerance.py):
+    1e-6 in single precision (7 digits cannot reach 1e-8) and for values alone (eigvalsh: error
+    about residual^2 / gap, at most 4e-12 of the largest measured; a general matrix's eigvals,
+    error about the residual times the value's condition number: 5e-8 on a random n = 2,000);
+    1e-8 for eigenvectors (error about residual / gap: up to 2.2e-5 at 1e-6, 2.4e-7 at 1e-8;
+    1e-8 costs 1.05-1.3x for symmetric and Pauli-Jordan matrices, 1.3-1.7x through Arnoldi)."""
+    from .dtypes import SINGLE_DTYPES
+
+    return 1e-6 if values_only or str(a.dtype) in SINGLE_DTYPES else 1e-8
+
+
+def _warn_single_precision(name: str, a: Any) -> None:
+    """A single-precision operand of an iterative eigensolver is worked in single precision (no
+    silent promotion): its values hold about 6 digits and its eigenvectors about 3, where
+    dtype="float64" costs about 1.7x the time (n = 1,500: the memory report). Python shows it
+    once per call site (the default warnings filter)."""
+    from .dtypes import SINGLE_DTYPES
+
+    if str(a.dtype) in SINGLE_DTYPES:
+        from .warnings import PyCausetWarning, warn
+        cplx = str(a.dtype).startswith("complex")
+        warn(f"{name}: a {a.dtype} matrix is solved in single precision (about 6 digits in the eigenvalues, "
+             f"3 in the eigenvectors); dtype=\"{'complex128' if cplx else 'float64'}\" works in double "
+             f"precision (more time: about 1.7x at n = 1,500)", PyCausetWarning)
 
 
 def _warn_tol_below_floor(name: str, tol: float, n: int) -> None:
@@ -304,46 +346,46 @@ def _no_top_k_options(name: str, m: Any, tol: Any) -> None:
 
 
 @_traced("eigh")
-def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, Any]:
+def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> tuple[Any, Any]:
     """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix; with k
     the k of largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=True, name="eigh")
+        return _top_k(a, k, m, tol, vectors=True, hermitian=True, name="eigh", dtype=dtype)
     _no_top_k_options("eigh", m, tol)
-    return tuple(_ctx.native.eigh(_linalg_matrix(a)))
+    return tuple(_ctx.native.eigh(_linalg_matrix(a, dtype)))
 
 
 @_traced("eigvalsh")
-def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> Any:
     """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix; with k the k of largest
     magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=True, name="eigvalsh")
+        return _top_k(a, k, m, tol, vectors=False, hermitian=True, name="eigvalsh", dtype=dtype)
     _no_top_k_options("eigvalsh", m, tol)
-    return _ctx.native.eigvalsh(_linalg_matrix(a))
+    return _ctx.native.eigvalsh(_linalg_matrix(a, dtype))
 
 
 @_traced("eig")
-def eig(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, Any]:
+def eig(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> tuple[Any, Any]:
     """Complex eigenvalues and right eigenvectors of a general square matrix; with k the k of
     largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=False, name="eig")
+        return _top_k(a, k, m, tol, vectors=True, hermitian=False, name="eig", dtype=dtype)
     _no_top_k_options("eig", m, tol)
-    return tuple(_ctx.native.eig(_linalg_matrix(a)))
+    return tuple(_ctx.native.eig(_linalg_matrix(a, dtype)))
 
 
 @_traced("eigvals")
-def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> Any:
     """Complex eigenvalues of a general square matrix; with k the k of largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=False, name="eigvals")
+        return _top_k(a, k, m, tol, vectors=False, hermitian=False, name="eigvals", dtype=dtype)
     _no_top_k_options("eigvals", m, tol)
-    return _ctx.native.eigvals(_linalg_matrix(a))
+    return _ctx.native.eigvals(_linalg_matrix(a, dtype))
 
 
 @_traced("eigvals_arnoldi")
-def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float) -> Any:
+def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float | None, dtype: Any = None) -> Any:
     """Top-k eigenvalues by magnitude: block Krylov-Schur for symmetric and antisymmetric input,
     Arnoldi (Spectra) otherwise (native; CpuIterative.cpp). Symmetric input returns real
     (float64) eigenvalues, otherwise complex128. The matrix is only touched through
@@ -354,7 +396,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float) -> Any:
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k_given = k
     k = _eigen_count(k)
-    a = _linalg_matrix(a)
+    a = _linalg_matrix(a, dtype)
+    if tol is None:
+        tol = default_tol(a, True)
+        _warn_single_precision("eigvals_arnoldi", a)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
         # (the k given: the binding's int clamps 2**31 to 2**31 - 1)
         raise ValueError(f"eigvals_arnoldi: k ({operator.index(k_given)}) exceeds the matrix size ({a.rows()})")
@@ -392,10 +437,10 @@ def eigvals_skew(a: Any, k: int) -> Any:
 
     A real skew-symmetric matrix (A == -A.T) has purely imaginary eigenvalues
     that come in +/-i*lambda pairs (plus a zero eigenvalue for odd dimension).
-    Engine only (LAPACK on the skew-symmetric tridiagonal form); no NumPy fallback.
+    Engine only (the top-k solver, eig_topk); no NumPy fallback.
     """
 
-    return _ctx.native.eigvals_skew(_linalg_matrix(a), _eigen_count(k))
+    return _ctx.native.eigvals_skew(_skew_operand(a), _eigen_count(k))
 
 
 @_traced("eig_skew")
@@ -409,7 +454,19 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     W = positive part of i*Delta needs.
     """
 
-    return tuple(_ctx.native.eig_skew(_linalg_matrix(a), _eigen_count(k)))
+    return tuple(_ctx.native.eig_skew(_skew_operand(a), _eigen_count(k)))
+
+
+def _skew_operand(a: Any) -> Any:
+    """The skew solvers' operand: a single-precision matrix read in double precision (lazy, as
+    `dtype=` of the other solvers), so their tolerance (1e-10) and complex128 result hold for
+    every dtype, as the dense solve gave them."""
+    from .dtypes import SINGLE_DTYPES
+
+    m = _linalg_matrix(a)
+    if str(m.dtype) in SINGLE_DTYPES:
+        return _linalg_matrix(m, "complex128" if str(m.dtype).startswith("complex") else "float64")
+    return m
 
 
 def solve_triangular(a: Any, b: Any) -> Any:
@@ -438,11 +495,9 @@ def pinv(a: Any) -> Any:
 def trace(a: Any) -> Any:
     """Sum of the diagonal: exact int for integer matrices, float, or complex. A vector (or a
     1-D array) raises NumPy's ValueError, not matrix()'s "expects 2-D input ... use
-    vector()", a hint about another function. A transposed vector is NumPy's 1 x n matrix."""
+    vector()", a hint about another function."""
     if isinstance(a, _ctx.native.MatrixBase):  # the usual call, first
         return a.trace()
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        return _ctx.native._row_matrix(a).trace()
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -484,13 +539,9 @@ def norm(x: Any, ord: Any = None) -> float:
             and not _is_causet(x) and np.ndim(x) == 1:
         x = _import_operand(x)  # a 1-D array-like is a vector
     if isinstance(x, _ctx.native.VectorBase):
-        if getattr(x, "ndim", 1) != 2:
-            if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
-                raise ValueError(f"Invalid norm order '{ord}' for vectors")
-            return float(_ctx.native.norm(x) if ord is None else _ctx.native._vector_norm(x, float(ord)))
-        # v.T, shape (1, n): NumPy's 1 x n matrix, whose 1-norm is its largest column (|x_j|), not
-        # the vector's sum (norm(v.T, 1) of [3, 4, 0] is 4, not 7).
-        x = _ctx.native._row_matrix(x)
+        if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
+            raise ValueError(f"Invalid norm order '{ord}' for vectors")
+        return float(_ctx.native.norm(x) if ord is None else _ctx.native._vector_norm(x, float(ord)))
     x = _engine_matrix(x)
     if ord is None or ord in ("fro", "f"):
         return float(_ctx.native.norm(x))
@@ -527,8 +578,6 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
 def matrix_power(a: Any, n: int) -> Any:
     """Integer power of a square matrix (A^n) via binary exponentiation; n < 0 inverts first."""
     # A matrix: a vector (or a 1-D list) was squared through matmul into its dot product.
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        a = _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -614,18 +663,13 @@ def outer(a: Any, b: Any) -> Any:
 @_traced("cross", 2)
 def cross(a: Any, b: Any) -> Any:
     """Cross product of two 3-element vectors, as NumPy's cross (multiply dtype; bool raises)."""
-    r = _ctx.native.cross(_engine_vector(a), _engine_vector(b))
-    # A transposed vector is a (1, 3) row: NumPy's result is (1, 3).
-    rows = any(isinstance(x, _ctx.native.VectorBase) and x.is_transposed() for x in (a, b))
-    return r.T if rows else r
+    return _ctx.native.cross(_engine_vector(a), _engine_vector(b))
 
 
 @_traced("vecdot", 2)
 def vecdot(a: Any, b: Any) -> Any:
     """Conjugate dot product sum(conj(a) * b), as NumPy's vdot; for real input this is dot."""
-    # NumPy's vectors have no orientation: a transposed (row) vector is the same vector.
-    a, b = (v.T if v.is_transposed() else v for v in (_engine_vector(x) for x in (a, b)))
-    return a.conj().dot(b)
+    return _engine_vector(a).conj().dot(_engine_vector(b))
 
 
 @_traced("cholesky")
@@ -679,7 +723,7 @@ def lu_factor(a: Any) -> Any:
 
 def _solve_operand(x: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
-    return _row_as_matrix(x if isinstance(x, native) else _as_pycauset_array(np.asarray(x)))
+    return x if isinstance(x, native) else _as_pycauset_array(np.asarray(x))
 
 
 def _factor_pair(name: str, pair: Any, second: str) -> tuple[Any, Any]:
@@ -733,7 +777,6 @@ def solve(a: Any, b: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))
-    a, b = _row_as_matrix(a), _row_as_matrix(b)
     _refuse_one_dimensional(a, "solve")
     x = _ctx.native.solve(a, b)
     return x

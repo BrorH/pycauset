@@ -47,8 +47,8 @@ kernel) is [[internals/Compute Architecture]].
 - **Element access skips pybind11's call.** A pybind11 call costs 0.3-0.45 us (NumPy reads an
   element in 0.03-0.07 us), so each matrix and vector class also has CPython mapping slots, and
   each vector class the sequence slot iteration uses (`fast_subscript.hpp`, installed at the end
-  of `bind_matrix_classes` / `bind_vector_classes`): a key of two integers in range (one for an
-  untransposed vector; an exact `int` or one of NumPy's own integer scalars, nothing that runs
+  of `bind_matrix_classes` / `bind_vector_classes`): a key of two integers in range (one for a
+  vector; an exact `int` or one of NumPy's own integer scalars, nothing that runs
   Python code) goes straight to the element reader or writer the bound `__getitem__` /
   `__setitem__` call for it (`element_get` / `element_set`, `vector_element_get` /
   `vector_element_set`). Every other call (other keys, out of range, `del`, rows of a matrix)
@@ -80,13 +80,20 @@ kernel) is [[internals/Compute Architecture]].
   array's bytes; it is no longer exported through Python. The integer-tuple key never reaches
   this (the slots above, and the mask check returns at once for tuples, ints and slices).
 - **Engine calls release the GIL and are watched.** Every engine call goes through
-  `without_gil` / `without_gil_sized`, `released_and_watched` or, for element-wise operations,
-  scalar operations and reductions, `maybe_without_gil` (GIL released from 2^14 elements)
-  (`bindings_common.hpp`): the operands' storage is pinned and the GIL released; from 2^18
+  the one adapter, `without_gil` (`bindings_common.hpp`), given its engine operands or, for
+  work with none, its size; element-wise operations, scalar operations and reductions pass
+  `Release::Early` (the GIL released from 2^14 elements instead of 2^18): the operands' storage is pinned and the GIL released; from 2^18
   operand elements the call runs through `core::run_watched`, on a thread of its own while the
   Python thread polls Ctrl-C and draws the progress line
   ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). Nothing in the call may touch
   Python: warnings are emitted before it, exceptions propagate after the GIL is back.
+  A binding whose body is engine work on its arguments says so once: `watched([](const
+  MatrixBase& a, ...) { ... })` pins and sizes its engine-object arguments and runs the body as
+  `without_gil`'s (a Python parameter does not compile). The GIL audit
+  (`core::set_gil_audit`, `tests/engine/test_gil_audit.py`) records each parallel loop, copy past
+  4 MB and blocking step that runs while its thread holds the GIL; a binding that keeps it by
+  rule (a write, below) holds a `GilKept`. Each binding deciding for itself left a dozen holding
+  it (bug catalog 632).
 - **The GIL around engine loops.** A kernel takes everything from the engine objects with the
   GIL held: the result, `ensure_unique` (the write gate, which can replace the storage), the
   storage pins (`shared_mapper()` copies) and the data pointers. A gather then runs its loop over

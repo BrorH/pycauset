@@ -27,7 +27,6 @@
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -132,8 +131,8 @@ inline bool factor_not_finite(const MatrixBase& m) {
 inline std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result) {
     const DataType d = m.get_data_type();
     if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, DataType::FLOAT32, Keep::Structure);
-    if (result == DataType::COMPLEX_FLOAT32 && (d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64))
-        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX_FLOAT32, Keep::Structure);
+    if (result == DataType::COMPLEX64 && (d == DataType::FLOAT64 || d == DataType::COMPLEX128))
+        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX64, Keep::Structure);
     return nullptr;
 }
 
@@ -336,7 +335,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     if (int_factor && (is_int_dtype(vd) || vd == DataType::BIT)) {
         auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), md, Structure::IDENTITY, "");
         const auto y = left ? vector_matrix_multiply(v, *plain) : matrix_vector_multiply(*plain, v);
-        return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg), y->is_transposed());
+        return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg));
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     // The plain identity in the pair's result dtype (its values are exact there): in its own
@@ -344,7 +343,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // k I where NumPy gives float64.
     const DataType pd = (is_real_float_dtype(r) || is_complex_dtype(r)) ? r : md;
     auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), pd, Structure::IDENTITY, "");
-    const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r), v.is_transposed());
+    const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r));
     return left ? vector_matrix_multiply(*sv, *plain) : matrix_vector_multiply(*plain, *sv);
 }
 }  // namespace

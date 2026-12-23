@@ -11,7 +11,7 @@
 // part: a *direct* run, handed over in place) or at stored (j, i) (a transposed dense storage, or
 // the part below the diagonal of the symmetric family: a *mirror* piece, gathered from a run of
 // each of its stored rows). A region is read in pieces of whole stored rows' runs, so a band of
-// logical rows reads each stored page about once: a mirror piece's runs are band_rows() values long
+// logical rows reads each stored page about once: a mirror piece's runs are bands() values long
 // (at least kRunBytes: 1-8 KB runs shared their first and last pages with the next band's, which
 // read them again: a dense result of an antisymmetric float16 operand read its storage 8.7 times
 // through the read gate's window, 4.1 times float64; ReadGate.hpp).
@@ -22,10 +22,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
+#include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
+#include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
+#include "pycauset/matrix/DenseBitMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -118,6 +124,19 @@ inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const 
     return L;
 }
 
+// Stored rows a fixed `stride` apart from `base`, `cols` columns of `elem` bytes each (a dense
+// storage or window, a dense bit storage, a diagonal as n rows of one value); the view's
+// transposition in `transposed` (logical (i, j) at stored (j, i)).
+inline Layout strided_layout(const MatrixBase& m, uint64_t elem, uint64_t cols, uint64_t stride, const void* base,
+                             bool transposed) {
+    Layout L;
+    L.elem = elem, L.rows = m.rows(), L.cols = cols, L.stride = stride;
+    L.base = static_cast<const char*>(base);
+    L.transposed = transposed, L.file = m.is_file_backed();
+    L.bytes = (transposed ? cols : L.rows) * stride;
+    return L;
+}
+
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
 // A bit triangle (a causal matrix's storage): rows of 64-bit words from column first(r), its
@@ -130,12 +149,8 @@ inline Layout layout_of(const TriangularMatrix<bool>& m) {
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
 Layout layout_of(const DenseMatrix<T>& m) {
-    Layout L;
-    L.elem = sizeof(T), L.rows = m.rows(), L.cols = m.cols(), L.stride = m.base_cols() * sizeof(T);
-    L.base = reinterpret_cast<const char*>(m.data() + m.row_offset() * m.base_cols() + m.col_offset());
-    L.transposed = m.is_transposed(), L.file = m.is_file_backed();
-    L.bytes = (L.transposed ? L.cols : L.rows) * L.stride;
-    return L;
+    return strided_layout(m, sizeof(T), m.cols(), m.base_cols() * sizeof(T),
+                          m.data() + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
 }
 
 // The symmetric family's packed upper rows (the view's transposition is in its factor and
@@ -155,6 +170,18 @@ Layout layout_of(const TriangularMatrix<T>& m) {
     return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
 }
 
+// A dense bit storage: rows of 64-bit words, stride_bytes() apart (no window: a result's storage).
+inline Layout layout_of(const DenseMatrix<bool>& m) {
+    if (m.is_subview()) throw std::logic_error("access::layout_of: a window of a dense bit matrix");
+    return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(), m.is_transposed());
+}
+
+// A diagonal's n values as n stored rows of one value each (column 0 of stored row i is (i, i)).
+template <typename T>
+Layout layout_of(const DiagonalMatrix<T>& m) {
+    return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(), false);
+}
+
 }  // namespace
 
 struct Region {
@@ -168,15 +195,44 @@ struct Piece {
     bool mirror;
 };
 
+// A band's rows, and the claim on the memory of a file's taller bands (held while they are read:
+// the caller keeps the Bands for its band loop).
+struct Bands {
+    uint64_t rows;
+    std::unique_ptr<core::budget::Claim> claim;  // (none: a band of at most 64 MB of the result)
+};
+
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
-// The rows of a band whose mirror runs are kRunBytes long, at least kTile, such that a band of a
-// result `cols` wide of `out_bytes` values stays under 64 MB (the write sink holds a band's rows
-// until they are complete).
-inline uint64_t band_rows(const Layout& L, uint64_t out_bytes) {
+// The bands of rows whose mirror runs are kRunBytes long, at least kTile, such that a band of a
+// result `cols` wide of `out_bytes` values stays under what a band may hold (the write sink holds
+// a band's rows until they are complete; a reduction or a bit result copies them into scratch).
+//
+// A band's run of each stored row is its rows' values: under a page, every band reads every page
+// of the storage. In RAM a band holds at most 64 MB: a larger one is slower (A.T.astype(float64) of
+// int8 at n = 8192: benchmarks/packed_lines.py I8Tf64; the read gate's 2-3 reads there are its
+// budget, tests/atlas/reads.py). A file can page, so its bands are as tall as the runs ask, with
+// the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
+// room: the write-behind, the derived cache and the result's placement see it) and the band's
+// height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
+// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
+// 512 (about 9 reads).
+inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
-    const uint64_t held = (uint64_t{64} << 20) / std::max<uint64_t>(L.cols * out_bytes, 1);
-    return std::max<uint64_t>(1, std::min({run, std::max(kTile, held), L.rows}));
+    const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
+    constexpr uint64_t kHeld = uint64_t{64} << 20;
+    Bands out{0, nullptr};
+    uint64_t held = kHeld;
+    if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
+        const uint64_t more = std::min(want, core::budget::room() / 2);
+        if (more > kHeld) {
+            out.claim = std::make_unique<core::budget::Claim>(0, more, "access.bands");
+            held = std::max(kHeld, out.claim->bytes());
+            if (held > kHeld) debug_trace::log_only("access.bands: a file's");
+        }
+    }
+    out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
+    return out;
 }
 
 // (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
@@ -225,14 +281,17 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
-// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first.
+// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first,
+// unless `ask` is false: g is one tile of a region read in parallel tiles (raw_rows), whose every tile
+// would ask for the same stored rows' pages again (a mirror piece: one madvise per stored row per
+// tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
 template <typename In, typename F>
-void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false) {
+void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true) {
     if (!p.mirror) {
-        if (L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
+        if (ask && L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
             const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
             core::read_soon(a, static_cast<size_t>(L.at(p.r1 - 1, g.j1 - 1) - a) + L.elem);
-        } else if (L.file && !L.packed()) {  // (a window's runs only: catalog 551)
+        } else if (ask && L.file && !L.packed()) {  // (a window's runs only: catalog 551)
             core::read_soon_runs(L.at(p.r0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, p.r1 - p.r0);
         }
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -245,7 +304,7 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
     const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file) {
+    if (L.file && ask) {
         const char* starts[kWide];
         size_t sizes[kWide], count = 0;
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -256,8 +315,8 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     }
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
-    // scratch row is written in runs (RawRows.hpp's gather_dense_columns: a column at a time down
-    // the rows ran at memory latency). `whole`: scratch holds every row of g (block()).
+    // scratch row is written in runs (a column at a time down the rows ran at memory latency).
+    // `whole`: scratch holds every row of g (block()).
     constexpr uint64_t B = 8;
     const uint64_t sub = whole ? g.i1 - g.i0 : sub_rows(L, g, w);
     for (uint64_t a0 = g.i0; a0 < g.i1; a0 += sub) {
@@ -298,3 +357,20 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
 }  // namespace
 
 }  // namespace pycauset::access
+
+// The stored-rows source's band ask (defined in core/StoredRows.cpp, the one source of read hints).
+namespace pycauset::io {
+
+// A band of a routine read in narrow pieces (the zip square route's direct operand, a piece's
+// columns of each band row at a time; trace's blocks): its stored pages asked for at once when
+// `ask`, the stored rows' runs of the band's columns (whole rows: one range), and the scope in
+// which the pieces' own asks of runs inside it are left out on this thread (core::AskedScope; a
+// piece's run of each row was 1-5 KB: 9 million calls and 4-7 KB disk requests for A + A.T of a
+// 16 GB file). A file's rows stored as the region's rows (not a transposed dense layout); none
+// otherwise.
+struct BandAsk {
+    std::unique_ptr<core::AskedScope> scope;
+};
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
+
+}  // namespace pycauset::io

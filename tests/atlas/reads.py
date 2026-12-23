@@ -5,6 +5,7 @@ documentation/dev/design/ACCESS_PLANNER.md §2).
     python -m tests.atlas.reads --merge      # the shards' rows into READS.md
     python -m tests.atlas.reads ... --against SNAPSHOT  # fail only on cells worse than SNAPSHOT (CI)
     python -m tests.atlas.reads ... --threads N         # the engine's threads (default 1, see below)
+    python -m tests.atlas.reads ... --plus 37 --out DIR # every side + 37 (CI: no row a whole number of pages)
 
 Every O(n^2) operation x structure x dtype x view of the atlas (the timing pass's views: plain,
 T, scaled_float, conj) runs on operands of 2-16 MB in RAM under the engine's read gate
@@ -74,11 +75,11 @@ FAIL_READS = 2.5
 VIEWS = ("plain", "T", "scaled_float", "conj")
 # One dtype per element size and per kernel route (bits, the integer, half, float and complex
 # readers); the gate is about storage order, which the remaining dtypes share with these.
-DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex_float64")
+DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex128")
 SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
 ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
-           "uint32": 4, "float32": 4, "complex_float16": 4, "int64": 8, "uint64": 8, "float64": 8,
-           "complex_float32": 8, "complex_float64": 16}
+           "uint32": 4, "float32": 4, "int64": 8, "uint64": 8, "float64": 8,
+           "complex64": 8, "complex128": 16}
 # (op, structure, view[, dtype]) -> (allowed reads, reason): a documented budget (ACCESS_PLANNER.md
 # §4, "Known budgets"), dtype-specific entries first; RULES below covers whole groups. The planner's
 # work removes entries, it never adds one without a reason. The counts are the full gate's on one thread
@@ -101,7 +102,7 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
     for _ax in ("", "_axis0", "_axis1"):
         for _st in ("symmetric", "antisymmetric", "hermitian", "skew_hermitian"):
             for _v in ("plain", "T", "scaled_float", "conj"):
-                KNOWN[(_op + _ax, _st, _v)] = (16.0 if _st == "symmetric" else 7.0,
+                KNOWN[(_op + _ax, _st, _v)] = (16.0 if _st == "symmetric" else 8.0,  # (7.5 at odd sides)
                                                "scan: a packed kind's rows in bulk (ACCESS_PLANNER.md §3)")
     for _st in ("dense", "triangular", "strict_triangular", "causal"):
         KNOWN[(_op, _st, "T")] = (16.0, "scan: the flattening of a transpose is not in stored order")
@@ -110,21 +111,48 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
 # (ACCESS_PLANNER.md "Budgets").
 MIRRORED = ("symmetric", "antisymmetric", "hermitian", "skew_hermitian")
 RULES: list[tuple] = [
-    (lambda c: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
+    (lambda c, out: c.op == "tensordot_crossed", CAP,
+     "sum(x * y.T): the zip family's crossed pair (one operand read across its stored order), 3.2-16 "
+     "reads; x * y.T alone reads the same (ACCESS_PLANNER.md, \"Known budgets: the crossed pair\")"),
+    (lambda c, out: c.op.startswith("norm3_axis"), CAP,
+     "norm(x, p, axis) of a generic p: AbsPower's term needs p, and the family's lanes are static "
+     "(no parameter), so its columns are read by the transposed tiles (ACCESS_PLANNER.md, as above)"),
+    (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
      "symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts "
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
+    (lambda c, out: ELEMENT[c.dtype] == 1 and _wider(out, c.dtype) and "_axis" not in c.op
+     and (c.structure in MIRRORED or c.view == "T"), 3.5,
+     "1-byte values read across their stored order into a wider result, in RAM: bands of rows that hold at "
+     "most 64 MB of the result (math/Access.hpp bands; RAM's route left as it was), each band's run of a "
+     "stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at odd sides). "
+     "A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
+    (lambda c, out: c.structure in ("dense", "triangular", "strict_triangular") and c.dtype != "bool"
+     and c.op.split("_axis")[0] in ("argmax", "argmin", "var", "std", "prod")
+     and (c.op.endswith("_axis0") and c.view != "T" or c.op.endswith("_axis1") and c.view == "T"), CAP,
+     "a line reduction down the stored columns without lanes, in RAM (ReduceFamily.hpp each_column): parts "
+     "of a block of rows by a 64-column panel, several panels a page, so each panel's part reads the "
+     "block's pages again. Blocks of a tile's rows read them once but argmax(A, axis=0) of float32 at "
+     "n = 4000 took 1.8x its time (benchmarks/db run 20261222T102137Z, argF0). A file reads the same "
+     "split in parts 8-32 KB of a row wide: tests/engine/test_reduce_placement_bits.py"),
 ]
 
 
-def budget(c) -> tuple[float, str]:
-    """A cell's allowed reads and the reason (MAX_READS and none for most)."""
+def _wider(out: str, dtype: str) -> bool:
+    """Whether a result of dtype `out` has wider values than `dtype` (a same-width result's bands
+    hold runs of a page or more: it reads once, so no budget may hide it)."""
+    w, v = ELEMENT.get(out), ELEMENT.get(dtype)
+    return isinstance(w, int) and isinstance(v, int) and w > v
+
+
+def budget(c, out: str = "") -> tuple[float, str]:
+    """A cell's allowed reads and the reason (MAX_READS and none for most); `out`: the result's dtype."""
     for key in ((c.op, c.structure, c.view, c.dtype), (c.op, c.structure, c.view)):  # (dtype-specific first)
         if key in KNOWN:
             return KNOWN[key]
     for test, allowed, why in RULES:
-        if test(c):
+        if test(c, out):
             return allowed, why
     return MAX_READS, ""
 
@@ -199,7 +227,7 @@ def run_cell(c: A.Cell) -> dict:
         g = pc._native._debug_read_gate_stop()
     seconds = time.perf_counter() - t0
     reads = g["faults"] / max(g["stored_pages"], 1)
-    allowed, why = budget(c)
+    allowed, why = budget(c, "" if err else A._pc_dtype_of(r))
     outcome = ("raises" if err else "ok" if reads <= MAX_READS else "twice" if reads <= FAIL_READS else
                "budget" if reads <= allowed else "reads")
     return dict(row, outcome=outcome, error=err, reads=round(reads, 3), capped=g["capped"],
@@ -217,7 +245,7 @@ def cells(only=(), dtypes=DTYPES, structures=None, views=VIEWS):
             continue
         if c.dtype not in dtypes or c.view not in views or (structures and c.structure not in structures):
             continue
-        if c.structure in ("vector", "unit_vector", "block"):  # vectors stream; grids: their leaves' cells
+        if c.structure in ("vector", "block"):  # vectors stream; grids: their leaves' cells
             continue
         if c.view == "conj" and A.kind(c.dtype) != "c":
             continue
@@ -344,6 +372,10 @@ def main(argv=None) -> int:
     views = tuple(take("--views", ",".join(VIEWS)).split(","))
     shard = take("--shard", "")  # k/N: every N-th cell from the k-th (N processes side by side)
     threads = int(take("--threads", "1"))
+    global SIDE, OUT
+    plus = int(take("--plus", "0"))  # every side plus this (odd: no stored row a whole number of pages)
+    SIDE = {k: v + plus for k, v in SIDE.items()}
+    OUT = take("--out", OUT)  # the report's (and the shards') directory
     against = take("--against", None)  # a snapshot (reads.json.gz) to compare with, read before any write
     if against:
         with gzip.open(against, "rt") as f:

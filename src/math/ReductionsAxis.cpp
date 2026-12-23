@@ -1,15 +1,19 @@
 // Reductions along an axis (R2 B7): reduce::each_row / each_column with the accumulators of
-// ReduceAccumulators.hpp; the sums, products, counts and squared deviations here, the extremes and
+// ReduceAccumulators.hpp; the sums, products, counts, squared deviations and vector norms here, the extremes and
 // positions in ReductionsAxisOrder.cpp (one unit took 2.7 GB to compile).
 #include "pycauset/math/Reductions.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <complex>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/ScalarOps.hpp"  // view_rounds_values, write_out
 #include "pycauset/order/RelationMatrix.hpp"
 #include "ReduceAccumulators.hpp"
 
@@ -25,6 +29,13 @@ namespace pycauset {
 //   kernel:  reduce::each_row / reduce::each_column with the whole-matrix accumulators; a
 //            symmetric matrix's columns are its rows
 namespace {
+
+// Whether the lines of `axis` are read as the stored rows: a transpose's columns, and a symmetric
+// matrix's columns (they are its rows).
+bool lines_are_rows(const MatrixBase& m, int axis) {
+    return (m.is_transposed() ? axis == 0 : axis == 1) ||
+           (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+}
 
 template <typename Acc>
 std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const char* name, int axis) {
@@ -73,8 +84,7 @@ bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     if (!reduce::reads_lines<C>(a)) return false;
-    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
-                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = lines_are_rows(m, axis);
     const auto acc = lines_of<C, SumOf<C>>(a, by_rows);
     using Line = typename SumOf<C>::Line;
     const Line f = [&] {
@@ -87,10 +97,71 @@ bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std
 
 // Whether a float dtype's sums are kept wider than it (float16 / float32 and their complex kinds).
 constexpr bool narrow_float(DataType d) {
-    return (is_real_float_dtype(d) || is_complex_dtype(d)) && d != DataType::FLOAT64 && d != DataType::COMPLEX_FLOAT64;
+    return (is_real_float_dtype(d) || is_complex_dtype(d)) && d != DataType::FLOAT64 && d != DataType::COMPLEX128;
+}
+
+// The norms of vector_norms in compute type C: a's lines (by_rows: its rows), or with axis -1
+// every element at once.
+template <typename C>
+void norms_in(const MatrixBase& a, double p, int axis, bool by_rows, std::vector<double>& out) {
+    auto each = [&](auto acc) {
+        using Acc = decltype(acc);
+        if (axis == -1) return std::vector<Acc>{reduce::run<C>(a, acc)};
+        return lines_of<C, Acc>(a, by_rows, Fixed<Acc>{acc});
+    };
+    if (p == 2) {
+        const auto v = each(SquareSum<C>{});
+        for (size_t q = 0; q < v.size(); ++q) out[q] = std::sqrt(v[q].s);
+    } else if (p == 0) {
+        const auto v = each(Count<C>{});
+        for (size_t q = 0; q < v.size(); ++q) out[q] = static_cast<double>(v[q].c);
+    } else {
+        auto power = [&](auto acc) {
+            const auto v = each(acc);
+            std::vector<double> r(v.size());
+            for (size_t q = 0; q < v.size(); ++q) r[q] = v[q].s;
+            return r;
+        };
+        const std::vector<double> v = p == 1 ? power(AbsPower<C, 1>{p})
+                                      : std::isinf(p) ? (p > 0 ? power(AbsPower<C, kInfOrd>{p}) : power(AbsPower<C, -kInfOrd>{p}))
+                                                      : power(AbsPower<C>{p});
+        // The root as NumPy's power takes it: a square for p = 1/2, sqrt for 2, 1 / x for -1
+        // (MSVC's pow(1.34e154, 2) was inf where the square is 1.7976931348623155e308).
+        const double r = 1.0 / p;
+        for (size_t q = 0; q < v.size(); ++q) {
+            const double x = v[q];
+            out[q] = std::isinf(p) ? x : p == 1 ? x : r == 2 ? x * x : r == 0.5 ? std::sqrt(x) : r == -1 ? 1.0 / x : std::pow(x, r);
+        }
+    }
 }
 
 }  // namespace
+
+// Entry: NumPy's vector norms of each line or of every element (Reductions.hpp).
+//   result:  float64 values (the caller casts to NumPy's dtype)
+//   kernel:  the reduce family: SquareSum (p = 2), Count (0), AbsPower (the others); a transpose
+//            read as stored, a symmetric matrix's columns as its rows (reduce_axis's rules)
+std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
+    if (axis < -1 || axis > 1) throw std::invalid_argument("vector_norms: axis must be -1, 0 or 1");
+    if (std::isnan(p)) throw std::invalid_argument("norm: invalid norm order nan");
+    if (view_rounds_values(m)) return vector_norms(*write_out(m), p, axis);
+    const uint64_t lines = axis == -1 ? 1 : axis == 1 ? m.rows() : m.cols();
+    const uint64_t len = axis == -1 ? m.rows() * m.cols() : axis == 1 ? m.cols() : m.rows();
+    if (len == 0 && lines && std::isinf(p) && p < 0)
+        throw std::invalid_argument("zero-size array to reduction operation minimum which has no identity");
+    std::vector<double> out(lines, 0.0);
+    if (lines == 0) return out;
+    if (len == 0) {  // the sums of nothing, to their root (p < 0: 0 ** (1 / p) is inf, as NumPy's)
+        if (p < 0 && !std::isinf(p)) std::fill(out.begin(), out.end(), std::numeric_limits<double>::infinity());
+        return out;
+    }
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    const bool by_rows = lines_are_rows(m, axis);
+    with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
+    debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
+    return out;
+}
 
 std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis) {
     if (axis != 0 && axis != 1) throw std::invalid_argument("reduce_axis: axis must be 0 or 1");
@@ -126,9 +197,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     // file past the memory was read once per readahead window: bug catalog 527, 300 s for 1 s).
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
-    // A symmetric matrix's columns are its rows.
-    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
-                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = lines_are_rows(m, axis);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);

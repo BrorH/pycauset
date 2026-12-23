@@ -79,7 +79,9 @@ real. `abs`, `sign`, `floor`, `ceil` and `trunc` keep an integer dtype. `square`
 integer matrix widen the dtype when a value would not fit, as `*` and `-` do, instead of wrapping
 ([[guides/Value Bounds.md|Value Bounds]]).
 
-`abs`, `sqrt`, `square`, the rounding functions and the tests give NumPy's values exactly. `exp`,
+For real input, `abs`, `sqrt`, `square`, the rounding functions and the tests give NumPy's values
+exactly. For complex input `sqrt` is NumPy's bit for bit, but `abs`, `square` and `sign` can
+differ in the last bit (PyCauset's `abs` is correctly rounded, NumPy's is within 2 units). `exp`,
 `log`, the trigonometric functions and their relatives use the platform's C library. They agree
 with NumPy to within 4 units in the last place; NumPy's own results differ by about as much
 between machines.
@@ -88,8 +90,8 @@ between machines.
 
 The function is applied to every element. A triangle or a diagonal keeps its class when the
 function keeps 0 at 0 (`sqrt`, `sin`, `abs`, `tanh`, ...). Otherwise the result is dense
-(`exp`, `cos`, `log`): `np.exp` of a causal matrix of a million elements is a dense matrix of
-8 TB.
+(`exp`, `cos`, `log`): `np.exp` of the causal matrix of a million events is a dense `float16` matrix
+(NumPy's type for a bool input) of 2 TB.
 
 ```pycon
 >>> C = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=3).C
@@ -118,13 +120,12 @@ DenseMatrix([[2.0000e+00, 1.6000e+01],
              [5.1200e+02, 6.5536e+04]], dtype=float64)
 ```
 
-The result dtype is the one `M * k` would have, with one exception: a bool matrix and a Python
-`int` give int8, as in NumPy. An integer result is exact. Where a value needs more bits than the
+The result dtype is the one `M * k` would have. An integer result is exact. Where a value needs more bits than the
 dtype has, the dtype widens instead of wrapping (`int8` values up to 4, to the power 5, give
 int16). A result past 64 bits raises `OverflowError`. A negative integer exponent of an integer
 matrix raises `ValueError`, as in NumPy. Float powers use the platform's C library and agree with
-NumPy to within 4 units in the last place. A complex64 power with a non-integer exponent is
-computed in complex128 and rounded once, so it can be closer to the exact value than NumPy's,
+NumPy to within 4 units in the last place. A `complex64` power with a non-integer exponent
+is computed in `complex128` and rounded once, so it can be closer to the exact value than NumPy's,
 whose single-precision `cpow` differs between platforms.
 
 `M ** 2` of a triangle or a diagonal keeps its class, and so does any positive exponent.
@@ -151,10 +152,11 @@ DenseMatrix([[1, 2],
 ```
 
 Values follow NumPy: `//` rounds down and `%` takes the divisor's sign (`fmod` the dividend's),
-an integer divided by zero gives 0, a float divided by zero gives inf or nan, and a shift by a
-count outside the dtype's bits gives 0 (or -1 for a negative value shifted right). An integer
-result never wraps: `-128 // -1` is 128 in int16 above, and `int8 << 4` widens where a value
-needs it ([[guides/Value Bounds.md|Value Bounds]]). The divisions refuse complex input and the
+an integer divided by zero gives 0, a float divided by zero gives inf or nan, and a shift by 64
+or more gives 0 (or -1 for a negative value shifted right), whatever the dtype. An integer result
+never wraps: `-128 // -1` is 128 in int16 above, and a smaller shift widens the dtype where a
+value needs it (`int8` 1 << 8 is 256 in int16, where NumPy gives 0) and raises `OverflowError`
+past 64 bits (`int8` 1 << 63; `uint64` 1 << 63 is 2**63) ([[guides/Value Bounds.md|Value Bounds]]). The divisions refuse complex input and the
 shifts refuse floats, as NumPy's do. A triangle, a diagonal or a symmetric operand keeps its
 class where the function keeps zeros (`T // T`, `T << k`); a float division of two triangles is
 dense, because 0 / 0 is nan.
@@ -182,8 +184,8 @@ DenseMatrix([[5.        , 4.12310563],
 ```
 
 Dtypes are NumPy's: the float functions give a float for integer input (float16 for int8 and
-uint8, as `np.hypot` does) and refuse complex input; `float_power` is float64 (complex128 for
-complex input); `gcd` and `lcm` take integers only; `ldexp(x, k)` needs an integer `k`; the
+uint8, as `np.hypot` does) and refuse complex input; `float_power` is float64 (`complex128`
+for complex input); `gcd` and `lcm` take integers only; `ldexp(x, k)` needs an integer `k`; the
 logical functions give bool for any input, `maximum` and `minimum` keep the operands' promoted
 dtype. `gcd` and `lcm` never wrap: `gcd(-128, 0)` of two int8 matrices is 128 in int16, where
 NumPy's is -128 ([[guides/Value Bounds.md|Value Bounds]]). A triangle or diagonal keeps its class
