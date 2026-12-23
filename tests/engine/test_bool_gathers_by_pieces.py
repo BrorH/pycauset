@@ -83,7 +83,7 @@ def _gated(x, ref, n, name):
 def test_a_files_bool_mask_is_read_by_pieces_and_a_ram_ones_by_points(name, tmp_path):
     """x[x] of a bool reading across its storage: in the planner's pieces, a band of rows at a time,
     on a file (one pass of its pages past the memory: gather_past_ram.py); in RAM the point reader,
-    the pieces' bands 1.7-2.2x slower there (C.T at n = 1024: 1.85 ms against 1.08)."""
+    the pieces' bands up to 1.6x slower there (C.T at n = 1024: 1.42 ms against 0.88)."""
     n = 203
     x, ref = _operands(n, 3)[name]
     nat._debug_kernel_log_start()
