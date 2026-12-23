@@ -40,8 +40,13 @@ uint64_t held(Held kind);
 // (BufferPool.hpp). True when there was any. A plan or a claim that would refuse asks it once
 // and reads the room again: a call straight after `del` of a large result, or after the pool
 // kept a freed one, was refused ("about 0 MB are free") with the room back 30-500 ms later.
+// PyCauset's own mapped file pages are a second, later step (GiveBack::files): every write-behind
+// view written and released, clean ones out of the page cache (catalog 723). Only when the first
+// did not make the room: a call's own operands are often among them, read again once dropped
+// (sum(A + B.T, axis=0) in a 1.5 GB cgroup, 0.3 s to 2.1 s with both at once).
 // Defined beside the Closer (MemoryMapper.cpp).
-bool give_back();
+enum class GiveBack { held, files };
+bool give_back(GiveBack what = GiveBack::held);
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();

@@ -122,8 +122,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     uint64_t room = 0, avail = 0;
     double passes[4];
     int pick = -1;
-    for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
-        if (attempt && !budget::give_back()) break;
+    for (int attempt = 0; attempt < 3 && pick < 0; ++attempt) {  // (then what is held by choice, then file pages)
+        if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
         room = budget::room();
         avail = sat_add(room, outer_claim);
         for (int i = 0; i < cost.n_routes; ++i) {
@@ -278,7 +278,7 @@ Residency Plan::of(const MemoryMapper& storage) {
 
 void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
-    if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
+    if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 

@@ -730,7 +730,14 @@ bool drain_closing_temporaries() {
 }
 }  // namespace
 
-bool pycauset::core::budget::give_back() {
+bool pycauset::core::budget::give_back(GiveBack what) {
+    if (what == GiveBack::files) {
+        // PyCauset's own mapped file pages (hunt 23: 295 MB of an operand's file left mapped
+        // after A.T[p] in a 500 MB cgroup; the next 14 MB export was refused 3 times in 5).
+        const bool files = write_behind_give_back();
+        if (files) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
+        return files;
+    }
     const bool closed = drain_closing_temporaries();
     const size_t pooled = pool_held();
     if (pooled) {
@@ -741,11 +748,8 @@ bool pycauset::core::budget::give_back() {
         malloc_trim(0);  // (glibc keeps freed heap blocks in the process: given back to the system)
 #endif
     }
-    // PyCauset's own mapped file pages (hunt 23: 295 MB of an operand's file left mapped after
-    // A.T[p] in a 500 MB cgroup; the next 14 MB export was refused 3 times in 5).
-    const bool files = write_behind_give_back();
-    if (closed || pooled || files) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
-    return closed || pooled || files;
+    if (closed || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
+    return closed || pooled;
 }
 
 #ifdef _WIN32
