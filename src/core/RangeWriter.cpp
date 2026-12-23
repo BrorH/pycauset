@@ -108,10 +108,9 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
         r.reason = "mapped: copy-on-write file";
     } else if (r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
-    } else if (mode == ExplicitWrites::Auto && budget::fits(r.size) && !m.is_section()) {
-        // It stays in memory: the mapping's pages are written back once, at the system's pace.
-        // (A section being saved is synced as soon as it is written and not read back: its
-        // mapping's page faults buy nothing. A 1.15 GB save: 1.3-1.8 s mapped, 0.87 s explicit.)
+    } else if (mode == ExplicitWrites::Auto && m.written_mapped()) {
+        // It stays in memory: the mapping's pages are written back once, at the system's pace
+        // (its plan's answer when it was mapped: core::Plan::writes).
         r.reason = "mapped: fits in memory";
     } else if (void* h = m.take_write_handle()) {
         r.mapper = &m;
