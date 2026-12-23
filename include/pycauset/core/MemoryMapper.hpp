@@ -119,13 +119,12 @@ public:
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // The write gate of a call that writes every stored byte through the sink (PersistentObject::
-    // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh (nothing was
-    // written yet: the sink chooses the route).
-    void bump_version_whole() {
-        const bool fresh = fresh_.load(std::memory_order_acquire);
-        bump_version();
-        if (fresh) fresh_.store(true, std::memory_order_release);
-    }
+    // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh only if no page
+    // of its mapping is in memory, so none was written through it (the sink chooses the route).
+    // One rule for every writer that fills a new storage through its mapping (a copy, NumPy's
+    // import, unpickling): an explicit write over its dirty pages (Windows: write-through) would be
+    // overwritten when they are written back (PR 542's review).
+    void bump_version_whole();
     // A fresh file (created here, or a section being written) that its call's plan writes through
     // the mapping (core::Plan::writes, asked once when it was mapped): RangeWriter's route.
     bool written_mapped() const { return written_mapped_; }

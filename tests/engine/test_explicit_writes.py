@@ -171,6 +171,40 @@ def test_a_producer_with_no_operand_writes_its_new_storage_whole_through_the_sin
             assert int(pc.sum(B)) == 0
 
 
+def test_a_fill_takes_the_explicit_route_only_over_a_storage_never_written_through_its_mapping():
+    """A fill whose gate parts it from a view (copy on write) gets a new storage, not a copy of the
+    old bytes (each is written next): fresh, written explicitly. A copy (`A.copy()`), NumPy's
+    import and an unpickled matrix were written through their mappings: their fills are mapped, never a direct write over dirty mapped pages (a
+    write-through handle on Windows, whose pages written back later would bring the old values
+    back: PR 542's review)."""
+    n = 1500
+    a = np.random.default_rng(0).standard_normal((n, n))
+    with _Explicit():
+        native._set_explicit_writes(2)
+        A = pc.matrix(a)
+        V = A.T
+        native._debug_kernel_log_start()
+        A.fill(0.5)
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(to_np(A), np.full((n, n), 0.5))
+        np.testing.assert_array_equal(to_np(V), a.T)  # (the view keeps the old values)
+        import pickle
+        for make in (lambda: pc.matrix(a).copy(), lambda: pc.matrix(a), lambda: pickle.loads(pickle.dumps(pc.matrix(a)))):
+            B = make()
+            native._debug_kernel_log_start()
+            B.fill(0.25)
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+            assert "io.write.explicit" not in log, log
+            np.testing.assert_array_equal(to_np(B), np.full((n, n), 0.25))
+        Z = pc.zeros((n, n))  # (never written: its fill is explicit)
+        native._debug_kernel_log_start()
+        Z.fill(0.25)
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(to_np(Z), np.full((n, n), 0.25))
+
+
 def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_mapped():
     """E4 step 2: a new file's write route is decided once, when it is mapped, by its call's plan
     (core::Plan::writes): past the room it keeps its write handle and is written explicitly; the

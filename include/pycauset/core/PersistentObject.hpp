@@ -162,7 +162,7 @@ protected:
                            size_t offset = 0,
                            bool create_new = true);
 
-    void copy_storage_now();  // replace the storage by a private copy (RAM or a temp file)
+    void copy_storage_now(bool bytes);  // replace the storage by a private copy (RAM or a temp file); !bytes: a new one, not copied (a whole write follows)
     void gate(const std::vector<WriteRun>& runs, bool whole);  // ensure_unique and its whole form
 
     

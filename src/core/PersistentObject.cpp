@@ -81,11 +81,12 @@ void PersistentObject::gate(const std::vector<WriteRun>& runs, bool whole) {
     // A write into a file-backed storage shared across a fork copies it first, as a storage
     // another object shares does: in the child (the parent's matrix keeps its values) and in
     // the parent after a fork (the child keeps the values it had), as for a matrix in RAM.
-    if (mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)) copy_storage_now();
+    if (mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)) copy_storage_now(!whole);
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change). A whole write
-    // through the sink leaves a fresh storage fresh (a copy made here is not: it was written).
+    // through the sink leaves a storage fresh whose mapping was never written
+    // (MemoryMapper::bump_version_whole): its new storage here, a new result.
     if (whole) mapper_->bump_version_whole(); else mapper_->bump_version();
 }
 
@@ -124,7 +125,7 @@ void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
     accelerator_.reset();
 }
 
-void PersistentObject::copy_storage_now() {
+void PersistentObject::copy_storage_now(bool bytes) {
     const size_t size = mapper_->get_data_size();
     const bool use_ram = place_in_ram(size, /*charged=*/false);
     auto copy = std::make_shared<MemoryMapper>(use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file("cow_copy"),
@@ -132,8 +133,9 @@ void PersistentObject::copy_storage_now() {
     if (!use_ram) copy->set_temporary(true);
     // On the pool's threads (one memcpy on one thread took 0.33 s for 1.15 GB in RAM, 0.11 s so:
     // catalog 538). Empty: null pointers.
-    if (size > 0) pycauset::ParallelCopy(copy->get_data(), mapper_->get_data(), size);
-    copy->end_fresh();  // written through its mapping: a later whole write's sink must not take the explicit route over it
+    // A whole write next (`bytes` false): a new storage, not a copy (every byte is overwritten,
+    // and an unwritten file stays fresh for the sink's explicit route).
+    if (bytes && size > 0) pycauset::ParallelCopy(copy->get_data(), mapper_->get_data(), size);
     mapper_ = std::move(copy);
     accelerator_.reset();
 }
