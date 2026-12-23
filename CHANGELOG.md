@@ -13,6 +13,14 @@ Built on the `r2` branch (Release 2).
   lazy mode, threads); nothing names the person or the machine. A causal set drawn in the builder
   carries where (`c.drawn`: "Drawn with pc.build()" or "Drawn in the online causal set builder"),
   through saves, loads, copies and pickles; `c.drawn = None` removes it. `c.save` takes `attrs=`.
+- `pc.kron` (NumPy's Kronecker product: one engine kernel over every dtype, structure and view,
+  integers exact by their value bounds; `pc.outer` is now its case, a column times a row, and its
+  own kernel is gone), `pc.inner`, `pc.tensordot` (vectors and matrices; results of at most two
+  dimensions), `pc.multi_dot` (NumPy's cheapest order), `pc.diff` (window
+  subtracts, `n`, `prepend`, `append`), and `pc.norm(x, ord, axis=, keepdims=)`: the vector norm of
+  each row or column in one reduce-family pass (`AbsPower` accumulator), a pair of axes the matrix
+  norm. The vector p-norms and the matrix 1 / inf norms now run on the same accumulator (their
+  hand-written loops and the float64 copy of the operand they took are gone).
 - Dense linear algebra past the memory: `lu_factor`, `solve`, `det`, `slogdet`, `lu`, `lu_solve`,
   `inv` and `cholesky` of a matrix whose factor is over a slab (1 GiB) run by column slabs of the
   factor (`src/compute/ooc/SlabLu.cpp`), with about 1.6 GB of RAM; the factor and the results are
