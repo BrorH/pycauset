@@ -27,6 +27,7 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -226,11 +227,10 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
     }
 }
 
-// Can the class's typed get read a? Dense get honours windows and transposition; the other
-// classes' get (and the bit specialisation's) honour transposition, not windows: their windows
-// read through the virtual accessor.
+// Can the class's typed get read a? Every class's get honours transposition; windows only where
+// cls::typed_window says so (the others read through the virtual accessor).
 inline bool typed_readable(const MatrixBase& a) {
-    return a.get_structure() != Structure::BLOCK && !(a.is_subview() && (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT));
+    return a.get_structure() != Structure::BLOCK && (!a.is_subview() || cls::typed_window(a));
 }
 
 // Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
