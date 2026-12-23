@@ -89,7 +89,7 @@ public:
     bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
-    // Explicit reads (core/RangeReader.hpp). A file of at least core::explicit_read_min_bytes()
+    // Explicit reads (core/ReadRoute.hpp). A file of at least core::explicit_read_min_bytes()
     // gets a second handle at map time, never opened by name (a save may later rename another
     // file over this one, and the mapping goes on reading the old file). Windows: on a volume of
     // sectors up to 4 KiB, ReOpenFile on the mapping's own handle for overlapped direct
