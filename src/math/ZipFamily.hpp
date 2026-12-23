@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <atomic>
 #include <complex>
@@ -346,13 +347,15 @@ public:
     explicit Lazy(uint64_t n) : n_(n) {}
     void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
-        if (!buf_) buf_.emplace(n_);
+        if (!buf_) buf_ = std::make_unique<core::PoolScratch<T>>(n_);
         return buf_->get();
     }
 
 private:
     uint64_t n_ = 0;
-    std::optional<core::PoolScratch<T>> buf_;
+    // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
+    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 
 enum class Mode { Bits, Const, Values };
