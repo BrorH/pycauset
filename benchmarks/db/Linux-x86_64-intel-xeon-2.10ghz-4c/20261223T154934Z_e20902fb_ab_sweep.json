@@ -1,0 +1,3352 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e20902fb1ac4c6c8a464353ce22241796cc592aa",
+  "time": "2026-12-23T14:20:00+00:00",
+  "author_time": "2026-12-23T15:20:00+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-1996yz",
+  "subject": "save_npy past the memory: a destination no operand reads is written explicitly, once (3x faster) (#518)"
+ },
+ "benchmarks": [
+  {
+   "group": "elementwise",
+   "name": "A+B float64[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+B float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23724192999998195,
+    "max": 0.32500857100058056,
+    "mean": 0.27403975971446926,
+    "stddev": 0.026922991106430864,
+    "rounds": 7,
+    "median": 0.2742511420001392,
+    "iqr": 0.01566440650003642,
+    "q1": 0.26261196550012755,
+    "q3": 0.278276372000164,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.25587617400015006,
+    "hd15iqr": 0.28043409299971245,
+    "ops": 3.6491055204614535,
+    "total": 1.9182783180012848,
+    "iterations": 1,
+    "data": [
+     0.2742511420001392,
+     0.28043409299971245,
+     0.2761186510006155,
+     0.26934775700010505,
+     0.32500857100058056,
+     0.25587617400015006,
+     0.23724192999998195
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A*B float64[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A*B float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23958879499969044,
+    "max": 0.2957154010000522,
+    "mean": 0.264217843714245,
+    "stddev": 0.023043141012255006,
+    "rounds": 7,
+    "median": 0.26562660099989444,
+    "iqr": 0.038990457499949116,
+    "q1": 0.2426532985000449,
+    "q3": 0.281643755999994,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.23958879499969044,
+    "hd15iqr": 0.2957154010000522,
+    "ops": 3.7847557376992027,
+    "total": 1.849524905999715,
+    "iterations": 1,
+    "data": [
+     0.2863107699995453,
+     0.27697674200044275,
+     0.2957154010000522,
+     0.26562660099989444,
+     0.23958879499969044,
+     0.2411867999999231,
+     0.24411979700016673
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+1 float64[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+1 float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23052808400007052,
+    "max": 0.2657668840001861,
+    "mean": 0.2459090491430678,
+    "stddev": 0.013459516915884323,
+    "rounds": 7,
+    "median": 0.23925624399998924,
+    "iqr": 0.01770095800020499,
+    "q1": 0.2376025540002047,
+    "q3": 0.2553035120004097,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.23052808400007052,
+    "hd15iqr": 0.2657668840001861,
+    "ops": 4.0665441287531,
+    "total": 1.7213633440014746,
+    "iterations": 1,
+    "data": [
+     0.23786505600037344,
+     0.24833434200081683,
+     0.23052808400007052,
+     0.23925624399998924,
+     0.23734005200003594,
+     0.2657668840001861,
+     0.26227268200000253
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A<B float64[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A<B float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019023773000299116,
+    "max": 0.03022648800015304,
+    "mean": 0.02169763242857568,
+    "stddev": 0.003829622613313337,
+    "rounds": 7,
+    "median": 0.020447651999347727,
+    "iqr": 0.0008858890005285502,
+    "q1": 0.020103433999793197,
+    "q3": 0.020989323000321747,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.019023773000299116,
+    "hd15iqr": 0.02144967100048234,
+    "ops": 46.08797772253735,
+    "total": 0.15188342700002977,
+    "iterations": 1,
+    "data": [
+     0.019975917000010668,
+     0.02144967100048234,
+     0.019023773000299116,
+     0.020528975000161154,
+     0.03022648800015304,
+     0.020230950999575725,
+     0.020447651999347727
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "exp(A) float64[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::exp(A) float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.23670038799991744,
+    "max": 0.2755842929991559,
+    "mean": 0.25871316485699936,
+    "stddev": 0.015244941927891957,
+    "rounds": 7,
+    "median": 0.25867942799959565,
+    "iqr": 0.02387546250020023,
+    "q1": 0.24806927999998152,
+    "q3": 0.27194474250018175,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.23670038799991744,
+    "hd15iqr": 0.2755842929991559,
+    "ops": 3.865284553852287,
+    "total": 1.8109921539989955,
+    "iterations": 1,
+    "data": [
+     0.2755842929991559,
+     0.25289119700028095,
+     0.270940888000041,
+     0.2729485970003225,
+     0.25867942799959565,
+     0.23670038799991744,
+     0.24324736299968208
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@B float64[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@B float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.752261812999677,
+    "max": 4.1481082300006165,
+    "mean": 3.925178830000126,
+    "stddev": 0.20260682442387662,
+    "rounds": 3,
+    "median": 3.8751664470000833,
+    "iqr": 0.19792320850046963,
+    "q1": 3.8137141299998802,
+    "q3": 4.01163733850035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 3.752261812999677,
+    "hd15iqr": 4.1481082300006165,
+    "ops": 0.25476546249485604,
+    "total": 11.775536490000377,
+    "iterations": 1,
+    "data": [
+     4.1481082300006165,
+     3.8751664470000833,
+     3.752261812999677
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v float64[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00907422399995994,
+    "max": 0.017345416000352998,
+    "mean": 0.012080959714174761,
+    "stddev": 0.002861457183656331,
+    "rounds": 7,
+    "median": 0.011311985999782337,
+    "iqr": 0.003282957000465103,
+    "q1": 0.010067294499549462,
+    "q3": 0.013350251500014565,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00907422399995994,
+    "hd15iqr": 0.017345416000352998,
+    "ops": 82.77488077596068,
+    "total": 0.08456671799922333,
+    "iterations": 1,
+    "data": [
+     0.011311985999782337,
+     0.017345416000352998,
+     0.010386967999693297,
+     0.00907422399995994,
+     0.009747620999405626,
+     0.013700296000024537,
+     0.013000207000004593
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum float64[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009996575000513985,
+    "max": 0.0164620659998036,
+    "mean": 0.0120610890000015,
+    "stddev": 0.00218742135390192,
+    "rounds": 7,
+    "median": 0.011626073000115866,
+    "iqr": 0.0018334875003347406,
+    "q1": 0.010668983499726892,
+    "q3": 0.012502471000061632,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.009996575000513985,
+    "hd15iqr": 0.013059621000138577,
+    "ops": 82.91125287276097,
+    "total": 0.0844276230000105,
+    "iterations": 1,
+    "data": [
+     0.011945320999984688,
+     0.013059621000138577,
+     0.0164620659998036,
+     0.010634100000061153,
+     0.009996575000513985,
+     0.011626073000115866,
+     0.01070386699939263
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis0 float64[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis0 float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013007174999984272,
+    "max": 0.019719421999980113,
+    "mean": 0.016076187285632062,
+    "stddev": 0.002474188820602715,
+    "rounds": 7,
+    "median": 0.015727782999420015,
+    "iqr": 0.0036909885002387455,
+    "q1": 0.014174238499890635,
+    "q3": 0.01786522700012938,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.013007174999984272,
+    "hd15iqr": 0.019719421999980113,
+    "ops": 62.20380381446168,
+    "total": 0.11253331099942443,
+    "iterations": 1,
+    "data": [
+     0.017652135000389535,
+     0.019719421999980113,
+     0.013866569999663625,
+     0.015727782999420015,
+     0.013007174999984272,
+     0.014481907000117644,
+     0.018078318999869225
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis1 float64[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis1 float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010079310999572044,
+    "max": 0.01460312899962446,
+    "mean": 0.011762147285610678,
+    "stddev": 0.001820721859145875,
+    "rounds": 7,
+    "median": 0.011372883999683836,
+    "iqr": 0.002437396500226896,
+    "q1": 0.010351228499985154,
+    "q3": 0.01278862500021205,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.010079310999572044,
+    "hd15iqr": 0.01460312899962446,
+    "ops": 85.0184898826559,
+    "total": 0.08233503099927475,
+    "iterations": 1,
+    "data": [
+     0.01460312899962446,
+     0.011372883999683836,
+     0.010079310999572044,
+     0.010462506999829202,
+     0.010239950000141107,
+     0.011621992000073078,
+     0.013955258000351023
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "max float64[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::max float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.213628563589217e-06,
+    "max": 7.372314290218388e-06,
+    "mean": 6.0004408197175726e-06,
+    "stddev": 6.957811005976482e-07,
+    "rounds": 7,
+    "median": 5.922742872956275e-06,
+    "iqr": 5.249428535794969e-07,
+    "q1": 5.611128576025034e-06,
+    "q3": 6.136071429604531e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 5.213628563589217e-06,
+    "hd15iqr": 6.291628570969416e-06,
+    "ops": 166654.42257408478,
+    "total": 4.200308573802301e-05,
+    "iterations": 1,
+    "data": [
+     7.372314290218388e-06,
+     5.678971423809084e-06,
+     5.922742872956275e-06,
+     5.980514288239647e-06,
+     5.543285728240984e-06,
+     6.291628570969416e-06,
+     5.213628563589217e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[i,j] float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[i,j] float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2118770248515825e-07,
+    "max": 2.228090628157641e-07,
+    "mean": 1.6479889091896088e-07,
+    "stddev": 3.9303454842482505e-08,
+    "rounds": 7,
+    "median": 1.739417476619859e-07,
+    "iqr": 5.888187610559336e-08,
+    "q1": 1.2947249281465778e-07,
+    "q3": 1.8835436892025114e-07,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.2118770248515825e-07,
+    "hd15iqr": 2.228090628157641e-07,
+    "ops": 6068002.001856587,
+    "total": 1.1535922364327261e-06,
+    "iterations": 1,
+    "data": [
+     2.228090628157641e-07,
+     1.739417476619859e-07,
+     1.251067975688572e-07,
+     1.3383818806045836e-07,
+     2.000614877386715e-07,
+     1.7664725010183076e-07,
+     1.2118770248515825e-07
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[a:b,c:d] float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[a:b,c:d] float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.6433333342225683e-06,
+    "max": 2.758060107653314e-06,
+    "mean": 2.2206736925437215e-06,
+    "stddev": 4.0524122362631637e-07,
+    "rounds": 7,
+    "median": 2.3429672128159573e-06,
+    "iqr": 5.420737669156238e-07,
+    "q1": 1.9290519148207403e-06,
+    "q3": 2.471125681736364e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.6433333342225683e-06,
+    "hd15iqr": 2.758060107653314e-06,
+    "ops": 450313.79592493264,
+    "total": 1.554471584780605e-05,
+    "iterations": 1,
+    "data": [
+     1.6433333342225683e-06,
+     2.443114750806428e-06,
+     2.3429672128159573e-06,
+     1.7691256855824413e-06,
+     2.088978144059039e-06,
+     2.4991366126663e-06,
+     2.758060107653314e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[idx] float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[idx] float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0036629999995057005,
+    "max": 0.07691566500034241,
+    "mean": 0.049086869285929424,
+    "stddev": 0.03204259572373025,
+    "rounds": 7,
+    "median": 0.05724674600060098,
+    "iqr": 0.044847677999769076,
+    "q1": 0.02902182950037968,
+    "q3": 0.07386950750014876,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0036629999995057005,
+    "hd15iqr": 0.07691566500034241,
+    "ops": 20.372046833442003,
+    "total": 0.34360808500150597,
+    "iterations": 1,
+    "data": [
+     0.0036629999995057005,
+     0.004337076000410889,
+     0.07249651500023901,
+     0.05370658300034847,
+     0.05724674600060098,
+     0.07691566500034241,
+     0.0752425000000585
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "row A[i] float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::row A[i] float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.096095243234664e-06,
+    "max": 9.637976193386879e-06,
+    "mean": 6.419520409539485e-06,
+    "stddev": 1.5918488307461253e-06,
+    "rounds": 7,
+    "median": 5.635285712439024e-06,
+    "iqr": 1.1402499976178484e-06,
+    "q1": 5.5716964306200335e-06,
+    "q3": 6.711946428237882e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 5.096095243234664e-06,
+    "hd15iqr": 7.371226188080895e-06,
+    "ops": 155774.87665807368,
+    "total": 4.49366428667764e-05,
+    "iterations": 1,
+    "data": [
+     7.371226188080895e-06,
+     9.637976193386879e-06,
+     6.0526666683948684e-06,
+     5.635285712439024e-06,
+     5.549071428980651e-06,
+     5.594321432259416e-06,
+     5.096095243234664e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A.T copy float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A.T copy float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7859453269993537,
+    "max": 0.9732500850004726,
+    "mean": 0.8654361177142553,
+    "stddev": 0.05583236523505511,
+    "rounds": 7,
+    "median": 0.8661350480006149,
+    "iqr": 0.022890063999511767,
+    "q1": 0.8467355590000807,
+    "q3": 0.8696256229995925,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.8432287069999802,
+    "hd15iqr": 0.8704226389991163,
+    "ops": 1.1554867881423159,
+    "total": 6.0580528239997875,
+    "iterations": 1,
+    "data": [
+     0.8704226389991163,
+     0.8502424110001812,
+     0.7859453269993537,
+     0.8432287069999802,
+     0.8661350480006149,
+     0.9732500850004726,
+     0.8688286070000686
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[A>0] float64[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[A>0] float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.27979344699997455,
+    "max": 0.7043350270005249,
+    "mean": 0.5029464800001213,
+    "stddev": 0.17004623895190898,
+    "rounds": 7,
+    "median": 0.5666011810008058,
+    "iqr": 0.27162766850005937,
+    "q1": 0.3566600919998564,
+    "q3": 0.6282877604999157,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.27979344699997455,
+    "hd15iqr": 0.7043350270005249,
+    "ops": 1.98828312706306,
+    "total": 3.5206253600008495,
+    "iterations": 1,
+    "data": [
+     0.6621316040000238,
+     0.39255366399993363,
+     0.3207665199997791,
+     0.5944439169998077,
+     0.27979344699997455,
+     0.7043350270005249,
+     0.5666011810008058
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+B float32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+B float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.143402705999506,
+    "max": 0.15321345699976519,
+    "mean": 0.14845395842855527,
+    "stddev": 0.0033171062295350422,
+    "rounds": 7,
+    "median": 0.147242469000048,
+    "iqr": 0.0037273464999998396,
+    "q1": 0.146966096000142,
+    "q3": 0.15069344250014183,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.143402705999506,
+    "hd15iqr": 0.15321345699976519,
+    "ops": 6.736095221612151,
+    "total": 1.0391777089998868,
+    "iterations": 1,
+    "data": [
+     0.147242469000048,
+     0.146706919999815,
+     0.15321345699976519,
+     0.143402705999506,
+     0.15163977400061412,
+     0.14974711099966953,
+     0.14722527200046898
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A*B float32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A*B float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12828107499990438,
+    "max": 0.15312491199983924,
+    "mean": 0.1430890528569892,
+    "stddev": 0.008360413579611797,
+    "rounds": 7,
+    "median": 0.1444410779995451,
+    "iqr": 0.00816548650027471,
+    "q1": 0.13986133299977155,
+    "q3": 0.14802681950004626,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.12828107499990438,
+    "hd15iqr": 0.15312491199983924,
+    "ops": 6.988654827420328,
+    "total": 1.0016233699989243,
+    "iterations": 1,
+    "data": [
+     0.14935976800006756,
+     0.14669387100002496,
+     0.15312491199983924,
+     0.1444410779995451,
+     0.12828107499990438,
+     0.13636823199976789,
+     0.1433544339997752
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+1 float32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+1 float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1357786609996765,
+    "max": 0.16250474700063933,
+    "mean": 0.14991129128559674,
+    "stddev": 0.009206630132053143,
+    "rounds": 7,
+    "median": 0.1477081859993632,
+    "iqr": 0.0111834265003381,
+    "q1": 0.14525514799970551,
+    "q3": 0.15643857450004361,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.1357786609996765,
+    "hd15iqr": 0.16250474700063933,
+    "ops": 6.670611609200904,
+    "total": 1.0493790389991773,
+    "iterations": 1,
+    "data": [
+     0.15463959299995622,
+     0.14752993699949002,
+     0.158237556000131,
+     0.16250474700063933,
+     0.142980358999921,
+     0.1477081859993632,
+     0.1357786609996765
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A<B float32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A<B float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009896149999804038,
+    "max": 0.011697512999489845,
+    "mean": 0.010507417285615312,
+    "stddev": 0.0005878635406930332,
+    "rounds": 7,
+    "median": 0.010437933000503108,
+    "iqr": 0.00040183149940276053,
+    "q1": 0.010179165500176168,
+    "q3": 0.010580996999578929,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.009896149999804038,
+    "hd15iqr": 0.010635687999638321,
+    "ops": 95.17086576251266,
+    "total": 0.07355192099930719,
+    "iterations": 1,
+    "data": [
+     0.010331463000511576,
+     0.010635687999638321,
+     0.01002686799984076,
+     0.010526305999519536,
+     0.010437933000503108,
+     0.009896149999804038,
+     0.011697512999489845
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "exp(A) float32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::exp(A) float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13122817000021314,
+    "max": 0.18468961199960177,
+    "mean": 0.14541063300008059,
+    "stddev": 0.01869011001553333,
+    "rounds": 7,
+    "median": 0.13683097400007682,
+    "iqr": 0.011113238500911393,
+    "q1": 0.1357247994997124,
+    "q3": 0.14683803800062378,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.13122817000021314,
+    "hd15iqr": 0.1533854790004625,
+    "ops": 6.877076176399327,
+    "total": 1.017874431000564,
+    "iterations": 1,
+    "data": [
+     0.1350589919993581,
+     0.13639060700006667,
+     0.13122817000021314,
+     0.14029059700078506,
+     0.13683097400007682,
+     0.18468961199960177,
+     0.1533854790004625
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v float32[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003716823000104341,
+    "max": 0.007720714000242879,
+    "mean": 0.004582042285619536,
+    "stddev": 0.0014206345592087458,
+    "rounds": 7,
+    "median": 0.0039683089999016374,
+    "iqr": 0.0006530280002152722,
+    "q1": 0.0038405984996643383,
+    "q3": 0.0044936264998796105,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.003716823000104341,
+    "hd15iqr": 0.004561271000056877,
+    "ops": 218.24329363752048,
+    "total": 0.032074295999336755,
+    "iterations": 1,
+    "data": [
+     0.004425981999702344,
+     0.004561271000056877,
+     0.0039683089999016374,
+     0.003716823000104341,
+     0.007720714000242879,
+     0.003775720999328769,
+     0.003905475999999908
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum float32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0077915679994475795,
+    "max": 0.013687951000065368,
+    "mean": 0.010719357285649624,
+    "stddev": 0.0021036617560222302,
+    "rounds": 7,
+    "median": 0.011396979999517498,
+    "iqr": 0.0028104139996685262,
+    "q1": 0.009134543500294967,
+    "q3": 0.011944957499963493,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0077915679994475795,
+    "hd15iqr": 0.013687951000065368,
+    "ops": 93.28917521377282,
+    "total": 0.07503550099954737,
+    "iterations": 1,
+    "data": [
+     0.0077915679994475795,
+     0.011400858999877528,
+     0.012489056000049459,
+     0.013687951000065368,
+     0.008923430000322696,
+     0.011396979999517498,
+     0.009345657000267238
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis0 float32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis0 float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009642395999435394,
+    "max": 0.01292699000077846,
+    "mean": 0.01109652042863932,
+    "stddev": 0.001433295423873047,
+    "rounds": 7,
+    "median": 0.010187583000515588,
+    "iqr": 0.002371926999785501,
+    "q1": 0.010043705000043701,
+    "q3": 0.012415631999829202,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.009642395999435394,
+    "hd15iqr": 0.01292699000077846,
+    "ops": 90.11833992744897,
+    "total": 0.07767564300047525,
+    "iterations": 1,
+    "data": [
+     0.010187583000515588,
+     0.009642395999435394,
+     0.010089264000271214,
+     0.009998145999816188,
+     0.012007190999611339,
+     0.01292699000077846,
+     0.012824073000047065
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis1 float32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis1 float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008055268000134674,
+    "max": 0.01433942199946614,
+    "mean": 0.009972858142906002,
+    "stddev": 0.0021026383609793827,
+    "rounds": 7,
+    "median": 0.009426838000763382,
+    "iqr": 0.0014243414998418302,
+    "q1": 0.008784949000073539,
+    "q3": 0.010209290499915369,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.008055268000134674,
+    "hd15iqr": 0.010733502999755729,
+    "ops": 100.27215725627566,
+    "total": 0.06981000700034201,
+    "iterations": 1,
+    "data": [
+     0.008055268000134674,
+     0.01433942199946614,
+     0.00968507800007501,
+     0.010733502999755729,
+     0.008766182999352168,
+     0.009426838000763382,
+     0.00880371500079491
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "max float32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::max float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.764675671550936e-06,
+    "max": 5.896837850544929e-06,
+    "mean": 4.636776059715151e-06,
+    "stddev": 8.12414866782417e-07,
+    "rounds": 7,
+    "median": 4.475702700949262e-06,
+    "iqr": 1.2309459560964497e-06,
+    "q1": 3.9645810706920076e-06,
+    "q3": 5.195527026788457e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 3.764675671550936e-06,
+    "hd15iqr": 5.896837850544929e-06,
+    "ops": 215667.0900473534,
+    "total": 3.2457432418006056e-05,
+    "iterations": 1,
+    "data": [
+     5.131405388867181e-06,
+     4.475702700949262e-06,
+     5.896837850544929e-06,
+     3.807216204665098e-06,
+     3.764675671550936e-06,
+     5.259648664709735e-06,
+     4.121945936718918e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[i,j] float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[i,j] float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.647599972595344e-08,
+    "max": 1.553444999444764e-07,
+    "mean": 1.0823042852540051e-07,
+    "stddev": 2.0931048226381807e-08,
+    "rounds": 7,
+    "median": 1.000725001176761e-07,
+    "iqr": 4.245500122124214e-09,
+    "q1": 9.93072499113623e-08,
+    "q3": 1.0355275003348652e-07,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 9.647599972595344e-08,
+    "hd15iqr": 1.0430749989609466e-07,
+    "ops": 9239545.78785864,
+    "total": 7.576129996778036e-07,
+    "iterations": 1,
+    "data": [
+     1.000725001176761e-07,
+     9.91464999060554e-08,
+     1.0279800017087837e-07,
+     1.553444999444764e-07,
+     9.647599972595344e-08,
+     9.946799991666922e-08,
+     1.0430749989609466e-07
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[a:b,c:d] float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[a:b,c:d] float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.9649023821936376e-06,
+    "max": 2.3529619045889594e-06,
+    "mean": 2.1667557826285887e-06,
+    "stddev": 1.2992811335285707e-07,
+    "rounds": 7,
+    "median": 2.1628595234124943e-06,
+    "iqr": 1.4447619139987386e-07,
+    "q1": 2.0994035713513206e-06,
+    "q3": 2.2438797627511944e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.9649023821936376e-06,
+    "hd15iqr": 2.3529619045889594e-06,
+    "ops": 461519.4790373907,
+    "total": 1.5167290478400121e-05,
+    "iterations": 1,
+    "data": [
+     2.3529619045889594e-06,
+     2.247390477263945e-06,
+     2.1487071427102254e-06,
+     1.9649023821936376e-06,
+     2.0500999999924153e-06,
+     2.2403690482384437e-06,
+     2.1628595234124943e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[idx] float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[idx] float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016471299995828304,
+    "max": 0.003304081000351289,
+    "mean": 0.0021446061429222546,
+    "stddev": 0.0006314668495424397,
+    "rounds": 7,
+    "median": 0.0017953320002561668,
+    "iqr": 0.0007049109999570646,
+    "q1": 0.0017139695000878419,
+    "q3": 0.0024188805000449065,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0016471299995828304,
+    "hd15iqr": 0.003304081000351289,
+    "ops": 466.2860839507777,
+    "total": 0.015012243000455783,
+    "iterations": 1,
+    "data": [
+     0.0017054099998858874,
+     0.0026991929998985142,
+     0.0017225290002897964,
+     0.003304081000351289,
+     0.0021385680001912988,
+     0.0017953320002561668,
+     0.0016471299995828304
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "row A[i] float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::row A[i] float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.189809523888962e-06,
+    "max": 5.248388889514091e-06,
+    "mean": 4.547698980025657e-06,
+    "stddev": 3.6469207939534817e-07,
+    "rounds": 7,
+    "median": 4.46310317538663e-06,
+    "iqr": 3.191805573141975e-07,
+    "q1": 4.323557539190381e-06,
+    "q3": 4.642738096504578e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 4.189809523888962e-06,
+    "hd15iqr": 4.79692857158033e-06,
+    "ops": 219891.4229794423,
+    "total": 3.18338928601796e-05,
+    "iterations": 1,
+    "data": [
+     4.79692857158033e-06,
+     4.488547621428826e-06,
+     5.248388889514091e-06,
+     4.46310317538663e-06,
+     4.270166665077023e-06,
+     4.376948413303739e-06,
+     4.189809523888962e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A.T copy float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A.T copy float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4339067430000796,
+    "max": 0.4940903790002267,
+    "mean": 0.4694295278573658,
+    "stddev": 0.02234354701270528,
+    "rounds": 7,
+    "median": 0.4764905350002664,
+    "iqr": 0.02971824900032516,
+    "q1": 0.45552063500008444,
+    "q3": 0.4852388840004096,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.4339067430000796,
+    "hd15iqr": 0.4940903790002267,
+    "ops": 2.1302452032882044,
+    "total": 3.2860066950015607,
+    "iterations": 1,
+    "data": [
+     0.4339067430000796,
+     0.4476919809994797,
+     0.49099036999996315,
+     0.46334928900068917,
+     0.4940903790002267,
+     0.4764905350002664,
+     0.47948739800085605
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "to_numpy float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::to_numpy float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015589689999615075,
+    "max": 0.02549201100009668,
+    "mean": 0.019539618856989755,
+    "stddev": 0.003565502831543329,
+    "rounds": 7,
+    "median": 0.019392528999560454,
+    "iqr": 0.00420587799999339,
+    "q1": 0.01697283649991732,
+    "q3": 0.02117871449991071,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.015589689999615075,
+    "hd15iqr": 0.02549201100009668,
+    "ops": 51.17807093981661,
+    "total": 0.13677733199892828,
+    "iterations": 1,
+    "data": [
+     0.022744633999536745,
+     0.019612795000284677,
+     0.017913074999341916,
+     0.015589689999615075,
+     0.019392528999560454,
+     0.02549201100009668,
+     0.016032598000492726
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[A>0] float32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[A>0] float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2570271770000545,
+    "max": 0.5006636489997618,
+    "mean": 0.36868139200006617,
+    "stddev": 0.11429695249082807,
+    "rounds": 7,
+    "median": 0.3273961960003362,
+    "iqr": 0.21505269799990856,
+    "q1": 0.26639433150012337,
+    "q3": 0.48144702950003193,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.2570271770000545,
+    "hd15iqr": 0.5006636489997618,
+    "ops": 2.7123690582133326,
+    "total": 2.580769744000463,
+    "iterations": 1,
+    "data": [
+     0.4696561099999599,
+     0.3273961960003362,
+     0.2575400180003271,
+     0.2570271770000545,
+     0.5006636489997618,
+     0.27524864499991963,
+     0.493237949000104
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+B int32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+B int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14214036900011706,
+    "max": 0.15442132299995137,
+    "mean": 0.1492470664287404,
+    "stddev": 0.005267803350633881,
+    "rounds": 7,
+    "median": 0.15221539300000586,
+    "iqr": 0.008883372999662242,
+    "q1": 0.14454640850044598,
+    "q3": 0.15342978150010822,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.14214036900011706,
+    "hd15iqr": 0.15442132299995137,
+    "ops": 6.700299201374659,
+    "total": 1.0447294650011827,
+    "iterations": 1,
+    "data": [
+     0.14214036900011706,
+     0.14452385300046444,
+     0.15264687899980345,
+     0.15221539300000586,
+     0.154212684000413,
+     0.15442132299995137,
+     0.1445689640004275
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A*B int32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A*B int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14035565499943914,
+    "max": 0.16143385700070212,
+    "mean": 0.14940914885716797,
+    "stddev": 0.007179463995336914,
+    "rounds": 7,
+    "median": 0.14621005600019998,
+    "iqr": 0.008361976999822218,
+    "q1": 0.1452851300000475,
+    "q3": 0.15364710699986972,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.14035565499943914,
+    "hd15iqr": 0.16143385700070212,
+    "ops": 6.693030565055819,
+    "total": 1.0458640420001757,
+    "iterations": 1,
+    "data": [
+     0.14496243800022057,
+     0.16143385700070212,
+     0.154726636000305,
+     0.14035565499943914,
+     0.15256757799943443,
+     0.14560782199987443,
+     0.14621005600019998
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+1 int32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+1 int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1341324020004322,
+    "max": 0.15376182199997857,
+    "mean": 0.14579501500013844,
+    "stddev": 0.0067756209046916475,
+    "rounds": 7,
+    "median": 0.1467268400001558,
+    "iqr": 0.006932334499651915,
+    "q1": 0.1430198430002747,
+    "q3": 0.14995217749992662,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.1341324020004322,
+    "hd15iqr": 0.15376182199997857,
+    "ops": 6.85894507435011,
+    "total": 1.0205651050009692,
+    "iterations": 1,
+    "data": [
+     0.1467268400001558,
+     0.15120862799994939,
+     0.14869572699990385,
+     0.14633457400032057,
+     0.1341324020004322,
+     0.13970511200022884,
+     0.15376182199997857
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A<B int32[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A<B int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00895336200028396,
+    "max": 0.010979450999911933,
+    "mean": 0.009765516285759597,
+    "stddev": 0.0007467658922090289,
+    "rounds": 7,
+    "median": 0.009766004999619327,
+    "iqr": 0.0010454380008013686,
+    "q1": 0.009142229999724805,
+    "q3": 0.010187668000526173,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00895336200028396,
+    "hd15iqr": 0.010979450999911933,
+    "ops": 102.40113996412391,
+    "total": 0.06835861400031717,
+    "iterations": 1,
+    "data": [
+     0.009090976999686973,
+     0.009193482999762637,
+     0.00895336200028396,
+     0.009995218000767636,
+     0.01038011800028471,
+     0.009766004999619327,
+     0.010979450999911933
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v int32[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01024692899954971,
+    "max": 0.01498096799969062,
+    "mean": 0.01130695242838036,
+    "stddev": 0.0016813078858451268,
+    "rounds": 7,
+    "median": 0.010556895999798144,
+    "iqr": 0.0008048059999055113,
+    "q1": 0.010438565499953256,
+    "q3": 0.011243371499858767,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.01024692899954971,
+    "hd15iqr": 0.011603638999986288,
+    "ops": 88.44116098781915,
+    "total": 0.07914866699866252,
+    "iterations": 1,
+    "data": [
+     0.010556895999798144,
+     0.01498096799969062,
+     0.01024692899954971,
+     0.010426515999824915,
+     0.011603638999986288,
+     0.010450615000081598,
+     0.010883103999731247
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum int32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007123170999875583,
+    "max": 0.01004510799975833,
+    "mean": 0.00867186342838977,
+    "stddev": 0.0012894634747469779,
+    "rounds": 7,
+    "median": 0.00868106899997656,
+    "iqr": 0.0023067029997037025,
+    "q1": 0.007560072499927628,
+    "q3": 0.00986677549963133,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.007123170999875583,
+    "hd15iqr": 0.01004510799975833,
+    "ops": 115.3154691904188,
+    "total": 0.06070304399872839,
+    "iterations": 1,
+    "data": [
+     0.007123170999875583,
+     0.00713619500038476,
+     0.009915920999446826,
+     0.007983949999470497,
+     0.01004510799975833,
+     0.009817629999815836,
+     0.00868106899997656
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis0 int32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis0 int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008068492999882437,
+    "max": 0.011573556000257668,
+    "mean": 0.009565063428713725,
+    "stddev": 0.0012615119785368031,
+    "rounds": 7,
+    "median": 0.00949117800064414,
+    "iqr": 0.0014880705002724426,
+    "q1": 0.008711518999916734,
+    "q3": 0.010199589500189177,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.008068492999882437,
+    "hd15iqr": 0.011573556000257668,
+    "ops": 104.54713734548402,
+    "total": 0.06695544400099607,
+    "iterations": 1,
+    "data": [
+     0.011573556000257668,
+     0.008793330999651516,
+     0.00949117800064414,
+     0.01090440900043177,
+     0.009494769999946584,
+     0.008629707000181952,
+     0.008068492999882437
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis1 int32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis1 int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006871517000035965,
+    "max": 0.00949244700041163,
+    "mean": 0.007799021285791241,
+    "stddev": 0.0008856360955014822,
+    "rounds": 7,
+    "median": 0.007752507000077458,
+    "iqr": 0.0008217740000873164,
+    "q1": 0.007208282499959751,
+    "q3": 0.008030056500047067,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.006871517000035965,
+    "hd15iqr": 0.008303956000418111,
+    "ops": 128.22121691369972,
+    "total": 0.05459314900053869,
+    "iterations": 1,
+    "data": [
+     0.007311356000172964,
+     0.00949244700041163,
+     0.007756156999676023,
+     0.007105208999746537,
+     0.006871517000035965,
+     0.008303956000418111,
+     0.007752507000077458
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "max int32[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::max int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.097138181725644e-06,
+    "max": 3.7559090891260315e-06,
+    "mean": 3.4343070128906894e-06,
+    "stddev": 2.4393898336101965e-07,
+    "rounds": 7,
+    "median": 3.375832724982915e-06,
+    "iqr": 3.466236359434495e-07,
+    "q1": 3.279505455628334e-06,
+    "q3": 3.6261290915717833e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 3.097138181725644e-06,
+    "hd15iqr": 3.7559090891260315e-06,
+    "ops": 291179.5585678551,
+    "total": 2.4040149090234824e-05,
+    "iterations": 1,
+    "data": [
+     3.375832724982915e-06,
+     3.21991636486597e-06,
+     3.097138181725644e-06,
+     3.6889272748587906e-06,
+     3.7559090891260315e-06,
+     3.5633309082847764e-06,
+     3.339094546390697e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[i,j] int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[i,j] int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.966500035967329e-08,
+    "max": 1.2009200008833433e-07,
+    "mean": 1.0136971435973206e-07,
+    "stddev": 9.91163548767366e-09,
+    "rounds": 7,
+    "median": 9.981650009649456e-08,
+    "iqr": 9.4462502602255e-09,
+    "q1": 9.528049986329279e-08,
+    "q3": 1.0472675012351829e-07,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 8.966500035967329e-08,
+    "hd15iqr": 1.0510150013942621e-07,
+    "ops": 9864879.331229905,
+    "total": 7.095880005181244e-07,
+    "iterations": 1,
+    "data": [
+     1.0435200010761037e-07,
+     9.981650009649456e-08,
+     8.966500035967329e-08,
+     1.0510150013942621e-07,
+     9.640500002205954e-08,
+     9.415599970452604e-08,
+     1.2009200008833433e-07
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[a:b,c:d] int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[a:b,c:d] int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.183195313421038e-06,
+    "max": 4.2174635410674455e-06,
+    "mean": 2.759321800805905e-06,
+    "stddev": 6.913617395148132e-07,
+    "rounds": 7,
+    "median": 2.497794272452817e-06,
+    "iqr": 4.45618489663957e-07,
+    "q1": 2.381390624843031e-06,
+    "q3": 2.827009114506988e-06,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.183195313421038e-06,
+    "hd15iqr": 2.9297500011201314e-06,
+    "ops": 362407.8930220946,
+    "total": 1.9315252605641337e-05,
+    "iterations": 1,
+    "data": [
+     2.497794272452817e-06,
+     2.268580729491987e-06,
+     4.2174635410674455e-06,
+     2.494200520194075e-06,
+     2.7242682278938446e-06,
+     2.9297500011201314e-06,
+     2.183195313421038e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[idx] int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[idx] int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011754940005630488,
+    "max": 0.002041112000370049,
+    "mean": 0.0016424978573143431,
+    "stddev": 0.00031257668084777053,
+    "rounds": 7,
+    "median": 0.0017250920000151382,
+    "iqr": 0.000421687499510881,
+    "q1": 0.0014281030003076012,
+    "q3": 0.0018497904998184822,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0011754940005630488,
+    "hd15iqr": 0.002041112000370049,
+    "ops": 608.8288003219104,
+    "total": 0.011497485001200403,
+    "iterations": 1,
+    "data": [
+     0.002041112000370049,
+     0.0019590020001487574,
+     0.0014467090004472993,
+     0.0017250920000151382,
+     0.001740578999488207,
+     0.001409497000167903,
+     0.0011754940005630488
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "row A[i] int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::row A[i] int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.507598839464007e-06,
+    "max": 6.08004070061217e-06,
+    "mean": 5.787220100673375e-06,
+    "stddev": 2.0193218673751023e-07,
+    "rounds": 7,
+    "median": 5.867424422746787e-06,
+    "iqr": 2.6205813630736557e-07,
+    "q1": 5.632840117318982e-06,
+    "q3": 5.894898253626347e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 5.507598839464007e-06,
+    "hd15iqr": 6.08004070061217e-06,
+    "ops": 172794.53392201973,
+    "total": 4.0510540704713625e-05,
+    "iterations": 1,
+    "data": [
+     5.867424422746787e-06,
+     5.672441861755688e-06,
+     5.9072034842799e-06,
+     5.882593022972795e-06,
+     5.593238372882276e-06,
+     5.507598839464007e-06,
+     6.08004070061217e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A.T copy int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A.T copy int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4552920169999197,
+    "max": 0.5150497300001007,
+    "mean": 0.4860346868571079,
+    "stddev": 0.022033873088816613,
+    "rounds": 7,
+    "median": 0.48902979899958154,
+    "iqr": 0.0313124589997642,
+    "q1": 0.47006158600015624,
+    "q3": 0.5013740449999204,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.4552920169999197,
+    "hd15iqr": 0.5150497300001007,
+    "ops": 2.057466322962245,
+    "total": 3.4022428079997553,
+    "iterations": 1,
+    "data": [
+     0.48902979899958154,
+     0.5006934339999134,
+     0.5020546559999275,
+     0.5150497300001007,
+     0.4782833870003742,
+     0.4618397849999383,
+     0.4552920169999197
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "to_numpy int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::to_numpy int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01826223399984883,
+    "max": 0.027627219000351033,
+    "mean": 0.02268859157149044,
+    "stddev": 0.0035354411562189244,
+    "rounds": 7,
+    "median": 0.02159305500026676,
+    "iqr": 0.004498027499266755,
+    "q1": 0.020585394500358234,
+    "q3": 0.02508342199962499,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.01826223399984883,
+    "hd15iqr": 0.027627219000351033,
+    "ops": 44.07501438989978,
+    "total": 0.15882014100043307,
+    "iterations": 1,
+    "data": [
+     0.02159305500026676,
+     0.027030951999222452,
+     0.027627219000351033,
+     0.023135892000027525,
+     0.01826223399984883,
+     0.02156267000009393,
+     0.019608119000622537
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[A>0] int32[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[A>0] int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22270890599975246,
+    "max": 0.5522982390002653,
+    "mean": 0.3837527947143826,
+    "stddev": 0.13922651275730924,
+    "rounds": 7,
+    "median": 0.40734151499964355,
+    "iqr": 0.24693605649963501,
+    "q1": 0.25251219750043674,
+    "q3": 0.49944825400007176,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.22270890599975246,
+    "hd15iqr": 0.5522982390002653,
+    "ops": 2.6058442147483887,
+    "total": 2.6862695630006783,
+    "iterations": 1,
+    "data": [
+     0.40734151499964355,
+     0.498571011000422,
+     0.2621141790004913,
+     0.5522982390002653,
+     0.2429102160003822,
+     0.22270890599975246,
+     0.5003254969997215
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+B complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+B complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5292907069997455,
+    "max": 0.6504089110003406,
+    "mean": 0.5770464805713605,
+    "stddev": 0.04550211113221201,
+    "rounds": 7,
+    "median": 0.5674352810001437,
+    "iqr": 0.05825991750043613,
+    "q1": 0.5439176574996054,
+    "q3": 0.6021775750000415,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.5292907069997455,
+    "hd15iqr": 0.6504089110003406,
+    "ops": 1.7329626532161733,
+    "total": 4.039325363999524,
+    "iterations": 1,
+    "data": [
+     0.6266541459999644,
+     0.5415479809998942,
+     0.6504089110003406,
+     0.5292907069997455,
+     0.5674352810001437,
+     0.5777010040001187,
+     0.5462873339993166
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A*B complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A*B complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4871380849999696,
+    "max": 0.5553898289999779,
+    "mean": 0.516458950285726,
+    "stddev": 0.02504911011490235,
+    "rounds": 7,
+    "median": 0.5051278300006743,
+    "iqr": 0.032538920000661165,
+    "q1": 0.5006197669995345,
+    "q3": 0.5331586870001956,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.4871380849999696,
+    "hd15iqr": 0.5553898289999779,
+    "ops": 1.9362623098055705,
+    "total": 3.615212652000082,
+    "iterations": 1,
+    "data": [
+     0.5015179089996309,
+     0.5231613980004113,
+     0.5051278300006743,
+     0.5553898289999779,
+     0.49972162499943806,
+     0.54315597599998,
+     0.4871380849999696
+    ]
+   }
+  },
+  {
+   "group": "elementwise",
+   "name": "A+1 complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::elementwise::A+1 complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.49046096300025965,
+    "max": 0.5375548749998416,
+    "mean": 0.5195601591428515,
+    "stddev": 0.016931845631344693,
+    "rounds": 7,
+    "median": 0.5178880559997197,
+    "iqr": 0.021656071000506927,
+    "q1": 0.5119262694997815,
+    "q3": 0.5335823405002884,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.49046096300025965,
+    "hd15iqr": 0.5375548749998416,
+    "ops": 1.9247049305122972,
+    "total": 3.6369211139999607,
+    "iterations": 1,
+    "data": [
+     0.5178880559997197,
+     0.5083357049998085,
+     0.49046096300025965,
+     0.5155168339997545,
+     0.5359461770003691,
+     0.5312185040002078,
+     0.5375548749998416
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019331202000103076,
+    "max": 0.029628195999976015,
+    "mean": 0.023206099000032867,
+    "stddev": 0.0037028619003468518,
+    "rounds": 7,
+    "median": 0.022592327999518602,
+    "iqr": 0.004608166500020161,
+    "q1": 0.020418658500148013,
+    "q3": 0.025026825000168174,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.019331202000103076,
+    "hd15iqr": 0.029628195999976015,
+    "ops": 43.09211987756252,
+    "total": 0.16244269300023007,
+    "iterations": 1,
+    "data": [
+     0.029628195999976015,
+     0.026329295000323327,
+     0.02372435500001302,
+     0.019331202000103076,
+     0.020232038000358443,
+     0.022592327999518602,
+     0.020605278999937582
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.025451923000218812,
+    "max": 0.03506919700066646,
+    "mean": 0.030343239571526022,
+    "stddev": 0.00348913430776656,
+    "rounds": 7,
+    "median": 0.030614699000580003,
+    "iqr": 0.00434471999960806,
+    "q1": 0.02814435450000019,
+    "q3": 0.03248907449960825,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.025451923000218812,
+    "hd15iqr": 0.03506919700066646,
+    "ops": 32.95627013202625,
+    "total": 0.21240267700068216,
+    "iterations": 1,
+    "data": [
+     0.03506919700066646,
+     0.025451923000218812,
+     0.030614699000580003,
+     0.027284984000289114,
+     0.029003724999711267,
+     0.030706580999321886,
+     0.034271567999894614
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis0 complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis0 complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02637324300030741,
+    "max": 0.03183055599947693,
+    "mean": 0.029026935285790905,
+    "stddev": 0.002547721364978225,
+    "rounds": 7,
+    "median": 0.0289723360001517,
+    "iqr": 0.004892835000191553,
+    "q1": 0.0265566855000543,
+    "q3": 0.03144952050024585,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.02637324300030741,
+    "hd15iqr": 0.03183055599947693,
+    "ops": 34.45076065227989,
+    "total": 0.20318854700053635,
+    "iterations": 1,
+    "data": [
+     0.0289723360001517,
+     0.026714847000221198,
+     0.02637324300030741,
+     0.03183055599947693,
+     0.026398523999887402,
+     0.03160414200010564,
+     0.03129489900038607
+    ]
+   }
+  },
+  {
+   "group": "reductions",
+   "name": "sum axis1 complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::reductions::sum axis1 complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02257910299977084,
+    "max": 0.029955246000099578,
+    "mean": 0.024817968714160088,
+    "stddev": 0.0025758178184998766,
+    "rounds": 7,
+    "median": 0.024058271999820136,
+    "iqr": 0.0023126269998101634,
+    "q1": 0.023126976499952434,
+    "q3": 0.025439603499762597,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.02257910299977084,
+    "hd15iqr": 0.02624817499963683,
+    "ops": 40.29338627659089,
+    "total": 0.17372578099912062,
+    "iterations": 1,
+    "data": [
+     0.024631031999888364,
+     0.023246146999554185,
+     0.02257910299977084,
+     0.029955246000099578,
+     0.02624817499963683,
+     0.024058271999820136,
+     0.023007806000350683
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[i,j] complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[i,j] complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.528249989263713e-08,
+    "max": 1.0848749980141292e-07,
+    "mean": 8.806792857285473e-08,
+    "stddev": 1.3021700441562383e-08,
+    "rounds": 7,
+    "median": 8.55989997035067e-08,
+    "iqr": 1.7308250107817003e-08,
+    "q1": 7.812250009919808e-08,
+    "q3": 9.543075020701509e-08,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 7.528249989263713e-08,
+    "hd15iqr": 1.0848749980141292e-07,
+    "ops": 11354871.36128953,
+    "total": 6.164755000099831e-07,
+    "iterations": 1,
+    "data": [
+     7.953800013638102e-08,
+     7.528249989263713e-08,
+     7.670700006201515e-08,
+     8.766500013734913e-08,
+     1.0319650027668103e-07,
+     8.55989997035067e-08,
+     1.0848749980141292e-07
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[a:b,c:d] complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[a:b,c:d] complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.6803130003454367e-06,
+    "max": 2.353565008068393e-06,
+    "mean": 1.9356083468672945e-06,
+    "stddev": 2.5704097410599984e-07,
+    "rounds": 7,
+    "median": 1.8293354736652635e-06,
+    "iqr": 2.569149283256945e-07,
+    "q1": 1.7930537723351447e-06,
+    "q3": 2.0499687006608393e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 1.6803130003454367e-06,
+    "hd15iqr": 2.353565008068393e-06,
+    "ops": 516633.4406536634,
+    "total": 1.3549258428071062e-05,
+    "iterations": 1,
+    "data": [
+     1.819733548315203e-06,
+     1.8293354736652635e-06,
+     1.6803130003454367e-06,
+     2.353565008068393e-06,
+     1.7663739963550864e-06,
+     1.8537046557275898e-06,
+     2.246232745594089e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A[idx] complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A[idx] complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07777593700029684,
+    "max": 0.0896012580005845,
+    "mean": 0.0843083060000416,
+    "stddev": 0.0036828897095853236,
+    "rounds": 7,
+    "median": 0.08444422200045665,
+    "iqr": 0.0028471314999478636,
+    "q1": 0.08316061549976439,
+    "q3": 0.08600774699971225,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.08220624099976703,
+    "hd15iqr": 0.0896012580005845,
+    "ops": 11.861227528394492,
+    "total": 0.5901581420002913,
+    "iterations": 1,
+    "data": [
+     0.08647899700008566,
+     0.08411498999976175,
+     0.07777593700029684,
+     0.08220624099976703,
+     0.08553649699933885,
+     0.08444422200045665,
+     0.0896012580005845
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "row A[i] complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::row A[i] complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.370384615403925e-06,
+    "max": 8.220349653103792e-06,
+    "mean": 7.004874127638281e-06,
+    "stddev": 7.128335033118467e-07,
+    "rounds": 7,
+    "median": 6.6468881134194535e-06,
+    "iqr": 8.819265722004463e-07,
+    "q1": 6.5081608417849754e-06,
+    "q3": 7.390087413985422e-06,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 6.370384615403925e-06,
+    "hd15iqr": 8.220349653103792e-06,
+    "ops": 142757.74007907172,
+    "total": 4.9034118893467966e-05,
+    "iterations": 1,
+    "data": [
+     6.370384615403925e-06,
+     7.743944059676813e-06,
+     8.220349653103792e-06,
+     7.036230768294032e-06,
+     6.6468881134194535e-06,
+     6.511489512892179e-06,
+     6.504832170677772e-06
+    ]
+   }
+  },
+  {
+   "group": "indexing",
+   "name": "A.T copy complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::indexing::A.T copy complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5326065950002885,
+    "max": 1.6803256020002664,
+    "mean": 1.628989778999994,
+    "stddev": 0.06567674287744037,
+    "rounds": 4,
+    "median": 1.6515134594997107,
+    "iqr": 0.03774198299993259,
+    "q1": 1.6213806277498861,
+    "q3": 1.6591226107498187,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 1.650971971999752,
+    "hd15iqr": 1.6803256020002664,
+    "ops": 0.6138773937635638,
+    "total": 6.515959115999976,
+    "iterations": 1,
+    "data": [
+     1.6520549469996695,
+     1.6803256020002664,
+     1.650971971999752,
+     1.5326065950002885
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "sprinkle 4D[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::sprinkle 4D[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010367019000113942,
+    "max": 0.012503699000262714,
+    "mean": 0.011380246999838814,
+    "stddev": 0.0007264923784641781,
+    "rounds": 7,
+    "median": 0.011256244999458431,
+    "iqr": 0.0008972039995569503,
+    "q1": 0.010935089499980677,
+    "q3": 0.011832293499537627,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.010367019000113942,
+    "hd15iqr": 0.012503699000262714,
+    "ops": 87.87155498594745,
+    "total": 0.0796617289988717,
+    "iterations": 1,
+    "data": [
+     0.010367019000113942,
+     0.011994138999398274,
+     0.010986004999722354,
+     0.012503699000262714,
+     0.011256244999458431,
+     0.01167044799967698,
+     0.010884174000239
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "C@x[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::C@x[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04411535500003083,
+    "max": 0.05066910200002894,
+    "mean": 0.04675555085707726,
+    "stddev": 0.002309580739268096,
+    "rounds": 7,
+    "median": 0.04556367199984379,
+    "iqr": 0.002753700500306877,
+    "q1": 0.04535833149975588,
+    "q3": 0.048112032000062754,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.04411535500003083,
+    "hd15iqr": 0.05066910200002894,
+    "ops": 21.38783484888902,
+    "total": 0.32728885599954083,
+    "iterations": 1,
+    "data": [
+     0.04870133900021756,
+     0.0452613890001885,
+     0.05066910200002894,
+     0.04752272499990795,
+     0.045455273999323254,
+     0.04411535500003083,
+     0.04556367199984379
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "(C-C.T)@x[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::(C-C.T)@x[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05966340400027548,
+    "max": 0.08535776099961367,
+    "mean": 0.06909582914288746,
+    "stddev": 0.009167951947616519,
+    "rounds": 7,
+    "median": 0.06809292900015862,
+    "iqr": 0.010288733999914257,
+    "q1": 0.062494810500083986,
+    "q3": 0.07278354449999824,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.05966340400027548,
+    "hd15iqr": 0.08535776099961367,
+    "ops": 14.47265359435863,
+    "total": 0.48367080400021223,
+    "iterations": 1,
+    "data": [
+     0.06809292900015862,
+     0.06351073099995119,
+     0.08535776099961367,
+     0.05966340400027548,
+     0.06869260299936286,
+     0.06147889000021678,
+     0.07687448600063362
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "sum axis1 (future sizes)[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::sum axis1 (future sizes)[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00255027399998653,
+    "max": 0.005003581999517337,
+    "mean": 0.0033252297141318976,
+    "stddev": 0.000862710072372918,
+    "rounds": 7,
+    "median": 0.0031442899999092333,
+    "iqr": 0.0008344110001416993,
+    "q1": 0.002727409999806696,
+    "q3": 0.003561820999948395,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00255027399998653,
+    "hd15iqr": 0.0038656629994875402,
+    "ops": 300.731103102471,
+    "total": 0.023276607998923282,
+    "iterations": 1,
+    "data": [
+     0.0038656629994875402,
+     0.00325797900040925,
+     0.0031442899999092333,
+     0.00255027399998653,
+     0.0027725899999495596,
+     0.002682229999663832,
+     0.005003581999517337
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "count_nonzero C[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::count_nonzero C[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001133800999923551,
+    "max": 0.002662011999746028,
+    "mean": 0.0017469022858287125,
+    "stddev": 0.0006295969079298567,
+    "rounds": 7,
+    "median": 0.0015754860005472437,
+    "iqr": 0.000853402500069933,
+    "q1": 0.0012875530001110747,
+    "q3": 0.0021409555001810077,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.001133800999923551,
+    "hd15iqr": 0.002662011999746028,
+    "ops": 572.4418635846082,
+    "total": 0.012228316000800987,
+    "iterations": 1,
+    "data": [
+     0.002662011999746028,
+     0.0015754860005472437,
+     0.001133800999923551,
+     0.001280088000385149,
+     0.0012950179998370004,
+     0.002589832000012393,
+     0.0016920790003496222
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "C & C.T[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::C & C.T[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5005366929999582,
+    "max": 0.707001771999785,
+    "mean": 0.6236946638569602,
+    "stddev": 0.07103141625056211,
+    "rounds": 7,
+    "median": 0.6226027839993549,
+    "iqr": 0.07387311200045588,
+    "q1": 0.5969937934996778,
+    "q3": 0.6708669055001337,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.5005366929999582,
+    "hd15iqr": 0.707001771999785,
+    "ops": 1.6033486543173996,
+    "total": 4.365862646998721,
+    "iterations": 1,
+    "data": [
+     0.6959928400001445,
+     0.6196287379998466,
+     0.5743588489995091,
+     0.5005366929999582,
+     0.6226027839993549,
+     0.645740971000123,
+     0.707001771999785
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "C[i,j][size=past,n=30000]",
+   "fullname": "ab_sweep::causal::C[i,j][size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1884130069066238e-07,
+    "max": 1.8972848982988264e-07,
+    "mean": 1.5629827928131157e-07,
+    "stddev": 2.56942057639553e-08,
+    "rounds": 7,
+    "median": 1.6065583260837644e-07,
+    "iqr": 3.391300193630662e-08,
+    "q1": 1.3925908199191157e-07,
+    "q3": 1.731720839282182e-07,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 1.1884130069066238e-07,
+    "hd15iqr": 1.8972848982988264e-07,
+    "ops": 6398023.091477303,
+    "total": 1.094087954969181e-06,
+    "iterations": 1,
+    "data": [
+     1.8972848982988264e-07,
+     1.1884130069066238e-07,
+     1.3541682597951353e-07,
+     1.6217399664008617e-07,
+     1.6065583260837644e-07,
+     1.8417017121635019e-07,
+     1.4310133800430964e-07
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "C[a:b,c:d][size=past,n=30000]",
+   "fullname": "ab_sweep::causal::C[a:b,c:d][size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002297041000019817,
+    "max": 0.0036450120005611097,
+    "mean": 0.003070476000045476,
+    "stddev": 0.00040629375028168596,
+    "rounds": 7,
+    "median": 0.0031384730000354466,
+    "iqr": 0.00021399300021585077,
+    "q1": 0.0029962049998175644,
+    "q3": 0.003210198000033415,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0029950540001664194,
+    "hd15iqr": 0.0032712359998186002,
+    "ops": 325.6824023327944,
+    "total": 0.021493332000318333,
+    "iterations": 1,
+    "data": [
+     0.0031384730000354466,
+     0.0032712359998186002,
+     0.0029950540001664194,
+     0.002297041000019817,
+     0.0029973559994687093,
+     0.00314916000024823,
+     0.0036450120005611097
+    ]
+   }
+  },
+  {
+   "group": "causal",
+   "name": "C.T copy[size=past,n=30000]",
+   "fullname": "ab_sweep::causal::C.T copy[size=past,n=30000]",
+   "params": {
+    "size": "past",
+    "n": 30000
+   },
+   "param": "past,30000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-e20902f"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003363808999893081,
+    "max": 0.004805114000191679,
+    "mean": 0.003991428428499992,
+    "stddev": 0.000511943352862241,
+    "rounds": 7,
+    "median": 0.003995240999756788,
+    "iqr": 0.0005757834996984457,
+    "q1": 0.003656067000065377,
+    "q3": 0.004231850499763823,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.003363808999893081,
+    "hd15iqr": 0.004805114000191679,
+    "ops": 250.53687368153743,
+    "total": 0.02793999899949995,
+    "iterations": 1,
+    "data": [
+     0.004805114000191679,
+     0.004436931999407534,
+     0.003995240999756788,
+     0.004026769000120112,
+     0.0038703730006091064,
+     0.003441760999521648,
+     0.003363808999893081
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T15:49:34.250060+00:00",
+ "version": "5.1.0",
+ "suite": "ab_sweep",
+ "argv": [
+  "--label",
+  "head-e20902f",
+  "--profile",
+  "ab-sweep-past",
+  "--past-ram",
+  "/home/user/scratch/pr",
+  "--disk-mbs",
+  "write 827MB/s read 1.4GB/s (dd direct 1 GiB, before the run)",
+  "--limit-mb",
+  "256"
+ ],
+ "profile": {
+  "name": "ab-sweep-past",
+  "timer": "time.perf_counter",
+  "build": "head-e20902f",
+  "pycauset": "/home/user/head/python/pycauset",
+  "threads": 4,
+  "past_ram": true,
+  "memory_limit_mb": 256,
+  "disk_mbs": "write 827MB/s read 1.4GB/s (dd direct 1 GiB, before the run)",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "19877"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "e20902fb1ac4"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 116.524
+}

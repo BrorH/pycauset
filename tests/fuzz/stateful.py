@@ -288,7 +288,7 @@ def act(rng, slots, log):
                 and r.shape[0] == r.shape[1]
                 and r.shape[0] > 0
                 and r.dtype.kind in "fc"
-                and dt.endswith("64")
+                and dt in ("float64", "complex128")
             ):
                 g, e = pc.det(o), np.linalg.det(r)
                 if not np.isclose(complex(g), complex(e), rtol=1e-6, atol=1e-6 * max(1, abs(e))):
@@ -312,7 +312,8 @@ def act(rng, slots, log):
         if gd in ("int",) or (gd in A.DTYPES and A.kind(gd) in "biu"):
             ok = ge.shape == np.asarray(e).shape and bool(np.all(ge.astype(object) == np.asarray(e).astype(object)))
         else:
-            tol = 5e-2 if "16" in dt else 1e-3 if "32" in dt else 1e-9
+            bits = np.finfo(dt).bits if dt in A.DTYPES and A.kind(dt) in "fc" else 64
+            tol = 5e-2 if bits == 16 else 1e-3 if bits == 32 else 1e-9
             ee = np.asarray(e).astype(complex)
             gg = ge.astype(complex)
             ok = gg.shape == ee.shape and bool(

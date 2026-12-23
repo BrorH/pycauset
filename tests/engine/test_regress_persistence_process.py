@@ -332,8 +332,7 @@ def test_3_7_C10_one_underpromotion_warning_for_every_operand_kind():
     import itertools
     import operator as o
 
-    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64,
-              "complex_float32": 32, "complex_float64": 64}
+    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64}
     dts = ["float16", "float32", "float64", "complex64", "complex128"]
     for da, db in itertools.product(dts, dts):
         if da == db:
@@ -519,7 +518,7 @@ def test_3_7_C6_export_guard_is_memory_error_and_complex_none_is_nan_nan():
                 export()
     finally:
         pc.set_export_max_bytes(None)  # the default
-    z = pc.matrix(np.ones((2, 2)), dtype="complex_float64")
+    z = pc.matrix(np.ones((2, 2)), dtype="complex128")
     z[0, 0] = None
     a = np.ones((2, 2), dtype=np.complex128)
     a[0, 0] = None
@@ -882,7 +881,7 @@ def test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads():
         M = pc.matrix(a.astype(dt))
         for ax in (0, 1):
             got = M.sum(axis=ax)
-            assert got.dtype == ("complex_float64" if dt == np.complex128 else "complex_float32")
+            assert got.dtype == ("complex128" if dt == np.complex128 else "complex64")
             assert np.array_equal(np.asarray(got), a.astype(dt).sum(axis=ax))
     rng = np.random.default_rng(67)
     b = rng.standard_normal((300, 257)) + 1j * rng.standard_normal((300, 257))
@@ -1088,9 +1087,10 @@ def test_dir_of_the_package_lists_no_imported_helpers():
 
 def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     # A killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
-    # A temporary file's name is removed once it is mapped (POSIX unlink; Windows a POSIX-semantics
-    # delete), so the space is freed with the process however it ends (SIGKILL, TerminateProcess);
-    # the data stays readable through the mapping.
+    # A temporary file is deleted at once (POSIX: unlinked once mapped; Windows: marked delete
+    # pending at creation, the name listed until the last handle closes), so the space is freed
+    # with the process however it ends (SIGKILL, TerminateProcess); the data stays readable
+    # through the mapping.
     import subprocess
 
     code = (
@@ -1110,7 +1110,8 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     try:
         line = p.stdout.readline()
         assert line.strip() == "ready", p.stderr.read()
-        assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+        if sys.platform != "win32":
+            assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
         p.kill()  # SIGKILL; TerminateProcess on Windows
         p.wait(timeout=60)
     finally:

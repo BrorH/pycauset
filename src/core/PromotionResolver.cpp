@@ -188,7 +188,7 @@ DataType scalar_dtype(DataType a, const ScalarArg& s) {
         case ScalarArg::Kind::Complex:
             return is_complex_dtype(a)        ? a
                    : is_real_float_dtype(a) ? rules::float_dtype(std::max(32, rules::float_part_bits(a)), true)
-                                            : DataType::COMPLEX_FLOAT64;
+                                            : DataType::COMPLEX128;
     }
     return a;
 }
@@ -243,7 +243,7 @@ DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
     if (is_unsigned_int_dtype(result) && kind != Compute::Math && is_integer_or_bit(operand))
         return result;
     if (result == DataType::UINT64) return result;
-    const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 || operand == DataType::COMPLEX_FLOAT32;
+    const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 || operand == DataType::COMPLEX64;
     const bool wide = kind == Compute::Mixed || (kind == Compute::Convert && !narrow_operand);
     if (wide && result == DataType::FLOAT16) return DataType::FLOAT64;
     return rules::compute_dtype(result);
@@ -253,10 +253,10 @@ DataType resolve_compare(DataType a, DataType b) {
     using D = DataType;
     auto in_single = [](D d) {  // every value exactly a float32 (complex64)
         return d == D::BIT || d == D::INT8 || d == D::INT16 || d == D::UINT8 || d == D::UINT16 || d == D::FLOAT16 ||
-               d == D::FLOAT32 || d == D::COMPLEX_FLOAT32;
+               d == D::FLOAT32 || d == D::COMPLEX64;
     };
     if (is_complex_dtype(a) || is_complex_dtype(b))
-        return in_single(a) && in_single(b) ? D::COMPLEX_FLOAT32 : D::COMPLEX_FLOAT64;
+        return in_single(a) && in_single(b) ? D::COMPLEX64 : D::COMPLEX128;
     if (is_real_float_dtype(a) || is_real_float_dtype(b)) return in_single(a) && in_single(b) ? D::FLOAT32 : D::FLOAT64;
     auto unsigned_like = [](D d) { return d == D::BIT || d == D::UINT8 || d == D::UINT16 || d == D::UINT32 || d == D::UINT64; };
     if (a == D::UINT64 || b == D::UINT64) return unsigned_like(a) && unsigned_like(b) ? D::UINT64 : D::UNKNOWN;

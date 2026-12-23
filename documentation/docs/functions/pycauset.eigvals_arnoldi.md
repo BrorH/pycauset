@@ -13,7 +13,9 @@ The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
 `a` is read only through matrix-vector products, so it is never copied (a pending product
 `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-lazy closures such as `C - C.T` read C's bits.
+lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+(the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+a real copy, unless it is a closure), the values times i or 1.
 Symmetric and antisymmetric input (both detected exactly: the class, else every element)
 take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
 MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
@@ -41,9 +43,10 @@ does not, and no residual test can: such a matrix's eigenvalues can move far und
 perturbations at rounding level. A causal matrix stored dense (nilpotent: every eigenvalue
 0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
 within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
-exact zeros there) or keep the triangular class. For symmetric and antisymmetric `a` every
-returned value is checked once more with a fresh product of its Ritz vector; a value that
-fails raises RuntimeError.
+exact zeros there) or keep the triangular class. Every returned value is checked once more
+with a fresh product of its Ritz vector (Arnoldi's too: on a non-normal tridiagonal Toeplitz
+it converged to values of modulus 28-30 for a matrix of norm 3.7); a value that fails raises
+RuntimeError.
 
 Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
 the largest the method converged to, not certainly the k largest. Where many eigenvalues
@@ -64,7 +67,7 @@ can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n 
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16) for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256, 2k + 64); one vector would find one copy of a repeated eigenvalue), max(2k + 1, 60) for Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
+* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16) for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256, 2k + 64); one vector would find one copy of a repeated eigenvalue), max(4k + 20, 60) for Arnoldi (non-symmetric input: on a crowded spectrum, such as a random matrix's disc, 2k + 1 took 1-9x the restarts at random across tol and seeds, and more often returned a value just below the k-th largest). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
 * **tol** (*float or None*): (None: 1e-6, as for every values-only call.) The relative residual each eigenvalue w must reach for its unit Ritz vector x: symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1 the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`, an absolute floor (a matrix of norm below about 1e-5 is better scaled up first). In (0, 1). For symmetric and other normal `a`, the relative accuracy of each eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises ValueError, and residuals stop near 1e-7 of the largest value: the floor is then `4 eps32 sqrt(n) |w_1|` (eps32 = 1.19e-07; 1.4e-5 of |w_1| at n = 900), the rounding of a single-precision product (convert to float64 for more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are rescaled by powers of two, exactly); below that the products themselves lose digits (subnormal numbers), and the solver raises rather than return them.
 * **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input raises TypeError, as it would drop the imaginary parts) solves in double precision, reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own gives none.
 
@@ -76,7 +79,7 @@ can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n 
 
 * **RuntimeError**: No convergence to `tol` (increase m or tol), a value that failed its residual check (unconverged values are never returned), or an inf or nan in `a`.
 * **ValueError**: Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below float32's precision for float32 `a`.
-* **TypeError**: A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or k / m not an integer.
+* **TypeError**: A complex matrix whose values are neither all real nor all imaginary, or k / m not an integer.
 
 ## Examples
 

@@ -1427,6 +1427,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "bands:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "save:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Planner D2 leftovers (#216 A42, A46) on the packed int8 and bool symmetric files (4.2 GB,
+    # n = 92,000) at --balloon 11.5: the dense writes of a mirrored class (save_npy: each element
+    # once, 8.5 GB), strided slices, and the mirrored bool results.
+    out["planner_d2"] = ({
+        "save_npy(I8)": (i8b, "pc.save_npy(S, 'tmp_out.npy')", None),
+        "I8[::3]": (i8b, "C = S[::3]; C[0, 0]", None),
+        "I8[:,::3]": (i8b, "C = S[:, ::3]; C[0, 0]", None),
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+    }, 1)
     # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
     a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
     loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
@@ -1453,6 +1463,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     out["transposed_select"] = ({
         "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
         "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
+    # The magnitude scan of a Hermitian kind (planner D2): a scaled view's next factor folds only
+    # where the stored magnitudes allow, and the scan read the packed storage in full (its lower half
+    # by stored columns) instead of its upper half. h32k_c64 = A + A.conj().T of the c32k_c64 file
+    # (4.1 GB packed complex64) at --balloon 11.5.
+    h64 = "H = pc.load('h32k_c64.pycauset'); H[0, 0]\n"
+    out["hermitian_magnitudes"] = ({
+        "(H*0.5)*2": (h64, "X = (H * 0.5) * 2; X[0, 0]", None),
+        "((H*0.5)*64).astype(int8)": (h64, "Y = ((H * 0.5) * 64).astype(pc.int8); Y[0, 0]", None),
     }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
@@ -1507,7 +1526,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace", "planner_d2",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
@@ -1516,7 +1535,8 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
-                "write_beside_view", "transposed_select", "transposed_copy", "bool_symmetric_tiles")
+                "write_beside_view", "transposed_select", "transposed_copy", "bool_symmetric_tiles",
+                "hermitian_magnitudes")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

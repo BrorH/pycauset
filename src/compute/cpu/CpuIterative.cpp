@@ -342,10 +342,15 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
 
     // Krylov constraints (the sizes from which the iteration runs; below them a dense solver):
     // k < m <= n for symmetric input, k + 2 <= m <= n otherwise (Arnoldi's; the antisymmetric
-    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(2k + 1, 60):
-    // with 30 a random n = 6000 matrix did not converge in 1000 restarts, n = 3000 took 16.8 s
-    // against 3.6 s with 60).
-    const int64_t m_given = m > 0 ? m : std::max<int64_t>(2 * static_cast<int64_t>(k) + 1, kind == TopkKind::General ? 60 : 30);
+    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(4k + 20, 60)).
+    // On a crowded spectrum (a random matrix's disc: the k-th and (k+1)-th largest moduli almost
+    // equal) a basis of 2k + 1 made the restart count a lottery in tol: n = 6000, k = 50, 1e-8 took
+    // 105-554 restarts over 5 seeds, 1e-7 more than 1e-8 on some and fewer on others; with 4k + 20
+    // it is 13-18 and grows smoothly with tol (k = 20: 2k + 1 gave 72-189, 4k + 20 21-30). With 30
+    // for k = 10 an n = 6000 matrix did not converge in 1000 restarts.
+    const int64_t kk = static_cast<int64_t>(k);
+    const int64_t m_given = m > 0 ? m : kind == TopkKind::General ? std::max<int64_t>(4 * kk + 20, 60)
+                                                                  : std::max<int64_t>(2 * kk + 1, 30);
     const int64_t min_ncv = symmetric ? k + 1 : k + 2;
     const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m_given, std::max<int64_t>(min_ncv, 2 * k + 1)));
     // The block solver's basis reaching n (k about n / 2 or more, or n below its default
@@ -374,7 +379,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
                                                        : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
         const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
-                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
+                                               skew ? DataType::COMPLEX128 : DataType::FLOAT64));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
@@ -475,10 +480,14 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     }
     const Eigen::VectorXcd ev = eigs.eigenvalues();  // of the scaled operator
     Eigen::MatrixXcd X;
-    if (want) {
-        // The vectors checked as the block solver's: each multiplied afresh (its real and imaginary
-        // parts, the same scaled operator), the residual within twice Spectra's own test plus the
-        // products' rounding. Arnoldi's vectors come from its basis, not from a product of their own.
+    {
+        // Every value checked as the block solver's, the values-only calls too: its Ritz vector
+        // multiplied afresh (its real and imaginary parts, the same scaled operator), the residual
+        // within twice Spectra's own test plus the products' rounding. Arnoldi's vectors come from
+        // its basis, not from a product of their own, and on a non-normal matrix its converged
+        // values can be spurious: a tridiagonal Toeplitz (2, 1.5 above, 0.2 below; norm 3.7, real
+        // eigenvalues in [0.9, 3.1]) gave values of modulus 28-30 at n = 400, 800 with no error
+        // where only the vectors were checked. 2k products, small next to the solve.
         X = eigs.eigenvectors();
         const double eps = std::numeric_limits<double>::epsilon();
         const double eps23 = std::pow(eps, 2.0 / 3.0);
