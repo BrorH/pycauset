@@ -718,6 +718,10 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
 
 def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
+    # One check of d for the method and the function (the method took int(d): d = 2.9 of a 4D set
+    # gave the 2D matrix without a word, d = "4" the 4D one).
+    if isinstance(d, bool) or not isinstance(d, (int, float, _np.integer, _np.floating)):
+        raise TypeError(f"pauli_jordan: d must be a number (2 or 4), not {type(d).__name__} {d!r}")
     if d == 2:
         if density is not None:  # the 2D form has no density
             raise ValueError("pauli_jordan: density applies to d = 4; the 2D iD = (i/2)(C - C^T) has none")
@@ -732,7 +736,7 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
         a = float(_np.sqrt(density) / (2 * _np.pi * _np.sqrt(6)))
         L = links()
         return 1j * a * (L - L.T)
-    raise ValueError(f"pauli_jordan: the massless retarded propagator is known in 2 and 4 dimensions, not {d}; "
+    raise ValueError(f"pauli_jordan: the massless retarded propagator is known in 2 and 4 dimensions, not {d!r}; "
                      "build iΔ = i (K_R - K_R.T) from your own K_R")
 
 
