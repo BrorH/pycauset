@@ -95,7 +95,9 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
   `lu_factor` and [`pc.cholesky`](../docs/functions/pycauset.cholesky.md): a matrix whose factor is
   over about 1 GiB is factored a few column slabs at a time, with about 1.6 GB of RAM, and the
   factor goes to a file when it does not fit. A smaller one is factored whole in RAM;
-- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md).
+- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md)
+  (with `attrs=`, your own notes in the file; [`pc.info`](../docs/functions/pycauset.info.md) reads them and the
+  settings a file was saved under).
 
 These need a copy of the whole matrix in RAM: [`pc.qr`](../docs/functions/pycauset.qr.md),
 [`pc.lstsq`](../docs/functions/pycauset.lstsq.md), [`pc.svd`](../docs/functions/pycauset.svd.md),
@@ -196,8 +198,9 @@ matrix of many GB, write in place before forking, or start workers with `spawn`.
 
 ## Seeing what a call did
 
-[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call,
-where the operands were stored and which kernels ran;
+[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call
+of a linear-algebra or bitwise function (not reductions, element-wise functions, `save` or
+`load`), where the operands were stored and which kernels ran;
 [`pc.last_io_trace`](../docs/functions/pycauset.last_io_trace.md) returns the record. It is a
 tool for finding out why a call was slow ([[guides/Performance Guide|Performance Guide]]).
 

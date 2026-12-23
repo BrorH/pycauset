@@ -94,23 +94,28 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     State& s = *s_;
     s.op = name_of(cost);
     const bool known = budget::known();
-    const uint64_t room = budget::room();
     State* const outer = t_governing;
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
-    const uint64_t avail = sat_add(room, outer_claim);
 
     // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
     // passes among the routes whose minimum fits (the result then goes where the room puts it, a
-    // file past it); none: refused with the numbers. A route whose minimum is below
+    // file past it); none: what is held by choice given back once (budget::give_back) and the
+    // room read again, then refused with the numbers. A route whose minimum is below
     // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
+    uint64_t room = 0, avail = 0;
     int pick = -1;
-    if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
-    if (pick < 0) {
-        for (int i = 0; i < cost.n_routes; ++i)
-            if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
-                pick = i;
+    for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
+        if (attempt && !budget::give_back()) break;
+        room = budget::room();
+        avail = sat_add(room, outer_claim);
+        if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
+        if (pick < 0) {
+            for (int i = 0; i < cost.n_routes; ++i)
+                if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                    pick = i;
+        }
     }
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
@@ -207,7 +212,9 @@ Residency Plan::of(const MemoryMapper& storage) {
 }
 
 void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
-    if (!budget::fits(bytes, budget::Margin::half)) budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+    const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
+    if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
+        budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 
 Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
