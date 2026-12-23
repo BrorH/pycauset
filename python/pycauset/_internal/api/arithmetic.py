@@ -1258,12 +1258,14 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
     if n < 0:
         raise ValueError(f"order must be non-negative but got {n!r}")  # NumPy's
     x, nd = _operand_2d(a)
+    if n == 0:
+        return x  # NumPy's: a as it is, before the axis or the edges are looked at
     if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
         raise TypeError(f"diff: axis must be an integer, not {type(axis).__name__}")
     if not -nd <= int(axis) < nd:
         raise _np.exceptions.AxisError(int(axis), nd)
     ax = int(axis) % nd
-    if n > 0 and (prepend is not None or append is not None):  # NumPy: n == 0 returns a as it is
+    if prepend is not None or append is not None:
         from .shapes import concatenate as _concatenate
 
         def edge(v: Any) -> Any:

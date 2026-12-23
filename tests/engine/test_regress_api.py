@@ -165,3 +165,4 @@ def test_diff_of_order_zero_returns_the_operand_without_its_edges(axis):
         np.testing.assert_array_equal(to_np(pc.diff(pc.matrix(a), n=0, axis=axis, **kw)), np.diff(a, n=0, axis=axis, **kw))
     np.testing.assert_array_equal(to_np(pc.diff(pc.vector([1, 2, 3]), n=0, prepend=0)), [1, 2, 3])
     np.testing.assert_array_equal(to_np(pc.diff(pc.vector([1, 2, 3]), n=1, prepend=0)), [1, 1, 1])
+    np.testing.assert_array_equal(to_np(pc.diff(pc.matrix(a), n=0, axis=5)), a)  # NumPy looks at no axis either
