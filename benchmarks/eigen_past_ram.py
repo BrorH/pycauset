@@ -10,7 +10,8 @@ The operands are made panel by panel (no n x n NumPy array) and saved, then open
 files, so every row reads them from the disk as a user's saved matrix would be:
 - S, a dense float64 symmetric matrix: symmetric noise (splitmix64 of (min(i, j), max(i, j)),
   uniform in [-1/2, 1/2)) plus 8 planted eigenvalues, V V^T with V Gaussian / sqrt(n) times sqrt(c), on a 2^-20
-  grid so both triangles are equal bit for bit, c about (4 + j) sqrt(n), j = 0..7. The noise's spectrum ends near 0.58 sqrt(n), so the 8 largest are
+  grid so both triangles are equal bit for bit, c about (4 + j) sqrt(n), j = 0..7. The noise's
+  spectrum ends near 0.58 sqrt(n), so the 8 largest are
   well separated and a top-k solve converges in few passes (the hard case, pure noise with no gap,
   is the scorecard's row 5: residency.py `5:eigvalsh_k4(S)`, 675 s at n = 46,000);
 - P, the same matrix packed (pc.symmetric(S), half the bytes);
@@ -21,7 +22,8 @@ wall time, peak private memory growth, bytes of new files, bytes read and writte
 read over the operand's stored bytes); a MemoryError is the row's answer (its time and message).
 Each top-k row with vectors checks every pair with streamed products, max ||M x - w x|| / |w|;
 a values-only row compares with the planted c (the k largest eigenvalues sit within a few
-percent of them at these n: the noise moves each by about its edge squared over c). `--balloon G` holds G GiB of written anonymous memory in
+percent of them at these n: the noise moves each by about its edge squared over c). `--balloon G`
+holds G GiB of written anonymous memory in
 another process for the whole run (no swap), as residency.py's: real machine-wide pressure, not
 a cgroup. The derived-value cache is off: every row computes. Every run is recorded in the
 benchmark database (BENCHMARKS.md, "The database").
@@ -56,6 +58,8 @@ def main() -> int:
     ap.add_argument("--ram-sizes", nargs="*", type=int, default=[],
                     help="instead of the past-RAM rows: full eigvalsh / eigh / eigvals / svdvals of an in-RAM "
                          "matrix of these orders (the dense solvers' time and peak, for the design's scale model)")
+    ap.add_argument("--dtype", default="float64", choices=["float64", "float32"],
+                    help="the operands' dtype (float32: its own files, multiplied in single precision)")
     ap.add_argument("--balloon", type=float, default=0.0, help="GiB another process holds for the whole run")
     ap.add_argument("--dir", required=True, help="directory for the operands' files and the backing files")
     add_arguments(ap)
@@ -87,7 +91,8 @@ def _run(a, Run, Measure, gb, balloon, balloon_alive) -> int:
     vm = psutil.virtual_memory()
     n = a.n
     rec = Run("eigen_past_ram", a, profile=a.profile if a.profile != "default" else "default",
-              settings={"n": n, "ram_sizes": a.ram_sizes, "balloon_gib": a.balloon, "ram_bytes": vm.total,
+              settings={"n": n, "dtype": a.dtype,
+                        "ram_sizes": a.ram_sizes, "balloon_gib": a.balloon, "ram_bytes": vm.total,
                         "available_bytes": vm.available, "backing_dir_free_bytes": shutil.disk_usage(d).free})
     print(f"RAM {gb(vm.total)} GB, available {gb(vm.available)} GB (balloon {a.balloon} GiB); "
           f"{d} ({gb(shutil.disk_usage(d).free)} GB free)")
@@ -155,14 +160,15 @@ def _run(a, Run, Measure, gb, balloon, balloon_alive) -> int:
         h ^= h >> np.uint64(31)
         return (h >> np.uint64(40)).astype(np.float64) / float(1 << 24) - 0.5
 
-    fs, fp, fa = d / f"eig_s{n}.pycauset", d / f"eig_p{n}.pycauset", d / f"eig_a{n}.pycauset"
+    tag = "" if a.dtype == "float64" else f"_{a.dtype}"
+    fs, fp, fa = (d / f"eig_{x}{n}{tag}.pycauset" for x in "spa")
     need_s = any(o not in ("eigvals_k4", "eig_k4", "eigvals", "eig", "svdvals", "svd") for o in a.ops)
     need_p = any(o.endswith("_packed") for o in a.ops)
     need_a = any(o in ("eigvals_k4", "eig_k4", "eigvals", "eig", "svdvals", "svd") for o in a.ops)
     for f, sym, need in ((fs, True, need_s), (fa, False, need_a)):
         if not need or f.exists():
             continue
-        M = pc.zeros((n, n), dtype=pc.float64)
+        M = pc.zeros((n, n), dtype=getattr(pc, a.dtype))
         for r0 in range(0, n, panel):
             rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)
             M[r0:r0 + len(rows), :] = noise(rows, sym) + V[r0:r0 + len(rows)] @ V.T
@@ -177,7 +183,7 @@ def _run(a, Run, Measure, gb, balloon, balloon_alive) -> int:
     S = pc.load(fs) if need_s else None
     P = pc.load(fp) if need_p else None
     A = pc.load(fa) if need_a else None
-    dense = 8 * n * n
+    dense = np.dtype(a.dtype).itemsize * n * n
     norm = np.linalg.norm
 
     def values(w, k):
