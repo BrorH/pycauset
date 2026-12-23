@@ -35,11 +35,11 @@ real eigenvalue is printed as `-1.+0.j`:
 ```pycon
 >>> B = pc.matrix([ [0.0, 1.0], [-2.0, -3.0] ])
 >>> pc.eigvals(B)
-DenseVector([-1.+0.j, -2.+0.j], dtype=complex_float64)
+DenseVector([-1.+0.j, -2.+0.j], dtype=complex128)
 >>> w, V = pc.eig(B)
 >>> V
 DenseMatrix([[ 0.70710678+0.j, -0.4472136 +0.j],
-             [-0.70710678+0.j,  0.89442719+0.j]], dtype=complex_float64)
+             [-0.70710678+0.j,  0.89442719+0.j]], dtype=complex128)
 ```
 
 ## Only the largest few
@@ -115,7 +115,7 @@ eigenvalues themselves, the `k` of largest magnitude:
 
 ```pycon
 >>> pc.eigvals_skew(K, 2)
-DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
+DenseVector([0.+2.j, 0.-2.j], dtype=complex128)
 ```
 
 ## See also

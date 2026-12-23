@@ -1407,6 +1407,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
                         "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
     }, 1)
+    # The bool symmetric family read by mirror tiles (planner D2; a byte an element, it had no block
+    # reader): b92k_sym = s92k_i8.astype(bool) (4.2 GB packed, n = 92,000; s92k_i8 = A + A.T of the
+    # int8 a92k_i8 file) at --balloon 11.5.
+    bs = "B = pc.load('b92k_sym.pycauset'); B[0, 0]\n"
+    out["bool_symmetric_tiles"] = ({
+        "where(B,B,B)": (bs, "C = pc.where(B, B, B); C[0, 0]", None),
+    }, 1)
     # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
     # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
     # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
@@ -1478,7 +1485,7 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "transposed_select")
+                "transposed_select", "bool_symmetric_tiles")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

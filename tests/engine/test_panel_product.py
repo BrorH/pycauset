@@ -230,7 +230,7 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
 
 
 @pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
     # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
     # 501). The magnitudes are measured on the product's own read; a factor that takes a value

@@ -23,7 +23,7 @@ import pytest
 from tests.conftest import to_np
 
 _FANCY_DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-                 "float16", "float32", "float64", "complex_float32", "complex_float64"]
+                 "float16", "float32", "float64", "complex64", "complex128"]
 
 
 def _fancy_values(dtype, shape, rng):
@@ -34,7 +34,7 @@ def _fancy_values(dtype, shape, rng):
     re = np.round(rng.uniform(-4, 4, size=shape) * 8) / 8 + 0.0
     if dtype.startswith("complex"):
         im = np.round(rng.uniform(-4, 4, size=shape) * 8) / 8 + 0.0
-        return (re + 1j * im).astype("complex64" if dtype != "complex_float64" else "complex128")
+        return (re + 1j * im).astype("complex64" if dtype != "complex128" else "complex128")
     return re.astype(dtype)
 
 
