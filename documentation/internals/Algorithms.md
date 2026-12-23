@@ -80,8 +80,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   column's largest value at n = 10^5, 11 at 10^7; as fast as double sums, where exact sums made
   eigenvalue calls 1.5-1.7x slower; the top Pauli-Jordan eigenvalues agree with today's and with
   dense LAPACK to ~14 digits: PR 15). `pc._native._matrix_block_multiply(a, x, exact=True)` gives
-  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) and max(2k + 1, 30),
-  raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
+  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) (blocks of 4 on every
+  operator: one vector finds one copy of a repeated eigenvalue), raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
   Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default (a

@@ -33,18 +33,15 @@
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
     "src/bindings/bind_matrix.cpp": 1,
-    "src/bindings/bind_persistence.cpp": 2,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 2,
-    "src/math/Values.hpp": 2,
-    "src/order/StoredBits.cpp": 1
+    "src/math/Values.hpp": 2
   },
   "shared_layer": {
     "include/pycauset/core/IOAccelerator.hpp": 1,
     "include/pycauset/core/PersistentObject.hpp": 1,
-    "include/pycauset/core/RangeReader.hpp": 1,
     "include/pycauset/core/RangeWriter.hpp": 1,
     "include/pycauset/core/WriteBehind.hpp": 1,
     "src/core/IOAccelerator.cpp": 1,
@@ -55,8 +52,8 @@
     "src/core/MemoryPlan.cpp": 1,
     "src/core/ParallelUtils.cpp": 1,
     "src/core/PersistentObject.cpp": 1,
-    "src/core/RangeReader.cpp": 1,
     "src/core/RangeWriter.cpp": 1,
+    "src/core/ReadRoute.cpp": 1,
     "src/core/StoredRows.cpp": 1,
     "src/core/WriteBehind.cpp": 1
   },

@@ -131,6 +131,14 @@ def _method_astype(self: Any, dtype: Any) -> Any:
     """A new matrix or vector in `dtype`, the class kept (NumPy's ndarray.astype; float to integer
     truncates toward zero, as NumPy's unsafe cast; to bool is `self != 0`)."""
     name = _matrix_api.dtype_or_raise("float64" if dtype is None else dtype)  # NumPy's astype(None)
+    if str(self.dtype).startswith("complex") and not name.startswith("complex") and name != "bool":
+        # NumPy's cast to a real dtype keeps the real part and says so (catalog 656: silent here).
+        import warnings
+
+        import numpy as np
+
+        warnings.warn("Casting complex values to real discards the imaginary part",
+                      np.exceptions.ComplexWarning, stacklevel=3)  # past the method wrapper
     if name == "bool":
         out = self != 0
         # `!=` keeps a plain triangle or diagonal only; the symmetric family's pattern is
