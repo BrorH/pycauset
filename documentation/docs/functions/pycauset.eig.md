@@ -28,7 +28,8 @@ through matrix-vector products only: `a` is never copied, so it can be larger th
 file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
 input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
 matrix implicitly restarted Arnoldi below 1 GB stored and the block solver from there (a
-block of vectors a pass: past the memory, one read of the file each; see `eigvals_arnoldi`). Order: descending magnitude, ties by the larger real
+block of vectors a pass: past the memory, one read of the file each; see
+`eigvals_arnoldi`). Order: descending magnitude, ties by the larger real
 part, then the larger imaginary part; values and vectors complex128. For a non-normal
 matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
 its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
