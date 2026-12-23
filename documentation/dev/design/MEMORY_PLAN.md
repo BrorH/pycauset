@@ -118,15 +118,23 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
   The file a plan's result will take past the memory (where it is not claimed) is checked
   against the backing directory's disk when the plan is made (`require_storage_room`, E6d): a
-  call refuses before its result's file, not halfway into it. Declared temporaries are a bound,
+  call refuses before its result's file, not halfway into it. Every governing plan's result
+  that is a new file there is checked, the entry plans' too (`entry_plan`: an element-wise, map,
+  scan or gather result refuses with the same message before anything is made); save's payload,
+  written into the file being saved, is not (`Cost::result_file`). Declared temporaries are a bound,
   not a forecast, and are not checked against the disk.
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
   (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
-  `scan::run`, `reduce::run`, and save's and `save_npy`'s write into their payload,
+  `scan::run`, `reduce::run`, the gather entries' one front (`gathered`, Gather.cpp), and save's and `save_npy`'s write into their payload,
   bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). A call whose storages are
   all below 1 MiB keeps the trivial plan, whose answers are the same.
+- **A step's working memory is the plan's too.** A band of rows past 64 MB of a file
+  (`access::bands`: the element-wise, map and reduce families' band loops and the gathers') holds
+  `Plan::step`: up to half the room, claimed, and taken off the room the governing plan's Resident
+  records still have; the caller keeps it for the loop (E4 sites 34-35: it was a claim beside the
+  plan, and a gather's was dropped before its first band).
 - **One record per storage (`Plan::of`: Resident or Streamed).** The plan classifies each
   declared operand once, against the room it read less its claim, each Resident file drawing
   that room down; a storage it did not declare is classified on its first ask and kept. A

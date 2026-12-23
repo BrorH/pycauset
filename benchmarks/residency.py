@@ -271,9 +271,9 @@ def _raw_write(name, size, direct):
 
 
 # The cases that need the past-RAM files.
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
-             "file_bands", "pc_queue", "disk_raw")
+BIG_CASES = ("past_ram", "entry_plans", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width",
+             "hunt4_fixes", "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file",
+             "packed_windows", "file_bands", "pc_queue", "disk_raw")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -1396,6 +1396,22 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # The plan at the shared entry points (E4 sites 6, 28, 31, 34-35; PRs 532-546): each family's
+    # entry past the RAM, the big file's (run with --n and --balloon so that it is past what is
+    # free): zip, map, reduce, scan, the gathers (a fancy index, a flip), a transposed read in
+    # bands, and save.
+    out["entry_plans"] = ({
+        "zip:A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "zip:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "map:abs(A)": (big, "C = pc.abs(A); C[0, 0]", None),
+        "reduce:sum(A)": (big, "s = pc.sum(A)", None),
+        "reduce:sum(A.T,axis=0)": (big, "s = pc.sum(A.T, axis=0)", None),
+        "scan:cumsum(A,axis=1)": (big, "C = pc.cumsum(A, axis=1); C[0, 0]", None),
+        "gather:A[idx]": (big + "idx = np.arange(0, N, 3)\n", "C = A[idx]; C[0, 0]", None),
+        "gather:flip(A,0)": (big, "C = pc.flip(A, 0); C[0, 0]", None),
+        "bands:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "save:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+    }, 1)
     # Planner D2 leftovers (#216 A42, A46) on the packed int8 and bool symmetric files (4.2 GB,
     # n = 92,000) at --balloon 11.5: the dense writes of a mirrored class (save_npy: each element
     # once, 8.5 GB), strided slices, and the mirrored bool results.
@@ -1503,8 +1519,8 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes")
+                "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
+                "write_beside_view", "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
