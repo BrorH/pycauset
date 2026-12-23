@@ -88,7 +88,7 @@ uint64_t explicit_write_spilled_stripes() { return g_spilled.load(std::memory_or
 uint64_t explicit_write_held_peak() { return g_held_peak.exchange(0); }
 void set_explicit_write_bound(uint64_t bytes) { g_bound.store(bytes); }
 
-WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
+WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     WriteRoute r;
     r.data = static_cast<char*>(m.get_data());
     r.size = m.get_data_size();
@@ -110,6 +110,9 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
     } else if (mode == ExplicitWrites::Auto && budget::fits(r.size)) {
         // It stays in memory: the mapping's pages are written back once, at the system's pace.
         r.reason = "mapped: fits in memory";
+    } else if (scattered) {
+        r.reason = "mapped: scattered pieces";
+        r.random = r.tracked;
     } else if (void* h = m.take_write_handle()) {
         r.mapper = &m;
         r.handle = h;
@@ -147,7 +150,8 @@ struct RangeWriter::Stripe {
 };
 
 
-RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m, whole)) {
+RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered) : r_(choose_write_route(m, whole, scattered)) {
+    if (r_.random) random_access(r_.data, r_.size, true);
     if (!r_.explicit_route()) return;
     first_ = r_.file_offset / kStripe;
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
@@ -178,6 +182,7 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
 }
 
 RangeWriter::~RangeWriter() {
+    if (r_.random) random_access(r_.data, r_.size, false);
     if (!r_.explicit_route()) return;
     stop();
     auto drop = [](Stripe* st) {
@@ -512,6 +517,7 @@ void RangeWriter::widen(uint64_t bytes) {
 }
 
 void RangeWriter::finish() {
+    if (r_.random) random_access(r_.data, r_.size, false), r_.random = false;  // (later reads: the read-around again)
     if (!r_.explicit_route()) return;
     // Stripes not complete (bytes no piece covered: the fresh file's zeros) are written as they are.
     {

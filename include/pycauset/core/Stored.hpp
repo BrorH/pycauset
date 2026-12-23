@@ -59,8 +59,10 @@ class Rows;
 
 class Stored {
 public:
-    Stored(MatrixBase& m, bool whole);  // (whole: the call made m and writes each stored byte once, through this)
-    Stored(VectorBase& v, bool whole);  // a vector of values (not bits): n stored rows of one value
+    // whole: the call made m and writes each stored byte once, through this; scattered: its pieces
+    // in no order of the storage (core::choose_write_route).
+    Stored(MatrixBase& m, bool whole, bool scattered = false);
+    Stored(VectorBase& v, bool whole, bool scattered = false);  // a vector of values (not bits): n stored rows of one value
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
