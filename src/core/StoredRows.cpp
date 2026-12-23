@@ -29,6 +29,11 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
     if (made_.make && (pieces_.backward || layout_.file || route_))
         throw std::logic_error("StoredRows: made rows are walked forward and are no file");
+    // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
+    // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
+    // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
+    // one 64 MB piece and one of 8: +68 MB; tests/scale/test_no_quadratic_ram.py).
+    if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
