@@ -32,6 +32,7 @@ namespace pycauset::ooc {
 // let go after use, or read on its explicit route (io::explicit_route).
 struct GemmFiles {
     const MatrixBase *a = nullptr, *b = nullptr;
+    bool a_file = false, b_file = false;  // (the plan's answer: CpuMatmul asks)
 };
 
 // Where a product's blocks go: a dense row-major C (leading dimension ldc), or the packed upper

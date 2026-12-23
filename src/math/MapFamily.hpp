@@ -76,6 +76,12 @@ void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& fl
     walk.reserve(N);
     for (size_t q = 0; q < N; ++q) {
         if (!flat[q]) continue;
+        // An operand given twice (C * C) is walked once: two walks read its bytes twice.
+        const size_t same = static_cast<size_t>(std::find(flat.begin(), flat.begin() + q, flat[q]) - flat.begin());
+        if (same < q) {
+            slot[q] = slot[same];
+            continue;
+        }
         slot[q] = walk.size();
         walk.emplace_back(io::pitched_rows(flat[q], total, sizeof(C), route[q].has_value()), pieces, io::Passes::once,
                           io::MadeRows{}, route[q] ? &*route[q] : nullptr);

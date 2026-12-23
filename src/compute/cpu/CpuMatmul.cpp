@@ -272,7 +272,7 @@ namespace {
 }  // namespace
 
 namespace {
-    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b}; }
+    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b, a.is_file_backed(), b.is_file_backed()}; }
 
     // BLAS product of two dense float / double operands on their storage (gemv for a single
     // row or column, else gemm). Returns false for every other element type, which the caller

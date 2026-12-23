@@ -62,8 +62,10 @@ matvec (`S @ v` of the symmetric family or a triangle) walks on the route too, e
 the walk's piece (a symmetric float64 n = 48,000, 9.2 GB read cold past the budget: 8.2 s mapped,
 5.5 s explicit, 1.7 GB/s). Still on the mapped route: the tiled GEMM's strips (compute-bound; an
 explicit streamed strip would add two strip buffers beyond the plan's work bytes), the half and
-transposed solver matvecs (they read through a values reader, not the walk's piece) and the packed
-substitution.
+transposed solver matvecs (they read through a values reader, not the walk's piece). The packed
+substitution (`solve_triangular` of a triangle) reads each block's rows from the walk's piece too
+(a 9.2 GB float64 triangle, cold, past the budget: 7.2 s mapped, 5.2 s explicit, at the disk's
+1.8 GB/s). An operand given twice (`C * C`) is walked once.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
