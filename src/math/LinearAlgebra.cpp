@@ -455,7 +455,8 @@ struct ProductGrid {
 };
 std::optional<ProductGrid> product_grid(const MatrixBase& mat) {
     const DataType dt = mat.get_data_type();
-    if (!lazy_float(dt) || mat.get_structure() != Structure::DENSE || mat.is_transposed()) return std::nullopt;
+    // (A packed result of dense float operands is a Gram product's, declined below with it.)
+    if (!lazy_float(dt) || mat.is_transposed()) return std::nullopt;
     auto pv = pending_product_view(mat);
     if (!pv) return std::nullopt;
     const MatrixBase& l = *pv->left;
@@ -532,8 +533,7 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const 
         for (uint64_t q = q_lo; q <= q_hi; ++q) {
             const uint64_t j0 = q * g->cols, j1 = std::min(g->n, j0 + g->cols), s0 = std::max(c0, j0), s1 = std::min(c1, j1);
             auto block = matmul_now(*lp, *block::cut(r, 0, g->k, j0, j1));
-            if (block->get_data_type() != dt || block->get_structure() != Structure::DENSE)
-                throw std::logic_error("pending_product_window: a block is not the product's class");
+            if (block->get_data_type() != dt) throw std::logic_error("pending_product_window: a block of another dtype");
             std::vector<uint64_t> local(a1 - a0);
             for (uint64_t i = 0; i < local.size(); ++i) local[i] = a0 - b0 + i;
             auto piece = window_copy(*block, local, s0 - j0, s1 - s0);

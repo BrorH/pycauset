@@ -1281,22 +1281,22 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
         if (sel.one_d) return py::cast(std::shared_ptr<VectorBase>(pycauset::gather_rows_flat(mat, sel.rows, sel.cols).release()));
         return py::cast(std::shared_ptr<MatrixBase>(pycauset::gather_rows(mat, sel.rows, sel.cols).release()));
     }
-    // A window of a pending dense product: the blocks it touches, the product left pending (the
-    // view would compute all of it at its first read; catalog 492).
-    if (const SliceInfo &r = parsed.rows, &c = parsed.cols; mat.get_structure() == pycauset::Structure::DENSE &&
-                                                            !r.is_scalar && !c.is_scalar && !r.is_array && !c.is_array &&
-                                                            r.step == 1 && c.step == 1 && r.length > 0 && c.length > 0) {
-        if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) {
-            std::vector<uint64_t> rows(r.length);
-            for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
-            if (auto w = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat}, [&] {
-                    return pycauset::pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length);
-                }))
-                return py::cast(std::shared_ptr<MatrixBase>(w.release()));
-        }
-    }
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
         if constexpr (requires { dense_getitem(typed, parsed); }) {
+            // A window of a pending product: the blocks it touches, the product left pending (the
+            // view would compute all of it at its first read; catalog 492).
+            const SliceInfo& r = parsed.rows;
+            const SliceInfo& c = parsed.cols;
+            if (!r.is_scalar && !c.is_scalar && !r.is_array && !c.is_array && r.step == 1 && c.step == 1 && r.length > 0 &&
+                c.length > 0)
+                if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) {
+                    std::vector<uint64_t> rows(r.length);
+                    for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+                    if (auto w = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat}, [&] {
+                            return pycauset::pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length);
+                        }))
+                        return py::cast(std::shared_ptr<MatrixBase>(w.release()));
+                }
             return dense_getitem(typed, parsed);  // windows of dense matrices are views
         } else {
             if (auto w = principal_window(mat, parsed)) return *w;
