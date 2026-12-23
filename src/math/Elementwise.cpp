@@ -764,7 +764,7 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                     rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
                 }, 1 << 14);
             }
-            // The used bytes let go past what stays resident (ooc::for_each_panel's rule).
+            // The used bytes let go past what stays resident (io::StoredRows' rule).
             for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
                 if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
                 const char* base = static_cast<const char*>(t->require_mapper()->get_data());
