@@ -1074,12 +1074,13 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
         // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
         // in the result's type, not written out whole in it on every call.
-        // (Not yet real storage with a complex result: its rows read as complex were slower than
-        // the complex copy's ?gemv; real x complex products are real ?gemv's, still to come.)
+        // Real storage with a complex result too when its factor is real: read once in the real
+        // type, a real ?gemv on each part of x (a float16 file's A.T @ v of a complex128 v wrote
+        // A.T out in complex128 first and was refused under the memory limit).
         const bool dense_other = st == Structure::DENSE && m.get_data_type() != rd &&
                                  (rd == DataType::FLOAT64 || rd == DataType::FLOAT32 ||
                                   ((rd == DataType::COMPLEX_FLOAT64 || rd == DataType::COMPLEX_FLOAT32) &&
-                                   is_complex_dtype(m.get_data_type())));
+                                   (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() == 0.0)));
         if (((st != Structure::DENSE && st != Structure::IDENTITY &&
               (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single)) || dense_other) &&
             m.rows() > 0 && cls::closure(m) == nullptr) {
