@@ -1,5 +1,5 @@
 """Complex power against NumPy (the past-memory column on Windows: power / rpow / pow_float of
-complex_float64 wrong in RAM too, right on Linux), and bool << uint.
+complex128 wrong in RAM too, right on Linux), and bool << uint.
 
     python repro_power.py TREE
 """
