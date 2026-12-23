@@ -218,16 +218,20 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
-def _open_section(desc: dict[str, Any], path: Path) -> Any:
+def _open_section(desc: dict[str, Any], path: Path, check: bool = True, owner: Any = None) -> Any:
     """A section (a derived value, a set's points or labels, a block's leaf) mapped from the
     container (copy-on-write, as its own payload), or None when it does not match its
-    description or its checksum."""
+    description or its checksum. `check=False`: (section, its checksum's check or None), the
+    bytes read by the check, at first use, the check held by `owner`'s derived values."""
     try:
         o = _stored.open_stored(_stored.parse(desc), path, int(desc["offset"]), int(desc["length"]))
     except (ValueError, KeyError, TypeError):
-        return None
-    if not _stored.parse(desc).stores_nothing and \
-            format(int(_native._payload_checksum(o)), "016x") != desc.get("checksum"):
+        return None if check else (None, None)
+    if _stored.parse(desc).stores_nothing:
+        return o if check else (o, None)
+    if not check:
+        return (o, _native._payload_check(o, owner, desc["checksum"])) if desc.get("checksum") else (None, None)
+    if format(int(_native._payload_checksum(o)), "016x") != desc.get("checksum"):
         return None
     return o
 
@@ -640,25 +644,29 @@ def _load_once(path: Path, *, verify: bool) -> Any:
         and metadata.get("derived_engine") == _engine_stamp(_native)
     ):
         # Only for the bytes they were computed from: a payload edited outside PyCauset (an
-        # np.memmap in r+ mode) served the old determinant. One O(n^2) read (none more when
-        # verified above), against the O(n^3) a saved determinant spares; files without a
-        # checksum are not trusted.
-        if checksum is None and saved is not None:
-            checksum = format(int(_native._payload_checksum(obj)), "016x")
-        if saved is not None and saved == checksum and metadata.get("derived_for") == _derived_for(metadata):
+        # np.memmap in r+ mode) served the old determinant. Checked by the first use of a saved
+        # value (one O(n^2) read, against the O(n^3) it spares), not by load: load reads none of
+        # the payload (E6e; verified above, nothing more is read). Files without a checksum are
+        # not trusted.
+        if saved is not None and metadata.get("derived_for") == _derived_for(metadata):
+            payload = [] if checksum is not None else [_native._payload_check(
+                obj, target, saved, f"{path}: the payload changed since it was saved; its saved derived values "
+                "(determinant, norms, ...) are dropped and will be recomputed")]
             if derived:
-                _native._derived_cache_import(target, derived)
-            # Sections: each part mapped and checked against its own checksum; an
-            # entry with a part that does not match is dropped (recomputed when asked for).
+                _native._derived_cache_import(target, derived, payload)
+            # Sections: each part mapped and checked against its own checksum at the entry's
+            # first use; an entry with a part that does not match is dropped (recomputed).
             for entry in derived_objects or []:
-                objs = [_open_section(desc, path) for desc in entry["parts"]]
-                if all(o is not None for o in objs):
-                    _native._derived_cache_import_objects(target, entry["key"], entry["signature"], objs)
+                parts = [_open_section(desc, path, check=False, owner=target) for desc in entry["parts"]]
+                if all(o is not None for o, _ in parts):
+                    checks = payload + [c for _, c in parts if c is not None]
+                    _native._derived_cache_import_objects(target, entry["key"], entry["signature"],
+                                                          [o for o, _ in parts], checks)
         else:
             from .warnings import PyCausetStorageWarning, warn
 
-            warn(f"{path}: the payload changed since it was saved, or its shape, dtype or view (or it "
-                          "has no checksum); its saved derived values (determinant, norms, ...) are dropped and "
+            warn(f"{path}: the shape, dtype or view changed since it was saved (or it has no "
+                          "checksum); its saved derived values (determinant, norms, ...) are dropped and "
                           "will be recomputed",
                           PyCausetStorageWarning)
 
