@@ -10,6 +10,7 @@ engine's pressure reading (level, available, the modified page list as system_di
 bytes, the write-behind's pauses). Each result is checked at 2,000 random elements against A
 (bit for bit: x + y in float64). One JSON line per op on stdout, prefixed "RESULT ".
 """
+
 import argparse
 import json
 import os
@@ -57,9 +58,11 @@ need = lambda f: 2 * f * ram + a.writer_gb * 2**30 + 4 * 2**30  # noqa: E731 (A,
 while need(frac) > free and frac > 0.5:
     frac -= 0.05
 n = a.n or int((frac * ram / 8) ** 0.5)
-print(f"RAM {ram / 2**30:.1f} GiB, {free / 2**30:.0f} GiB free in {d}: n = {n:,} "
-      f"({8 * n * n / 2**30:.1f} GiB, {frac:.2f} x RAM{'' if frac == a.fraction else ', smaller for the disk'})",
-      flush=True)
+print(
+    f"RAM {ram / 2**30:.1f} GiB, {free / 2**30:.0f} GiB free in {d}: n = {n:,} "
+    f"({8 * n * n / 2**30:.1f} GiB, {frac:.2f} x RAM{'' if frac == a.fraction else ', smaller for the disk'})",
+    flush=True,
+)
 
 t = time.perf_counter()
 A = pc.zeros((n, n), dtype=pc.float64)
@@ -68,7 +71,7 @@ cols = np.arange(n, dtype=np.uint64)
 for r0 in range(0, n, panel):
     rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)[:, None]
     h = ((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
-    A[r0:r0 + len(rows), :] = h.astype(np.float64) / float(1 << 24) - 0.5
+    A[r0 : r0 + len(rows), :] = h.astype(np.float64) / float(1 << 24) - 0.5
 print(f"A written in {time.perf_counter() - t:.1f} s", flush=True)
 
 
@@ -77,9 +80,11 @@ def val(i, j):
     return h / float(1 << 24) - 0.5
 
 
-OPS = {"add_t": ("A + A.T", lambda: A + A.T, lambda i, j: val(i, j) + val(j, i)),
-       "t_copy": ("A.T.copy()", lambda: A.T.copy(), lambda i, j: val(j, i)),
-       "add_1": ("A + 1", lambda: A + 1, lambda i, j: val(i, j) + 1.0)}
+OPS = {
+    "add_t": ("A + A.T", lambda: A + A.T, lambda i, j: val(i, j) + val(j, i)),
+    "t_copy": ("A.T.copy()", lambda: A.T.copy(), lambda i, j: val(j, i)),
+    "add_1": ("A + 1", lambda: A + 1, lambda i, j: val(i, j) + 1.0),
+}
 
 for key in a.ops.split(","):
     name, fn, want = OPS[key]
@@ -93,14 +98,25 @@ for key in a.ops.split(","):
                 b[k] = 1
             lat = time.perf_counter() - t0
             r = nat._memory_pressure()
-            samples.append((time.perf_counter(), lat, r["level"], r["available"], r["system_dirty"], r["pending"],
-                            r["pauses"], r["process_private"]))
+            samples.append(
+                (
+                    time.perf_counter(),
+                    lat,
+                    r["level"],
+                    r["available"],
+                    r["system_dirty"],
+                    r["pending"],
+                    r["pauses"],
+                    r["process_private"],
+                )
+            )
             del b
             stop.wait(0.1)
 
     wfile = os.path.join(d, "writer.bin")
-    w = subprocess.Popen([sys.executable, __file__, a.tree, "--dir", d, "--writer", wfile,
-                          "--writer-gb", str(a.writer_gb)])
+    w = subprocess.Popen(
+        [sys.executable, __file__, a.tree, "--dir", d, "--writer", wfile, "--writer-gb", str(a.writer_gb)]
+    )
     time.sleep(3)
     nat._reset_write_behind_stats()
     th = threading.Thread(target=sampler, daemon=True)
@@ -121,16 +137,23 @@ for key in a.ops.split(","):
             wrong.append((i, j, got, exp))
     lats = sorted(s[1] for s in samples)
     high = sum(1 for s in samples if s[2] >= 2) * 0.1
-    res = {"op": name, "n": n, "seconds": round(secs, 2), "samples": len(samples),
-           "alloc16MB_ms_max": round(1e3 * lats[-1], 1) if lats else None,
-           "alloc16MB_ms_p99": round(1e3 * lats[int(0.99 * (len(lats) - 1))], 1) if lats else None,
-           "level_high_s_total": round(high, 1),
-           "available_GiB_min": round(min(s[3] for s in samples) / 2**30, 2) if samples else None,
-           "system_dirty_GiB_max": round(max(s[4] for s in samples) / 2**30, 2) if samples else None,
-           "pending_GiB_max": round(max(s[5] for s in samples) / 2**30, 2) if samples else None,
-           "pauses": samples[-1][6] if samples else None,
-           "private_GiB_max": round(max(s[7] for s in samples) / 2**30, 2) if samples else None,
-           "checked": 2000, "wrong": len(wrong), "wrong_first": wrong[:5]}
+    res = {
+        "op": name,
+        "n": n,
+        "seconds": round(secs, 2),
+        "samples": len(samples),
+        "alloc16MB_ms_max": round(1e3 * lats[-1], 1) if lats else None,
+        "alloc16MB_ms_p99": round(1e3 * lats[int(0.99 * (len(lats) - 1))], 1) if lats else None,
+        "level_high_s_total": round(high, 1),
+        "available_GiB_min": round(min(s[3] for s in samples) / 2**30, 2) if samples else None,
+        "system_dirty_GiB_max": round(max(s[4] for s in samples) / 2**30, 2) if samples else None,
+        "pending_GiB_max": round(max(s[5] for s in samples) / 2**30, 2) if samples else None,
+        "pauses": samples[-1][6] if samples else None,
+        "private_GiB_max": round(max(s[7] for s in samples) / 2**30, 2) if samples else None,
+        "checked": 2000,
+        "wrong": len(wrong),
+        "wrong_first": wrong[:5],
+    }
     print("RESULT " + json.dumps(res), flush=True)
     del C
     try:

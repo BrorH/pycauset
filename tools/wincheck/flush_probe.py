@@ -6,6 +6,7 @@ flush-before-explicit-reads' version shortcut go?).
 Writes SIZE through a mapping, flushes it (timed: the real write), then times three more flushes
 of the now clean view, and one after dirtying a single page.
 """
+
 import mmap
 import os
 import sys
@@ -22,7 +23,7 @@ m = mmap.mmap(f.fileno(), size)
 blk = b"\x5a" * (1 << 24)
 t = time.perf_counter()
 for off in range(0, size, len(blk)):
-    m[off:off + len(blk)] = blk
+    m[off : off + len(blk)] = blk
 print(f"{size / GiB:.0f} GiB written into the view in {time.perf_counter() - t:.2f} s", flush=True)
 t = time.perf_counter()
 m.flush()

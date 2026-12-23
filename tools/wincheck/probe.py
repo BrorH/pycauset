@@ -3,6 +3,7 @@
 Prints it, writes it to OUT/runner.json, and puts WORK (a directory on the drive with the most
 room) and OUT (kept as the job's artifact) into $GITHUB_ENV for the later steps.
 """
+
 import json
 import os
 import shutil
@@ -12,9 +13,15 @@ import time
 
 import psutil
 
-info = {"cpus": psutil.cpu_count(), "cpus_physical": psutil.cpu_count(logical=False),
-        "ram_bytes": psutil.virtual_memory().total, "available_bytes": psutil.virtual_memory().available,
-        "swap_bytes": psutil.swap_memory().total, "platform": sys.platform, "drives": {}}
+info = {
+    "cpus": psutil.cpu_count(),
+    "cpus_physical": psutil.cpu_count(logical=False),
+    "ram_bytes": psutil.virtual_memory().total,
+    "available_bytes": psutil.virtual_memory().available,
+    "swap_bytes": psutil.swap_memory().total,
+    "platform": sys.platform,
+    "drives": {},
+}
 best = None
 for p in psutil.disk_partitions(all=False):
     try:
@@ -28,8 +35,9 @@ for p in psutil.disk_partitions(all=False):
 
 def ps(cmd):
     try:
-        return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
-                              timeout=60).stdout.strip()
+        return subprocess.run(
+            ["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60
+        ).stdout.strip()
     except Exception as e:  # noqa: BLE001
         return f"({e})"
 
@@ -37,9 +45,13 @@ def ps(cmd):
 if sys.platform == "win32":
     info["cpu_name"] = ps("(Get-CimInstance Win32_Processor).Name")
     info["os"] = ps("(Get-CimInstance Win32_OperatingSystem).Caption")
-    info["pagefile"] = ps("Get-CimInstance Win32_PageFileUsage | ForEach-Object { \"$($_.Name) $($_.AllocatedBaseSize) MB\" }")
+    info["pagefile"] = ps(
+        'Get-CimInstance Win32_PageFileUsage | ForEach-Object { "$($_.Name) $($_.AllocatedBaseSize) MB" }'
+    )
     info["defender_realtime"] = ps("(Get-MpPreference).DisableRealtimeMonitoring")
-    info["disks"] = ps("Get-PhysicalDisk | ForEach-Object { \"$($_.FriendlyName) $($_.MediaType) $([math]::Round($_.Size/1GB)) GB\" }")
+    info["disks"] = ps(
+        'Get-PhysicalDisk | ForEach-Object { "$($_.FriendlyName) $($_.MediaType) $([math]::Round($_.Size/1GB)) GB" }'
+    )
 
 work = os.path.join(best, "wc_work") if best else os.path.abspath("wc_work")
 os.makedirs(work, exist_ok=True)

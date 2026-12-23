@@ -4,6 +4,7 @@ page writes are paging I/O, outside the process's counters), against the result'
     python add_bytes.py TREE --dir D --n 48000      (cwd: anywhere)
 Prints one RESULT line: seconds, GB written / result GB, GB read.
 """
+
 import argparse
 import json
 import os
@@ -30,7 +31,9 @@ cols = np.arange(n, dtype=np.uint64)
 t = time.perf_counter()
 for r0 in range(0, n, panel):
     rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)[:, None]
-    A[r0:r0 + len(rows), :] = (((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)) % np.uint64(1000)
+    A[r0 : r0 + len(rows), :] = (
+        ((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
+    ) % np.uint64(1000)
 pc._native._write_behind_flush_now()
 print(f"A {8 * n * n / 1e9:.1f} GB made in {time.perf_counter() - t:.0f} s", flush=True)
 time.sleep(5)
@@ -40,9 +43,13 @@ B = pc.materialize(A + 1)
 pc._native._write_behind_flush_now()
 secs = time.perf_counter() - t
 d1 = psutil.disk_io_counters()
-res = {"n": n, "result_GB": round(8 * n * n / 1e9, 2), "seconds": round(secs, 1),
-       "written_GB": round((d1.write_bytes - d0.write_bytes) / 1e9, 2),
-       "read_GB": round((d1.read_bytes - d0.read_bytes) / 1e9, 2)}
+res = {
+    "n": n,
+    "result_GB": round(8 * n * n / 1e9, 2),
+    "seconds": round(secs, 1),
+    "written_GB": round((d1.write_bytes - d0.write_bytes) / 1e9, 2),
+    "read_GB": round((d1.read_bytes - d0.read_bytes) / 1e9, 2),
+}
 res["written_x_result"] = round(res["written_GB"] / res["result_GB"], 2)
 print("RESULT " + json.dumps(res), flush=True)
 s = float(pc.sum(B[:: max(1, n // 97), :]))

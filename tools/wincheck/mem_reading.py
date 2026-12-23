@@ -9,6 +9,7 @@ system_dirty); the same file flushed; a 4 GiB engine file read (A @ v: file page
 For each, the engine's _memory_pressure() beside psutil's figures. A reading off by more than
 the stated margin is a DIFFERS line (to explain); exit 1 only on a wrong value.
 """
+
 import argparse
 import ctypes
 import mmap
@@ -46,12 +47,27 @@ def show(state):
     vm = psutil.virtual_memory()
     mi = proc.memory_info()
     private = getattr(mi, "private", None) or getattr(mi, "uss", None) or mi.rss
-    row = {k: r[k] for k in ("level", "available", "commit_room", "floor", "system_dirty", "process_private",
-                            "process_file_resident", "resident", "held_resident", "held_dirty")}
+    row = {
+        k: r[k]
+        for k in (
+            "level",
+            "available",
+            "commit_room",
+            "floor",
+            "system_dirty",
+            "process_private",
+            "process_file_resident",
+            "resident",
+            "held_resident",
+            "held_dirty",
+        )
+    }
     print(f"\n[{state}]")
     print("  engine: " + ", ".join(f"{k}={v / GiB:.2f}G" if k != "level" else f"level={v}" for k, v in row.items()))
-    print(f"  psutil: available={vm.available / GiB:.2f}G total={vm.total / GiB:.2f}G private={private / GiB:.2f}G "
-          f"rss={mi.rss / GiB:.2f}G")
+    print(
+        f"  psutil: available={vm.available / GiB:.2f}G total={vm.total / GiB:.2f}G private={private / GiB:.2f}G "
+        f"rss={mi.rss / GiB:.2f}G"
+    )
     return r, vm, private
 
 
@@ -79,11 +95,14 @@ mm = mmap.mmap(f.fileno(), 4 * GiB)
 step = 1 << 20
 blk = b"\x01" * step
 for off in range(0, 4 * GiB, step):
-    mm[off:off + step] = blk
+    mm[off : off + step] = blk
 r2, _, _ = show("4 GiB mapped file written, not flushed")
 trim()
 r3, _, _ = show("... working set emptied (Windows: the pages on the modified list)")
-check(r3["system_dirty"] - r0["system_dirty"] > 2.0 * GiB, "system_dirty grew by more than 2 GiB while 4 GiB are unwritten")
+check(
+    r3["system_dirty"] - r0["system_dirty"] > 2.0 * GiB,
+    "system_dirty grew by more than 2 GiB while 4 GiB are unwritten",
+)
 mm.flush()
 mm.close()
 f.close()

@@ -10,6 +10,7 @@ the parent kills the child at a uniform random moment of the save (timed once, u
 A fresh process then loads the file: its sum must be n*n*v for the old or the new v, nothing
 else. Any other file left in D after the next completed save is a leak. Exit 1 on any problem.
 """
+
 import argparse
 import os
 import random
@@ -32,6 +33,7 @@ py = os.path.join(os.path.abspath(a.tree), "python")
 if a.child:
     sys.path.insert(0, py)
     import pycauset as pc
+
     pc.set_backing_dir(os.path.join(d, "backing"))
     if a.child == "save":
         M = pc.materialize(pc.zeros((a.n, a.n), dtype=pc.float64) + a.v)
@@ -79,7 +81,9 @@ def others():
 problems = []
 nn = a.n * a.n
 secs, ok = save(1.0)
-print(f"n = {a.n:,} ({8 * nn / 2**30:.2f} GiB): an unkilled save takes {secs:.2f} s, ok={ok}; {loaded_sum()}", flush=True)
+print(
+    f"n = {a.n:,} ({8 * nn / 2**30:.2f} GiB): an unkilled save takes {secs:.2f} s, ok={ok}; {loaded_sum()}", flush=True
+)
 cur = 1.0
 rng = random.Random(2026)
 for t in range(a.trials):
@@ -90,8 +94,11 @@ for t in range(a.trials):
     left = others()
     want = {f"SUM {float(nn * cur)}", f"SUM {float(nn * v)}"}
     verdict = "ok" if s in want else "PROBLEM"
-    print(f"trial {t}: killed at {at:.2f} s (finished={finished}); file now {s}; old {nn * cur:.0f} new {nn * v:.0f}; "
-          f"left beside it: {left} -> {verdict}", flush=True)
+    print(
+        f"trial {t}: killed at {at:.2f} s (finished={finished}); file now {s}; old {nn * cur:.0f} new {nn * v:.0f}; "
+        f"left beside it: {left} -> {verdict}",
+        flush=True,
+    )
     if verdict != "ok":
         problems.append((t, s))
     if s == f"SUM {float(nn * v)}":

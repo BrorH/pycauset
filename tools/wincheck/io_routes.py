@@ -8,6 +8,7 @@ One child process per (reads, writes) setting: mapped (0, 0), explicit always (2
 operations past the limit and hashes each result's bytes (read back by row panels). The digests
 must agree across the settings (exit 1 otherwise). Times are this runner's.
 """
+
 import argparse
 import hashlib
 import json
@@ -31,6 +32,7 @@ if a.child:
     import pycauset as pc
 
     import numpy as np
+
     reads, writes = (int(x) for x in a.child.split(","))
     nat = pc._native
     nat._set_explicit_reads(reads)
@@ -47,9 +49,13 @@ if a.child:
             rows, cols = x.shape
             step = max(1, (64 << 20) // max(1, cols * 8))
             for r0 in range(0, rows, step):
-                h.update(np.ascontiguousarray(pc.to_numpy(x[r0:r0 + step, :], allow_huge=True)).tobytes())
+                h.update(np.ascontiguousarray(pc.to_numpy(x[r0 : r0 + step, :], allow_huge=True)).tobytes())
         else:
-            h.update(np.ascontiguousarray(pc.to_numpy(x, allow_huge=True) if hasattr(x, "shape") else np.asarray(x)).tobytes())
+            h.update(
+                np.ascontiguousarray(
+                    pc.to_numpy(x, allow_huge=True) if hasattr(x, "shape") else np.asarray(x)
+                ).tobytes()
+            )
         return h.hexdigest()[:16]
 
     def run(name, fn):
@@ -71,7 +77,7 @@ if a.child:
             rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)[:, None]
             h = ((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
             blk = (h.astype(np.float64) / float(1 << 24) - 0.5) if dt == "float64" else (h % 200).astype(np.int16) - 100
-            A[r0:r0 + len(rows), :] = blk.astype(dt)
+            A[r0 : r0 + len(rows), :] = blk.astype(dt)
         out[f"{dt} make"] = {"s": round(time.perf_counter() - t, 2), "digest": digest(A)}
         v = pc.vector(np.arange(n, dtype=np.float64) % 7 - 3)
         run(f"{dt} A + 1", lambda: A + 1)
@@ -91,8 +97,25 @@ res = {}
 for setting in ("0,0", "2,2", "1,1"):
     print(f"reads,writes = {setting}", flush=True)
     t = time.perf_counter()
-    p = subprocess.run([sys.executable, __file__, a.tree, "--dir", d, "--limit-gib", str(a.limit_gib),
-                        "--n64", str(a.n64), "--n8", str(a.n8), "--child", setting], stdout=subprocess.PIPE, text=True)
+    p = subprocess.run(
+        [
+            sys.executable,
+            __file__,
+            a.tree,
+            "--dir",
+            d,
+            "--limit-gib",
+            str(a.limit_gib),
+            "--n64",
+            str(a.n64),
+            "--n8",
+            str(a.n8),
+            "--child",
+            setting,
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
     line = next((ln for ln in p.stdout.splitlines() if ln.startswith("CHILD ")), None)
     if p.returncode or not line:
         print(f"  CHILD FAILED: exit {p.returncode}\n{p.stdout[-3000:]}", flush=True)
@@ -101,6 +124,7 @@ for setting in ("0,0", "2,2", "1,1"):
         res[setting] = json.loads(line[6:])
     print(f"  ({time.perf_counter() - t:.0f} s)", flush=True)
     import shutil
+
     shutil.rmtree(os.path.join(d, "r{}w{}".format(*setting.split(","))), ignore_errors=True)
 
 problems = [s for s, r in res.items() if r is None]

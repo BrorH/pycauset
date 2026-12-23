@@ -15,6 +15,7 @@ Zero fill shows as A/B/C taking about SIZE / disk-write-speed seconds and D ~0.
 
 Run:  python vdl_probe.py [size_GiB=4] [directory=.]
 """
+
 import ctypes
 import mmap
 import os
@@ -27,13 +28,34 @@ size = int(float(sys.argv[1]) * GiB) if len(sys.argv) > 1 else 4 * GiB
 where = sys.argv[2] if len(sys.argv) > 2 else "."
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.CreateFileW.restype = wintypes.HANDLE
-k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-                            wintypes.DWORD, wintypes.HANDLE]
+k32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
 k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
 k32.SetEndOfFile.argtypes = [wintypes.HANDLE]
-k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
-                                wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+k32.DeviceIoControl.argtypes = [
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.c_void_p,
+]
+k32.WriteFile.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.c_void_p,
+]
 k32.CloseHandle.argtypes = [wintypes.HANDLE]
 k32.VirtualAlloc.restype = ctypes.c_void_p
 k32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
@@ -44,8 +66,13 @@ FSCTL_SET_SPARSE = 0x900C4
 
 
 class OVERLAPPED(ctypes.Structure):
-    _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t), ("Offset", wintypes.DWORD),
-                ("OffsetHigh", wintypes.DWORD), ("hEvent", wintypes.HANDLE)]
+    _fields_ = [
+        ("Internal", ctypes.c_size_t),
+        ("InternalHigh", ctypes.c_size_t),
+        ("Offset", wintypes.DWORD),
+        ("OffsetHigh", wintypes.DWORD),
+        ("hEvent", wintypes.HANDLE),
+    ]
 
 
 def check(ok, what):

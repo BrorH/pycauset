@@ -10,6 +10,7 @@ fill: process 1 opens a fresh file-backed float64 result on VOL (about 1.5 GB at
 two:  two processes each open a fresh result of about 1.2 GB (n2) on VOL: is the second refused
       at its open? Then both write every element, flush and sum by disk reads.
 """
+
 import os
 import shutil
 import subprocess
@@ -37,6 +38,7 @@ if "--child" in args:
     import pycauset as pc
 
     import numpy as np
+
     nat = pc._native
     if role == "check":
         B = pc.load(os.path.join(SAVE, "saved.pycauset"))
@@ -61,7 +63,7 @@ if "--child" in args:
             rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)[:, None]
             v = (((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)) % np.uint64(1000) + 1
             v = v.astype(np.float64)
-            A[r0:r0 + len(rows), :] = v
+            A[r0 : r0 + len(rows), :] = v
             want += float(v.sum())
         print(f"WROTE in {time.perf_counter() - t:.1f} s; {free()}", flush=True)
     except Exception as e:  # noqa: BLE001
@@ -91,8 +93,13 @@ if "--child" in args:
 
 
 def child(role):
-    return subprocess.Popen([sys.executable, __file__, TREE, VOL, SAVE, "--child", role], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return subprocess.Popen(
+        [sys.executable, __file__, TREE, VOL, SAVE, "--child", role],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
 
 
 def fill():

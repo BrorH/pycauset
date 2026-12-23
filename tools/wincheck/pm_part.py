@@ -6,6 +6,7 @@ The ops are dealt into K parts by their cell counts (largest first, to the light
 part's ops again into P processes. Each process's output is OUT/pm_J_p.log. Prints every problem
 line and the column's own tallies. Exit 1 on any problem, 2 if stopped at the time cap.
 """
+
 import os
 import subprocess
 import sys
@@ -38,14 +39,27 @@ shards = [s for s in deal(part, P) if s]  # (an empty list of ops would mean eve
 if not shards:
     sys.exit(f"part {J}/{K} has no ops")
 P = len(shards)
-print(f"part {J}/{K}: {sum(k for _, k in part)} of {sum(counts.values())} cells, "
-      f"{len(part)} ops, in {P} processes {[sum(k for _, k in s) for s in shards]}", flush=True)
+print(
+    f"part {J}/{K}: {sum(k for _, k in part)} of {sum(counts.values())} cells, "
+    f"{len(part)} ops, in {P} processes {[sum(k for _, k in s) for s in shards]}",
+    flush=True,
+)
 procs = []
 for i, s in enumerate(shards):
     f = open(os.path.join(out, f"pm_{J}_{i}.log"), "w")
     ops = [op for op, _ in s]
-    procs.append((subprocess.Popen([sys.executable, "-m", "tests.atlas.past_memory", *ops, *flags], cwd=repo,
-                                   env=env, stdout=f, stderr=subprocess.STDOUT), f))
+    procs.append(
+        (
+            subprocess.Popen(
+                [sys.executable, "-m", "tests.atlas.past_memory", *ops, *flags],
+                cwd=repo,
+                env=env,
+                stdout=f,
+                stderr=subprocess.STDOUT,
+            ),
+            f,
+        )
+    )
 t0, stopped, last = time.time(), False, 0
 while any(p.poll() is None for p, _ in procs):
     if time.time() - t0 > stop * 60:
@@ -56,8 +70,11 @@ while any(p.poll() is None for p, _ in procs):
         break
     if time.time() - last > 600:
         last = time.time()
-        print(f"  {int((time.time() - t0) / 60)} min: "
-              f"{[os.path.getsize(os.path.join(out, f'pm_{J}_{i}.log')) for i in range(P)]} log bytes", flush=True)
+        print(
+            f"  {int((time.time() - t0) / 60)} min: "
+            f"{[os.path.getsize(os.path.join(out, f'pm_{J}_{i}.log')) for i in range(P)]} log bytes",
+            flush=True,
+        )
     time.sleep(10)
 bad = 0
 for i, (p, f) in enumerate(procs):
@@ -70,7 +87,11 @@ for i, (p, f) in enumerate(procs):
         print("   ", ln)
     if p.returncode != 0:
         bad += 1
-        probs = [ln for ln in lines if ln.strip() and not ln.startswith("note") and not ln.split(" ")[0].replace("/", "").isdigit()][:200]
+        probs = [
+            ln
+            for ln in lines
+            if ln.strip() and not ln.startswith("note") and not ln.split(" ")[0].replace("/", "").isdigit()
+        ][:200]
         print("   problem lines (first 200):")  # (progress lines left out)
         for ln in probs:
             print("     ", ln)

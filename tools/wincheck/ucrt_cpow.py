@@ -4,6 +4,7 @@ Atlas-like operands (bases and exponents near 64 with small imaginary parts, rea
 complex exponents, plain values): np.power against ucrtbase's cpow, bit for bit, and against
 exp(b log a) (the engine's MSVC formula today) for scale.
 """
+
 import ctypes
 import sys
 
@@ -39,7 +40,7 @@ for a in vals:
         u = cpow(a, b)
         total += 1
         same_np += (n == u) or (n != n and u != u)
-        same_fallback += (n == f)
+        same_fallback += n == f
         if n != u and len(worst) < 5:
             worst.append((a, b, n, u))
 print(f"{total} pairs: np.power == ucrtbase cpow bit for bit in {same_np}; == exp(b log a) in {same_fallback}")

@@ -11,6 +11,7 @@ SCENARIO:
   spill     the same with B = A.T * 1.5 (a transposed producer: stripes out of file order).
 Each prints the outcome, the child's exit code (0xC0000006 = in-page error) and what is left on VOL.
 """
+
 import os
 import shutil
 import subprocess
@@ -37,6 +38,7 @@ if "--child" in sys.argv:
     import pycauset as pc
 
     import numpy as np
+
     nat = pc._native
     pc.set_backing_dir(VOL)
     A = pc.zeros((n, n), dtype=pc.int8, storage="disk")
@@ -45,8 +47,10 @@ if "--child" in sys.argv:
     total = 0
     for r0 in range(0, n, panel):
         rows = np.arange(r0, min(n, r0 + panel), dtype=np.uint64)[:, None]
-        v = ((((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)) % np.uint64(100)).astype(np.int8)
-        A[r0:r0 + len(rows), :] = v
+        v = ((((rows * np.uint64(n) + cols) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)) % np.uint64(100)).astype(
+            np.int8
+        )
+        A[r0 : r0 + len(rows), :] = v
         total += int(v.sum(dtype=np.int64))
     nat._write_behind_flush_now()
     nat._set_explicit_writes(2)
@@ -64,14 +68,20 @@ if "--child" in sys.argv:
     except Exception as e:  # noqa: BLE001
         print(f"RAISED {type(e).__name__} after {time.perf_counter() - t:.1f} s: {str(e)[:500]}", flush=True)
     import gc
+
     gc.collect()
     time.sleep(2)
     print(f"files on the volume now (A's apart): {sorted(os.listdir(VOL))}", flush=True)
     del A
     sys.exit(0)
 
-p = subprocess.Popen([sys.executable, __file__, TREE, VOL, SCEN, "--n", str(n), "--child"], stdin=subprocess.PIPE,
-                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+p = subprocess.Popen(
+    [sys.executable, __file__, TREE, VOL, SCEN, "--n", str(n), "--child"],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+)
 print(f"== {SCEN}: {p.stdout.readline().strip()}", flush=True)
 stop, filled = threading.Event(), [0, None]
 
@@ -115,8 +125,10 @@ except subprocess.TimeoutExpired:
     out += "\n(TIMED OUT after 900 s: killed)"
 stop.set()
 th.join()
-print(f"  a second program filled {filled[0] / 2**20:.0f} MiB from {filled[2] if len(filled) > 2 else '?'} ({filled[1]!r})",
-      flush=True)
+print(
+    f"  a second program filled {filled[0] / 2**20:.0f} MiB from {filled[2] if len(filled) > 2 else '?'} ({filled[1]!r})",
+    flush=True,
+)
 print("  child: " + out.strip().replace("\n", "\n  child: "), flush=True)
 print(f"  child exit code {code(p.returncode)}", flush=True)
 for f in ("fill.bin", "fill2.bin"):
