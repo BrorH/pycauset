@@ -10,13 +10,13 @@ _NUMPY_NAMES = {
 }
 
 
-# PyCauset dtype name -> the NumPy dtype its values export as (complex_float16 has none: its
-# values export as complex64). The one map: matrix_api, export_guard and the block layer read it.
+# PyCauset dtype name -> the NumPy dtype its values export as. The one map: matrix_api,
+# export_guard and the block layer read it.
 NUMPY_EXPORT = {
     "bool": "bool", "int8": "int8", "int16": "int16", "int32": "int32", "int64": "int64",
     "uint8": "uint8", "uint16": "uint16", "uint32": "uint32", "uint64": "uint64",
     "float16": "float16", "float32": "float32", "float64": "float64",
-    "complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128",
+    "complex_float32": "complex64", "complex_float64": "complex128",
 }
 
 # The dtype name sets, defined once: every dtype (the keys above), the floating ones (real and
@@ -69,12 +69,12 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
     Returns one of:
         {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
          "float16", "float32", "float64", "bool",
-         "complex_float16", "complex_float32", "complex_float64"}
+         "complex_float32", "complex_float64"}
     or None.
 
     Accepted inputs include:
     - Case-insensitive PyCauset names and aliases: "int16", "INT16", "bool_", "bit", "half",
-      "complex16", ...; NumPy's type codes ("f4", "<i8", ...) as NumPy reads them
+      "complex", ...; NumPy's type codes ("f4", "<i8", ...) as NumPy reads them
     - Python builtins: int, float, bool
     - NumPy dtypes/scalars: np.int16, np.dtype("int16"), np.float32, ...
     """
@@ -98,8 +98,7 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
             "int": "int32", "uint": "uint32",  # PyCauset's default integer
             "float": "float64", "half": "float16", "single": "float32", "double": "float64",
             "bool": "bool", "bool_": "bool", "bit": "bool",
-            "complex": "complex_float64", "complex16": "complex_float16",
-            "complex_float16": "complex_float16", "complex_float32": "complex_float32",
+            "complex": "complex_float64", "complex_float32": "complex_float32",
             "complex_float64": "complex_float64",
         }
         if s in named:

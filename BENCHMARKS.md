@@ -274,7 +274,7 @@ operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x exce
 listed there that meet NumPy's AVX-512 loops (PyCauset's kernels stop at AVX2 in Release 1:
 matrix-vector products of the packed classes, norms, and a few int8 / bool operations; the
 Windows table, `documentation/dev/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
-storage-tier dtypes (unsigned integers, float16, complex32: computed through a wider type, as
+storage-tier dtypes (unsigned integers, float16: computed through a wider type, as
 NumPy's float16 is); the 945 fast-tier ones are mostly products (`matmul`, `matrix_power`,
 matrix-vector) and factorizations (`eig`, `solve`) of complex and of packed (symmetric-family,
 triangular) matrices at 0.5-0.9x, and `max` / `min`. The 45 error cells are intended raises

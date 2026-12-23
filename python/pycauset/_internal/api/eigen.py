@@ -13,7 +13,7 @@ def eigh(
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd` on NumPy's layout (a column-major copy, UPLO='L'): in double precision the
     eigenvectors are NumPy's, signs included (bit for bit with the same LAPACK build); in single
@@ -136,7 +136,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
     the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
@@ -285,8 +285,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
         In (0, 1). For symmetric and other normal `a`, the relative accuracy of each
         eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
-        ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
-        more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
+        ValueError, and residuals stop near 1e-7 of the largest value: the floor is then
+        `4 eps32 sqrt(n) |w_1|` (eps32 = 1.19e-07; 1.4e-5 of |w_1| at n = 900), the rounding of
+        a single-precision product (convert to float64 for more digits). Scales from about
+        1e-280 to 1e300 are handled (sums of squares are
         rescaled by powers of two, exactly); below that the products themselves lose digits
         (subnormal numbers), and the solver raises rather than return them.
     dtype : dtype or None
@@ -346,7 +348,7 @@ def eig(
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
     complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
     eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
     Single-precision input is solved in single
@@ -454,7 +456,7 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
     complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
     eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
     when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a

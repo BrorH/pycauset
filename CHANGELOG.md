@@ -441,6 +441,9 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   the int32 accumulator notices are removed.
 
 ### Removed
+- The complex32 dtype (`pycauset.complex_float16`, the `"complex16"` name): NumPy has no
+  half-precision complex, no BLAS routine takes it and no hardware computes in it, so it only
+  saved memory and the oracle could not check it. Files saved with it no longer load.
 - `pycauset.MemoryHint`, `pycauset.AccessPattern` and `A.hint(...)`: three of the five patterns did
   nothing and nothing in the engine issued hints. `A.get(i, j)` / `A.set(i, j, v)`,
   `v.get(i)` / `v.set(i, x)`, `D.get_diagonal(i)` / `D.set_diagonal(i, x)` and

@@ -1073,21 +1073,11 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "Gram(X@X.T)": (gram, "G = X @ X.T; G[0, 0]", None),
         "sum(X@X.T)": (gram, "s = pc.sum(X @ X.T)", None),
     }, 1)
-    # Hunt round 9: a packed complex32 Hermitian (4.2 GB, n = 46,000, A + A.H of complex64 cast), a
-    # packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one), float16
-    # windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
-    h32 = ("H = pc.load('h46k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
-           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    # Hunt round 9: a packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one),
+    # float16 windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
     bl = ("B = pc.load('b92k_bool.pycauset'); B[0, 0]; N = B.shape[0]\n"
           "v = pc.vector(rng.random(N))\n")
     out["hunt9"] = ({
-        "H32@z": (h32, "w = H @ z", None),
-        "H32.T@z": (h32, "w = H.T @ z", None),
-        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
-        "z@H32": (h32, "w = z @ H", None),
-        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
-        "H32[:N//2]@z": (h32, "w = H[:N // 2] @ z", None),
-        "save(H32)": (h32, "pc.save(H, 'tmp_out.pycauset')", None),
         "B@v": (bl, "w = B @ v", None),
         "sum(B)": (bl, "s = pc.sum(B)", None),
         "sum(B,axis=1)": (bl, "s = pc.sum(B, axis=1)", None),
@@ -1244,20 +1234,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "S[1::2,::2]": (sy, "C = S[1::2, ::2]; C[0, 0]", None),
     }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
-    # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
-    # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
-    # of a random .npy in 1000-row blocks, saved (h32k_c32 also .astype(complex_float16)).
-    h32 = ("H = pc.load('h32k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
-           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    # at --balloon 13 (2 GB files, about 1.2x what is left): a float16 symmetric n = 46,000 and a
+    # bool symmetric n = 64,000, each A + A.T / A | A.T of a random .npy in 1000-row blocks, saved.
+    # (Its complex32 Hermitian cases went with complex32, 2026-12-22.)
     f16 = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
            "v = pc.vector(rng.random(N).astype(np.float32))\n")
     bs = "B = pc.load('s64k_b.pycauset'); B[0, 0]; N = B.shape[0]\nv = pc.vector(rng.random(N))\n"
     out["packed_converted"] = ({
-        "H32@z": (h32, "w = H @ z", None),
-        "H32.T@z": (h32, "w = H.T @ z", None),
-        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
-        "z@H32": (h32, "w = z @ H", None),
-        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
         "F16@v32": (f16, "w = S @ v", None),
         "v32@F16": (f16, "w = v @ S", None),
         "B@v": (bs, "w = B @ v", None),
@@ -1437,6 +1420,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
                         "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
     }, 1)
+    # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
+    # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
+    # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
+    # --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    out["transposed_select"] = ({
+        "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
+        "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
     parts = {}
@@ -1499,7 +1491,7 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "producers",
-                "write_beside_view")
+                "write_beside_view", "transposed_select")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

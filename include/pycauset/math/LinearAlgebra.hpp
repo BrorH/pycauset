@@ -11,6 +11,10 @@
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
+namespace pycauset::io {
+struct MadeRows;
+}
+
 namespace pycauset {
 
 class MatrixBase;
@@ -101,6 +105,9 @@ std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
 // files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).
 void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
+// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows.
+// s must outlive the walk.
+io::MadeRows made_rows(const ElementwiseRows& s);
 
 // A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
 // transpose and window) for slices with a step other than 1 on some axis: the gather_dense

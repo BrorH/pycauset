@@ -6,7 +6,7 @@ class pycauset.SkewHermitianMatrix(n, dtype="complex_float64")
 
 An `n × n` skew-Hermitian matrix (`A == -A.conj().T`, imaginary diagonal) that stores only
 the upper triangle; writing `A[i, j]` also sets `A[j, i] = -conj(value)`. Complex dtypes
-only (`complex_float16`, `complex_float32`, `complex_float64`; a real dtype raises `ValueError`);
+only (`complex_float32`, `complex_float64`; a real dtype raises `ValueError`);
 a real skew-Hermitian matrix is an
 [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]].
 
