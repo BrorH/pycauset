@@ -11,7 +11,7 @@ Groups (``--only``):
   matrix (n = 40,000).
 * ``sweep``: the dominance sweeps of 2D points (n = 10^5, 10^6): a 4-wide block-product pass,
   ``C @ x`` and the top-10 Pauli-Jordan eigenvalues.
-* ``panels``: the routines that read an operand by panels (ooc/Panels.hpp for_each_panel), in RAM
+* ``panels``: the routines that read an operand by panels (core/StoredRows.hpp), in RAM
   and in a file, a file also with no room (every panel let go: read from the disk each pass): a
   stepped selection's products (``A[::2, ::-3] @ x``, ``x @ A[::-2, 1::2]``, dense float64 6000 x
   6000), the tiled GEMM (6000 x 600 @ 600 x 6000 from files), ``A.T @ x`` of int8 12000 x 12000
