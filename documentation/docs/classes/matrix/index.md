@@ -32,10 +32,10 @@ or the class constructors.
 | `int8`, `int16`, `int32`, `int64` | signed integer | 1, 2, 4, 8 |
 | `uint8`, `uint16`, `uint32`, `uint64` | unsigned integer | 1, 2, 4, 8 |
 | `float16`, `float32`, `float64` | IEEE float | 2, 4, 8 |
-| `complex_float32`, `complex_float64` | complex | 8, 16 |
+| `complex64`, `complex128` | complex | 8, 16 |
 
 
-The tokens `pc.bool`, `pc.int8`, ..., `pc.complex_float64` (and the aliases `pc.bool_`, `pc.bit`,
+The tokens `pc.bool`, `pc.int8`, ..., `pc.complex128` (and the aliases `pc.bool_`, `pc.bit`,
 `pc.int_`, `pc.complex64`, `pc.complex128`) name these dtypes; a string or a NumPy dtype works
 the same.
 
