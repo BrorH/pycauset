@@ -1,0 +1,172 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e20902fb",
+  "time": "2026-12-23T17:45:57+00:00",
+  "author_time": "2026-12-23T17:45:56+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Benchmark database: batch run at a3adff00 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "review16_band_claim",
+   "name": "A.T.copy ram 60000x1000[where=ram,rows=60000]",
+   "fullname": "review16_band_claim::review16_band_claim::A.T.copy ram 60000x1000[where=ram,rows=60000]",
+   "params": {
+    "where": "ram",
+    "rows": 60000
+   },
+   "param": "ram,60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "anon_peak_MB": 231
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24,
+    "max": 0.24,
+    "mean": 0.24,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.24,
+    "iqr": 0.0,
+    "q1": 0.24,
+    "q3": 0.24,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.24,
+    "hd15iqr": 0.24,
+    "ops": 4.166666666666667,
+    "total": 0.24,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "review16_band_claim",
+   "name": "A.T.copy file 100000x1000[where=file,rows=100000]",
+   "fullname": "review16_band_claim::review16_band_claim::A.T.copy file 100000x1000[where=file,rows=100000]",
+   "params": {
+    "where": "file",
+    "rows": 100000
+   },
+   "param": "file,100000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "anon_peak_MB": 273
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.77,
+    "max": 0.77,
+    "mean": 0.77,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.77,
+    "iqr": 0.0,
+    "q1": 0.77,
+    "q3": 0.77,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.77,
+    "hd15iqr": 0.77,
+    "ops": 1.2987012987012987,
+    "total": 0.77,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "review16_band_claim",
+   "name": "A.T.copy ram 100000x1000[where=ram,rows=100000]",
+   "fullname": "review16_band_claim::review16_band_claim::A.T.copy ram 100000x1000[where=ram,rows=100000]",
+   "params": {
+    "where": "ram",
+    "rows": 100000
+   },
+   "param": "ram,100000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "anon_peak_MB": 273
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.44,
+    "max": 0.44,
+    "mean": 0.44,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.44,
+    "iqr": 0.0,
+    "q1": 0.44,
+    "q3": 0.44,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.44,
+    "hd15iqr": 0.44,
+    "ops": 2.272727272727273,
+    "total": 0.44,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T18:37:17.021498+00:00",
+ "version": "5.1.0",
+ "suite": "review16_band_claim",
+ "argv": [
+  "(review part 16; scripts in project files handoff/review-part16)"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "label": "r2",
+  "op": "A.T.copy()",
+  "dtype": "float32",
+  "limit_MB": 300,
+  "env": {
+   "PYCAUSET_GUARD_PID": "11729"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.297
+}
