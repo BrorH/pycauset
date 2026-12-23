@@ -260,7 +260,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     // call writes on every route, checked against the disk with the result before any work, catalog
     // 675. The result: L and U, a square one a packed triangle (rows aligned to 8 bytes), and p.)
     const uint64_t temps = m * n * e + k * 4 + (m * k + k * n) * e;
-    auto packed = [&](uint64_t r, uint64_t c) { return r == c ? r * (r + 1) / 2 * e + r * 8 : r * c * e; };
+    auto packed = [&](uint64_t r, uint64_t c) { return r == c ? r * (r + 1) / 2 * e + r * 8 : r * c * e; };  // packed-ok (a size for the plan)
     core::Cost cost = ooc::slab_lu_cost(m, n, e, temps);
     cost.op = "lu";
     cost.result_bytes = packed(m, k) + packed(k, n) + m * 8;
