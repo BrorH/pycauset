@@ -139,8 +139,6 @@ PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, const uint64_
     }
 }
 
-std::vector<uint64_t> by_position(Positions p);
-
 // get(i, j) reads storage (row_offset + i, col_offset + j), swapped when transposed: base points
 // at (row_offset, col_offset), `bc` storage columns a row.
 template <typename T>
@@ -179,38 +177,48 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         });
     } else if (!std::is_sorted(rows.data(), rows.data() + nr) && !std::is_sorted(rows.data(), rows.data() + nr, std::greater<>())) {
         // Rows out of order (A.T[p], p a permutation; ascending or descending ones, A.T[::2] or
-        // A.T[::-3], stay on the band writer below, by position already): taken by position, so
-        // a band's 32 rows are 32 neighbouring stored columns, read as one run of each stored row
-        // (in selection order a band read a value of every stored row's page a row: each value
-        // its own page walk, A.T[p] at n = 40,000 920 s on one thread, 150 s on 20). Its rows go
-        // where the selection puts them, in no order of the result: scattered pieces.
+        // A.T[::-3], stay on the band writer below, by position already). In selection order a band
+        // read a value of every stored row's page a row, each value its own page walk (A.T[p] at
+        // n = 40,000: 920 s on one thread). Through the mapping in position order its rows landed
+        // anywhere in the result, and the write-behind flushed them while the call waited (PC: 85%
+        // of 33 s blocked in it, r2 17 s). So the result goes out in file order, in tall bands
+        // through the band writer (at least 64 MB, as tall as the plan grants past it, as
+        // access::bands), and a band's rows are taken by position inside it: 32 of them are
+        // neighbouring stored columns, read as one run of each stored row.
         constexpr uint64_t kTile = 32;
-        const std::vector<uint64_t> o = by_position(rows);
+        const uint64_t row = nc * sizeof(T);
+        constexpr uint64_t kHeld = uint64_t{64} << 20;
+        access::Bands band{0, core::Plan()};
+        uint64_t held = kHeld;
+        if (out->is_file_backed() && nr * row > kHeld) {
+            band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
+            if (band.claim.claimed()) held = band.claim.claimed();
+        }
+        band.rows = std::min(nr, std::max(kTile, held / row));
         run_loop(run, nr * nc, [&] {
-            io::Stored s(*out, /*whole=*/true, /*scattered=*/true);
-            io::Rows<T> w = s.rows<T>();
-            const uint64_t bands = (nr + kTile - 1) / kTile;
-            // A band's rows are built in scratch, then each copied to its place at once: filled in
-            // place over the band's whole walk, a row's pages were written back part done and
-            // dirtied again (25.3 GB written for a 12.8 GB result, PC).
-            ParallelBlocks(bands, kTile * nc, [&](size_t b0, size_t b1) {
-                core::PoolScratch<T> buf(kTile * nc);
-                T* const t = buf.get();
-                uint64_t at[kTile];
-                for (size_t b = b0; b < b1; ++b) {
-                    const uint64_t q0 = b * kTile, q1 = std::min(nr, q0 + kTile), h = q1 - q0;
-                    for (uint64_t q = q0; q < q1; ++q) at[q - q0] = rp[o[q]];
-                    for (uint64_t c = 0; c < nc; ++c) {
-                        const T* __restrict src = base + cp[c] * bc;
-                        for (uint64_t q = 0; q < h; ++q) t[q * nc + c] = src[at[q]];
+            io::Stored s(*out, /*whole=*/true);
+            s.hold(band);
+            std::vector<uint64_t> o(band.rows);
+            for (uint64_t i0 = 0; i0 < nr; i0 += band.rows) {
+                const uint64_t i1 = std::min(nr, i0 + band.rows), m = i1 - i0;
+                for (uint64_t k = 0; k < m; ++k) o[k] = k;
+                std::sort(o.begin(), o.begin() + m, [&](uint64_t x, uint64_t y) { return rp[i0 + x] < rp[i0 + y]; });
+                const io::Span sp = s.write({i0, i1});
+                T* const dst = reinterpret_cast<T*>(sp.p);
+                ParallelBlocks((m + kTile - 1) / kTile, kTile * nc, [&](size_t b0, size_t b1) {
+                    uint64_t at[kTile];
+                    T* d[kTile];
+                    for (size_t b = b0; b < b1; ++b) {
+                        const uint64_t q0 = b * kTile, h = std::min(m, q0 + kTile) - q0;
+                        for (uint64_t q = 0; q < h; ++q) at[q] = rp[i0 + o[q0 + q]], d[q] = dst + o[q0 + q] * nc;
+                        for (uint64_t c = 0; c < nc; ++c) {
+                            const T* __restrict src = base + cp[c] * bc;
+                            for (uint64_t q = 0; q < h; ++q) d[q][c] = src[at[q]];
+                        }
                     }
-                    for (uint64_t q = q0; q < q1; ++q) {
-                        T* const d = w.span(o[q], nc);
-                        std::memcpy(static_cast<void*>(d), t + (q - q0) * nc, nc * sizeof(T));
-                        w.put_span(d, o[q], nc);
-                    }
-                }
-            });
+                });
+                s.done(sp);
+            }
             s.finish();
         });
     } else {
@@ -1855,9 +1863,11 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
 // ---------------------------------------------------------------- entry points
 
 namespace {
-// The one front of the gather entries (E4 site 31): the call's plan (a's record, a dense result
-// of rows x cols elements of a's dtype, a vector one row; pycauset::entry_plan), then kernel(tag)
-// for a's element type. (Not values x 1: a bit result's rows are padded, 512 times its bits.)
+// The one front of the gather entries (E4 site 31): the call's plan (a's record, a result of
+// rows x cols elements of a's dtype, a vector as one row; pycauset::entry_plan), then kernel(tag)
+// for a's element type. (The shape, not the count: a bit matrix's rows are padded to 64 bytes, so
+// N values as N rows of one were planned 512 times their size, and a band of a 33,000 causal
+// matrix was refused at 67 GB.)
 template <typename R, typename F>
 R gathered(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols, F&& kernel) {
     const MatrixBase* const in[] = {&a};
