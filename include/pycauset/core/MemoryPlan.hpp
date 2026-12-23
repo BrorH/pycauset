@@ -37,7 +37,7 @@ struct Route {
     // The passes at a given working memory, for a route whose reads depend on what it holds (the
     // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
     // the budget nothing. None: `passes` at any work.
-    std::function<double(uint64_t work)> passes_at;
+    std::function<double(uint64_t work)> passes_at = nullptr;
 };
 
 struct Cost {
