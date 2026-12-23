@@ -1171,7 +1171,7 @@ struct Count {
 // The mean is kept as base + off: base a value of the data (exact), off the mean's distance from
 // it, and a span is summed shifted by the running base. Unshifted, a span's sum of values near
 // 1e9 lost their spread's digits, and each join took them into s: var(1e9 + noise) was 4.5e-9
-// off, NumPy's two passes 5.6e-16 (catalog 783).
+// off, NumPy's two passes 5.6e-16 (catalog 830).
 template <typename C>
 struct SqDev {
     static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
