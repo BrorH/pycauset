@@ -43,7 +43,7 @@ size_t pool_limit();
 // Bytes currently held.
 size_t pool_held();
 // Bytes handed out and not returned: PyCauset's RAM storage and its kernels' scratch (a refusal
-// says how much of what the process holds is PyCauset's: budget::room_explained).
+// says how much of what the process holds is PyCauset's: budget::refuse).
 uint64_t pool_in_use();
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),

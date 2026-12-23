@@ -509,8 +509,9 @@ print(pc.load(p).n)
 
 
 def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
-    # E4 site 24: the refusal named "the memory reserve" when the limit bound it, and did not say
-    # that the limit counts the whole process (Python, NumPy), not only PyCauset's data.
+    # E4 site 24: the refusal said "the N PyCauset holds" for the whole process's private memory
+    # (Python, NumPy and every library in it): the limit counts the whole process, and the text
+    # says how much of it is PyCauset's.
     a = pc.matrix(np.random.default_rng(0).standard_normal((3000, 3000)))
     limit = pc.get_memory_limit()
     pc.set_memory_limit(native._memory_pressure()["process_private"] + 8 * MIB)
@@ -520,4 +521,4 @@ def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
     finally:
         pc.set_memory_limit(limit)
     msg = str(e.value)
-    assert "under the memory limit" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg
+    assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg

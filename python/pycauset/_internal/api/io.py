@@ -63,8 +63,7 @@ def set_export_max_bytes(limit: int | None) -> None:
     # The engine holds the ceiling as a signed 64-bit count: from 2**63 every export passes it
     # anyway (2**63 and 2**64 - 1 would be a raw pybind11 TypeError).
     engine_limit = None if limit is None else min(limit, 2**63 - 1)
-    _native._set_numpy_export_max_bytes(engine_limit)  # the engine first: both or neither change
-    _export_guard.set_max_bytes(limit)
+    _native._set_numpy_export_max_bytes(engine_limit)  # the one ceiling (numpy_export_guard.hpp)
 
 
 def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: bool = True) -> Any:
