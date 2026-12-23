@@ -336,6 +336,10 @@ public:
     bool tiles(Structure result = Structure::DENSE) const {
         if (!block_fn_) return false;
         if (mirrored_rows_) return result == Structure::DENSE;
+        // Tiles only where the result computes stored values of the operand: a mirrored result
+        // (the symmetric family) computes its upper half, where a triangle's transpose stores
+        // nothing; its known zeros are read as such there (zeros_known: T + T.T reads T once, 771).
+        if (layout_.zeros && is_symmetric_family(result)) return false;
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
