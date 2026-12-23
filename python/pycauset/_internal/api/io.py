@@ -248,8 +248,9 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
     first (the copy is placed as a new object is, in a file if need be). Derived values saved
     with the file come back with it. The first use of one checks the values it was computed
     from against the checksum `save` wrote (one read of the payload, then none: load itself reads
-    none of it); a file whose values changed warns there and recomputes. The values themselves are checked only with `verify=True`: a file changed or damaged
-    since (one flipped bit) then raises instead of loading as another matrix. Off by default: a
+    none of it); a file whose values changed warns there and recomputes. The values themselves
+    are checked only with `verify=True`: a file changed or damaged since (one flipped bit) then
+    raises instead of loading as another matrix. Off by default: a
     load maps the file in a few milliseconds whatever its size, and the check is one full read (n =
     100,000 causal set: 0.33 s against 3 ms; NumPy's `.npy` files carry
     no checksum).
