@@ -86,7 +86,9 @@ def cases(size: str, rng):
         ]
         if dt != "complex128":
             out.append((g, f"A[A>0] {dt}", lambda A=A: M(A[A > 0])))
-        if dt == "float64":  # NumPy's time on the same machine, the bound test_fancy_indexing holds us to
+        # NumPy's time on the same machine, the bound test_fancy_indexing holds us to (in RAM: past it, the
+        # export is refused by design)
+        if dt == "float64" and size != "past":
             a64 = np.asarray(A)
             out.append((g, "NumPy a[a>0] float64", lambda a64=a64: a64[a64 > 0]))
         if dt in ("float64", "float32", "complex128") and size != "past":
