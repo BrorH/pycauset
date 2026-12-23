@@ -1,8 +1,8 @@
 [
  {
-  "name": "stress-disk-r2b",
-  "new": "1fe1a924cb61805c6ad9a488fb0e6893b452cdfc",
-  "timeout": 300,
-  "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
+  "name": "fill-542",
+  "new": "9bc9c2c7bd27538dbcb9de509b83839fbcf94dae",
+  "timeout": 90,
+  "run": "bash \"$WC/tools/wincheck/jobs/fill542.sh\""
  }
 ]
