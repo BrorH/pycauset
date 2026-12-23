@@ -1,7 +1,7 @@
 // Matrix functions: scipy.linalg's expm, sqrtm and logm (MatrixFunctions.hpp). The entry decides
 // the result dtype and class from the operand's class; the work is the map family (a diagonal),
-// eigh (the symmetric family), the engine's products (a strictly triangular expm) or the
-// kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle, everything else).
+// eigh (the symmetric family) or the kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle,
+// a strict one such as a causal matrix included; everything else).
 #include "pycauset/math/MatrixFunctions.hpp"
 
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -120,24 +120,6 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     return pack_as(*r, cplx || !hermitian_input ? Structure::SYMMETRIC : Structure::HERMITIAN);
 }
 
-// e^C of a strictly upper triangular C (nilpotent: C^n = 0), such as a causal matrix: the finite
-// series I + C + C^2 / 2! + ..., ending at the first power that is exactly zero, through the
-// engine's triangular products. Every term of a non-negative C (a causal matrix's paths) adds, so
-// no term cancels another.
-std::unique_ptr<MatrixBase> nilpotent_exp(const MatrixBase& a, DataType cd) {
-    const uint64_t n = a.rows();
-    const auto cf = convert(a, cd, Keep::Structure);
-    auto sum = add(*make_matrix(Structure::IDENTITY, cd, n, n), *cf);
-    std::unique_ptr<MatrixBase> term = cf->view_clone();
-    for (uint64_t k = 2; k <= n; ++k) {
-        term = scalar_op(*dispatch_matmul(*term, *cf), ScalarOpKind::TrueDiv, ScalarArg::from_int64(static_cast<int64_t>(k)));
-        if (norm(*term) == 0.0) break;
-        sum = add(*sum, *term);
-    }
-    debug_trace::set_last("matfn.nilpotent_series");
-    return sum->get_structure() == Structure::TRIANGULAR ? std::move(sum) : pack_as(*sum, Structure::TRIANGULAR, true);
-}
-
 // The operand as the kernels read it: plain dense in `dt`, after the plan of the dense kernel
 // that will run on it (its RAM claimed for the call, held by `plan`; before anything is written:
 // CpuSolver.hpp).
@@ -171,10 +153,6 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         if (a.is_transposed()) {  // a lower triangle: f(A) = f(A^T)^T
             res = apply(*a.transposed_clone(), f);
             res.value = res.value->transpose();
-            return res;
-        }
-        if (f == Fn::Exp && !cls::stored_diagonal(a)) {
-            res.value = nilpotent_exp(a, cd);
             return res;
         }
         core::Plan plan;

@@ -274,8 +274,6 @@ def test_writes_into_views_and_copies_leave_the_original():
         pc.IdentityMatrix(3)[0, 0] = 1.0
     with pytest.raises(TypeError, match="read-only"):
         (pc.IdentityMatrix(3) * 2)[1, 1] = 2.0
-    with pytest.raises(TypeError, match="read-only"):
-        pc.UnitVector(3, 1)[1] = 2.0
     with pytest.raises(AttributeError):
         del a[0, 0]
     with pytest.raises(AttributeError):
@@ -315,10 +313,6 @@ VECTORS.update({
     "conj": lambda: vector("complex_float64").conj(),
     "v.T": lambda: vector("float64").T,
     "v[2:7]": lambda: vector("float64")[2:7],
-    "unit": lambda: pc.UnitVector(9, 4),
-    "unit int8": lambda: pc.UnitVector(9, 2, dtype="int8"),
-    "unit bool": lambda: pc.UnitVector(9, 1, dtype="bool"),
-    "unit * 2.5": lambda: pc.UnitVector(9, 3) * 2.5,
 })
 
 VECTOR_KEYS = [0, 3, -1, -9, 8, np.int64(5), np.int32(-2), np.uint8(1), Ix.TWO, 9, -10, 10**30, True, 1.0, "0",

@@ -35,5 +35,4 @@ print(pc.trace(pc.IdentityMatrix(10**6)))   # 1000000.0, from the structure
 
 * [[docs/functions/pycauset.identity.md|pycauset.identity]], [[docs/functions/pycauset.I.md|pycauset.I]]: the ways to make one
 * [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]]: a general diagonal
-* [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]]: a column of the identity
 * [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]

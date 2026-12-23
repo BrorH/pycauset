@@ -267,15 +267,6 @@ def test_complex_matvec_matches_numpy():
     np.testing.assert_allclose(to_np(pc.matrix(m) @ pc.vector(v)), m @ v, rtol=1e-6)
 
 
-def test_unit_vector_accessors():
-    u = pc.UnitVector(4, 2, dtype="float64")
-    assert [u[i] for i in range(4)] == [0.0, 0.0, 1.0, 0.0]
-    c = pc.UnitVector(3, 0, dtype="complex_float64")
-    assert c[0] == 1.0 and c[1] == 0.0
-    with pytest.raises(IndexError):
-        u[9]
-
-
 @pytest.mark.parametrize("sym", [True, False])
 @pytest.mark.parametrize("n,k", [(4, 2), (2, 1), (3, 2)])
 def test_eigvals_arnoldi_small_matrix_uses_a_dense_solver(sym, n, k):
