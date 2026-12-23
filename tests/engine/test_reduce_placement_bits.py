@@ -119,3 +119,26 @@ def test_a_packed_p_norm_is_the_same_in_ram_and_in_a_file(packed, operands, kind
     ram, file = pairs[kind]()
     r, d = np.asarray(pc.norm(ram, p, axis=axis)), np.asarray(pc.norm(file, p, axis=axis))
     np.testing.assert_array_equal(r.view(np.uint8), d.view(np.uint8))
+
+
+@pytest.mark.parametrize("cols", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_bool_matrix_narrower_than_a_byte_reduces(op, cols, axis):
+    # A row's panel of bits under 8 columns is under a byte: a file's run count divided by its 0
+    # bytes and the process died of SIGFPE (bug catalog 652; max(B, axis=0) of a 100 x 5 file).
+    b = np.random.default_rng(cols).random((100, cols)) < 0.4
+    file = _placed(1, lambda: pc.matrix(b))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(b, axis=axis))
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_causal_matrix_narrower_than_a_byte_reduces(op, n, axis):
+    # The second bit structure that died of the same SIGFPE: a causal matrix of side under 8.
+    c = np.triu(np.random.default_rng(n).random((n, n)) < 0.5, 1)
+    file = _placed(1, lambda: pc.causal_matrix(c))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(c, axis=axis))
