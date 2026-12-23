@@ -35,7 +35,11 @@ std::shared_ptr<const TriangularLayout> triangular_layout(uint64_t n, bool has_d
         const uint64_t num_elements = first > i ? first - i : 0;
         current_offset_bits += (num_elements * element_bits + round) & ~round;
     }
-    layout->size_in_bytes = (current_offset_bits + 7) / 8;
+    // The one size of a triangle (the plan's too: ObjectFactory::storage_bytes): the rows above
+    // end where it says.
+    layout->size_in_bytes = triangular_bytes(n, has_diagonal, element_bits, alignment_bits);
+    if (layout->size_in_bytes != (current_offset_bits + 7) / 8)
+        throw std::logic_error("triangular_layout: the rows' offsets and triangular_bytes disagree");
     return layout;
 }
 
