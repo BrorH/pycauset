@@ -1,7 +1,6 @@
 {
   "fit_questions": {
-    "include/pycauset/math/Access.hpp": 3,
-    "src/math/LinearAlgebra.cpp": 1
+    "src/compute/ooc/SlabLu.cpp": 1
   },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
@@ -10,7 +9,7 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
-    "src/math/Decompositions.cpp": 10,
+    "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
@@ -24,10 +23,13 @@
     "src/bindings/bind_persistence.cpp": 2
   },
   "read_loops": {
-    "include/pycauset/math/Access.hpp": 4,
+    "include/pycauset/math/Access.hpp": 6,
+    "src/compute/cpu/CpuMatvecPacked.cpp": 2,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
-    "src/math/Gather.cpp": 2
+    "src/math/Gather.cpp": 2,
+    "src/math/Reductions.cpp": 2,
+    "src/math/ZipFamily.hpp": 3
   },
   "shared_layer": {
     "include/pycauset/core/IOAccelerator.hpp": 1,

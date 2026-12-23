@@ -1,0 +1,203 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 7763 64-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000017917",
+   "image": "win25-vs2026",
+   "run": "51314563621"
+  }
+ },
+ "commit_info": {
+  "id": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "time": "2026-12-23T09:05:04Z",
+  "author_time": "2026-12-23T09:05:03Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-5f70qu",
+  "subject": "Benchmark database: batch run at da97d971 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "save",
+   "name": "save[n=22600,repeat=0]",
+   "fullname": "save_past_ram::save::save[n=22600,repeat=0]",
+   "params": {
+    "n": 22600,
+    "repeat": 0
+   },
+   "param": "22600,0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1150976,
+    "read_bytes": 159744,
+    "written_bytes": 4087431168,
+    "result": "6a9f69c734f158fb"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.85272570000052,
+    "max": 9.85272570000052,
+    "mean": 9.85272570000052,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.85272570000052,
+    "iqr": 0.0,
+    "q1": 9.85272570000052,
+    "q3": 9.85272570000052,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.85272570000052,
+    "hd15iqr": 9.85272570000052,
+    "ops": 0.10149475692801915,
+    "total": 9.85272570000052,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=22600,repeat=1]",
+   "fullname": "save_past_ram::save::save[n=22600,repeat=1]",
+   "params": {
+    "n": 22600,
+    "repeat": 1
+   },
+   "param": "22600,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 49152,
+    "read_bytes": 32768,
+    "written_bytes": 4086738944,
+    "result": "6a9f69c734f158fb"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.1745363,
+    "max": 10.1745363,
+    "mean": 10.1745363,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.1745363,
+    "iqr": 0.0,
+    "q1": 10.1745363,
+    "q3": 10.1745363,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.1745363,
+    "hd15iqr": 10.1745363,
+    "ops": 0.09828457735218853,
+    "total": 10.1745363,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=22600,repeat=2]",
+   "fullname": "save_past_ram::save::save[n=22600,repeat=2]",
+   "params": {
+    "n": 22600,
+    "repeat": 2
+   },
+   "param": "22600,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 49152,
+    "read_bytes": 176128,
+    "written_bytes": 4086824960,
+    "result": "6a9f69c734f158fb"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.159101899999769,
+    "max": 10.159101899999769,
+    "mean": 10.159101899999769,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.159101899999769,
+    "iqr": 0.0,
+    "q1": 10.159101899999769,
+    "q3": 10.159101899999769,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.159101899999769,
+    "hd15iqr": 10.159101899999769,
+    "ops": 0.0984338979806889,
+    "total": 10.159101899999769,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T12:25:19.346460+00:00",
+ "version": "5.1.0",
+ "suite": "save_past_ram",
+ "argv": [
+  "--n",
+  "22600",
+  "--repeat",
+  "3",
+  "--dir",
+  "D:/wc_work/sv"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "n": 22600,
+  "memory_limit_bytes": null,
+  "ram_bytes": 17174360064,
+  "engine_limit": null,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "7404"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.5.5",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 2
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-2025Server-10.0.26100-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.5.5",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 17174360064,
+   "git": "review-archive-872-g03b9f5fc3e91"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 45.351
+}
