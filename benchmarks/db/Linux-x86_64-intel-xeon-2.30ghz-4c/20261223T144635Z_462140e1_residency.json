@@ -1,0 +1,160 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "462140e1e1d6393e783c8015383e5ea05c97cd68",
+  "time": "2026-12-23T14:18:03+00:00",
+  "author_time": "2026-12-23T14:18:03+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Planner D2: a triangle's transpose knows its zeros and reads one element where it is stored (T + T.T past RAM: 240+ s and 116 GB read to 4.9 s, one pass; catalog 771)"
+ },
+ "benchmarks": [
+  {
+   "group": "triangle_transpose",
+   "name": "T+T.T",
+   "fullname": "residency::triangle_transpose::T+T.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1863237632,
+    "peak_bytes": 1905819648,
+    "written_bytes": 4096327680,
+    "read_bytes": 4098859008,
+    "device_written_bytes": 4096397312,
+    "device_read_bytes": 4098867200,
+    "temp_files_peak": 1,
+    "write_behind_passes": 16,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.293802807999782,
+    "max": 3.293802807999782,
+    "mean": 3.293802807999782,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.293802807999782,
+    "iqr": 0.0,
+    "q1": 3.293802807999782,
+    "q3": 3.293802807999782,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.293802807999782,
+    "hd15iqr": 3.293802807999782,
+    "ops": 0.30360044553100224,
+    "total": 3.293802807999782,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "triangle_transpose",
+   "name": "T*T.T",
+   "fullname": "residency::triangle_transpose::T*T.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1860694016,
+    "peak_bytes": 1903214592,
+    "written_bytes": 4096303104,
+    "read_bytes": 4098801664,
+    "device_written_bytes": 4096286720,
+    "device_read_bytes": 4098936832,
+    "temp_files_peak": 1,
+    "write_behind_passes": 17,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.327446188000067,
+    "max": 3.327446188000067,
+    "mean": 3.327446188000067,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.327446188000067,
+    "iqr": 0.0,
+    "q1": 3.327446188000067,
+    "q3": 3.327446188000067,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.327446188000067,
+    "hd15iqr": 3.327446188000067,
+    "ops": 0.3005307805146028,
+    "total": 3.327446188000067,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T14:46:35.126136+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "triangle_transpose",
+  "--dir",
+  "/home/user/big",
+  "--balloon",
+  "11.5",
+  "--python",
+  "/tmp/py_664",
+  "--timeout",
+  "400"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/py_664",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4045492224,
+  "env": {
+   "PYCAUSET_GUARD_PID": "13507"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 9.146
+}
