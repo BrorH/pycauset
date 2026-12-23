@@ -18,7 +18,7 @@
 // 3. The first piece walked is asked for too (unless it is in memory already), as every later
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
-//    per walk (budget::keep_resident for Passes::again).
+//    per walk (core::Plan::keep for Passes::again: once a call).
 // 5. The piece contract: RowPiece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
@@ -39,6 +39,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
 
 namespace pycauset::io {
@@ -70,6 +71,8 @@ struct RowPiece {
     const char* data;
 };
 
+// (io::ask_band, a band asked at once, is declared in math/Access.hpp: defined in StoredRows.cpp.)
+
 // Stored rows `pitch` bytes apart from `base`, of no class's storage (a BLAS operand's strips, a
 // selection's rows): their layout for the source (offsets only, a row's values are the routine's).
 inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pitch, bool file) {
@@ -81,7 +84,7 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
 
 // Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
 // ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
-// not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one piece: each
+// not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one piece: each
 // piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
 // 25.8 ms by panels, 18.0 in one).
 bool read_by_pieces(bool file, const void* p, uint64_t bytes);
