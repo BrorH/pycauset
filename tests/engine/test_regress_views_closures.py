@@ -1302,3 +1302,39 @@ def test_structural_zeros_are_plus_zero_under_every_view(name, view, tmp_path):
     with np.errstate(divide="ignore"):
         if view != "conj_neg":  # (a complex 1 / 0 is inf + nan j, as NumPy)
             assert np.all(to_np(1.0 / V)[mask] == np.inf)  # 284 / 179: 1 / +0.0
+
+
+_BIT_BASES = {"C + C.T": lambda C: C + C.T, "C - C.T": lambda C: C - C.T, "C * 2": lambda C: C * 2, "C.T * 1": lambda C: C.T * 1}
+_PAIR_VIEWS = {"T": lambda S: S.T, "H": lambda S: S.H, "conj": lambda S: S.conj()}
+_PAIR_USES = {"S @ V": operator.matmul, "V @ S": lambda s, v: v @ s, "S + V": operator.add, "S - V": operator.sub,
+              "S * V": operator.mul}
+
+
+@requires_lazy
+@pytest.mark.parametrize("n", [8, 65, 120])
+@pytest.mark.parametrize("base", _BIT_BASES)
+@pytest.mark.parametrize("view", _PAIR_VIEWS)
+def test_a_view_of_a_bit_view_taken_before_a_write_keeps_the_old_values_everywhere(base, view, n):
+    """Catalog 664 (hunt 17): S = C * 2 (a view over C's bits; C + C.T, C - C.T alike), V = S.T
+    taken before S[i, j] = x. V keeps the old values (Lazy Evaluation.md), but the write
+    materialized S without changing the storage it answered, C's bits, so the transpose pair and
+    one-storage rules took V for S.T of the new values: S + V read the write at its mirror, S @ V
+    was wrong in up to 302 entries, while V exported the old values. Every use agrees with the
+    operands as exported; a view taken after the write is the written matrix's transpose."""
+    g = np.random.default_rng(n)
+    u = np.triu(g.random((n, n)) < 0.5, 1)
+    i, j = n // 5, n // 2 + 1
+    u[i, j] = True
+    if base == "C.T * 1":  # (a lower triangle: written below its diagonal)
+        i, j = j, i
+    for after in (False, True):
+        S = _BIT_BASES[base](pc.causal_matrix(u))
+        if not after:
+            V = _PAIR_VIEWS[view](S)
+        S[i, j] = -2
+        if after:
+            V = _PAIR_VIEWS[view](S)
+        s, v = to_np(S).astype(np.int64), to_np(V).astype(np.int64)
+        for name, f in _PAIR_USES.items():
+            np.testing.assert_array_equal(to_np(f(S, V)).astype(np.int64), f(s, v), err_msg=f"{name}, after={after}")
+        assert int(pc.sum(S @ V)) == int((s @ v).sum())
