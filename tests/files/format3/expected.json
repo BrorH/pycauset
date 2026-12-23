@@ -1,4 +1,17 @@
 {
+ "bit_view_pauli_jordan": {
+  "class": "AntiSymmetricMatrix",
+  "dtype": "complex_float64",
+  "info": {
+   "dtype": "complex_float64",
+   "kind": "matrix",
+   "shape": [
+    20,
+    20
+   ],
+   "structure": "antisymmetric"
+  }
+ },
  "block_matrix": {
   "class": "BlockMatrix",
   "dtype": "float64",
