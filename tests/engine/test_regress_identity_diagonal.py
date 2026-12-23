@@ -870,6 +870,35 @@ def test_a_scaled_rectangular_identity_keeps_its_structural_zeros():
         assert type(pc.identity(3, dtype="int8") * 0.5) is pc.DiagonalMatrix
 
 
+@pytest.mark.parametrize("shape", [(2, 3), (3, 2), (2, 2)])
+@pytest.mark.parametrize("k", [complex(np.inf, 1), complex(1, np.inf), complex(np.nan, 0), complex(-np.inf, -np.inf),
+                               2 - 3j])
+def test_a_rectangular_identity_times_a_complex_scalar_has_numpys_diagonal(shape, k):
+    # Catalog 635: identity((2, 3)) * (inf + 1j) read nan + nan j on its diagonal (NumPy inf + nan j):
+    # the complex identity it made read its factor inf + nan j as (1 + 0j) * factor again. The
+    # structural zeros stay 0 (the structural-zero rule), where NumPy has nan + nan j.
+    with np.errstate(all="ignore"):
+        got = np.asarray(pc.identity(shape) * k)
+        want = np.eye(*shape) * k
+    np.testing.assert_array_equal(np.diagonal(got), np.diagonal(want))
+    assert np.count_nonzero(got[~np.eye(*shape, dtype=bool)]) == 0
+    if shape[0] != shape[1]:  # O(1): it stays an identity (a dense route took 16.9 s at 20,000 square)
+        for dt in ("float64", "int8", "float32", "complex64"):
+            with np.errstate(all="ignore"):
+                R = pc.identity(shape, dtype=dt) * k
+            assert type(R) is pc.IdentityMatrix, dt
+
+
+@pytest.mark.parametrize("dt", ["float32", "complex64", "int8"])
+def test_a_rectangular_identity_over_a_complex_scalar_divides_in_its_results_precision(dt):
+    # identity((2, 3), float32) / (2 - 3j) is complex64: NumPy divides in single precision (the
+    # quotient formed in double and rounded was an ulp off).
+    got = np.asarray(pc.identity((2, 3), dtype=dt) / (2 - 3j))
+    want = np.eye(2, 3, dtype=dt) / (2 - 3j)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(np.diagonal(got), np.diagonal(want))
+
+
 @pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
 def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_division():
     # np.float32(2) * a complex128 DiagonalMatrix / IdentityMatrix (complex64 by the

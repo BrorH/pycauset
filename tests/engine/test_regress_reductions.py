@@ -1195,3 +1195,26 @@ def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
     for f, g in [(pc.argmax, np.argmax), (pc.argmin, np.argmin)]:
         assert f(s) == g(ref)
         assert f(s * -1) == g(-ref)
+
+
+@pytest.mark.parametrize("n", [700, 3001])
+def test_a_product_with_a_zero_is_zero_on_every_route_when_its_other_factors_overflow(n):
+    """Catalog 628: prod of a line with a zero whose other factors overflow (every element finite)
+    was 0 or nan by how the route cut the line into parts (a part that overflowed before its zero
+    read nan, and the zero was lost): dense axis 0 all 0, axis 1 mostly nan, symmetric nan. The
+    zero settles it on every route; an element that is not finite still makes it nan."""
+    rng = np.random.default_rng(7)
+    a = rng.integers(-100, 100, size=(n, n), endpoint=True).astype(np.int8)
+    a[np.arange(n), (np.arange(n) * 3) % n] = 0  # a zero in every row and column
+    ref = np.triu(a) + np.triu(a, 1).T
+    np.fill_diagonal(ref, 0)
+    for m in (pc.matrix(a), pc.symmetric(ref)):
+        v = m * 2.5
+        for axis in (0, 1):
+            assert np.array_equal(np.asarray(pc.prod(v, axis=axis)), np.zeros(n)), (type(m).__name__, axis)
+        assert float(pc.prod(v)) == 0.0
+    b = a.astype(np.float64) * 2.5
+    b[0, 1] = np.inf
+    with np.errstate(all="ignore"):
+        got = np.asarray(pc.prod(pc.matrix(b), axis=1))
+    assert np.isnan(got[0]) and np.array_equal(got[1:], np.zeros(n - 1))
