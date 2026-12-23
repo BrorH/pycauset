@@ -88,8 +88,8 @@ def child(case: str, path: Path, repeat: int) -> None:
         run()
         samples.append(time.perf_counter() - t0)
     h = hashlib.sha1()  # (a block of rows at a time: the same hash, no whole export in the limit)
-    for i in range(0, y.shape[0], 1024):
-        h.update(np.ascontiguousarray(pc.to_numpy(y[i : i + 1024])).tobytes())
+    for i in range(0, y.shape[0], 256):  # (a few MB: allowed past the export guard's room)
+        h.update(np.ascontiguousarray(pc.to_numpy(y[i : i + 256], allow_huge=True)).tobytes())
     sha = h.hexdigest()[:12]
     print(json.dumps({"first": first, "samples": samples, "sha": sha}), flush=True)
 
