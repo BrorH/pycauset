@@ -190,8 +190,9 @@ the parent's file-backed matrices: in such a worker, write only into its own cop
 
 ## Seeing what a call did
 
-[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call,
-where the operands were stored and which kernels ran;
+[`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md) records, for each call
+of a linear-algebra or bitwise function (not reductions, element-wise functions, `save` or
+`load`), where the operands were stored and which kernels ran;
 [`pc.last_io_trace`](../docs/functions/pycauset.last_io_trace.md) returns the record. It is a
 tool for finding out why a call was slow ([[guides/Performance Guide|Performance Guide]]).
 
