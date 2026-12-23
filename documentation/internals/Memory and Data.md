@@ -56,7 +56,10 @@ and makes a `Plan` on the calling thread before its first allocation. The plan p
 (the first, the RAM route, while it and the result fit the budget's room; otherwise the fewest
 passes among the routes whose minimum fits), claims its working memory from the budget
 (`core/MemoryBudget.hpp`) for the call, or refuses with the numbers (`storage_error`:
-MemoryError) before anything is written. Today the matrix-vector entries (math/MatVec.cpp) and the
+MemoryError) before anything is written. Every refusal for RAM is one text, `budget::refuse`: what
+the call needs, the room it had, and what bounded the room (the machine's free memory less the
+reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
+the export guard raise it, nothing else writes its own. Today the matrix-vector entries (math/MatVec.cpp) and the
 LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
 follow with the out-of-core routines (MEMORY_PLAN.md §6).
 
@@ -201,8 +204,10 @@ The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 ## Export guard
 
 A large object converted naively to a NumPy array would blow up RAM. The export guard
-(`src/bindings/numpy_export_guard.hpp`, `_internal/export_guard.py`) is by size only: an export that would not fit in free RAM, or that exceeds
-the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. "Free" keeps half the
+(`src/bindings/numpy_export_guard.hpp`, the one check and the one ceiling; `_internal/export_guard.py` asks it
+through `_export_check`) is by size only: an export that would not fit in free RAM, or that exceeds
+the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. A refusal for free RAM is the
+budget's one text (`budget::refuse`, below). "Free" keeps half the
 reserve (at most half the default one, `budget::Margin::half`): the export may use PyCauset's
 share of the reserve, never the machine's. Whether the object is
 in RAM or in a file does not matter: file backing is automatic, so it is no reason to refuse
