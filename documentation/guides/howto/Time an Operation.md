@@ -62,8 +62,9 @@ True
 ```
 
 **Computed results are kept.** Results computed from a matrix, such as its
-[eigenvalues](../../docs/functions/pycauset.eigvalsh.md), are kept with it, and asking again
-returns them at once. Time the first call, or a fresh matrix.
+[eigenvalues](../../docs/functions/pycauset.eigvalsh.md) and its LU or SVD factors, are kept with
+it, and asking again returns them at once, also from another call (`det` after `solve`,
+`norm(A, 2)` after `cond`). An edit to the matrix drops them. Time the first call, or a fresh matrix.
 
 **The first call is slower** (the code and data are not yet in the caches). Run the measurement
 a few times and keep the best, which [`timeit`](https://docs.python.org/3/library/timeit.html)

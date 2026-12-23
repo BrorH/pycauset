@@ -20,6 +20,19 @@ namespace pycauset {
 namespace core {
 
 namespace {
+// The ranges asked whole on this thread (AskedScope), innermost last.
+struct Asked {
+    const char* lo[4];
+    const char* hi[4];
+    int n = 0;
+};
+thread_local Asked t_asked;
+bool inside_asked(const char* a, size_t len) {
+    for (int k = 0; k < t_asked.n; ++k)
+        if (a >= t_asked.lo[k] && a + len <= t_asked.hi[k]) return true;
+    return false;
+}
+
 // Runs at(k), len(k) bytes long, k < count, one by one (`each(address, bytes)`), a run merged
 // into the range before it when they are less than a page apart.
 template <typename At, typename Len, typename Each>
@@ -29,7 +42,7 @@ void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
     for (size_t k = 0; k < count; ++k) {
         const char* a = at(k);
         const size_t b = len(k);
-        if (!b) continue;
+        if (!b || inside_asked(a, b)) continue;
         if (lo && a + b + page > lo && a < hi + page) {
             lo = std::min(lo, a);
             hi = std::max(hi, a + b);
@@ -41,7 +54,19 @@ void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
     }
     if (lo) each(lo, static_cast<size_t>(hi - lo));
 }
+
 }  // namespace
+
+AskedScope::AskedScope(const void* p, size_t bytes) {
+    if (!p || !bytes || t_asked.n == 4) return;
+    t_asked.lo[t_asked.n] = static_cast<const char*>(p);
+    t_asked.hi[t_asked.n] = static_cast<const char*>(p) + bytes;
+    ++t_asked.n;
+    pushed_ = true;
+}
+AskedScope::~AskedScope() {
+    if (pushed_) --t_asked.n;
+}
 
 IOAccelerator::IOAccelerator(MemoryMapper* mapper) : mapper_(mapper) {}
 
@@ -93,7 +118,7 @@ void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len)
 
 void read_soon(const void* p, size_t bytes) {
     static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
-    if (pPrefetch && bytes) {
+    if (pPrefetch && bytes && !inside_asked(static_cast<const char*>(p), bytes)) {
         WIN32_MEMORY_RANGE_ENTRY entry;
         entry.VirtualAddress = const_cast<void*>(p);
         entry.NumberOfBytes = bytes;
@@ -166,7 +191,7 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
 
 void read_soon(const void* p, size_t bytes) {
-    if (!bytes) return;
+    if (!bytes || inside_asked(static_cast<const char*>(p), bytes)) return;
     const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
 }

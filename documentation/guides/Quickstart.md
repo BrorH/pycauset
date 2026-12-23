@@ -96,7 +96,7 @@ To see the rules for formatting these strings, visit
 
 ### Drawing one
 
-The [causal set builder](../builder/) lets you place events and draw relations in the browser.
+The [causal set builder](../../builder/) lets you place events and draw relations in the browser.
 It exports what you draw to any of the three formats above, and lets you share causal sets with
 your peers. [`pc.build()`](../docs/functions/pycauset.build.md) opens the same builder from
 Python and returns the set you draw; [[guides/Drawing Causal Sets|Drawing Causal Sets]] shows
@@ -204,8 +204,8 @@ Physicists use the spectrum of a causal set to describe a quantum field on it. T
 question, the Pauli-Jordan matrix `iΔ`, is built from the causal matrix.
 [`c.pauli_jordan()`](../docs/functions/pycauset.pauli_jordan.md) returns it, and
 [`pc.eigvalsh`](../docs/functions/pycauset.eigvalsh.md) with `k` finds the `k` eigenvalues of
-largest magnitude, as it does for any symmetric or Hermitian matrix, without making a dense
-copy:
+largest magnitude, as it does for any real symmetric matrix (and for `iΔ`, i times a real
+antisymmetric one), without making a dense copy:
 
 ```pycon
 >>> iD = c.pauli_jordan()

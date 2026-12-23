@@ -539,7 +539,8 @@ private:
         if constexpr (kTri || kDiag) {
             bool shifted = false;  // k * C + d I: its diagonal is d, not the structural zero
             if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) shifted = typed.diag().has_value();
-            if (!a_.is_transposed() && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
+            // (A diagonal pattern is its own transpose.)
+            if ((kDiag || !a_.is_transposed()) && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = rule_value_as<C>({});
