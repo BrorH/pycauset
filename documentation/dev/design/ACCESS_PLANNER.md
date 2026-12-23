@@ -434,8 +434,8 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   26.7 ms at n = 4,133, 98.7 vs 110.3 at 8,192, 232.6 vs 220.0 at 12,000; the same build's
   unchanged `DTcopy` moved by as much (28.3 / 26.7, 100.2 / 114.3), so within the machine's noise.
 - **The gate's budgets** (tests/atlas/reads.py RULES): 1-byte values read across their stored
-  order (a `T` view or the symmetric family) outside line reductions, up to 3.5 reads in RAM, the
-  bands above. The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
+  order (a `T` view or the symmetric family) outside line reductions, in RAM: the count of the
+  bands above at the cell's side, + 0.5 (2-3 bands into float64, 4-5 into complex128). The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
 - **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
   (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
   and reads again at an odd one fails.
