@@ -579,6 +579,10 @@ in one of two ways:
 - `dtype="float64"` on the eigenvalue functions (`eigh`, `eigvalsh`, `eig`, `eigvals`,
   `eigvals_arnoldi`), which solves in that dtype and reads `A` as `astype` does.
 
+Complex input is solved in a complex dtype (`complex64`, `complex128`): a real `dtype=` raises
+TypeError there, since it would drop the imaginary parts (and `astype` to a real dtype warns with
+NumPy's `ComplexWarning`).
+
 The iterative eigenvalue functions (with `k`, and `eigvals_arnoldi`) say so once per call site
 with a `PyCausetWarning` when they are given single-precision input and no `tol`, because
 double precision costs them little (about 1.7x the time). The warning names the flag:

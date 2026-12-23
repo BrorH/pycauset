@@ -78,7 +78,8 @@ def eigh(
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
-        silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
         reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
         and no `tol`, single-precision input (float16, float32, complex64) gives a
@@ -161,7 +162,8 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
-        silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
         reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
         and no `tol`, single-precision input (float16, float32, complex64) gives a
@@ -295,7 +297,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         (subnormal numbers), and the solver raises rather than return them.
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
-        silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
         reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input
         (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this
         flag; a `tol` of your own gives none.
@@ -404,7 +407,8 @@ def eig(
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
-        silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
         reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
         and no `tol`, single-precision input (float16, float32, complex64) gives a
@@ -487,7 +491,8 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
-        silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
         reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
         and no `tol`, single-precision input (float16, float32, complex64) gives a
