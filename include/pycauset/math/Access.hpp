@@ -217,7 +217,10 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
 // rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads).
+// 512 (about 9 reads). The claim names the file's range: what of it is in memory counts as room
+// (clean pages the bands replace, each read once). Past the memory the room is near zero, PyCauset's
+// own pages being all the cache there is, and a 12.8 GB transposed int16 temporary was copied in
+// 512-row bands, a 1 KB run of each stored row, read 4 times: 71 s and 51 GB (catalog 487).
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
@@ -225,7 +228,7 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     Bands out{0, core::Plan()};
     uint64_t held = kHeld;
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
-        out.claim = core::Plan::step("access.bands", kHeld, want);
+        out.claim = core::Plan::step("access.bands", kHeld, want, L.base, L.bytes);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
             debug_trace::log_only("access.bands: a file's");

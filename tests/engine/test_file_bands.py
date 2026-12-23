@@ -1,9 +1,9 @@
 """A file read across its stored order in bands (math/Access.hpp bands): a band's run of each
 stored row is its rows' values, so in a band that holds at most 64 MB of a wide result every band
 read every page of the storage (an int8 operand into a float64 result at n = 4133: 3 reads of each
-page; about 9 at n = 100 000, where the bands keep their floor of 512 rows). A file can page:
-its bands are as tall as the runs ask where the memory budget has room. RAM keeps the 64 MB bands
-(taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
+page). A file can page: its bands are as tall as the runs ask where the memory budget has room,
+the file's own pages in memory counted as room (past the memory the room is near zero: catalog 487). RAM
+keeps the 64 MB bands (taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
 
 import pycauset as pc
 
@@ -80,21 +80,18 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
     np.testing.assert_array_equal(got, want)
 
 
-def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(operands):
-    # The band's memory past 64 MB is a budget claim ("access.bands", at most half the room), held
-    # while the bands are read: with the room short of it the bands keep 64 MB (no log), with the
-    # same values.
-    b, _, ms = operands
-    want = b.T.astype(np.float64)
-    file = ms["dense"][1]
-    with pinned_room(100 << 20):  # (half of it under 64 MB: no taller band)
-        nat._set_derived_cache(False)
-        nat._debug_kernel_log_start()
-        try:
-            r = pc.materialize(file.T.astype(pc.float64))
-        finally:
-            log = nat._debug_kernel_log_stop()
-            nat._set_derived_cache(True)
-    assert "access.bands: a file's" not in log, log
-    np.testing.assert_array_equal(np.asarray(r), want)  # (exported outside the pinned room)
-    del r
+def test_a_file_s_bands_claim_its_own_pages_with_no_room():
+    # Past the memory the room is near zero, PyCauset's own pages being the cache: the bands' claim
+    # names the file's range, so its pages in memory are room for them (clean pages, each read
+    # once); at the kTile floor of 512 rows a 12.8 GB transposed int16 temporary was read 4 times
+    # (catalog 487). Here a 144 MB int8 file in memory, read transposed into int16: half its pages
+    # (72 MB) is a band past 64 MB with no room at all. RAM keeps its 64 MB bands.
+    n = 12000
+    b = np.random.default_rng(6).integers(-50, 50, (n, n)).astype(np.int8)
+    file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
+    np.asarray(file)  # its pages in memory
+    for m, tall in ((file, True), (ram, False)):
+        with pinned_room(0):
+            got, log = _logged(lambda: pc.materialize(m.T.astype(pc.int16)))
+        assert ("access.bands: a file's" in log) == tall, log
+        assert np.array_equal(got, b.T.astype(np.int16))

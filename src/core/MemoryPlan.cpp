@@ -6,6 +6,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // resident_bytes: a step's pages
 
 #include <algorithm>
 #include <cassert>
@@ -204,11 +205,12 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
     if (!budget::fits(bytes, budget::Margin::half)) budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 
-Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
+Plan Plan::step(const char* op, uint64_t useful, uint64_t want, const void* pages, uint64_t pages_bytes) {
     Plan p;
-    const uint64_t more = std::min(want, budget::room() / 2);
+    const uint64_t mine = pages_bytes ? resident_bytes(pages, pages_bytes) : 0;
+    const uint64_t more = std::min(want, (budget::room() + mine) / 2);
     if (more <= useful) return p;
-    auto claim = std::make_unique<budget::Claim>(0, more, op);
+    auto claim = std::make_unique<budget::Claim>(0, more, op, budget::Pages{pages, pages_bytes});
     if (claim->bytes() <= useful) return p;
     if (State* gov = t_governing) {
         const std::lock_guard<std::mutex> lock(gov->records_m);
