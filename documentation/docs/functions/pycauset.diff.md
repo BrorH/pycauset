@@ -22,7 +22,7 @@ dtype widens where a difference would leave NumPy's (uint8 `[0, 1]` reversed is 
 * **a** (*matrix, vector or array-like*): The operand.
 * **n** (*int*): How many times to difference; 0 returns `a`.
 * **axis** (*int*): `-1` / `1` along each row, `0` down each column (a vector's only axis is 0).
-* **prepend** (*scalar, vector, matrix or array-like, optional*): Values joined before `a` along the axis.
+* **prepend** (*scalar, vector, matrix or array-like, optional*): Values joined before `a` along the axis (not when `n` is 0: `a` is returned as it is, as NumPy's).
 * **append** (*scalar, vector, matrix or array-like, optional*): Values joined after `a` along the axis.
 
 ## Returns
