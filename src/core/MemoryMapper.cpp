@@ -820,9 +820,14 @@ void MemoryMapper::open_file(bool create_new) {
             ULARGE_INTEGER avail{}, disk{};
             const std::filesystem::path dir =
                 pycauset::path_from_utf8(filename_).parent_path();
+            // The bytes the file grows by: a section's file already holds what comes before it
+            // (a save's header gap, payload and earlier sections).
+            LARGE_INTEGER held{};
+            const uint64_t had = section_ && GetFileSizeEx(hFile_, &held) ? static_cast<uint64_t>(held.QuadPart) : 0;
+            const uint64_t grows = total_required_size > had ? total_required_size - had : 0;
             auto too_little = [&] {
                 return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr) &&
-                       static_cast<uint64_t>(total_required_size) + disk_reserve(disk.QuadPart) > avail.QuadPart;
+                       grows + disk_reserve(disk.QuadPart) > avail.QuadPart;
             };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
@@ -1114,6 +1119,11 @@ void MemoryMapper::open_file(bool create_new) {
                 // disk's free space died with SIGBUS at the first write past it.
                 // Linux: a check of the free space, then fallocate (ftruncate only where the
                 // file system has no fallocate); elsewhere that check and ftruncate.
+                // The bytes the file grows by: a section's file already holds what comes before it
+                // (a save's header gap, payload and earlier sections).
+                struct stat held{};
+                const uint64_t had = section_ && fstat(fd, &held) == 0 ? static_cast<uint64_t>(held.st_size) : 0;
+                const uint64_t grows = total_required_size > had ? total_required_size - had : 0;
                 const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };
                 // A section (a save's payload) that the file system refused to extend: the write
                 // into the user's file failed, an OSError with the system's errno (the reserve's
@@ -1128,8 +1138,8 @@ void MemoryMapper::open_file(bool create_new) {
                 // The free space is checked first: fallocate of more than the disk holds
                 // reserved every free block before it failed, so for a moment any other
                 // writer to that disk got ENOSPC, and the error then counted 0 bytes free.
-                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
-                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
+                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
                 int rc;
                 do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
                 if (rc != 0) {
@@ -1138,8 +1148,8 @@ void MemoryMapper::open_file(bool create_new) {
                     if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
                 }
 #else
-                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
-                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
+                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
                 if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
 #endif
             }
