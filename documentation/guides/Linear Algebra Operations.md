@@ -529,7 +529,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 | identity `s I` | `f(s) I` |
 | real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
 | triangular | triangular |
-| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer: `logm` raises `LinAlgError` (a nilpotent matrix has no logarithm), and `sqrtm`, as SciPy's, gives a `PyCausetLinAlgWarning` and non-finite values |
 | anything else | dense |
 
 ```pycon
@@ -635,10 +635,10 @@ computed from the diagonal alone.
 
 Where a matrix is stored does not change its results beyond rounding. Products, sums and
 comparisons with exact values (integers, bools, causal matrices) give the same bits from a file as
-from RAM. A floating-point solver that works through a matrix past the memory, a slab or a panel
-at a time, adds the same terms in a different order, so its results can differ from the in-RAM
-ones in the last digits, as NumPy's results differ between LAPACK builds. Each is backward stable
-either way. The iterative solvers (the eigenvalue functions with `k`) promise less:
+from RAM. The LU and Cholesky routes cut a matrix into column slabs by its shape alone and make the
+same BLAS calls wherever the factor lives, so they give the same bits in RAM and in a file too
+(a matrix of more than one slab can differ from LAPACK's single call in the last digits, as
+NumPy's results differ between LAPACK builds; each is backward stable). The iterative solvers (the eigenvalue functions with `k`) promise less:
 their results agree within their tolerance `tol`, not to the last digit, because the route may
 choose how many vectors it multiplies at a time by where the matrix is stored. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and
