@@ -256,10 +256,15 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     // L and U written from the factor's slabs (ooc/SlabLu.hpp), placed by the room.
     const uint64_t e = lapack_elem(dt);
-    // (The factor and its interchanges, and L and U dense before they are packed: temporaries.)
-    core::Cost cost = ooc::slab_lu_cost(m, n, e, m * n * e + k * 4 + (m * k + k * n) * e);
+    // (The factor and its interchanges, and L and U dense before they are packed: temporaries the
+    // call writes on every route, checked against the disk with the result before any work, catalog
+    // 675. The result: L and U, a square one a packed triangle (rows aligned to 8 bytes), and p.)
+    const uint64_t temps = m * n * e + k * 4 + (m * k + k * n) * e;
+    auto packed = [&](uint64_t r, uint64_t c) { return r == c ? r * (r + 1) / 2 * e + r * 8 : r * c * e; };
+    core::Cost cost = ooc::slab_lu_cost(m, n, e, temps);
     cost.op = "lu";
-    cost.result_bytes = (m * k + k * n) * e + m * 8;
+    cost.result_bytes = packed(m, k) + packed(k, n) + m * 8;
+    cost.temps_written = temps;
     const core::Plan plan(cost);
     auto [f, piv] = lu_factor(a);
     const auto ft = f->transpose();
