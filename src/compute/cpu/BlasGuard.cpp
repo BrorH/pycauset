@@ -13,9 +13,67 @@
 // until the fork is done, or for good at exit (the thread that exits may still call BLAS).
 // Windows has no fork, and its exit ends the other threads before any library is unloaded.
 //
-// The process-wide BLAS thread count (set_num_threads, init_thread_budget) is set here too.
+// The process-wide BLAS thread count (set_num_threads, init_thread_budget) is set here too, and
+// the turn that factorizations and products from several Python threads take (BlasTurn).
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+
+#include <condition_variable>
+#include <mutex>
+
+namespace pycauset {
+namespace {
+// One engine call at a time on the BLAS budget (BlasTurn, ParallelUtils.hpp). OpenBLAS's count is
+// process-wide and its sums are split by it (?gemv, ?getrf, ?gelsd), so a count that followed the
+// calls running at once would make a call's bits depend on the other threads' timing; it stays
+// the budget, and calls that would take it at once take turns instead. The turn is a flag under a
+// short-held mutex, not a mutex held for the call: a fork's child makes a fresh one (the threads
+// that held or waited for the parent's are gone), and a thread already in its turn (a Python
+// signal handler run inside a long call's interrupt poll) runs its nested calls in that turn.
+struct Turn {
+    std::mutex m;
+    std::condition_variable cv;
+    bool busy = false;
+};
+Turn* g_turn = new Turn;  // (never freed: a fork's child replaces it, and exit may still use it)
+thread_local int t_turn_depth = 0;
+// Below this work (rows x cols x min(rows, cols), about a 256 x 256 factorization: a millisecond)
+// a call takes no turn: it would wait behind a long one for longer than it runs (review of PR 598:
+// a 120 x 120 det beside three eigvals of 1,500 waited up to 1.7 s). It runs at once; its bits
+// are the same either way (the count never changes), only the cores are briefly shared.
+constexpr double kTurnFromWork = double(1u << 24);
+}  // namespace
+
+// On a budget of one thread the calls cannot take each other's threads: no turn, they run at once.
+BlasTurn::BlasTurn(double work) : held_(blas_threads() > 1 && work >= kTurnFromWork && t_turn_depth == 0) {
+    if (!held_) return;
+    Turn& t = *g_turn;
+    std::unique_lock<std::mutex> lock(t.m);
+    t.cv.wait(lock, [&] { return !t.busy; });
+    t.busy = true;
+    t_turn_depth = 1;
+}
+BlasTurn::~BlasTurn() {
+    if (!held_) return;
+    t_turn_depth = 0;
+    Turn& t = *g_turn;
+    {
+        std::lock_guard<std::mutex> lock(t.m);
+        t.busy = false;
+    }
+    t.cv.notify_one();
+}
+
+#ifndef _WIN32
+// The fork's child: only the forking thread is left, so its turn (if it is inside a call) is the
+// only one, and nobody waits.
+void reset_turn_after_fork() {
+    Turn* fresh = new Turn;
+    fresh->busy = t_turn_depth > 0;
+    g_turn = fresh;
+}
+#endif
+}  // namespace pycauset
 
 #ifndef _WIN32
 #include <pthread.h>
@@ -66,6 +124,8 @@ void wait_until_idle() {
         while (f->busy.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
 }
 
+// The turn is not taken here: its holder may be waiting for the GIL this thread holds (its
+// interrupt poll), and the BLAS hold below already waits only for calls in flight.
 void before_fork() {
     g_registry_mutex.lock();
     g_hold.store(1, std::memory_order_seq_cst);
@@ -74,6 +134,10 @@ void before_fork() {
 void after_fork() {  // parent and child: the forking thread holds the mutex in both
     g_hold.store(0, std::memory_order_seq_cst);
     g_registry_mutex.unlock();
+}
+void after_fork_child() {
+    reset_turn_after_fork();
+    after_fork();
 }
 void at_exit() {
     t_exiting_thread = true;
@@ -107,7 +171,7 @@ void install_blas_guard() {
     // libraries' destructors.
     static std::once_flag once;
     std::call_once(once, [] {
-        pthread_atfork(before_fork, after_fork, after_fork);
+        pthread_atfork(before_fork, after_fork, after_fork_child);
         std::atexit(at_exit);
     });
 }
