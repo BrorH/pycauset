@@ -133,6 +133,7 @@ void PersistentObject::copy_storage_now() {
     // On the pool's threads (one memcpy on one thread took 0.33 s for 1.15 GB in RAM, 0.11 s so:
     // catalog 538). Empty: null pointers.
     if (size > 0) pycauset::ParallelCopy(copy->get_data(), mapper_->get_data(), size);
+    copy->end_fresh();  // written through its mapping: a later whole write's sink must not take the explicit route over it
     mapper_ = std::move(copy);
     accelerator_.reset();
 }

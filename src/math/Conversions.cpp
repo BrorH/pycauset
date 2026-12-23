@@ -243,6 +243,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
             if (bytes) ParallelCopy(out->require_mapper()->get_data(), a.require_mapper()->get_data(), bytes);
+            out->require_mapper()->end_fresh();  // written through its mapping (as copy_storage_now's copy)
             return out;
         }
     }
