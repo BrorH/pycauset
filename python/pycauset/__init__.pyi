@@ -289,11 +289,11 @@ class MatrixBase:
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __rfloordiv__(self, other: typing.Any) -> typing.Any:
@@ -909,11 +909,11 @@ class VectorBase:
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1248,11 +1248,11 @@ class DenseMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1279,11 +1279,11 @@ class TriangularMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1305,11 +1305,11 @@ class DiagonalMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1327,11 +1327,11 @@ class IdentityMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1355,11 +1355,11 @@ class SymmetricMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1383,11 +1383,11 @@ class AntiSymmetricMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1411,11 +1411,11 @@ class HermitianMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1439,11 +1439,11 @@ class SkewHermitianMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1461,11 +1461,11 @@ class BlockMatrix(MatrixBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:
@@ -1518,11 +1518,11 @@ class DenseVector(VectorBase):
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
         """
-        Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-        logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-        dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-        causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-        own elements (as `save`); a block matrix its grid of blocks.
+        Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+        (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+        bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+        its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+        its grid of blocks.
 """
 
     def __repr__(self) -> str:

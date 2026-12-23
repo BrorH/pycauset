@@ -90,7 +90,7 @@ A view stores a factor or a flag and reads the data of the matrix it came from:
 
 | expression | what it is |
 |---|---|
-| `s * A`, `A * s`, `-A` | `A` times the factor `s` |
+| `s * A`, `A * s`, `-A` | `A` times the factor `s` (a factor of `A`'s kind: a complex factor of a real matrix writes out a copy) |
 | `A.T` | the transpose |
 | `A.H` | the conjugate transpose |
 | `A.conj()` | the complex conjugate |
@@ -113,10 +113,10 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | waits until read | computed at once |
 |---|---|
 | a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
-| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | quotients and comparisons between matrices, and sums of other classes |
-| a large sum, difference or element-wise product `A + B`, `A - B`, `A * B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | quotients and comparisons between matrices, and sums of two different classes |
+| a large sum, difference or element-wise product `A + B`, `A - B`, `A * B` of dense, triangular, symmetric, antisymmetric or Hermitian matrices of one class (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
 | `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
-| `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
+| `C.dot(C)` of a large causal matrix; `A.astype(...)` of a large matrix to a float or complex type (a converted view) | `A.copy()`, `A.astype(...)` to an integer, bool or float16 type |
 
 A chain of float products, `A.dot(B).dot(M)`, waits as a whole, so its product with a vector
 is three matrix-vector products. Chains of causal matrices are the exception. `C.dot(C)` waits, but a longer chain such as

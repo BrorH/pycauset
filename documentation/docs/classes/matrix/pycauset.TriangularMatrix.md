@@ -36,7 +36,7 @@ dense result: 0/0 is NaN):
 | `U ± DiagonalMatrix / IdentityMatrix` | `TriangularMatrix` with a diagonal |
 | `U * X` (`X` anything but a lower triangle) | `TriangularMatrix`, with a diagonal only if both can be non-zero there (`DiagonalMatrix` when `X` is a `DiagonalMatrix` or `IdentityMatrix`) |
 | `L` lower (`U.T`, `C.T * 2`) in any of the rows above, with no upper operand (`L + L`, `L ± DiagonalMatrix`, `L * X`) | `TriangularMatrix` viewed transposed (lower), by the same rules |
-| `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix, except for unsigned integers and float16) |
+| `U + U.T` (upper + lower) | dense (`SymmetricMatrix` when it is `A + A.T` of one matrix) |
 
 Values and result dtypes are those of the same operation on dense matrices (NumPy's, except for
 the deliberate differences in [[guides/Differences from NumPy|Differences from NumPy]]: a uint8

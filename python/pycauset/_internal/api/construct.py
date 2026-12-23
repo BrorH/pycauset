@@ -601,7 +601,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     matmul : C @ C counts the chains of length 2
     bitwise_and : element-wise AND
     sum : the sum of all elements, or along an axis
@@ -665,8 +665,10 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     d : int, optional
         The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
     density : float, optional
-        ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a
-        bare matrix and for a set built from a matrix (it has no density of its own).
+        ρ for d = 4, positive and finite; given with d = 2 it raises ValueError (the 2D formula
+        has no density). Default: a sprinkled set's `density`; required for a
+        bare matrix and for a set built from a matrix (its `c.density` is only n over its
+        region's volume, not a sprinkling density).
 
     Returns
     -------
@@ -681,7 +683,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
         diagonal triangle, a NumPy array), or `density` is not a real number.
     ValueError
         For another dimension (the massless propagator is known in 2 and 4), d = 4 without a
-        density, or a density that is not positive and finite.
+        density, a density given with d = 2, or a density that is not positive and finite.
 
     Examples
     --------
@@ -696,7 +698,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     eigh : eigenpairs of a symmetric or Hermitian matrix
     eigvalsh : eigenvalues of a symmetric or Hermitian matrix
     eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix

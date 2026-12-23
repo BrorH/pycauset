@@ -77,11 +77,21 @@ Built on the `r2` branch (Release 2).
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 
 ### Changed
+- Pickles (multiprocessing, joblib, `copy.deepcopy`) and files share one stored form
+  (`_internal/stored.py`). **Pickles written by an earlier version no longer load**: they raise a
+  `ValueError` that says to unpickle them with that version and `pc.save` them (files of both
+  versions load). A lazy view over a causal matrix's bits (the Pauli-Jordan operator, `C + C.T`,
+  `2.5 * C`) now saves as its bits and loads back as the same view (iΔ of 4,000 elements: 1 MB, not
+  128 MB). The file format is revision 3 (one record for the view, at the top level as in
+  sections), and only revision 3 is read: **files of earlier versions no longer load**; they are
+  refused with a message saying to open them with that version and save them again.
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- An identity matrix (no stored bytes) loaded from a file could not be
+  pickled or deep-copied ("storage holds 676 bytes, 0 expected").
 - `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
   float); it is an integer there, as NumPy's loop.
 - out= and in place gave wrong values or changed an operand: `M ^= True` on a bool matrix, `logical_and/or/xor` with out=,
