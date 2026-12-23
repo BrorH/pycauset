@@ -1042,6 +1042,16 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0;
+    // A thin product of a file, as A @ v's (matvec_cost): the RAM route while its operands fit
+    // (its minimum), else the panel product's streaming route, two panels of working memory. The
+    // RAM route past the room claimed what was left and no walk had room for its read buffers, so
+    // the file was read in the mapping, fault by fault (A @ X of 4 columns, a 14.8 GB float64 file
+    // on 15 GB: 12.6 s, A @ v 6.0).
+    if (thin && want && a.is_file_backed()) {
+        cost.routes[0].work_min = want;
+        cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0, true};
+        cost.n_routes = 2;
+    }
     if (e && want && step < m && k >= 2 && !thin) {
         const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
                                                                       grid.rows, grid.cols, core::budget::room(), true).held);
