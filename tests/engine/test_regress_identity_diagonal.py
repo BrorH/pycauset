@@ -886,6 +886,19 @@ def test_a_scaled_rectangular_identity_keeps_its_structural_zeros():
         assert type(pc.identity(3, dtype="int8") * 0.5) is pc.DiagonalMatrix
 
 
+@pytest.mark.parametrize("shape", [(2, 3), (3, 2), (2, 2)])
+@pytest.mark.parametrize("k", [complex(np.inf, 1), complex(1, np.inf), complex(np.nan, 0), complex(-np.inf, -np.inf), 2 - 3j])
+def test_a_rectangular_identity_times_a_complex_scalar_has_numpys_diagonal(shape, k):
+    # Catalog 635: identity((2, 3)) * (inf + 1j) read nan + nan j on its diagonal (NumPy inf + nan j):
+    # the complex identity it made read its factor inf + nan j as (1 + 0j) * factor again. The
+    # structural zeros stay 0 (the structural-zero rule), where NumPy has nan + nan j.
+    with np.errstate(all="ignore"):
+        got = np.asarray(pc.identity(shape) * k)
+        want = np.eye(*shape) * k
+    np.testing.assert_array_equal(np.diagonal(got), np.diagonal(want))
+    assert np.count_nonzero(got[~np.eye(*shape, dtype=bool)]) == 0
+
+
 @pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
 def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_division():
     # np.float32(2) * a complex128 DiagonalMatrix / IdentityMatrix (complex64 by the

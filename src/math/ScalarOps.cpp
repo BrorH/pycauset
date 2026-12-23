@@ -557,7 +557,10 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
             const std::complex<double> r = real ? std::complex<double>(op == ScalarOpKind::Mul ? v.real() * k.real()
                                                                                                 : v.real() / k.real(), 0.0)
                                            : op == ScalarOpKind::Mul ? v * k : v / k;
-            if (is_complex_dtype(out) || r.imag() == 0.0) {
+            // A factor that is not finite would not read back: the complex identity's value is
+            // 1 * factor in the plain complex product, (1 + 0j) * (inf + nan j) = nan + nan j (catalog
+            // 635); such a product goes the kernels' way below, which puts v * k on the diagonal.
+            if ((is_complex_dtype(out) || r.imag() == 0.0) && std::isfinite(r.real()) && std::isfinite(r.imag())) {
                 auto res = ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::IDENTITY, "");
                 res->set_scalar(r);
                 return res;

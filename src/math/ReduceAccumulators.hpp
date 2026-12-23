@@ -1062,14 +1062,22 @@ struct FloatProd {
         if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
-    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
-    // mirror negates.
+    // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
+    // element that is not finite, and for a zero, which a running product that overflowed first
+    // turns into nan; the zero settles the line however the route cuts it into parts, catalog
+    // 628), times its mirror's: t again, its conjugate, and (-1)^count where the mirror negates.
     template <typename E>
     void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
-        if (!finite(t))
-            for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
+        if (!finite(t)) {
+            bool z = false;
+            for (uint64_t q = 0; q < len && !special; ++q) {
+                const Line v = e(q);
+                special = !finite(v);
+                z = z || v == Line(0.0);
+            }
+            zero = zero || z;
+        }
         if (m == Mirror::None) { p = times(p, t); return; }
         Line u = t;
         if constexpr (R::is_complex) {
