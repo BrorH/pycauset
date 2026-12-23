@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "47fea706a72b2e1344d98bff200ccceb49f29388",
+  "time": "2026-12-23T07:06:47+00:00",
+  "author_time": "2026-12-23T08:06:47+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-npjrzv",
+  "subject": "Lazy Evaluation: an element or window of a product that is one BLAS call computes it (docs test, r2 cf6a860) (#600)"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_select",
+   "name": "where(A.T>0,A.T,0)",
+   "fullname": "residency::transposed_select::where(A.T>0,A.T,0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 4627349504,
+    "read_bytes": 508829724672,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset where [########------------]  41%  14 min 18 s spent, ~20 min 54 s left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 900.0,
+    "max": 900.0,
+    "mean": 900.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 900.0,
+    "iqr": 0.0,
+    "q1": 900.0,
+    "q3": 900.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 900.0,
+    "hd15iqr": 900.0,
+    "ops": 0.0011111111111111111,
+    "total": 900.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T07:44:01.777766+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_select",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--timeout",
+  "900",
+  "--python",
+  "/home/user/wr2/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/wr2/python",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3688132608,
+  "env": {
+   "PYCAUSET_GUARD_PID": "8001"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 901.224
+}
