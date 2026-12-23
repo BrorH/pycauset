@@ -28,6 +28,13 @@ std::vector<const Claim*> g_ranged;
 
 uint64_t less(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
 
+// The pool's lent bytes when the running calls' claims began (the first of them): what the pool
+// lends past it is taken as theirs, in the private memory already.
+std::mutex g_base_mutex;
+uint64_t g_lent_base = 0;
+
+uint64_t claimed_untaken();
+
 // The governor's figure less what is kept back, capped by the limit less what the process holds.
 // Private allocations (PyCauset's objects and working memory) ask the commit room, file pages the
 // available memory (MemoryGovernor::get_commit_room: the two differ on Windows only). Clean pages
@@ -41,7 +48,7 @@ uint64_t free_less(uint64_t keep, For what = For::allocations) {
     const uint64_t avail = less(what == For::allocations ? g.get_commit_room() : g.get_available_system_ram(), keep);
     const uint64_t cap = g_limit.load(std::memory_order_relaxed);
     if (cap == 0 || what == For::clean_pages) return avail;
-    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed()));
+    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed_untaken()));
 }
 }  // namespace
 
@@ -51,6 +58,25 @@ void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(byte
 uint64_t claimed() {
     return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
 }
+
+namespace {
+// claimed() with the running calls' claims counted past what they have taken from the pool: their
+// buffers are in the process's private memory once taken, and counted twice under a limit, an LU
+// at n = 6,000 under 800 MB left its files no room, so each write-behind pass dropped the
+// operand's pages and the factor faulted them back (1.5 s against 1.2; 106k faults a call against
+// 25k). Allocations other than the calls' own in the meantime are taken as theirs too, at most
+// the claims: the limit stays a bound on what PyCauset takes, the machine's figure the hard one.
+uint64_t claimed_untaken() {
+    const uint64_t calls = g_claimed.load(std::memory_order_relaxed);
+    uint64_t base;
+    {
+        std::lock_guard<std::mutex> lock(g_base_mutex);
+        base = g_lent_base;
+    }
+    const uint64_t taken = std::min(calls, less(pool_in_use(), base));
+    return calls - taken + held(Held::dirty) + held(Held::resident) + held(Held::closing);
+}
+}  // namespace
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
@@ -213,7 +239,10 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages
     }
     if (min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
     bytes_ = std::clamp(r, min, want);
-    g_claimed.fetch_add(bytes_, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(g_base_mutex);
+        if (g_claimed.fetch_add(bytes_, std::memory_order_relaxed) == 0) g_lent_base = pool_in_use();
+    }
     if (pages_.bytes) {
         std::lock_guard<std::mutex> lock(g_ranged_mutex);
         g_ranged.push_back(this);
