@@ -504,13 +504,12 @@ def test_float32_top_k_residual_floor_is_float32s(rng):
 # too (EIGEN_PAST_RAM.md §3a): blocks of vectors a pass, real Ritz values and conjugate pairs from
 # the projection's real Schur form, every returned pair checked by a fresh product. It does so
 # where the plan reads the matrix past the memory (below, Arnoldi is faster in memory); these
-# tests hold the matrix in a file under a memory limit of one byte to reach it at small n.
+# tests ask for it by name to reach it at small n.
 @pytest.fixture
-def general_block(force_disk):
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)
+def general_block():
+    old = pc._native._set_eigen_general_route(2)
     yield
-    pc.set_memory_limit(old)
+    pc._native._set_eigen_general_route(old)
 
 
 @pytest.mark.parametrize("n,k", [(400, 20), (400, 50), (900, 30)])
@@ -579,3 +578,25 @@ def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(for
     want = np.sort(np.abs(_top_k(np.linalg.eigvals(a), 6)))
     np.testing.assert_allclose(np.sort(np.abs(arnoldi)), want, rtol=1e-8)
     np.testing.assert_allclose(np.sort(np.abs(block)), want, rtol=1e-8)
+
+
+@pytest.mark.parametrize("route", [1, 2])
+@pytest.mark.parametrize("k", [1, 2, 3, 4])
+def test_a_conjugate_pair_cut_by_k_returns_its_positive_member_on_both_routes(k, route):
+    # The order's tie rule: the larger real part, then the larger imaginary part. Arnoldi returned
+    # 1.55 - 20.58i for k = 1 of this matrix (catalog 697); the block solver +20.58i.
+    a = np.random.default_rng(3).standard_normal((400, 400))
+    ref = np.linalg.eigvals(a)
+    top = ref[np.argsort(-np.abs(ref), kind="stable")]
+    want = []
+    for z in top:  # each pair +i first, as the documented order
+        p = complex(z.real, abs(z.imag))
+        if p not in want:
+            want += [p] if z.imag == 0 else [p, p.conjugate()]
+    want = np.asarray(want[:k])
+    old = pc._native._set_eigen_general_route(route)  # 1 Arnoldi, 2 the block solver
+    try:
+        got = to_np(pc.eigvals(pc.matrix(a), k=k))
+    finally:
+        pc._native._set_eigen_general_route(old)
+    np.testing.assert_allclose(got, want, rtol=1e-6, atol=1e-6 * abs(want[0]))

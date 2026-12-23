@@ -1175,6 +1175,15 @@ double set_eigen_check_offset(double offset) { return g_eigen_check_offset.excha
 
 double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order_relaxed); }
 
+static std::atomic<int> g_eigen_general_route{0};  // set_eigen_general_route
+
+int set_eigen_general_route(int route) {
+    if (route < 0 || route > 2) throw std::invalid_argument("general route: 0 (automatic), 1 (Arnoldi) or 2 (block)");
+    return g_eigen_general_route.exchange(route);
+}
+
+int eigen_general_route() { return g_eigen_general_route.load(std::memory_order_relaxed); }
+
 // Where the eigensolver multiplies blocks by the panel product (cpu::block_product): stored
 // float64 or integer classes read in float64, as their single products are (not float32, whose
 // products are float32's; not a view whose factor takes its values out of range).

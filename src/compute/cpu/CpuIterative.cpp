@@ -229,10 +229,10 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 
 // The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
 // (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
-// (`kind`, decided exactly by the caller), and general input stored in 1 GB or more -> block
-// Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh product
-// of its vector), smaller general input implicitly restarted Arnoldi (Spectra, complex; its
-// vectors checked the same way here).
+// (`kind`, decided exactly by the caller), and general input the plan reads past the memory ->
+// block Krylov-Schur (block_krylov_schur, CpuBlockKrylov.cpp; every value checked with a fresh
+// product of its vector), other general input implicitly restarted Arnoldi (Spectra, complex;
+// its values checked the same way here, a conjugate pair cut by k completed).
 // Convergence is checked against `tol`; non-convergence raises instead of returning
 // approximations. Small problems where Krylov parameters can't be satisfied use a dense
 // eigensolver. The values are multiplied by `factor` before they are ordered (i for iD = i B,
@@ -390,7 +390,8 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                                         std::max<uint64_t>(static_cast<uint64_t>(rules::element_bits(a.get_data_type())) / 8, 1));
         return core::Plan::of(*mp, bytes) == core::Residency::Streamed;
     };
-    const bool block = symmetric || skew || streamed();
+    const int forced = eigen_general_route();  // (tests, A/B: 1 Arnoldi, 2 block)
+    const bool block = symmetric || skew || (forced ? forced == 2 : streamed());
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         (block && block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
@@ -533,8 +534,25 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
     }
     for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / mv.scale());
+    // The operator is real, so its values come in conjugate pairs, and Spectra may return either
+    // member of a pair cut by k (1.55 - 20.58i of a random 400 x 400 for k = 1, where the order's
+    // tie rule puts +20.58i first). The missing member is added, its vector the conjugate, so the
+    // order picks the same member as the block solver (which keeps both: k + 1).
+    std::vector<std::pair<size_t, bool>> col;  // (Ritz column, conjugated)
+    for (size_t j = 0; j < vals.size(); ++j) col.emplace_back(j, false);
+    const double tie = vals.empty() ? 0.0 : kTopkTie * std::abs(vals[0]);
+    for (size_t j = 0, got = vals.size(); j < got; ++j) {
+        if (vals[j].imag() == 0.0) continue;
+        bool paired = false;
+        for (size_t i = 0; i < got && !paired; ++i) paired = i != j && std::abs(vals[i] - std::conj(vals[j])) <= tie;
+        if (!paired) {
+            vals.push_back(std::conj(vals[j]));
+            col.emplace_back(j, true);
+        }
+    }
     finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
-        return X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+        const std::complex<double> x = X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(col[j].first));
+        return col[j].second ? std::conj(x) : x;
     });
 }
 

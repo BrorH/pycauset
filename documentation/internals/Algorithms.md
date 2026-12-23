@@ -90,12 +90,14 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   cells against 2 of 18, benchmarks/eig_tolerance.py --general-m), every value checked with a fresh
   product of its Ritz vector too, the values-only calls included (a non-normal tridiagonal Toeplitz
   gave spurious values of modulus 28-30, norm 3.7, where only the vectors were checked).
-  From 1 GB stored a general matrix takes the block solver instead, with a general projection
+  A general matrix the plan reads past the memory (`core::Plan::of` of the bytes its products
+  read: a view's window, not its parent's file) takes the block solver instead, with a general projection
   (H's real Schur form gives real values and conjugate pairs a +- ib, a pair keeps the plane
   (Re y, Im y); m at least 4k + 20; the residual floor's scale also counts ||A q|| of the basis
   vectors): past the memory a pass is a read of the file, and it needs 7x fewer (k = 4 of a 7.2 GB
-  file: 10 passes against 69). Below that Arnoldi stays, 5-12x faster in RAM on crowded spectra
-  (EIGEN_PAST_RAM.md §3a). The rule is the matrix's stored bytes, never the machine's.
+  file: 10 passes against 69). In memory Arnoldi stays, 3-12x faster on crowded spectra
+  (EIGEN_PAST_RAM.md §3a); both return the top k to tol. Arnoldi returns one member of a
+  conjugate pair cut by k, so its missing member is added before the order picks (+i first).
   Non-convergence raises (no partial answers); float32 input with `tol` below float32's epsilon
   raises up front.
   **The dense route** (LAPACK on the whole matrix, then the k largest) is taken where the Krylov

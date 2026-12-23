@@ -387,7 +387,7 @@ def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = 
 @_traced("eigvals_arnoldi")
 def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float | None, dtype: Any = None) -> Any:
     """Top-k eigenvalues by magnitude: block Krylov-Schur for symmetric and antisymmetric input
-    and general input of 1 GB stored or more, Arnoldi (Spectra) otherwise (native;
+    and general input read past the memory, Arnoldi (Spectra) otherwise (native;
     CpuIterative.cpp). Symmetric input returns real
     (float64) eigenvalues, otherwise complex128. The matrix is only touched through
     matrix-vector products, so disk-backed matrices work without materializing. Raises

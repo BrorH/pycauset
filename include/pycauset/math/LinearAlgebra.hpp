@@ -242,6 +242,11 @@ uint64_t set_block_width(uint64_t w);
 // Process-wide; returns the previous setting.
 double set_eigen_check_offset(double offset);
 double eigen_check_offset();
+// The route of general (not symmetric or antisymmetric) top-k input (tests, A/B measurements):
+// 0 the default (the block solver where the plan reads the operand past the memory, else
+// Arnoldi: CpuIterative.cpp), 1 Arnoldi, 2 the block solver. Process-wide; returns the previous setting.
+int set_eigen_general_route(int route);
+int eigen_general_route();
 
 }
 
