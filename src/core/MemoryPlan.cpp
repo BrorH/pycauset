@@ -5,6 +5,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -13,6 +14,7 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pycauset::core {
@@ -26,6 +28,10 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    // of(): one record per storage for the call, and the room its Resident files still have.
+    std::mutex records_m;
+    std::vector<std::pair<const MemoryMapper*, Residency>> records;
+    uint64_t resident_room = 0;
     struct Kept {
         const void* p;
         uint64_t bytes, in_flight, keep;
@@ -48,6 +54,32 @@ using budget::human;
 const char* name_of(const Cost& c) {
     const char* name = operation_name();  // the call's own name (inv runs solve's entry: "inverse")
     return name ? name : c.op;
+}
+
+// The one rule (E4): RAM storage is Resident; a file is Resident if `bytes` of it fit in the room
+// left, which it then draws down (pages are resident once however often they are read; two
+// operands of 10 GB each in 12 GB of room are not both kept), else Streamed.
+Residency classify(const MemoryMapper& m, uint64_t bytes, uint64_t& room_left) {
+    if (m.is_heap()) return Residency::Resident;
+    if (bytes >= room_left) return Residency::Streamed;
+    room_left -= bytes;
+    return Residency::Resident;
+}
+
+// The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
+// Storage not made yet (a pending result, computed into its own place when first read) has no
+// record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
+// address for the call: a storage freed during the call and a new one made at the same address
+// inherit its record. That steers a route only (every route reads the same values), and the record
+// dies with the call.
+Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
+    if (m.is_pending()) return Residency::Resident;
+    std::lock_guard<std::mutex> lock(s.records_m);
+    for (const auto& [k, r] : s.records)
+        if (k == &m) return r;
+    const Residency r = classify(m, bytes, s.resident_room);
+    s.records.emplace_back(&m, r);
+    return r;
 }
 }  // namespace
 
@@ -117,6 +149,18 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
         s.governing_before = t_governing;
         t_governing = &s;
+        s.resident_room = room > claimed() ? room - claimed() : 0;
+    }
+    // The operands' records: in the governing plan (a nested plan's go to its caller's: it inherits
+    // and only narrows), the larger declared range of a storage declared twice (A + A, A @ A.T).
+    State& gov = outer ? *outer : s;
+    for (int i = 0; i < cost.n_operands; ++i) {
+        const Operand& o = cost.operands[i];
+        if (!o.storage) continue;
+        uint64_t bytes = o.bytes;
+        for (int j = i + 1; j < cost.n_operands; ++j)
+            if (cost.operands[j].storage == o.storage) bytes = std::max(bytes, cost.operands[j].bytes);
+        record(gov, *o.storage, bytes);
     }
     if (debug_trace::logging()) {
         char line[256];
@@ -137,6 +181,8 @@ const Route& Plan::route() const {
 }
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
+
+uint64_t Plan::working() const { return !s_ ? 0 : s_->claim ? s_->claim->bytes() : s_->route.work_want; }
 
 namespace {
 thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
@@ -168,11 +214,22 @@ bool Plan::place(uint64_t bytes) {
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
 }
 
+Residency Plan::of(const MemoryMapper& storage) {
+    State* const s = t_governing;
+    if (!s) {
+        const bool in_memory = storage.is_pending() || storage.is_heap() || budget::fits(storage.get_data_size());
+        return in_memory ? Residency::Resident : Residency::Streamed;
+    }
+    return storage.is_pending() ? Residency::Resident : record(*s, storage, storage.get_data_size());
+}
+
 void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
     if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
+
+bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     State* const s = t_governing;

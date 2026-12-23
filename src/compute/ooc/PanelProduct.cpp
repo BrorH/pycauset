@@ -151,9 +151,12 @@ BlockKind block_kind(const MatrixBase& m) {
                    ? BlockKind::Pending
                    : BlockKind::None;
     }
-    if (st == Structure::DENSE && f64) return BlockKind::Dense;
+    // float32 storage multiplies in single precision, as its matrix-vector product does (the
+    // block in float32: block_product).
+    const bool real = is_blas_dtype(d) && !is_complex_dtype(d);  // float32 or float64
+    if (st == Structure::DENSE && real) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
-    if (f64 && !m.is_subview() &&
+    if (real && !m.is_subview() &&
         (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC))
         return BlockKind::Packed;
     return BlockKind::None;
@@ -315,14 +318,12 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
                 const uint64_t row_bytes = sc * sizeof(T);
-                const std::vector<uint64_t> starts = ooc::row_panels(sr, row_bytes);
-                const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr) * sc);
-                for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                    const uint64_t i0 = starts[p], i1 = starts[p + 1];
-                    make_rows(s, i0 * row_bytes, i1 * row_bytes, panel.get(), p + 2 < starts.size() ? starts[p + 2] * row_bytes : 0);
-                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, panel.get(), static_cast<blas_int>(sc), T(1),
-                                    xp, 1, yp);
-                }
+                io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {ooc::row_panels(sr, row_bytes)}, io::Passes::once,
+                               made_rows(s))
+                    .for_each([&](const io::RowPiece& q) {
+                        ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, reinterpret_cast<const T*>(q.data),
+                                        static_cast<blas_int>(sc), T(1), xp, 1, yp);
+                    });
             }
             Y->set_scalar(1.0);
             done = true;
@@ -334,8 +335,9 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
 
 // Kernel contract (the eigensolver's block product, matrix_block_multiply): M square, a real
 // finite factor, not a view over bits or a closure, with storage of its own, and one of: dense
-// float64 (any transpose and window), dense integer storage (read in float64), a float64
-// triangle or symmetric / antisymmetric class (no window). X and Y n x w row-major float64, w
+// float64 or float32 (any transpose and window), dense integer storage (read in float64), a
+// float64 or float32 triangle or symmetric / antisymmetric class (no window); float32 storage
+// is multiplied in float32. X and Y n x w row-major float64, w
 // >= 1. Y = M X, each column M x_c to rounding (not bit for bit M's matrix-vector product: one
 // ?gemm or one packed pass for all w columns), from one read of M's storage.
 bool cpu::block_product_ok(const MatrixBase& m) { return block_kind(m) != BlockKind::None; }
@@ -354,6 +356,25 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
         if (kind == BlockKind::None || kind == BlockKind::Pending) return false;
     }
     require_blas_dims({n, m.base_cols(), n * w}, "block product");
+    bool single = false;  // float32 storage
+    visit_dtype(m.get_data_type(), [&](auto tag) { single = std::is_same_v<typename decltype(tag)::type, float>; });
+    if (single) {
+        // Single precision, as M's matrix-vector product: X rounded to float32, one ?sgemm a panel
+        // (or the packed kernel in float32), Y widened. The block of 4 had been 4 single products
+        // (sgemv each, one read of M's storage each): eigvalsh n = 5,000, 1.55 s against 0.98 s
+        // in float64 (PR 425).
+        const core::PoolScratch<float> xf(n * w), yf(n * w);
+        for (uint64_t i = 0; i < n * w; ++i) xf.get()[i] = static_cast<float>(x[i]);
+        if (kind == BlockKind::Dense) {
+            dense_panels<float>(m, dense_alpha<float>(m, 1.0), xf.get(), w, yf.get());
+            debug_trace::set_last("cpu.block.sgemm");
+        } else {
+            if (!packed_product<float>(m, xf.get(), w, yf.get())) return false;
+            debug_trace::set_last("cpu.block.packed");
+        }
+        for (uint64_t i = 0; i < n * w; ++i) y[i] = static_cast<double>(yf.get()[i]);
+        return true;
+    }
     if (kind == BlockKind::Dense) {
         dense_panels<double>(m, dense_alpha<double>(m, 1.0), x, w, y);
         debug_trace::set_last("cpu.block.gemm");

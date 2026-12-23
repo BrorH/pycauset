@@ -1,11 +1,7 @@
 {
   "fit_questions": {
     "include/pycauset/math/Access.hpp": 3,
-    "src/bindings/bind_core.cpp": 2,
-    "src/bindings/bind_persistence.cpp": 2,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
-    "src/math/CausalMatrix.cpp": 2,
-    "src/order/families/Products.cpp": 1
+    "src/bindings/bind_persistence.cpp": 2
   },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
@@ -29,7 +25,6 @@
   },
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
-    "src/bindings/bind_matrix.cpp": 1,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Elementwise.cpp": 2,
@@ -40,6 +35,7 @@
     "include/pycauset/core/PersistentObject.hpp": 1,
     "include/pycauset/core/RangeWriter.hpp": 1,
     "include/pycauset/core/WriteBehind.hpp": 1,
+    "src/core/BufferPool.cpp": 1,
     "src/core/IOAccelerator.cpp": 1,
     "src/core/LongRun.cpp": 1,
     "src/core/MemoryBudget.cpp": 1,
