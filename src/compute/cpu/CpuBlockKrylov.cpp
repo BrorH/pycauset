@@ -428,6 +428,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     const core::Plan plan(krylov_cost(n, mcap, op_name));
     BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
+    const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32
     const double eps23 = std::pow(eps, 2.0 / 3.0);
 
     // The start: w fixed-seed vectors (random_vec: the same on every platform).
@@ -531,7 +532,12 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         while (nitems < r.items.size() && values < kk) values += r.items[nitems++].pair ? 2 : 1;
         // Converged: every wanted value's residual within half the threshold (the fresh check
         // below then passes it despite rounding in the products).
-        const double rho = 64.0 * eps * std::sqrt(static_cast<double>(n)) * bk.scale_;
+        // float32 storage is multiplied in float32 (its block product and its matvec): its products
+        // round at about eps32 sqrt(n) of the largest value (2e-6 of |w| at n = 900, measured
+        // between the solver's block products and the check's fresh ones), so the floor takes 4x
+        // that. With float64's alone, eigh(float32, k=7) at n = 900 failed 15 of 20 seeds.
+        const double rho = std::max(64.0 * eps, single ? 4.0 * static_cast<double>(std::numeric_limits<float>::epsilon()) : 0.0) *
+                           std::sqrt(static_cast<double>(n)) * bk.scale_;
         // The floor of the relative test is relative to the matrix's scale (the largest Ritz
         // value), not Spectra's absolute eps^(2/3): with that, every Ritz value of a matrix of
         // norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60%.
@@ -595,7 +601,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                                       "%s: the eigenvalue %s%.17g failed its residual check "
                                       "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
                                       op.c_str(), skew ? "i*" : "", r.items[t].mu, chk[t], threshold(r.items[t].mu),
-                                      a.get_data_type() == DataType::FLOAT32
+                                      single
                                           ? "; float32 input is multiplied in single precision (its residuals stop "
                                             "near 1e-7 of the largest value): a larger tol, or the input as float64"
                                           : "");
