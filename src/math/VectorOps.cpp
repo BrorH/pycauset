@@ -107,7 +107,7 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //               diagonal_length(rows, cols, offset)
 //   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
 //               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
-//               complex128; complex64 for complex64, its own values)
+//               complex128; complex64 as is)
 //   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16
 //               rounds once from the double they came from)
 namespace {

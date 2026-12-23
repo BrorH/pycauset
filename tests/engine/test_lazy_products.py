@@ -44,7 +44,7 @@ def test_product_is_lazy_with_the_eager_class_and_values(mats):
 
 
 @requires_lazy
-@pytest.mark.parametrize("dt", ["float32", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float32", "complex128"])
 def test_product_dtypes(dt):
     rng = np.random.default_rng(2)
     a = rng.standard_normal((N, 40)).astype(np.float64)

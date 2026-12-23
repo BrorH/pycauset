@@ -22,8 +22,6 @@ bool_: str
 bit: str
 
 # Complex float dtype tokens (Phase 3)
-complex_float32: str
-complex_float64: str
 complex64: str
 complex128: str
 
@@ -574,7 +572,7 @@ class MatrixBase:
     @property
     def dtype(self):
         """
-        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
+        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.
 """
 
     @property
@@ -1142,7 +1140,7 @@ class VectorBase:
     @property
     def dtype(self):
         """
-        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
+        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.
 """
 
     @property
@@ -1406,7 +1404,7 @@ class HermitianMatrix(MatrixBase):
         Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex128') -> None:
         ...
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
@@ -1434,7 +1432,7 @@ class SkewHermitianMatrix(MatrixBase):
         Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex128') -> None:
         ...
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:

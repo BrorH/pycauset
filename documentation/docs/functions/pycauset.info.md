@@ -20,7 +20,7 @@ of any size).
 
 ## Returns
 
-* **dict**: `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`, `structure`, `format` (the file format's revision), `bytes` (the file's size), `created` (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout, platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs` (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and `representation` (`"points"`, `"points+bits"` or `"bits"`). Files written before format revision 2 have `created` and `writer` None.
+* **dict**: `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`, `structure`, `format` (the file format's revision), `bytes` (the file's size), `created` (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout, platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs` (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and `representation` (`"points"`, `"points+bits"` or `"bits"`).
 
 ## Raises
 

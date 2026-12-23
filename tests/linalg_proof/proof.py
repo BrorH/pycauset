@@ -47,8 +47,8 @@ import scipy.linalg as sl
 
 from tests.linalg_proof.matrices import FAMILIES, Family
 
-DTYPES = {"float32": np.float32, "float64": np.float64, "complex_float32": np.complex64,
-          "complex_float64": np.complex128}
+DTYPES = {"float32": np.float32, "float64": np.float64, "complex64": np.complex64,
+          "complex128": np.complex128}
 SIZES = (1, 2, 3, 7, 33, 64, 100, 129, 257)  # around LAPACK's block sizes and OpenBLAS's thread thresholds
 QUICK_SIZES = (3, 33, 100)
 THREADS = (1, 2, 4)
@@ -683,7 +683,7 @@ def run_one(check: str, family: Family, n: int, dtype: str, form: str, seed: int
 
 def cases(args):
     sizes = args.sizes or (QUICK_SIZES if args.quick else SIZES)
-    dtypes = args.dtypes or (("float64", "complex_float32") if args.quick else tuple(DTYPES))
+    dtypes = args.dtypes or (("float64", "complex64") if args.quick else tuple(DTYPES))
     families = args.families or list(FAMILIES)
     checks = [c for c in (args.checks or CHECKS) if c in CHECKS]
     forms = args.forms or (("dense", "structured") if args.quick else

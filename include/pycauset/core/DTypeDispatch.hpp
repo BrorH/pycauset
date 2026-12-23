@@ -72,7 +72,7 @@ inline DataType parse_dtype_name(const std::string& s) {
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
                         DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64,
-                        DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
+                        DataType::COMPLEX64, DataType::COMPLEX128}) {
         if (s == dtype_name(dt)) return dt;
     }
     throw std::invalid_argument("unknown dtype: " + s);
@@ -94,8 +94,8 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
         case DataType::FLOAT16: return f(type_tag<float16_t>{});
         case DataType::FLOAT32: return f(type_tag<float>{});
         case DataType::FLOAT64: return f(type_tag<double>{});
-        case DataType::COMPLEX_FLOAT32: return f(type_tag<std::complex<float>>{});
-        case DataType::COMPLEX_FLOAT64: return f(type_tag<std::complex<double>>{});
+        case DataType::COMPLEX64: return f(type_tag<std::complex<float>>{});
+        case DataType::COMPLEX128: return f(type_tag<std::complex<double>>{});
         default: throw std::invalid_argument("unsupported dtype");
     }
 }
@@ -396,8 +396,8 @@ inline bool class_tags_agree(const MatrixBase& m) {
               detail::tag_agrees<IdentityMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
-                        DataType::COMPLEX_FLOAT64}) {
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX64,
+                        DataType::COMPLEX128}) {
         visit_dtype(dt, [&](auto tag) {
             using T = typename decltype(tag)::type;
             ok = ok && detail::tag_agrees<typename DenseMatrixOf<T>::type>(m);
@@ -419,8 +419,8 @@ inline bool class_tags_agree(const VectorBase& v) {
     bool ok = detail::tag_agrees<DenseVectorBase>(v);
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
-                        DataType::COMPLEX_FLOAT64}) {
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX64,
+                        DataType::COMPLEX128}) {
         visit_dtype(dt, [&](auto tag) {
             ok = ok && detail::tag_agrees<typename DenseVectorOf<typename decltype(tag)::type>::type>(v);
         });
