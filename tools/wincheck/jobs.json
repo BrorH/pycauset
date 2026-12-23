@@ -1,9 +1,9 @@
 [
  {
   "name": "temp-close-old-new",
-  "new": "8a4baf39da377ae0225f536e89c2c210438b791b",
+  "new": "706803e19f92192d07316fdacbed1967226fdb15",
   "old": "acf4d99f58678e393eaad1362c50e85ae80e39be",
   "timeout": 150,
-  "run": "for t in \"$OLD\" \"$NEW\"; do echo \"##### $(cat \"$t/BUILT_FROM\")\"; (cd \"$t\" && PYTHONPATH=python python benchmarks/temp_close.py --gib 1 4 8 --dir \"$WORK/tc\" --repeat 2); done; cd \"$NEW\" && PYTHONPATH=python python -m pytest -q -p no:cacheprovider tests/engine/test_storage.py tests/engine/test_regress_persistence_process.py -k \"temporary or killed or sweep or stale or live\" 2>&1 | tail -n 30"
+  "run": "for t in \"$OLD\" \"$NEW\"; do echo \"##### $(cat \"$t/BUILT_FROM\")\"; (cd \"$t\" && PYTHONPATH=python python benchmarks/temp_close.py --gib 1 4 8 --dir \"$WORK/tc\" --repeat 2); done; cd \"$NEW\" && PYTHONPATH=python python -m pytest -q -p no:cacheprovider tests/engine/test_storage.py tests/engine/test_regress_persistence_process.py tests/engine/test_explicit_writes.py tests/engine/test_explicit_reads.py -k \"temporary or killed or sweep or stale or live or explicit\" 2>&1 | tail -n 30"
  }
 ]
