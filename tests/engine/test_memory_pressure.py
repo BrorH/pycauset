@@ -488,7 +488,7 @@ print("ok")
 
 
 def test_a_saved_causal_set_loads_under_a_limit_the_session_is_past(tmp_path):
-    # Catalog 661: the load read its points through the user export's guard, whose room under a
+    # Catalog 658: the load read its points through the user export's guard, whose room under a
     # limit the process is past (NumPy work it holds) is 0: a 1.6 MB read was refused.
     import subprocess
 
