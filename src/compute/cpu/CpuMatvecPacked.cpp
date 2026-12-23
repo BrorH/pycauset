@@ -849,10 +849,11 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
+void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const core::ReadRoute* route) {
     const uint64_t n = L.rows;
     const bool lower = L.transposed;
-    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
+    access::Layout P = L;  // the walk's piece (read on `route`, the storage's explicit route, or mapped)
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(P.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
     auto offset = [&](uint64_t i) { return L.offset(i); };
     auto pivot = [](T d) {
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
@@ -863,8 +864,9 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
                                              ? ooc::panel_starts(n, kSolveBlock, offset)
                                              : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, route).for_each([&](const io::RowPiece& q) {
         const uint64_t p0 = q.r0, p1 = q.r1;
+        P = L.rebased(q.data, p0);  // (a block's rows read only their own stored rows)
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
         for (uint64_t q = 0; q < nb; ++q) {
             const uint64_t r0 = p0 + (lower ? q : nb - 1 - q) * kSolveBlock, r1 = std::min(p1, r0 + kSolveBlock);
@@ -952,10 +954,11 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
             const MemoryMapper* mp = a.require_mapper();
+            const std::optional<core::ReadRoute> route = io::explicit_route(&a, mp->get_data());
             cpu_detail::packed_solve_t<T>(access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
                                                                 mp->get_data_size(), a.is_transposed()),
                                           cls::expect<DenseMatrix<T>>(b).data(), b.cols(),
-                                          cls::expect<DenseMatrix<T>>(x).data());
+                                          cls::expect<DenseMatrix<T>>(x).data(), route ? &*route : nullptr);
             done = true;
         }
     });
