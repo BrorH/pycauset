@@ -555,3 +555,33 @@ def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
         pc.set_memory_limit(limit)
     msg = str(e.value)
     assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: only there does a view keep a resident part")
+def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand():
+    # Catalog 831. On Windows the write-behind keeps a resident part of a new file, up to three
+    # quarters of the room for held memory, and the limit counts it in full. give_back never
+    # released it, so after writing an operand under set_memory_limit, slogdet, solve and cholesky
+    # all refused (n = 16,000 under 1 GB: "needs about 410 MB", where Linux ran them). Now it is held by
+    # choice like the pool and is given back before a refusal. Regrowth stays within the same share.
+    n = 6000  # 288 MB: two slabs, the slab LU's route needs about 230 MB
+    rng = np.random.default_rng(831)
+    M = rng.standard_normal((n, n))
+    M[np.arange(n), np.arange(n)] += 2 * np.sqrt(n)
+    expected = np.linalg.slogdet(M)
+    limit = pc.get_memory_limit()
+    native._set_pressure_override(0)
+    try:
+        time.sleep(0.1)  # (past the kept reading's 50 ms)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 768 * MIB)
+        A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
+        for r0 in range(0, n, 1000):
+            A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
+        held = native._memory_pressure()["held_resident"]
+        assert held >= 256 * MIB, held  # (the case: the operand's resident part holds the room)
+        sign, logdet = pc.slogdet(A)
+        assert sign == expected[0]
+        assert abs(logdet - expected[1]) <= 1e-9 * abs(expected[1])
+    finally:
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)
