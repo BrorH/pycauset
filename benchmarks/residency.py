@@ -1449,6 +1449,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
         "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
     }, 1)
+    # Catalog 771 (a freeze): T + T.T of a packed triangle into its symmetric result read T.T's
+    # rows down the stored columns (a triangle's transpose had no known zeros, and its one-element
+    # reads read the whole stored column). t32k_c64 = triu of the c32k_c64 file (4.1 GB packed
+    # complex64) at --balloon 11.5.
+    t64 = "T = pc.load('t32k_c64.pycauset'); T[0, 0]\n"
+    out["triangle_transpose"] = ({
+        "T+T.T": (t64, "S = pc.materialize(T + T.T); S[0, 0]", None),
+        "T*T.T": (t64, "S = pc.materialize(T * T.T); S[0, 0]", None),
+    }, 1)
     # The magnitude scan of a Hermitian kind (planner D2): a scaled view's next factor folds only
     # where the stored magnitudes allow, and the scan read the packed storage in full (its lower half
     # by stored columns) instead of its upper half. h32k_c64 = A + A.conj().T of the c32k_c64 file
@@ -1540,7 +1549,7 @@ def main(argv=None) -> int:
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
                 "write_beside_view", "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes",
-                "transposed_reads")
+                "triangle_transpose", "transposed_reads")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
