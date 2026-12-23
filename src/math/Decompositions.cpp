@@ -929,6 +929,15 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
             return r;
         }))
         return g;
+    if (const auto v = cls::identity_value(a)) {  // (a zero block of a joined set: 0 I) its one value
+        if (!std::isfinite(v->real()) || !std::isfinite(v->imag())) return nullptr;
+        real = real && v->imag() == 0.0;
+        imag = imag && v->real() == 0.0;
+        if (!(real || imag)) return nullptr;
+        auto id = std::make_unique<IdentityMatrix<double>>(a.rows(), a.cols(), std::string());
+        id->set_scalar(real ? v->real() : v->imag());
+        return id;
+    }
     if (auto b = imaginary_closure_as_real(a)) {
         real = false;  // (all-zero imaginary values too: a grid's other leaves then must be imaginary)
         return imag ? std::move(b) : nullptr;

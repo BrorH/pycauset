@@ -199,9 +199,11 @@ template <typename W>
 bool mirrored(const MatrixBase& a, Structure s, const Tol& t) {
     bool all = true;
     auto identity_pair = [&](const MatrixBase& x, const MatrixBase& y) {
-        if (!cls::real_identities(x, y)) return false;
+        const auto value = [](const MatrixBase& t) { return cls::identity_value(t); };  // (one question, both tiles)
+        const auto vx = value(x), vy = value(y);
+        if (!vx || !vy || vx->imag() != 0.0 || vy->imag() != 0.0) return false;
         const double sign = s == Structure::ANTISYMMETRIC ? -1.0 : 1.0;
-        all = std::min(x.rows(), x.cols()) == 0 || x.get_element_as_double(0, 0) == sign * y.get_element_as_double(0, 0);
+        all = std::min(x.rows(), x.cols()) == 0 || vx->real() == sign * vy->real();
         return true;
     };
     if (block::mirrored_tiles(a, [&](const MatrixBase& x, const MatrixBase& y, bool diagonal) {

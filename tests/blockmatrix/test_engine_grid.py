@@ -337,3 +337,31 @@ def test_a_grid_with_a_1x1_triangle_leaf_multiplies(dtype):
         G = pc.block([list(r) for r in rows])
         g = np.asarray(G)
         np.testing.assert_array_equal(np.asarray(G @ G), g @ g)
+
+
+def test_none_and_zero_are_zero_blocks_that_hold_no_storage():
+    """A joined set's off-diagonal blocks as pc.zeros cost their full size (3.2 GB at 20,000 x
+    10,000). None in pc.block / pc.matrix (and 0 in pc.matrix) is the zero block its row and column
+    size: a 0-scaled identity, no storage, read as that class by every operation."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    D1 = MinkowskiDiamond(2).sprinkle(60, seed=1).pauli_jordan()
+    D2 = MinkowskiDiamond(2).sprinkle(40, seed=2).pauli_jordan()
+    U = pc.block([[D1, None], [None, D2]])
+    full = np.block([[pc.to_numpy(D1), np.zeros((60, 40))], [np.zeros((40, 60)), pc.to_numpy(D2)]])
+    np.testing.assert_array_equal(pc.to_numpy(U), full)
+    x = np.arange(100.0) + 1j
+    np.testing.assert_allclose(pc.to_numpy(U @ pc.vector(x)), full @ x, rtol=1e-12)
+    ref = np.sort(np.linalg.eigvalsh(full))[[0, 1, -2, -1]]
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvalsh(U, k=4))), ref, rtol=1e-8, atol=1e-10)
+    # pc.matrix takes 0 as well; a zero block is writable (its leaf becomes stored).
+    A, B = np.arange(6.0).reshape(2, 3), np.ones((4, 4))
+    M = pc.matrix([[pc.matrix(A), 0], [None, pc.matrix(B)]])
+    np.testing.assert_array_equal(pc.to_numpy(M), np.block([[A, np.zeros((2, 4))], [np.zeros((4, 3)), B]]))
+    M[0, 4] = 7.0
+    assert pc.to_numpy(M)[0, 4] == 7.0 and pc.to_numpy(M).sum() == A.sum() + B.sum() + 7.0
+    # A zero block takes its size from its row and its column.
+    with pytest.raises(ValueError, match="zero block"):
+        pc.block([[None, None], [pc.matrix(A), pc.matrix(np.ones((2, 4)))]])
+    # In pc.block a scalar 0 stays NumPy's 1 x 1 block.
+    assert pc.block([[pc.matrix([[1.0]]), 0]]).shape == (1, 2)

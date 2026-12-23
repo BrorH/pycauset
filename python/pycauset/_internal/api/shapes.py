@@ -994,12 +994,14 @@ def block(arrays: Any) -> Any:
     A list of lists is a grid: each inner list one block row, joined along the columns; the rows
     joined along the rows. Block rows whose column boundaries all agree make one flat grid; others
     a grid of the rows, each its own grid. A single list joins along the last axis (vectors end to
-    end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block.
+    end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block;
+    `None` a zero block of the height its block row and the width its block column give, which holds
+    no storage (an identity scaled by 0): `block([ [D1, None], [None, D2] ])` joins two matrices.
 
     Parameters
     ----------
-    arrays : nested list of matrices, vectors, scalars or array-likes
-        One or two levels.
+    arrays : nested list of matrices, vectors, scalars, array-likes or None
+        One or two levels; None (two levels only) is a zero block.
 
     Returns
     -------

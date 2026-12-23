@@ -22,7 +22,7 @@
     "src/math/CausalMatrix.cpp": 3,
     "src/math/Compare.cpp": 1,
     "src/math/Conversions.cpp": 2,
-    "src/math/Decompositions.cpp": 2,
+    "src/math/Decompositions.cpp": 3,
     "src/math/Determinant.cpp": 1,
     "src/math/Elementwise.cpp": 12,
     "src/math/ElementwiseMath.cpp": 2,

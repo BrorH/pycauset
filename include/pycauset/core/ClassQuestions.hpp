@@ -1,4 +1,6 @@
 #pragma once
+#include <complex>
+#include <optional>
 // The one place that answers "which class is this operand?" (the operator layer,
 // documentation/dev/design/OPERATOR_LAYER.md; Dtype Exceptions.md, "Class questions").
 //
@@ -297,13 +299,11 @@ inline bool holds_structure(const MatrixBase& m, Structure s) {
     return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
 }
 
-// Whether x and y are both real identity matrices, square or rectangular, under any scale (each
-// one value, its (0, 0), on its diagonal): a mirrored pair of them is decided by those values.
-inline bool real_identities(const MatrixBase& x, const MatrixBase& y) {
-    auto one = [](const MatrixBase& m) {
-        return m.get_structure() == Structure::IDENTITY && !is_complex_dtype(m.get_data_type());
-    };
-    return one(x) && one(y);
+// An identity matrix, square or rectangular, under any view (no window): its one value, on its
+// diagonal (m(0, 0) as the view gives it; 1 for an empty one); nullopt for every other class.
+inline std::optional<std::complex<double>> identity_value(const MatrixBase& m) {
+    if (m.get_structure() != Structure::IDENTITY || m.is_subview()) return std::nullopt;
+    return m.rows() > 0 && m.cols() > 0 ? m.get_element_as_complex(0, 0) : std::complex<double>(1.0, 0.0);
 }
 
 }  // namespace pycauset::cls
