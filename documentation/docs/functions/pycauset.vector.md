@@ -34,7 +34,7 @@ A vector from 1-D data (NumPy's 1-D `np.array`).
 import pycauset as pc
 
 v = pc.vector([1, 2, 3])                     # int32
-w = pc.vector([1 + 2j, 3 - 4j], dtype="complex_float32")
+w = pc.vector([1 + 2j, 3 - 4j], dtype="complex64")
 assert v.dtype == "int32" and w.shape == (2,)
 ```
 
