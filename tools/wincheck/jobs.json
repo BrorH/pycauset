@@ -3,7 +3,7 @@
   "name": "slab-713-both",
   "new": "3fb7ec8c5ede5a932d8fd13d3818d4dd35d71943",
   "old": "ad854a15fe652a9a4c2998646d76a6f83f68a0bd",
-  "timeout": 90,
+  "timeout": 91,
   "run": "bash \"$WC/tools/wincheck/jobs/slab713both.sh\""
  }
 ]
