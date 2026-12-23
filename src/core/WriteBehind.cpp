@@ -691,9 +691,10 @@ uint64_t resident_part(const void* p, size_t bytes) {
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
 
-bool write_behind_release_resident() {
-    State& s = state();
-    std::lock_guard<std::mutex> lk(s.m);
+namespace {
+// (Holding the list lock: the one release of the resident parts, for give_back's held step and any
+// later step that goes further, such as writing and dropping the pages.)
+bool release_resident_locked(State& s) {
     bool any = false;
     for (View& v : s.views) {
         if (v.keep == 0) continue;
@@ -707,6 +708,13 @@ bool write_behind_release_resident() {
     }
     if (any) hold_resident(s);
     return any;
+}
+}  // namespace
+
+bool write_behind_release_resident() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    return release_resident_locked(s);
 }
 
 void write_behind_flush_now() {
