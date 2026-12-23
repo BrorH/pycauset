@@ -1423,6 +1423,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
         "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
     }, 1)
+    # Catalog 771 (a freeze): T + T.T of a packed triangle into its symmetric result read T.T's
+    # rows down the stored columns (a triangle's transpose had no known zeros, and its one-element
+    # reads read the whole stored column). t32k_c64 = triu of the c32k_c64 file (4.1 GB packed
+    # complex64) at --balloon 11.5.
+    t64 = "T = pc.load('t32k_c64.pycauset'); T[0, 0]\n"
+    out["triangle_transpose"] = ({
+        "T+T.T": (t64, "S = pc.materialize(T + T.T); S[0, 0]", None),
+        "T*T.T": (t64, "S = pc.materialize(T * T.T); S[0, 0]", None),
+    }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
     parts = {}
@@ -1485,7 +1494,7 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "transposed_select", "bool_symmetric_tiles")
+                "transposed_select", "bool_symmetric_tiles", "triangle_transpose")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

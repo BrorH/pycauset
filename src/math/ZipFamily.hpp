@@ -384,7 +384,7 @@ Piece<C> piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>
     C d;
     const bool diag_const = !s.row_bc && s.r.diagonal_constant(d);
     if (diag_const && j == i) return {Mode::Const, j + 1, d};
-    if (!s.row_bc && s.r.patterned()) {  // a triangle's or a diagonal's empty part: its structural zero
+    if (!s.row_bc && s.r.zeros_known()) {  // a triangle's (or its transpose's) or a diagonal's empty part: its structural zero
         const auto c = s.r.columns(i);
         if (j < c.j0) return {Mode::Const, std::min(j1, c.j0), s.r.zero()};
         if (j >= c.j1) return {Mode::Const, j1, s.r.zero()};
