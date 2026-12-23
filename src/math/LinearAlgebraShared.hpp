@@ -131,8 +131,8 @@ inline bool factor_not_finite(const MatrixBase& m) {
 inline std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result) {
     const DataType d = m.get_data_type();
     if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, DataType::FLOAT32, Keep::Structure);
-    if (result == DataType::COMPLEX_FLOAT32 && (d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64))
-        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX_FLOAT32, Keep::Structure);
+    if (result == DataType::COMPLEX64 && (d == DataType::FLOAT64 || d == DataType::COMPLEX128))
+        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX64, Keep::Structure);
     return nullptr;
 }
 

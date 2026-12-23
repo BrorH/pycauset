@@ -22,9 +22,6 @@ bool_: str
 bit: str
 
 # Complex float dtype tokens (Phase 3)
-complex_float16: str
-complex_float32: str
-complex_float64: str
 complex64: str
 complex128: str
 
@@ -359,9 +356,6 @@ class MatrixBase:
     def _io_prefetch(self) -> None:
         ...
 
-    def _io_resident_bytes(self) -> int:
-        ...
-
     def _order_view(self) -> MatrixBase:
         """
         Internal: the same matrix as the source of a causal set made from it (a valid order): element writes are checked to keep it an order, other writes mark it for validation. Storage shared.
@@ -575,7 +569,7 @@ class MatrixBase:
     @property
     def dtype(self):
         """
-        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
+        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.
 """
 
     @property
@@ -1143,7 +1137,7 @@ class VectorBase:
     @property
     def dtype(self):
         """
-        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.
+        Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.
 """
 
     @property
@@ -1407,7 +1401,7 @@ class HermitianMatrix(MatrixBase):
         Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex128') -> None:
         ...
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
@@ -1435,7 +1429,7 @@ class SkewHermitianMatrix(MatrixBase):
         Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).
 """
 
-    def __init__(self, n: int, dtype: typing.Any='complex_float64') -> None:
+    def __init__(self, n: int, dtype: typing.Any='complex128') -> None:
         ...
 
     def __reduce_ex__(self, protocol: typing.SupportsIndex) -> typing.Any:
@@ -1648,6 +1642,10 @@ class CausalSet:
     def seed(self) -> int | None: ...
     @property
     def labels(self) -> range | Any: ...
+    @property
+    def drawn(self) -> str | None: ...
+    @drawn.setter
+    def drawn(self, note: str | None) -> None: ...
     def coordinates(self, indices: Any | None = None) -> Any: ...
     def future(self, x: int) -> Any: ...
     def past(self, x: int) -> Any: ...
@@ -1667,7 +1665,7 @@ class CausalSet:
     def build(self, *, open_browser: builtins.bool = ...) -> Any: ...
     def plot_embedding(self, **kwargs: Any) -> Any: ...
     def plot_hasse(self, **kwargs: Any) -> Any: ...
-    def save(self, path: str | os.PathLike[str], *, keep_matrix: builtins.bool = False) -> None: ...
+    def save(self, path: str | os.PathLike[str], *, keep_matrix: builtins.bool = False, attrs: dict | None = None) -> None: ...
     @staticmethod
     def load(path: str | os.PathLike[str], *, verify: builtins.bool = False) -> CausalSet: ...
     def validate(self) -> None: ...

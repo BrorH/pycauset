@@ -332,8 +332,7 @@ def test_3_7_C10_one_underpromotion_warning_for_every_operand_kind():
     import itertools
     import operator as o
 
-    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64,
-              "complex_float16": 16, "complex_float32": 32, "complex_float64": 64}
+    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64}
     dts = ["float16", "float32", "float64", "complex64", "complex128"]
     for da, db in itertools.product(dts, dts):
         if da == db:
@@ -519,7 +518,7 @@ def test_3_7_C6_export_guard_is_memory_error_and_complex_none_is_nan_nan():
                 export()
     finally:
         pc.set_export_max_bytes(None)  # the default
-    z = pc.matrix(np.ones((2, 2)), dtype="complex_float64")
+    z = pc.matrix(np.ones((2, 2)), dtype="complex128")
     z[0, 0] = None
     a = np.ones((2, 2), dtype=np.complex128)
     a[0, 0] = None
@@ -644,6 +643,71 @@ def test_tile_buffers_come_from_the_memory_pool():
         pc.set_memory_pool(before)
 
 
+def test_memory_pool_keeps_at_most_the_room():
+    # Bug 690: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
+    # of a 300 MB set_memory_limit (every new object then went to a file); in a 500 MB cgroup it
+    # kept 129-171 MB and the next product was killed by the kernel. Above a 128 MiB floor (the
+    # I/O stripes and tile buffers of passes past the memory) it keeps at most the room, which
+    # already counts what it holds; the floor only out of what the machine can still give.
+    # 20 freed 8 MiB results: under a limit with no room, with no room on the machine, with room.
+    import gc
+
+    def free_twenty():
+        request = native._set_thread_placement(-2)  # in RAM whatever the room
+        try:
+            a = pc.zeros((1024, 1024))
+            rs = [pc.materialize(a + float(k)) for k in range(20)]
+        finally:
+            native._set_thread_placement(request)
+        del rs
+        gc.collect()
+        held = pc.get_memory_pool()["held"]
+        pc.set_memory_pool(0)  # emptied for the next case
+        pc.set_memory_pool(256 * 2**20)
+        return held
+
+    before = pc.set_memory_pool(0)
+    limit = pc.get_memory_limit()
+    try:
+        pc.set_memory_pool(256 * 2**20)
+        pc.set_memory_limit(1)  # the user's cap: no room, the machine's memory free
+        try:
+            held = free_twenty()
+        finally:
+            pc.set_memory_limit(limit)
+        assert 0 < held <= 128 * 2**20
+        with pinned_room(1):  # the machine (a cgroup) has none: nothing kept
+            assert free_twenty() == 0
+        assert free_twenty() >= 20 * 8 * 2**20  # room: every one kept
+    finally:
+        pc.set_memory_limit(limit)
+        pc.set_memory_pool(before)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
+def test_freed_ram_storage_goes_back_to_the_system():
+    # Bug 690: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
+    # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
+    # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
+    import gc
+
+    psutil = pytest.importorskip("psutil")
+    before = pc.set_memory_pool(0)  # nothing kept by the pool
+    try:
+        big = pc.materialize(pc.zeros((2000, 2000)) + 1.0)  # 32 MB: raised glibc's threshold
+        a = pc.zeros((1600, 1600))
+        del big
+        gc.collect()
+        rss = psutil.Process().memory_info().rss
+        for k in range(3):  # 20 MB results, under the raised threshold
+            r = pc.materialize(a + float(k))
+            del r
+            gc.collect()
+        assert psutil.Process().memory_info().rss - rss < 4 * 2**20
+    finally:
+        pc.set_memory_pool(before)
+
+
 @pytest.mark.parametrize("threads", [9, 12, 20])
 def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
     # The threaded memcpy cut `bytes` into one slice a worker, each bytes / workers rounded up
@@ -669,17 +733,6 @@ def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
             assert np.array_equal(to_np(m.copy()), a.reshape(1, n))
     finally:
         pc.set_num_threads(before)
-
-
-def test_a_pickled_complex_float16_identity_keeps_its_dtype():
-    # The unpickler read the dtype off the exported array, complex64 for complex_float16 (NumPy has
-    # no complex32): an identity came back complex_float32.
-    import pickle
-
-    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j)):
-        back = pickle.loads(pickle.dumps(obj))
-        assert type(back) is type(obj) and str(back.dtype) == "complex_float16"
-        assert to_np(back).tolist() == to_np(obj).tolist()
 
 
 def test_a_sprinkle_too_large_for_memory_says_how_large(monkeypatch):
@@ -828,7 +881,7 @@ def test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads():
         M = pc.matrix(a.astype(dt))
         for ax in (0, 1):
             got = M.sum(axis=ax)
-            assert got.dtype == ("complex_float64" if dt == np.complex128 else "complex_float32")
+            assert got.dtype == ("complex128" if dt == np.complex128 else "complex64")
             assert np.array_equal(np.asarray(got), a.astype(dt).sum(axis=ax))
     rng = np.random.default_rng(67)
     b = rng.standard_normal((300, 257)) + 1j * rng.standard_normal((300, 257))
@@ -1034,9 +1087,10 @@ def test_dir_of_the_package_lists_no_imported_helpers():
 
 def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     # A killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
-    # A temporary file's name is removed once it is mapped (POSIX unlink; Windows a POSIX-semantics
-    # delete), so the space is freed with the process however it ends (SIGKILL, TerminateProcess);
-    # the data stays readable through the mapping.
+    # A temporary file is deleted at once (POSIX: unlinked once mapped; Windows: marked delete
+    # pending at creation, the name listed until the last handle closes), so the space is freed
+    # with the process however it ends (SIGKILL, TerminateProcess); the data stays readable
+    # through the mapping.
     import subprocess
 
     code = (
@@ -1056,7 +1110,8 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     try:
         line = p.stdout.readline()
         assert line.strip() == "ready", p.stderr.read()
-        assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+        if sys.platform != "win32":
+            assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
         p.kill()  # SIGKILL; TerminateProcess on Windows
         p.wait(timeout=60)
     finally:
@@ -1364,16 +1419,6 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
     finally:
         pc.set_memory_limit(None)
     assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
-
-
-def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
-    # Documented (NumPy has no complex32); the values survive.
-    a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
-    pc.save_npy(a, tmp_path / "a.npy")
-    assert np.load(tmp_path / "a.npy").dtype == np.complex64
-    b = pc.load_npy(tmp_path / "a.npy")
-    assert b.dtype == "complex_float32"
-    np.testing.assert_array_equal(to_np(b), to_np(a).astype(np.complex64))
 
 
 def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory_error():

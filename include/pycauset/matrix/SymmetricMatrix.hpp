@@ -79,10 +79,14 @@ class SymmetricMatrix : public SkewHermitianMatrixBase {
     }
 
 public:
+    // The bytes of a new storage of this class (its packed upper triangle, the diagonal included).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool = true) {
+        return triangular_bytes(n, true, sizeof(T) * 8, kRowAlignmentBits);
+    }
     SymmetricMatrix(uint64_t n, const std::string& backing_file = "", Structure kind = Structure::SYMMETRIC)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;  // the packed upper triangle includes the diagonal
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
         initialize_storage(size_in_bytes, backing_file, prefix(kind) + pycauset::dtype_name(MatrixTraits<T>::data_type), 8, kind,
                            MatrixTraits<T>::data_type, n, n);
     }
@@ -92,7 +96,7 @@ public:
                     std::complex<double> scalar, bool is_transposed, Structure kind)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
         initialize_storage(size_in_bytes, backing_file, "", 8, kind, MatrixTraits<T>::data_type, n, n, offset,
                            false);
         set_seed(seed);
@@ -105,7 +109,7 @@ public:
                     std::shared_ptr<const TriangularLayout> layout = nullptr)
         : SkewHermitianMatrixBase(n, std::move(mapper), checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        init_layout(sizeof(T) * 8, 64, std::move(layout));
+        init_layout(sizeof(T) * 8, kRowAlignmentBits, std::move(layout));
     }
 
     Structure kind() const { return kind_; }
@@ -275,7 +279,7 @@ private:
     }
     static T conj_of(T v) {
         if constexpr (kComplex) {
-            using std::conj;  // std::complex; complex_half's conj is found by argument lookup
+            using std::conj;
             return T(conj(v));
         } else {
             return v;

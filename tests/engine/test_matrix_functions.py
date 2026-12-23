@@ -19,7 +19,7 @@ sl = pytest.importorskip("scipy.linalg")
 
 def _pc(dt) -> str:
     name = str(np.dtype(dt))
-    return {"complex64": "complex_float32", "complex128": "complex_float64"}.get(name, name)
+    return name
 
 
 def _ref(fn, a):
@@ -121,10 +121,10 @@ def test_negative_eigenvalue_gives_complex():
     a = np.array([[-2.0, 1.0], [0.5, 3.0]])
     for fn in ("sqrtm", "logm"):
         got = getattr(pc, fn)(pc.matrix(a))
-        assert got.dtype == "complex_float64"
+        assert got.dtype == "complex128"
         _close(got, _ref(fn, a), 1e-10)
     s = pc.sqrtm(pc.matrix(a.astype(np.float32)))
-    assert s.dtype == "complex_float32"
+    assert s.dtype == "complex64"
 
 
 def test_identities():
@@ -206,7 +206,7 @@ def test_diagonal_negative_entry():
     D = pc.diag([4.0, -1.0])
     for fn in ("sqrtm", "logm"):
         got = getattr(pc, fn)(D)
-        assert type(got).__name__ == "DiagonalMatrix" and got.dtype == "complex_float64"
+        assert type(got).__name__ == "DiagonalMatrix" and got.dtype == "complex128"
         _close(got, _ref(fn, np.diag([4.0, -1.0])), 1e-12)
     with pytest.raises(np.linalg.LinAlgError):
         pc.logm(pc.diag([1.0, 0.0]))
@@ -218,7 +218,7 @@ def test_identity():
         assert type(got).__name__ == "IdentityMatrix"
         np.testing.assert_allclose(to_np(got), f(2.5) * np.eye(3), rtol=1e-14)
     got = pc.sqrtm(-4 * pc.identity(2))
-    assert got.dtype == "complex_float64"
+    assert got.dtype == "complex128"
     np.testing.assert_allclose(to_np(got), 2j * np.eye(2))
 
 
@@ -242,7 +242,7 @@ def test_symmetric_negative_eigenvalue_is_complex_symmetric():
     s = np.array([[1.0, 2.0], [2.0, -3.0]])
     for fn in ("sqrtm", "logm"):
         got = getattr(pc, fn)(pc.symmetric(s))
-        assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "complex_float64"
+        assert type(got).__name__ == "SymmetricMatrix" and got.dtype == "complex128"
         _close(got, _ref(fn, s), 1e-10)
 
 
@@ -298,7 +298,7 @@ def test_triangular_negative_diagonal_is_complex():
     a = np.array([[-1.0, 2.0, 0.5], [0.0, 2.0, 1.0], [0.0, 0.0, 3.0]])
     for fn in ("sqrtm", "logm"):
         got = getattr(pc, fn)(_upper(a))
-        assert type(got).__name__ == "TriangularMatrix" and got.dtype == "complex_float64"
+        assert type(got).__name__ == "TriangularMatrix" and got.dtype == "complex128"
         _close(got, _ref(fn, a), 1e-10)
 
 
@@ -340,3 +340,23 @@ def test_expm_of_a_causal_matrix_is_planned_like_the_dense_one():
             pc.expm(C)
     finally:
         pc.set_memory_limit(old)
+
+
+@pytest.mark.parametrize("v", [np.inf, -np.inf, 2.0, -3.0, 1 + 2j])
+def test_expm_of_a_1x1_matrix_is_exp_of_its_value_as_scipys(v):
+    """Catalog 687 (hunt 18, H18-3): the Pade route gave nan for [[inf]] and [[-inf]]; scipy
+    takes exp of the value (inf, 0), as a DiagonalMatrix already did."""
+    a = np.array([[v]])
+    for make in (pc.matrix, _upper):
+        assert pc.to_numpy(pc.expm(make(a))).item() == sl.expm(a).item()
+
+
+@pytest.mark.parametrize("fn", ["sqrtm", "logm"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_sqrtm_and_logm_refuse_infs_and_nans_in_every_class(fn, bad):
+    """Catalog 687: a SymmetricMatrix (and a diagonal) returned nan, with LAPACK printing a DLASCL
+    complaint; scipy refuses the input (check_finite), as the dense route did."""
+    s = np.array([[4.0, 1.0], [1.0, bad]])
+    for m in (pc.matrix(s), pc.symmetric(s), pc.diag([4.0, bad]), _upper(np.triu(s))):
+        with pytest.raises(ValueError, match="infs or NaNs"):
+            getattr(pc, fn)(m)

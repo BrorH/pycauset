@@ -1610,6 +1610,12 @@
     }
     // The container: the 4096-byte header (preamble, slot A generation 1, slot B generation 0),
     // the payload at 4096, sections at 64-byte boundaries, the metadata block at a 16-byte one.
+    // ISO 8601 in local time with its offset from UTC, to the second (2026-12-22T18:35:05+01:00).
+    function localTime(d) {
+      const p = (x) => String(x).padStart(2, "0"), off = -d.getTimezoneOffset(), a = Math.abs(off);
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+             `${off < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+    }
     function container(payload, sections, meta) {
       let end = 4096 + payload.length;
       const parts = [];
@@ -1620,9 +1626,11 @@
         end = offset + bytes.length;
       }
       meta.payload_checksum = checksum(payload);
-      // Provenance, as every file has it (format revision 3; pc.info reads it).
+      // Provenance, as every file has it (format revision 4; pc.info reads it).
       meta.writer = { pycauset: "builder page", platform: "web browser" };
-      meta.created = new Date().toISOString().slice(0, 19) + "Z";
+      meta.created = localTime(new Date());
+      // Where it was drawn (CausalSet.drawn; pc.info's "drawn"): a debugging note, removable.
+      meta.drawn = SESSION ? "Drawn with pc.build()" : "Drawn in the online causal set builder";
       const body = new Uint8Array(encode(meta, []));
       const block = new Uint8Array(32 + body.length), bd = new DataView(block.buffer);
       block.set(te.encode("PCMB"), 0);
@@ -1630,7 +1638,7 @@
       block.set(body, 32);
       const metaOffset = align(end, 16), file = new Uint8Array(metaOffset + block.length), fd = new DataView(file.buffer);
       file.set(te.encode("PYCAUSET"), 0);
-      fd.setUint32(8, 3, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
+      fd.setUint32(8, 4, true); fd.setUint8(12, 1); fd.setUint16(13, 4096, true);
       for (const [at, gen] of [[16, 1], [144, 0]]) {
         [gen, 4096, payload.length, metaOffset, block.length, 0, 0].forEach((x, k) => fd.setBigUint64(at + 8 * k, BigInt(x), true));
         fd.setUint32(at + 56, crc32(file.subarray(at, at + 56)), true);
@@ -1719,7 +1727,7 @@
       const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
       const damaged = (what) => new Error(`the file is damaged (${what})`);
       if (b.length < 4096 || new TextDecoder().decode(b.subarray(0, 8)) !== "PYCAUSET") throw new Error("not a .pycauset file");
-      if (dv.getUint32(8, true) !== 3) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read (it reads version 3)`);
+      if (dv.getUint32(8, true) !== 4) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read (it reads version 4)`);
       let slot = null;
       for (const at of [16, 144]) {
         if (crc32(b.subarray(at, at + 56)) !== dv.getUint32(at + 56, true)) continue;
