@@ -15,7 +15,7 @@
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
 // `bit_view`, `closure`, `lazy_closure`, `causal`, `bit_triangle`, `dense_bits`, `unit`, `view_bits`,
-// `plain_bits`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
+// `plain_bits`, `typed_window`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
 // The tags are checked against RTTI: in a debug build on every call, and by
@@ -280,6 +280,13 @@ bool with_view(const MatrixBase& m, F&& f) {
         return true;
     if constexpr (kind_v<V<int8_t>> != Kind::BitScaled) return detail::view_as<V, std::complex<double>>(m, f);
     return false;
+}
+
+// Whether the typed readers read a window of `m` (windowed_clone) as a typed operand: dense storage
+// of a byte-addressed dtype. Every other class's window, bits included, reads through the virtual
+// accessor (or is copied: block::cut).
+inline bool typed_window(const MatrixBase& m) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() != DataType::BIT;
 }
 
 // Bit storage the bit kernels read whole: a causal (triangular) or dense bool matrix.

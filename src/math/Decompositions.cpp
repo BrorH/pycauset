@@ -63,7 +63,7 @@ namespace pycauset {
 // float32, complex stays complex (complex64 only when nothing needs double precision).
 DataType lapack_dtype(DataType a, DataType b) {
     auto single = [](DataType d) {
-        return d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
+        return d == DataType::FLOAT16 || d == DataType::FLOAT32 ||
                d == DataType::COMPLEX_FLOAT32;
     };
     const bool sp = single(a) && single(b);
@@ -489,7 +489,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
         }
     }
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
-    // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
+    // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
     const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
@@ -1124,8 +1124,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
-        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32 ||
-                            ddt == DataType::COMPLEX_FLOAT16;
+        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32;
         std::vector<double> s(d.size());
         for (size_t i = 0; i < d.size(); ++i) s[i] = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
         if (std::all_of(s.begin(), s.end(), [](double x) { return std::isfinite(x); })) {

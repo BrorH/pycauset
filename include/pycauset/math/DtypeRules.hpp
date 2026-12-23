@@ -33,7 +33,7 @@ enum class Kind { Bool, Signed, Unsigned, Real, Complex };
 template <typename T>
 inline constexpr Kind kind_of =
     std::is_same_v<T, bool> ? Kind::Bool
-    : std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> || std::is_same_v<T, complex_half>
+    : std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>
         ? Kind::Complex
     : std::is_floating_point_v<T> || std::is_same_v<T, float16_t> ? Kind::Real
     : std::is_signed_v<T>                                         ? Kind::Signed
@@ -46,7 +46,6 @@ inline constexpr bool is_blas_v = std::is_same_v<T, float> || std::is_same_v<T, 
 
 template <typename T> struct real_of { using type = T; };
 template <typename T> struct real_of<std::complex<T>> { using type = T; };
-template <> struct real_of<complex_half> { using type = float16_t; };
 
 template <typename T>
 struct Rules {
@@ -56,9 +55,9 @@ struct Rules {
     static constexpr bool is_real = kind == Kind::Real;                             // a real float
     static constexpr bool is_complex = kind == Kind::Complex;
     static constexpr bool is_float = is_real || is_complex;  // has nan, inf and rounding
-    // Half precision (float16, complex32): storage only, a result computed in single precision
+    // Half precision (float16): storage only, a result computed in single precision
     // and narrowed in bulk (MapFamily.hpp).
-    static constexpr bool is_half = std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>;
+    static constexpr bool is_half = std::is_same_v<T, float16_t>;
     // The reader hands a real factor view's storage with its factor (Values.hpp, scaled_row): a
     // kernel applies it in its own loop. Real floats only.
     static constexpr bool scaled_reads = is_real;
@@ -191,11 +190,10 @@ struct Rules {
 // ------------------------------------------------------------------ the same, by dtype
 // For code that holds a DataType, not a type: the answers Rules<T> gives, one place.
 
-// The width in bits of a float dtype's parts (float16 and complex32: 16; float32 and complex64:
-// 32; float64 and complex128: 64), 0 for integers and bool: Rules<T>::Real's width.
+// The width in bits of a float dtype's parts (float16: 16; float32 and complex64: 32; float64 and complex128: 64), 0 for integers and bool: Rules<T>::Real's width.
 constexpr int float_part_bits(DataType d) {
     switch (d) {
-        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 16;
+        case DataType::FLOAT16: return 16;
         case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 32;
         case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 64;
         default: return 0;
@@ -232,10 +230,11 @@ constexpr DataType int_dtype(bool is_signed, int bits) {
     return DataType::UNKNOWN;
 }
 
-// The real or complex float dtype whose parts are at least `bits` wide (up to 16: float16 /
-// complex32, up to 32: float32 / complex64, wider: float64 / complex128).
+// The real or complex float dtype whose parts are at least `bits` wide (up to 16: float16, or
+// complex64 as NumPy, which has no half-precision complex; up to 32: float32 / complex64; wider:
+// float64 / complex128).
 constexpr DataType float_dtype(int bits, bool complex) {
-    if (bits <= 16) return complex ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16;
+    if (bits <= 16 && !complex) return DataType::FLOAT16;
     if (bits <= 32) return complex ? DataType::COMPLEX_FLOAT32 : DataType::FLOAT32;
     return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
 }

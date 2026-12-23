@@ -207,18 +207,14 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
                                           typename pycauset::DenseVectorOf<T>::type>;
-        if constexpr (!NumpyWire<T>::exists) {
-            throw std::logic_error("NumPy has no complex_float16");
-        } else {
-            auto& o = pycauset::cls::expect<Target>(out);
-            if constexpr (pycauset::rules::Rules<T>::is_bool) {
-                uint64_t stride_words = (cols + 63) / 64;
-                if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
-                pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
-            } else {  // (NumPy float16: the bits)
-                using Wire = typename NumpyWire<T>::type;
-                copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
-            }
+        auto& o = pycauset::cls::expect<Target>(out);
+        if constexpr (pycauset::rules::Rules<T>::is_bool) {
+            uint64_t stride_words = (cols + 63) / 64;
+            if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
+            pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
+        } else {  // (NumPy float16: the bits)
+            using Wire = typename NumpyWire<T>::type;
+            copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
         }
     });
 }
