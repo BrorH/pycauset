@@ -12,6 +12,7 @@
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
@@ -226,18 +227,18 @@ bool build_planned(const MatrixBase& m) {
     return true;
 }
 
-bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes) {
+bool build_for_passes(const MatrixBase& m, uint64_t passes) {
     const auto r = pending_relation(m);
     if (!r || route() != Route::Auto || r->resident() || r->dominance() || r->sparse() || passes < kPaysFromPasses ||
-        bits_bytes(*r) > budget_bytes)
+        !core::Plan::derived_fits(bits_bytes(*r)))
         return false;
     debug_trace::log_only("order.plan: build the bits (rows from points, no chart, 4 or more passes)");
     return build_planned(m);
 }
 
-bool build_for_rows_on_demand(const MatrixBase& m, uint64_t budget_bytes) {
+bool build_for_rows_on_demand(const MatrixBase& m) {
     const auto r = pending_relation(m);
-    if (!r || route() != Route::Auto || r->resident() || r->sparse() || bits_bytes(*r) > budget_bytes) return false;
+    if (!r || route() != Route::Auto || r->resident() || r->sparse() || !core::Plan::derived_fits(bits_bytes(*r))) return false;
     debug_trace::log_only("order.plan: build the bits (rows on demand from points)");
     return build_planned(m);
 }
