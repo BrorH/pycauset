@@ -230,6 +230,8 @@ size_t resident_share(const State& s, size_t bytes) {
     return 0;
 #else
     if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    // (Switched off, none: the ledger held 743 MB of parts that resident_bytes reported as 0.)
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
     uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
     const uint64_t share = budget::room_for_held() / 4 * 3;
