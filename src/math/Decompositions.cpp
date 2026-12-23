@@ -1069,77 +1069,11 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     return std::make_pair(std::move(w), std::move(v));
 }
 
-// |x| of every element of a (any dtype, structure, view) as a dense row-major float64 buffer,
-// through the shared typed reader (convert in float64 or complex128).
-static std::vector<double> abs_values(const MatrixBase& a) {
-    const DataType dt = a.get_data_type();
-    const bool cplx = is_complex_dtype(dt);
-    auto d = convert(a, cplx ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64);
-    const uint64_t total = a.rows() * a.cols();
-    std::vector<double> out(total);
-    // In parallel blocks: |z| of a complex value is a hypot, ~10 ns (one thread: the 1-norm of
-    // 10^5 complex128 took 1.8 ms, NumPy 0.2).
-    double* o = out.data();
-    if (cplx) {
-        const auto* p = static_cast<const DenseMatrix<std::complex<double>>&>(*d).data();
-        ParallelBlocks(total, 16, [p, o](size_t i0, size_t i1) {
-            for (size_t i = i0; i < i1; ++i) o[i] = std::abs(p[i]);
-        });
-    } else {
-        const auto* p = static_cast<const DenseMatrix<double>&>(*d).data();
-        for (uint64_t i = 0; i < total; ++i) o[i] = std::abs(p[i]);
-    }
-    return out;
-}
-
 static std::vector<double> singular_values(const MatrixBase& a) {
     auto s = std::get<1>(svd(a, false, false));
     std::vector<double> out(s->size());
     for (uint64_t i = 0; i < s->size(); ++i) out[i] = s->get_element_as_double(i);
     return out;
-}
-
-// The sums of |a_ij| along each row (cols false: the inf norms) or each column (the 1 norms),
-// in double precision, every sum taken in index order (row sums over j, column sums over i):
-// the values of the serial loop over a dense float64 / complex128 copy it replaces (n = 4097:
-// 120-320 ms, 3-12x NumPy; two copies of the matrix and one thread). Blocks of rows are read in
-// parallel; row sums are per row, column sums per column range, both on the pool.
-template <typename V>
-static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
-    const uint64_t m = a.rows(), n = a.cols();
-    std::vector<double> sums(cols ? n : m, 0.0);
-    // 2^19 values a block (8 MB complex): the rows of a block, read on the pool in tiles.
-    const uint64_t block = std::clamp<uint64_t>((uint64_t{1} << 19) / n, 1, m);
-    core::PoolScratch<V> buf(block * n);
-    // At least 64 items a loop (ParallelFor runs fewer than 32 on the calling thread).
-    const uint64_t tile_rows = std::max<uint64_t>(1, block / 64);
-    const uint64_t col_chunk = std::max<uint64_t>(16, (n + 63) / 64);
-    for (uint64_t b0 = 0; b0 < m; b0 += block) {
-        const uint64_t b1 = std::min(m, b0 + block);
-        const uint64_t tiles = (b1 - b0 + tile_rows - 1) / tile_rows;
-        ParallelFor(0, tiles, [&](size_t t) {
-            const uint64_t i0 = b0 + t * tile_rows, i1 = std::min(b1, i0 + tile_rows);
-            V* rows = buf.get() + (i0 - b0) * n;
-            read_rows(a, i0, i1, rows);
-            if (cols) return;
-            for (uint64_t i = i0; i < i1; ++i) {
-                const V* row = rows + (i - i0) * n;
-                double acc = 0.0;
-                for (uint64_t j = 0; j < n; ++j) acc += std::abs(row[j]);
-                sums[i] = acc;
-            }
-        });
-        if (!cols) continue;
-        // Each column's running sum gains this block's rows in order.
-        ParallelFor(0, (n + col_chunk - 1) / col_chunk, [&](size_t c) {
-            const uint64_t j0 = c * col_chunk, j1 = std::min(n, j0 + col_chunk);
-            for (uint64_t i = b0; i < b1; ++i) {
-                const V* row = buf.get() + (i - b0) * n;
-                for (uint64_t j = j0; j < j1; ++j) sums[j] += std::abs(row[j]);
-            }
-        });
-    }
-    return sums;
 }
 
 // NumPy's matrix norms: 'fro', 'nuc', 2 / -2 (largest / smallest singular value), 1 / -1
@@ -1196,21 +1130,9 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
             throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
         return 0.0;
     }
-    // A diagonal or identity (not a window): each line's sum is |d_i| (the zeros add nothing),
-    // 0 past the diagonal of a rectangular identity: n reads. The line sums read all n^2
-    // elements: a 10^6 diagonal ran for half an hour.
-    const Structure st = a.get_structure();
-    std::vector<double> sums;
-    if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
-        sums.assign(cols ? n : m, 0.0);
-        std::vector<std::complex<double>> d(std::min(m, n));
-        read_diagonal(a, d.data());
-        for (uint64_t i = 0; i < d.size(); ++i)
-            sums[i] = is_complex_dtype(a.get_data_type()) ? std::abs(d[i]) : std::abs(d[i].real());
-        debug_trace::set_last("norm.diagonal");
-    } else {
-        sums = is_complex_dtype(a.get_data_type()) ? abs_line_sums<std::complex<double>>(a, cols) : abs_line_sums<double>(a, cols);
-    }
+    // The 1-norms of the columns (ord 1 / -1) or rows (inf / -inf): the reduce family's line sums
+    // (a diagonal's lines its n values, a triangle's zeros counted, not read).
+    const std::vector<double> sums = vector_norms(a, 1.0, cols ? 0 : 1);
     const bool largest = ord == "1" || ord == "inf";
     // NumPy's max / min propagate nan (std::max_element skipped it unless it came first: the
     // 1-norm of a matrix with a nan column was finite; found by the composition sweep).
@@ -1233,56 +1155,9 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
     });
 }
 
-// NumPy's vector norms: p = inf (max |x|), -inf (min |x|), 0 (count of non-zeros), otherwise
-// (sum |x|^p)^(1/p). Computed in double precision.
+// NumPy's vector norms: the reduce family's vector_norms of the vector's 1 x n row.
 double vector_norm(const VectorBase& v, double p) {
-    // A half / single view's values are rounded (`float16 [2, 3] * 65504` reads inf, so its norm
-    // is inf), as the matrix norms.
-    std::shared_ptr<const MatrixBase> row(as_row_matrix(v));
-    if (view_rounds_values(*row)) row = write_out(*row);
-    const auto x = abs_values(*row);
-    if (std::isinf(p)) {
-        // NumPy 2.4: the largest |x| of nothing is 0, the smallest raises.
-        if (x.empty()) {
-            if (p < 0) throw std::invalid_argument("norm: zero-size array to reduction operation minimum which has no identity");
-            return 0.0;
-        }
-        if (std::any_of(x.begin(), x.end(), [](double t) { return std::isnan(t); })) return std::nan("");  // as NumPy's max
-        return p > 0 ? *std::max_element(x.begin(), x.end()) : *std::min_element(x.begin(), x.end());
-    }
-    if (p == 0) return static_cast<double>(std::count_if(x.begin(), x.end(), [](double t) { return t != 0.0; }));
-    if (p == 2) return norm(v);
-    // Blocks of 2^14 fixed by the length, in parallel, their sums added in order (deterministic,
-    // whatever the thread count). One thread took 15-31 ms for 10^6 float32 / complex64 values
-    // with ord -1, 0.5 or 3 (a pow each), NumPy 1-3.
-    constexpr uint64_t kBlock = uint64_t{1} << 14;
-    const uint64_t blocks = (x.size() + kBlock - 1) / kBlock;
-    std::vector<double> part(blocks, 0.0);
-    const double* xs = x.data();
-    const uint64_t len = x.size();
-    ParallelFor(0, blocks, [&part, xs, len, p](size_t b) {
-        const uint64_t i0 = b * kBlock, i1 = std::min(len, i0 + kBlock);
-        double a = 0;
-        if (p == 1)
-            for (uint64_t i = i0; i < i1; ++i) a += xs[i];
-        else if (p == 0.5)  // NumPy's power takes sqrt for 0.5 and 1 / x for -1
-            for (uint64_t i = i0; i < i1; ++i) a += std::sqrt(xs[i]);
-        else if (p == -1)
-            for (uint64_t i = i0; i < i1; ++i) a += 1.0 / xs[i];
-        else
-            for (uint64_t i = i0; i < i1; ++i) a += std::pow(xs[i], p);
-        part[b] = a;
-    });
-    double acc = 0;
-    for (const double t : part) acc += t;
-    // The root as NumPy's power takes it: a square for p = 1/2, sqrt for 2, 1 / x for -1 (MSVC's
-    // pow(1.34e154, 2) was inf where the square is 1.7976931348623155e308).
-    const double q = 1.0 / p;
-    if (p == 1) return acc;
-    if (q == 2) return acc * acc;
-    if (q == 0.5) return std::sqrt(acc);
-    if (q == -1) return 1.0 / acc;
-    return std::pow(acc, q);
+    return vector_norms(*as_row_matrix(v), p, -1)[0];
 }
 
 // NumPy's matrix_rank: singular values above tol; tol < 0 means NumPy's default
