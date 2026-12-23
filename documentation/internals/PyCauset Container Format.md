@@ -110,7 +110,8 @@ The encoded metadata payload is a single top-level map with string keys.
 
 Reserved namespaces:
 
-- identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`,
+- identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`
+  (NumPy's name: `float64`, `complex64`, `bool`, ...; revision 4 since the complex names changed),
   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
   on load)
 - `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate

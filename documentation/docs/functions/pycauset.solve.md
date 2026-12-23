@@ -17,7 +17,7 @@ common LAPACK dtype. The factorization is `lu_factor(a)`'s and is remembered wit
 (in RAM, up to 64 MB), so a second solve with the same matrix costs O(n²); for larger
 matrices keep `lu_factor(a)` and call `lu_solve`. A triangular or diagonal `a` is one
 triangular solve. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+float16 (which NumPy's linalg refuses) / float32 in float32, complex64
 in complex64, complex128 as is.
 
 ## Parameters

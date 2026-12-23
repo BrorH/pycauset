@@ -29,7 +29,7 @@ bool mm_factor_ok(const MatrixBase& m) {
 // dtype (BLAS reads it with its base's stride; the integer kernels read whole storage).
 bool mm_dense_ready(const MatrixBase& m, DataType c) {
     // (A conjugated complex operand too: the dense kernel passes BLAS's conj op.)
-    const bool conj_ok = (c == DataType::COMPLEX_FLOAT64 || c == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
+    const bool conj_ok = (c == DataType::COMPLEX128 || c == DataType::COMPLEX64) && m.is_conjugated();
     return m.get_structure() == Structure::DENSE && m.get_data_type() == c && (!m.is_subview() || is_blas_dtype(c)) &&
            (mm_factor_ok(m) || conj_ok);
 }
@@ -85,14 +85,14 @@ static std::unique_ptr<MatrixBase> mm_dense_result(core::Destination::Aside& des
 // conjugated complex triangle too: the kernel passes BLAS's conj op, as the dense kernel does).
 bool mm_triangular_ready(const MatrixBase& m, DataType r) {
     // A cast view k * C is triangular but not the kernels' TriangularMatrix<r>: converted first.
-    const bool conj_ok = (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
+    const bool conj_ok = (r == DataType::COMPLEX128 || r == DataType::COMPLEX64) && m.is_conjugated();
     return m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == r && !m.is_subview() &&
            !m.is_transposed() && (mm_factor_ok(m) || conj_ok) && cls::bit_view(m) == nullptr;
 }
 
 bool mm_has_triangular_kernel(DataType r) {
-    return r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::COMPLEX_FLOAT64 ||
-           r == DataType::COMPLEX_FLOAT32 || mm_int(r);
+    return r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::COMPLEX128 ||
+           r == DataType::COMPLEX64 || mm_int(r);
 }
 
 // The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
@@ -910,8 +910,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     }
     {
         const DataType da = a.get_data_type(), db = b.get_data_type();
-        auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
-        auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
+        auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX64; };
+        auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX128; };
         if ((single(da) && dbl(db)) || (dbl(da) && single(db))) {
             const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
             const auto wa = single_operand(a, r), wb = single_operand(b, r);
@@ -933,7 +933,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         };
         auto wide_identity = [&real_identity](const MatrixBase& m) {
             return real_identity(m) ||
-                   (m.get_structure() == Structure::IDENTITY && m.get_data_type() == DataType::COMPLEX_FLOAT64);
+                   (m.get_structure() == Structure::IDENTITY && m.get_data_type() == DataType::COMPLEX128);
         };
         const bool square_rule = a.cols() >= std::min(a.rows(), b.cols());
         const bool identity_rule = wide_identity(a) && wide_identity(b) && square_rule;
@@ -1037,7 +1037,7 @@ static double diag_round_to(double v, DataType c) {
     return c == DataType::FLOAT32 ? static_cast<double>(static_cast<float>(v)) : v;
 }
 static std::complex<double> diag_round_to(std::complex<double> v, DataType c) {
-    return c == DataType::COMPLEX_FLOAT32 ? std::complex<double>(std::complex<float>(v)) : v;
+    return c == DataType::COMPLEX64 ? std::complex<double>(std::complex<float>(v)) : v;
 }
 
 // One product f * t of the diagonal kernels, stored as E in `out`. Integers (W int64): formed in
@@ -1211,22 +1211,30 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const uint64_t step = static_cast<uint64_t>(grid.rows);
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
-    auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
+    auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     core::Cost cost;
     cost.op = "matmul";
     // (A packed result: its upper triangle.)
     cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
-    const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
+    uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
+    if (is_int_dtype(c)) {  // (the dense kernel's digits past one exact dgemm: their bounds, or the dtype's)
+        const auto ra = int_range(a), rb = int_range(b);
+        auto mag = [](const std::optional<IntRange>& x) { return x ? std::max<int128>(x->hi, -x->lo) : int128(1) << 64; };
+        temps += cpu::int_split_storage_bytes(m, k, n, mag(ra), mag(rb));
+    }
     cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
     cost.n_routes = 1;
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0;
     if (e && want && step < m && k >= 2 && !thin) {
-        const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
-                                                                      grid.rows, grid.cols, core::budget::room(), true).held);
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,
-                                     passes((m + held - 1) / held), false};
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps, 1.0, false};
+        // (B is read once per held strip of the work the plan grants.)
+        cost.routes[1].passes_at = [=](uint64_t work) {
+            const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                          grid.rows, grid.cols, work, true).held);
+            return passes((m + held - 1) / held);
+        };
         cost.n_routes = 2;
     }
     return cost;

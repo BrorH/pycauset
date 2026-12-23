@@ -18,7 +18,7 @@ from tests.conftest import to_np
 def _pc(dt) -> str:
     """PyCauset's name for a NumPy dtype."""
     name = str(np.dtype(dt))
-    return {"complex64": "complex_float32", "complex128": "complex_float64", "bool": "bool"}.get(name, name)
+    return name
 
 
 

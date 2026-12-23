@@ -116,6 +116,13 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+  The file a plan's result will take past the memory (where it is not claimed) is checked
+  against the backing directory's disk when the plan is made (`require_storage_room`, E6d): a
+  call refuses before its result's file, not halfway into it. Every governing plan's result
+  that is a new file there is checked, the entry plans' too (`entry_plan`: an element-wise, map,
+  scan or gather result refuses with the same message before anything is made); save's payload,
+  written into the file being saved, is not (`Cost::result_file`). Declared temporaries are a bound,
+  not a forecast, and are not checked against the disk.
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
   (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
