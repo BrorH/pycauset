@@ -85,8 +85,8 @@ static uint64_t lapack_elem(DataType dt) {
 // `plan`; past RAM the call is refused before anything is written).
 static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt, cpu::LapackWork w, core::Plan& plan) {
     dt = lapack_dtype(a.get_data_type(), a.get_data_type());
-    plan = core::Plan(cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt));
-    if (a.get_structure() == Structure::DENSE && a.get_data_type() == dt && is_plain(a)) return nullptr;
+    plan = core::Plan(cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt, {&a}));
+    if (cpu::lapack_reads_in_place(a, dt)) return nullptr;
     // A causal matrix of points (or a closure over one) builds its bits here as planned, on this
     // thread: the dense copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp).
     order::build_planned(a);
@@ -512,8 +512,8 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
     const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
-                                           a.cols(), 0, want));
-    if (a.get_structure() != Structure::DENSE || a.get_data_type() != want || !is_plain(a))
+                                           a.cols(), 0, want, {&a}));
+    if (!cpu::lapack_reads_in_place(a, want))
         return svd_compute(*convert(a, want), full_matrices, compute_uv);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     const DataType dtype = a.get_data_type();
@@ -533,9 +533,7 @@ constexpr uint64_t kThinRhs = 64;
 
 // The LAPACK kernels read dense storage of one dtype: any structure, view or other dtype is
 // written out first (O(n^2) in front of O(n^3)); nullptr when m is ready as it is.
-static bool reads_in_place(const MatrixBase& m, DataType dt) {
-    return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
-}
+static bool reads_in_place(const MatrixBase& m, DataType dt) { return cpu::lapack_reads_in_place(m, dt); }
 static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt) {
     if (reads_in_place(m, dt)) return nullptr;
     return convert(m, dt);
@@ -715,7 +713,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
         if (auto x = diagonal_solve(*r, b, true)) return x;
     // As solve: the kernel reads dense storage of one LAPACK dtype; anything else is written out.
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt));
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt, {&a, &b}));
     const auto pa = ready_input(a, dt), pb = ready_input(b, dt);
     const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
@@ -1413,6 +1411,11 @@ static std::unique_ptr<MatrixBase> diagonal_pinv(const MatrixBase& a) {
 
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
     if (auto p = diagonal_pinv(a)) return p;
+    // The call's plan: the SVD's (nested in it) and the factors and product after it. Without
+    // it they were placed on the room after the SVD's plan had ended: pinv of a bool 3,000 in a
+    // 400 MB container was OOM-killed (catalog 810).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Pinv, a.rows(), a.cols(), 0,
+                                           lapack_dtype(a.get_data_type(), a.get_data_type()), {&a}));
     auto [u, s, vt] = svd(a, false);
     const uint64_t m = a.rows(), n = a.cols(), k = s->size();
     const DataType dt = u->get_data_type();
@@ -1437,6 +1440,7 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
                 for (uint64_t i = 0; i < n; ++i) vsp[i * k + l] = conj(vp[l * n + i]) * inv;
                 for (uint64_t j = 0; j < m; ++j) uhp[l * m + j] = conj(up[j * k + l]);
             }
+            u.reset(), vt.reset();  // (V S^+ and U^H hold what the product needs)
             debug_trace::set_last("cpu.pinv.svd");
             if (k == 0) return make_matrix(Structure::DENSE, dt, n, m);
             return dispatch_matmul(*vs, *uh);
