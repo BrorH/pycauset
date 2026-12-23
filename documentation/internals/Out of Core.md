@@ -41,8 +41,15 @@ again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, 
 included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
 walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
 the transposed solver matvec, the packed product and substitution); a stored operand that is no
-class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. It is the
-mapped route only so far; the explicit route comes next.
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. A routine
+that gives the walk its operand's read route (`core::choose_read_route`) is walked on it: on the
+explicit route each piece is read into one of two pooled buffers while the one before it is
+computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense file past the
+memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
+bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
+read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
+13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). The panel routines are still on the
+mapped route.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -181,8 +188,10 @@ descriptor for a file that did not fit when it was mapped; for one that did, on 
 by name on its first explicit read, kept only if it is still the mapped file (its device and inode,
 taken at map time: a save may rename another file over the name). So every file of 64 MiB or more
 is read the same way on both systems, whatever fitted when it was mapped (E4 site 28). They are coherent with a shared mapping, so
-nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
-kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
+nothing is flushed first. The reader's prefetch of the next piece is its `pread` on a thread of its
+own, straight into the other buffer, while the worker computes (a `posix_fadvise(WILLNEED)` hint
+and a `pread` when the piece was asked for left the disk idle while each piece was copied out of
+the cache: the 18.4 GB file's checksum 11.1 s, with the read on its own thread 6.9 s).
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker
 computes, and the prefetch hint cannot help them). The mapping's own limit on Linux is the page
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
@@ -210,22 +219,23 @@ rows goes through the one band writer on top of it, `io::write_rows<T>(out, row_
 (same header): bands of at most 4 MiB, at least 4 per thread, filled in parallel, a matrix's rows or
 a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg.cpp`: eigenvectors,
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
-(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, a transpose's rows in order (`A.T[a:b]`), a dense
-line or point set, any class's selected rows read in order, `ravel` and `reshape`). The gathers whose
-values land in any order (the planner's pieces: `pieces_into`, `points_pieces`) write a band's rows
-straight into the writer's bytes, its points through scratch in chunks of at most the band's claim,
-through `io::Stored` (the bound below); a bit result's words keep the mapping. Rows or points in
-another order than the result's are **scattered pieces**: the mapped route (stripes would each stay
-open until spilled), past the memory with the random-access hint while the call writes (no
-read-around beside a fault: it read back the pages the write-behind had paged out). A transpose's
-rows in no order of its stored columns (`A.T[p]`) are scattered pieces too, taken by position so
-that a band of 32 rows reads one run of each stored row. At n = 20,000 (3.2 GB) under a 2 GB limit,
+(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
+selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
+planner's pieces: `pieces_into`, `points_pieces`) write a band's rows straight into the writer's
+bytes, its points through scratch in chunks of at most the band's claim, through `io::Stored` (the
+bound below); a bit result's words keep the mapping. Rows or points in another order than the
+result's are **scattered pieces**: the mapped route (stripes would each stay open until spilled),
+past the memory with the random-access hint while the call writes (no read-around beside a fault:
+it read back the pages the write-behind had paged out). At n = 20,000 (3.2 GB) under a 2 GB limit,
 `A[p]` went from 6.0 to 4.7 s, `S[:, p]` of a symmetric file from 9-12 s to 3.4-4.6 s, and `S[p]`,
 its rows in random order, from 8.2-10.9 s to 7.0-9.3 s (reads 2.3 to 1.95 GB;
-benchmarks/gather_past_ram.py, PR 597). `A.T[p]` in selection order read a value of every stored
-row's page a row, each value its own page walk: at n = 40,000 920 s on one thread and 150 s on 20
-(Windows); by position, at n = 28,000 under a 2 GB limit (Linux, 4 threads), 100-266 s of CPU-bound
-time went to 8-10 s.
+benchmarks/gather_past_ram.py, PR 597). A transpose's rows out of order (`A.T[p]`, p a permutation)
+go out in file order in tall bands (at least 64 MB, as tall as the plan grants:
+`gather.transposed_bands`), a band's rows taken by position so that 32 of them read one run of each
+stored row. In selection order each value was its own page walk (n = 40,000: 920 s on one thread,
+150 s on 20, PC); as scattered pieces through the mapping the write-behind flushed them while the
+call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at n = 28,000 under a
+2 GB limit (Linux): 8.3-10.6 s, 6.27 GB written for 6.27 GB (r2 14.4 s).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
   written in place, its reads see each write), a call that writes only part of its result or some

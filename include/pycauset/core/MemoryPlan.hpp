@@ -120,6 +120,9 @@ public:
     // never re-decides halfway. RAM storage is Resident. With no plan, the budget's room now
     // (the same rule). Any thread may ask (no placement).
     static Residency of(const MemoryMapper& storage);
+    // The same for a call that reads `bytes` of `storage` (a view's window of a larger file: the
+    // window is what must stay in memory, not the file).
+    static Residency of(const MemoryMapper& storage, uint64_t bytes);
     // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
     // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
