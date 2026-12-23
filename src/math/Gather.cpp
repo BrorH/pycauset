@@ -188,15 +188,15 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         constexpr uint64_t kTile = 32;
         const uint64_t row = nc * sizeof(T);
         constexpr uint64_t kHeld = uint64_t{64} << 20;
-        access::Bands band{0, core::Plan()};
-        uint64_t held = kHeld;
-        if (out->is_file_backed() && nr * row > kHeld) {
-            band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
-            if (band.claim.claimed()) held = band.claim.claimed();
-        }
-        band.rows = std::min(nr, std::max(kTile, held / row));
         run_loop(run, nr * nc, [&] {
             io::Stored s(*out, /*whole=*/true);
+            access::Bands band{0, core::Plan()};
+            uint64_t held = kHeld;
+            if (s.layout().file && nr * row > kHeld) {
+                band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
+                if (band.claim.claimed()) held = band.claim.claimed();
+            }
+            band.rows = std::min(nr, std::max(kTile, held / row));
             s.hold(band);
             std::vector<uint64_t> o(band.rows);
             for (uint64_t i0 = 0; i0 < nr; i0 += band.rows) {
