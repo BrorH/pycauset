@@ -353,8 +353,8 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // the mapping. Read through the mapping block by block, its pages came in as each block
         // faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The blocks, so the
         // sums, are the same.
-        const std::optional<core::ReadRoute> route = file ? io::explicit_route(&m, base) : std::nullopt;
-        if (route || (file && io::read_by_pieces(true, base, file->bytes))) {
+        const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
+        if (walk) {
             std::vector<uint64_t> at{0};  // (block indices of the pieces' first rows)
             for (size_t b = 1; b + 1 < starts.size(); ++b)
                 if ((starts[b] - starts[at.back()]) * row_bytes + (starts[b + 1] - starts[b]) * row_bytes > (uint64_t{16} << 20))
@@ -362,8 +362,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             at.push_back(starts.size() - 1);
             std::vector<uint64_t> piece_rows;
             for (uint64_t b : at) piece_rows.push_back(starts[b]);
-            io::StoredRows(*file, {std::move(piece_rows)}, io::Passes::again, {},
-                           route ? &*route : nullptr)
+            io::StoredRows(*file, {std::move(piece_rows)}, io::Passes::again, {}, walk->explicit_route())
                 .for_each([&](const io::RowPiece& q) { blocks(at[q.index], at[q.index + 1], q.data); });
         } else {
             blocks(0, starts.size() - 1, nullptr);
