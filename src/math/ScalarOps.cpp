@@ -560,9 +560,16 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
             // A complex quotient in the result's precision, as NumPy divides (complex64 1 / (2 - 3j)
             // rounded from double was an ulp off).
             const auto quotient = [&] {
-                if (out == DataType::COMPLEX_FLOAT32)
-                    return std::complex<double>(scalar::true_divide(std::complex<float>(v), std::complex<float>(k)));
-                return scalar::true_divide(v, k);
+                std::complex<double> q = scalar::true_divide(v, k);
+                visit_dtype(out, [&](auto tag) {
+                    using T = typename decltype(tag)::type;
+                    using R = rules::Rules<T>;
+                    if constexpr (R::is_complex) {  // (complex64's quotient in single precision; half's too)
+                        using C = std::complex<std::conditional_t<R::is_half, float, typename R::Real>>;
+                        q = std::complex<double>(scalar::true_divide(C(v), C(k)));
+                    }
+                });
+                return q;
             };
             const bool real = v.imag() == 0.0;
             const std::complex<double> r =
