@@ -354,3 +354,20 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
 }  // namespace
 
 }  // namespace pycauset::access
+
+// The stored-rows source's band ask (defined in core/StoredRows.cpp, the one source of read hints).
+namespace pycauset::io {
+
+// A band of a routine read in narrow pieces (the zip square route's direct operand, a piece's
+// columns of each band row at a time; trace's blocks): its stored pages asked for at once when
+// `ask`, the stored rows' runs of the band's columns (whole rows: one range), and the scope in
+// which the pieces' own asks of runs inside it are left out on this thread (core::AskedScope; a
+// piece's run of each row was 1-5 KB: 9 million calls and 4-7 KB disk requests for A + A.T of a
+// 16 GB file). A file's rows stored as the region's rows (not a transposed dense layout); none
+// otherwise.
+struct BandAsk {
+    std::unique_ptr<core::AskedScope> scope;
+};
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
+
+}  // namespace pycauset::io

@@ -32,6 +32,12 @@ struct Plan::State {
     std::mutex records_m;
     std::vector<std::pair<const MemoryMapper*, Residency>> records;
     uint64_t resident_room = 0;
+    struct Kept {
+        const void* p;
+        uint64_t bytes, in_flight, keep;
+    };
+    std::mutex kept_m;
+    std::vector<Kept> kept;  // keep()'s answers for the call (workers ask too)
 };
 
 namespace {
@@ -219,6 +225,17 @@ Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
     p.s_->route.name = op;
     p.s_->claim = std::move(claim);
     return p;
+}
+
+uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
+    State* const s = t_governing;
+    if (!s) return budget::keep_resident(p, bytes, in_flight);
+    std::lock_guard<std::mutex> lock(s->kept_m);  // (held while asking: one scan of a range, not one a worker)
+    for (const State::Kept& k : s->kept)
+        if (k.p == p && k.bytes == bytes && k.in_flight == in_flight) return k.keep;
+    const uint64_t keep = budget::keep_resident(p, bytes, in_flight);
+    s->kept.push_back({p, bytes, in_flight, keep});
+    return keep;
 }
 
 void Plan::serve_only() { t_serves = true; }
