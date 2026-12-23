@@ -19,12 +19,11 @@
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
 //    per walk (core::Plan::keep for Passes::again: once a call).
-// 5. The piece contract: Piece::data has the same address modulo 4096 as the file offset of
+// 5. The piece contract: RowPiece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// E1a has the mapped route only (today's hints: core::read_soon / read_done, bit for bit what
-// ooc::for_each_panel does). The explicit route, its claimed buffers, its coherence with
+// The mapped route only so far (core::read_soon / read_done; the panel loop it replaced, E1b). The explicit route, its claimed buffers, its coherence with
 // unwritten mapped changes, its errors (storage_error naming the file and offset; reads in
 // flight cancelled by the destructor) and its read handles come with E2, as do the pull form
 // (a cursor per worker, E1c) and the in-flight default (two of the walk's widest pieces).
@@ -56,13 +55,29 @@ struct Pieces {
 // One piece as the routine sees it: stored rows [r0, r1), row r0 at `data` (the rows after it
 // where the layout puts them: layout.offset(r) - layout.offset(r0) further on). Valid until the
 // walk's next piece.
-struct Piece {
+struct RowPiece {
     size_t index;
     uint64_t r0, r1;
     const char* data;
 };
 
 // (io::ask_band, a band asked at once, is declared in math/Access.hpp: defined in StoredRows.cpp.)
+
+// Stored rows `pitch` bytes apart from `base`, of no class's storage (a BLAS operand's strips, a
+// selection's rows): their layout for the source (offsets only, a row's values are the routine's).
+inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pitch, bool file) {
+    access::Layout L;
+    L.base = static_cast<const char*>(base), L.elem = 1, L.rows = rows, L.cols = pitch, L.stride = pitch;
+    L.bytes = rows * pitch, L.file = file;
+    return L;
+}
+
+// Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
+// ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
+// not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one piece: each
+// piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
+// 25.8 ms by panels, 18.0 in one).
+bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 
 class StoredRows {
 public:
@@ -80,7 +95,7 @@ public:
             if (k == 0) ask_first(p);
             if (k + 1 < np) ask(pieces_.backward ? p - 1 : p + 1);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            f(Piece{p, r0, r1, layout_.base + (layout_.offset(r0) - layout_.origin)});
+            f(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
         }
     }

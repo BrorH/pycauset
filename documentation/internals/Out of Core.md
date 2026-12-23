@@ -34,13 +34,15 @@ The matrix-vector plan names the route: `ram.matvec` while the file fits in the 
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
-The panels' loop is moving onto **one stored-rows source**, `io::StoredRows`
+The panels are walked by **one stored-rows source**, `io::StoredRows`
 (`core/StoredRows.hpp`): the routine gives the operand's `access::Layout`, its pieces (stored-row
 boundaries it chose, so values never depend on the source) and whether it walks the operand
 again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, the first one
-included, and lets used pieces go past what `budget::keep_resident` keeps. It is the mapped route
-only so far, bit for bit `for_each_panel`'s pieces (tests/test_stored_rows.cpp); the routines
-move onto it next, then the explicit route.
+included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
+walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
+the transposed solver matvec, the packed product and substitution); a stored operand that is no
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. It is the
+mapped route only so far; the explicit route comes next.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -181,10 +183,12 @@ padding and the class's structural diagonal set on the way). The route underneat
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
 what the call writes; the loop is the same on every route.
 
-- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
-  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+- **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
+  written in place, its reads see each write), a call that writes only part of its result or some
+  bytes twice): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
-- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
+  destination no operand reads too: `save_npy`'s payload, `out=` into new storage): the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
   have all been put is written in one request by the sink's four writer threads (Windows: a direct,
   write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor

@@ -70,12 +70,15 @@ public:
     static bool place(uint64_t bytes);
     // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
     // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
-    // writes it by the same answer). Under the governing plan: Mapped while it fits in the room the
-    // plan read, less its claim (every file of the call against one reading); Explicit past it. The
-    // map and the write each read the budget before, a moment apart, and disagreed: a result mapped
-    // as fitting and written as not went through the mapping on Linux and explicitly on Windows.
-    // With no plan, the budget's room now (the same rule). Any thread may ask (no placement).
-    static Writes writes(uint64_t bytes);
+    // writes it by the same answer). Under the governing plan: Mapped while it fits in what is left
+    // of the room the plan read, less its claim; its bytes are then drawn from that remainder, held
+    // by `share` and given back when `share` goes (the file unmapped), so a call's Mapped files
+    // together stay within one reading (two results of 0.6 of it each, QR's Q and R, both went
+    // Mapped). Explicit past it. The map and the write each read the budget before, a moment
+    // apart, and disagreed: a result mapped as fitting and written as not went through the mapping
+    // on Linux and explicitly on Windows. With no plan, the budget's room now (the same rule) and
+    // nothing drawn. Any thread may ask (no placement).
+    static Writes writes(uint64_t bytes, std::shared_ptr<void>& share);
     // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static bool export_fits(uint64_t bytes);

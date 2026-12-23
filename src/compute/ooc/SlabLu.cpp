@@ -15,6 +15,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/WriteBehind.hpp"

@@ -26,7 +26,9 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
-    uint64_t file_room = 0;  // writes(): the room at the plan, less its claim
+    // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
+    // share outlives the plan: a file freed after the call gives its bytes back to nobody).
+    std::shared_ptr<std::atomic<uint64_t>> file_room = std::make_shared<std::atomic<uint64_t>>(0);
     struct Kept {
         const void* p;
         uint64_t bytes, in_flight, keep;
@@ -114,7 +116,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
-        s.file_room = room > claimed() ? room - claimed() : 0;
+        s.file_room->store(room > claimed() ? room - claimed() : 0);
         s.governing_before = t_governing;
         t_governing = &s;
     }
@@ -168,10 +170,17 @@ bool Plan::place(uint64_t bytes) {
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
 }
 
-Writes Plan::writes(uint64_t bytes) {
-    State* const s = t_governing;
+Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
+    const State* const s = t_governing;
     if (!s) return budget::fits(bytes) ? Writes::Mapped : Writes::Explicit;
-    return bytes < s->file_room ? Writes::Mapped : Writes::Explicit;
+    std::atomic<uint64_t>& left = *s->file_room;
+    uint64_t now = left.load(std::memory_order_relaxed);
+    do {
+        if (bytes >= now) return Writes::Explicit;
+    } while (!left.compare_exchange_weak(now, now - bytes, std::memory_order_relaxed));
+    std::shared_ptr<std::atomic<uint64_t>> from = s->file_room;
+    share = std::shared_ptr<void>(nullptr, [from, bytes](void*) { from->fetch_add(bytes, std::memory_order_relaxed); });
+    return Writes::Mapped;
 }
 
 bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
