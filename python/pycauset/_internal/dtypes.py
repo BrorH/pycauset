@@ -10,7 +10,8 @@ _NUMPY_NAMES = {
 }
 
 
-# PyCauset dtype name -> the NumPy dtype its values export as. The one map: matrix_api, export_guard and the block layer read it.
+# PyCauset dtype name -> the NumPy dtype its values export as. The one map: matrix_api,
+# export_guard and the block layer read it.
 NUMPY_EXPORT = {
     "bool": "bool", "int8": "int8", "int16": "int16", "int32": "int32", "int64": "int64",
     "uint8": "uint8", "uint16": "uint16", "uint32": "uint32", "uint64": "uint64",
