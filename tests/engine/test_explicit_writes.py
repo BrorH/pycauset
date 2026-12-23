@@ -142,14 +142,14 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
 
 
 @pytest.mark.parametrize("n", [1, 63, 64, 65, 1500, 2100])
-@pytest.mark.parametrize("dtype", ["float64", "int16", "complex_float64", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "int16", "complex128", "bool"])
 def test_a_producer_with_no_operand_writes_its_new_storage_whole_through_the_sink(n, dtype):
     """`full`, `ones` and `fill` of a whole storage write each stored byte once through the sink
     (W9; core/Stored.hpp's write_whole): on the explicit route for a fresh file, with the same
     values as the mapped route. A bit matrix's padding words past its last column stay zero (its
     fill read a 10.5 GB file back to clear them, past the memory: catalog 672)."""
     value = True if dtype == "bool" else (2 - 3j if dtype.startswith("complex") else 7)
-    want = np.full((n, n), value, dtype={"float64": np.float64, "int16": np.int16, "complex_float64": np.complex128,
+    want = np.full((n, n), value, dtype={"float64": np.float64, "int16": np.int16, "complex128": np.complex128,
                                          "bool": np.bool_}[dtype])
     with _Explicit():
         (on, log_on, bytes_on), (off, _, _) = _routes(lambda: [
