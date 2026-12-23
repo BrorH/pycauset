@@ -317,7 +317,7 @@ rest with engine tests, or say in the PR why it does not apply:
 - **The `written-out` path** (a whole-operand copy before the kernel) is reported in ATLAS.md, not
   failed: read your op's row.
 - **Rounding per step**: the reference runs in the arithmetic dtype. A result whose every step is
-  rounded to a narrow dtype (a float16 or complex32 scan; NumPy lacks complex32) needs its own
+  rounded to a narrow dtype (a float16 scan) needs its own
   reference in `_check` (atlas.py's `_scan_reference`, `_scan_defined`).
 - **Speed of a new operation**: r2 has no base for it, so its speed gate is the NumPy ratio
   (`python -m tests.atlas.timing op ...`). That pass times only cells a *full*
