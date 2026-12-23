@@ -1,0 +1,331 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "496803fec06d11a56e47ffd592cad780fab71579",
+  "time": "2026-12-22T23:09:48+00:00",
+  "author_time": "2026-12-22T23:09:48+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-nnncew",
+  "subject": "Benchmarks: E4 step 2 past RAM, old vs new (17 GB file, 15 GB machine; two rounds, order swapped)"
+ },
+ "benchmarks": [
+  {
+   "group": "bool_symmetric",
+   "name": "~B",
+   "fullname": "residency::bool_symmetric::~B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1850449920,
+    "peak_bytes": 1893826560,
+    "written_bytes": 2337091584,
+    "read_bytes": 7229882368,
+    "device_written_bytes": 2247778304,
+    "device_read_bytes": 7229882368,
+    "temp_files_peak": 1,
+    "write_behind_passes": 30,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.201945705000071,
+    "max": 11.201945705000071,
+    "mean": 11.201945705000071,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.201945705000071,
+    "iqr": 0.0,
+    "q1": 11.201945705000071,
+    "q3": 11.201945705000071,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.201945705000071,
+    "hd15iqr": 11.201945705000071,
+    "ops": 0.08927020593874532,
+    "total": 11.201945705000071,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "B^True",
+   "fullname": "residency::bool_symmetric::B^True",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1856475136,
+    "peak_bytes": 1899810816,
+    "written_bytes": 2138619904,
+    "read_bytes": 6453039104,
+    "device_written_bytes": 2046828544,
+    "device_read_bytes": 6453186560,
+    "temp_files_peak": 1,
+    "write_behind_passes": 29,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.825422208999953,
+    "max": 9.825422208999953,
+    "mean": 9.825422208999953,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.825422208999953,
+    "iqr": 0.0,
+    "q1": 9.825422208999953,
+    "q3": 9.825422208999953,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.825422208999953,
+    "hd15iqr": 9.825422208999953,
+    "ops": 0.10177679683668082,
+    "total": 9.825422208999953,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "B&B",
+   "fullname": "residency::bool_symmetric::B&B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1858461696,
+    "peak_bytes": 1901850624,
+    "written_bytes": 2158911488,
+    "read_bytes": 6463377408,
+    "device_written_bytes": 2084352000,
+    "device_read_bytes": 6463651840,
+    "temp_files_peak": 1,
+    "write_behind_passes": 33,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.406467282000449,
+    "max": 12.406467282000449,
+    "mean": 12.406467282000449,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.406467282000449,
+    "iqr": 0.0,
+    "q1": 12.406467282000449,
+    "q3": 12.406467282000449,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.406467282000449,
+    "hd15iqr": 12.406467282000449,
+    "ops": 0.08060312232885344,
+    "total": 12.406467282000449,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "sum(B&B)",
+   "fullname": "residency::bool_symmetric::sum(B&B)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1857789952,
+    "peak_bytes": 1901273088,
+    "written_bytes": 2726264832,
+    "read_bytes": 9254326272,
+    "device_written_bytes": 2726457344,
+    "device_read_bytes": 9254465536,
+    "temp_files_peak": 1,
+    "write_behind_passes": 99,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.385608925999804,
+    "max": 26.385608925999804,
+    "mean": 26.385608925999804,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.385608925999804,
+    "iqr": 0.0,
+    "q1": 26.385608925999804,
+    "q3": 26.385608925999804,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.385608925999804,
+    "hd15iqr": 26.385608925999804,
+    "ops": 0.037899447490659266,
+    "total": 26.385608925999804,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "sum(B)",
+   "fullname": "residency::bool_symmetric::sum(B)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1866006528,
+    "peak_bytes": 1909309440,
+    "written_bytes": 0,
+    "read_bytes": 4234178560,
+    "device_written_bytes": 0,
+    "device_read_bytes": 4234182656,
+    "temp_files_peak": 0,
+    "write_behind_passes": 9,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.9218921579995367,
+    "max": 1.9218921579995367,
+    "mean": 1.9218921579995367,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.9218921579995367,
+    "iqr": 0.0,
+    "q1": 1.9218921579995367,
+    "q3": 1.9218921579995367,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.9218921579995367,
+    "hd15iqr": 1.9218921579995367,
+    "ops": 0.5203205579655844,
+    "total": 1.9218921579995367,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "B*2",
+   "fullname": "residency::bool_symmetric::B*2",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1858650112,
+    "peak_bytes": 1902071808,
+    "written_bytes": 4232548352,
+    "read_bytes": 4235841536,
+    "device_written_bytes": 4232876032,
+    "device_read_bytes": 4235980800,
+    "temp_files_peak": 1,
+    "write_behind_passes": 27,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.620957983000153,
+    "max": 5.620957983000153,
+    "mean": 5.620957983000153,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.620957983000153,
+    "iqr": 0.0,
+    "q1": 5.620957983000153,
+    "q3": 5.620957983000153,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.620957983000153,
+    "hd15iqr": 5.620957983000153,
+    "ops": 0.1779056173386046,
+    "total": 5.620957983000153,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T23:38:09.217944+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "bool_symmetric",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3803930624,
+  "env": {
+   "PYCAUSET_GUARD_PID": "26535"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 71.609
+}

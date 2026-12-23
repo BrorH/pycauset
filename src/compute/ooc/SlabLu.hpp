@@ -9,7 +9,14 @@
 // (LuFactor.hpp) and written once. The interchanges of later slabs reach K's L columns in one
 // pass at the end (each slab's L is kept as it was factored, so the earlier slabs' updates read
 // it in the row order they need: the right-looking algorithm's arithmetic, in another order of
-// reads). Reads: about P / 2 passes over F for P slabs.
+// reads).
+//
+// Past the memory the slabs are taken G at a time (a group, G from the plan's claim: slab_group):
+// each earlier group's slabs are read once for the whole group and applied to each of its slabs,
+// and the group's own earlier slabs are used from memory. Every slab still sees the same calls on
+// the same shapes in the same order, so G changes the reads only, never a value. Reads of the
+// earlier slabs: about P / (2 G) passes over F for P slabs (P / 2 a slab at a time: 1.2 TB of the
+// 1.5 TB a solve at n = 80,000 read with 1 GiB slabs).
 //
 // The slabs are a function of the shape and dtype only (slab_columns): about slab_bytes() of F
 // each. A matrix of one slab is the LU kernel's whole call (lu_factor's values as before); a
@@ -44,13 +51,22 @@ inline bool slabbed(uint64_t m, uint64_t n, uint64_t elem) { return slab_columns
 // The columns of a chunk of a slab of w columns: a quarter, a multiple of 64 (at least 64). The
 // earlier slabs are read and applied a chunk at a time (shape-only too: the same calls on every route).
 uint64_t chunk_columns(uint64_t w);
-// The working memory of the slab routes past the memory: the slab being factored, two chunks of
-// the earlier ones (the one in use and the next, read meanwhile) and the reader's block of A.
-uint64_t slab_lu_work(uint64_t m, uint64_t n, uint64_t elem);
+// The working memory of the slab LU past the memory with `group` slabs in memory: the group's
+// slabs, two chunks of the earlier ones (the one in use and the next, read meanwhile) and the
+// reader's block of A.
+uint64_t slab_lu_work(uint64_t m, uint64_t n, uint64_t elem, uint64_t group = 1);
+uint64_t slab_cholesky_work(uint64_t n, uint64_t elem, uint64_t group = 1);
+// The slabs of a group past the memory: the most whose working memory fits in `work` (the plan's
+// claim; slab_lu_work or slab_cholesky_work), at least 1 and at most every slab. Tests set a fixed
+// group (several groups on small matrices); 0 restores the budget's. Process-wide; the setter
+// returns the previous value.
+uint64_t slab_group(uint64_t m, uint64_t n, uint64_t elem, uint64_t work, bool cholesky);
+uint64_t set_slab_group(uint64_t group);
 
 // lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
-// "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a slab and
-// two chunks in memory) past it; refused when not even the slabs fit.
+// "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a group of
+// slabs and two chunks in memory: at least one slab, at most all) past it; refused when not even
+// one slab fits.
 core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0);
 // The solve's plan with such a factor: X (n x nrhs) and one block of its columns in memory.
 // `temps`: what the call writes out beside X (the factor, a converted copy of A).
@@ -59,8 +75,9 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
 // The LU of the logical m x n matrix `a` (any class, dtype and view, read in T) into `f`, the
 // column-major m x n factor (F's n x m row-major storage; a file when `f_file`), and `piv`, the
 // min(m, n) 0-based row interchanges. A zero pivot leaves a singular factor, as the LU kernel.
+// `work`: the plan's claim (the group's size past the memory; values never depend on it).
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv);
+void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
 // X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
@@ -84,9 +101,12 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
 // columns updated by every earlier slab's (?gemm), its diagonal block by ?potrf and the rows
 // below by ?trsm. L goes into the packed upper triangle L^T (row c at base + offsets[c]: L[c:, c];
 // `bytes` its size; a file when `file`). Not positive definite: linalg_error, as the kernel.
+// Past the memory by groups of slabs as the LU (`work`: the plan's claim).
 template <typename T>
-void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, bool file, uint64_t n);
-// Its plan: the slab and two earlier ones in memory; the result L^T placed by the room.
+void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, bool file, uint64_t n,
+                   uint64_t work);
+// Its plan: the slab (past the memory a group of them) and two chunks of earlier ones in memory;
+// the result L^T placed by the room.
 core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem);
 
 }  // namespace pycauset::ooc
