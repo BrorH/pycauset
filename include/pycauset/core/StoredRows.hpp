@@ -42,6 +42,10 @@
 #include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
 
+namespace pycauset {
+class MatrixBase;
+}
+
 namespace pycauset::io {
 
 // The pull form's piece sizes (I/O, never value boundaries): a scan's per worker (~20 reads of 4 MB
@@ -81,6 +85,11 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
     L.bytes = rows * pitch, L.file = file;
     return L;
 }
+
+// The read route of m's storage for one call (choose_read_route) when it is the explicit one (a
+// file that does not stay in memory) and `first` is the storage's first byte; else none (the
+// mapped route). On the calling thread, before the walk.
+std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first);
 
 // Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
 // ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
@@ -149,55 +158,62 @@ public:
     template <class F>
     void for_each_while(F&& go) const {
         const size_t np = pieces_.starts.size() - 1;
-        if (np == 0) return;
-        if (explicit_walk()) {  // (the cursor's two buffers: the next piece read while f runs)
-            Cursor c(*this, *route_);  // (route_: this walk's, held by value)
-            for (size_t k = 0; k < np; ++k) {
-                const size_t p = pieces_.backward ? np - 1 - k : k;
-                const RowPiece q = c.get(p);
-                if (k + 1 < np) c.prefetch(pieces_.backward ? p - 1 : p + 1);
-                if (!go(q)) return;
-            }
+        if (!made_.make) {
+            together(np, {this}, [&](size_t p, const std::vector<const char*>& at) {
+                return go(RowPiece{p, pieces_.starts[p], pieces_.starts[p + 1], at[0]});
+            });
             return;
         }
-        if (made_.make) {
-            const core::PoolScratch<char> buf(widest());
-            const size_t ni = inputs_.size();
-            std::vector<uint64_t> keep;
-            std::vector<std::unique_ptr<Cursor>> read(ni);  // (an input on the explicit route)
-            for (size_t k = 0; k < ni; ++k) {
-                keep.push_back(inputs_[k].keep_from());
-                if (inputs_[k].explicit_walk()) read[k] = std::make_unique<Cursor>(inputs_[k], *inputs_[k].route_);
-            }
-            std::vector<HeldBytes> held;
-            for (size_t p = 0; p < np; ++p) {
-                const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-                held.clear();
-                for (size_t k = 0; k < ni; ++k) {
-                    const StoredRows& in = inputs_[k];
-                    if (!read[k]) {
-                        in.reached(p);
-                        continue;
-                    }
-                    const RowPiece q = read[k]->get(p);
-                    if (p + 1 < np) read[k]->prefetch(p + 1);
-                    held.push_back({in.layout_.base, in.begin_of(q.r0), in.end_of(q.r0, q.r1), q.data});
-                }
-                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), held);
-                const bool more = go(RowPiece{p, r0, r1, buf.get()});
-                for (size_t k = 0; k < ni; ++k)
-                    if (!read[k]) inputs_[k].let_go(p, keep[k]);
-                if (!more) return;
-            }
-            return;
-        }
-        const uint64_t keep = keep_from();
-        for (size_t k = 0; k < np; ++k) {
-            const size_t p = pieces_.backward ? np - 1 - k : k;
-            reached(p);
+        const core::PoolScratch<char> buf(np ? widest() : 0);
+        std::vector<const StoredRows*> in;
+        for (const StoredRows& s : inputs_) in.push_back(&s);
+        std::vector<HeldBytes> held;
+        together(np, in, [&](size_t p, const std::vector<const char*>& at) {
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            const bool more = go(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
-            let_go(p, keep);
+            held.clear();
+            for (size_t k = 0; k < in.size(); ++k) {
+                const StoredRows& s = *in[k];
+                const uint64_t q0 = s.pieces_.starts[p], q1 = s.pieces_.starts[p + 1];
+                if (s.explicit_walk()) held.push_back({s.layout_.base, s.begin_of(q0), s.end_of(q0, q1), at[k]});
+            }
+            made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), held);
+            return go(RowPiece{p, r0, r1, buf.get()});
+        });
+    }
+
+    // Walks of `np` pieces each walked together (an element-wise routine's operands, a made walk's
+    // inputs), in the first walk's order: go(p, at) for every piece p, at[k] walk k's piece p (its
+    // row r0's bytes), each walk on its own route: on the explicit one its piece read into a
+    // cursor's buffer (the next one read while go runs), else asked for in the mapping and let go
+    // past what stays resident. A false from go: an early stop (no later piece is read).
+    template <class F>
+    static void together(size_t np, const std::vector<const StoredRows*>& walks, F&& go) {
+        if (np == 0) return;
+        const size_t nw = walks.size();
+        const bool back = nw && walks[0]->pieces_.backward;
+        std::vector<uint64_t> keep(nw);
+        std::vector<std::unique_ptr<Cursor>> read(nw);
+        for (size_t k = 0; k < nw; ++k) {
+            if (walks[k]->explicit_walk()) read[k] = std::make_unique<Cursor>(*walks[k], *walks[k]->route_);
+            else keep[k] = walks[k]->keep_from();
+        }
+        std::vector<const char*> at(nw);
+        for (size_t i = 0; i < np; ++i) {
+            const size_t p = back ? np - 1 - i : i;
+            for (size_t k = 0; k < nw; ++k) {
+                const StoredRows& w = *walks[k];
+                if (read[k]) {
+                    at[k] = read[k]->get(p).data;
+                    if (i + 1 < np) read[k]->prefetch(back ? p - 1 : p + 1);
+                } else {
+                    w.reached(p);
+                    const access::Layout& L = w.layout_;
+                    at[k] = L.base ? L.base + (L.offset(w.pieces_.starts[p]) - L.origin) : nullptr;
+                }
+            }
+            const bool more = go(p, at);
+            for (size_t k = 0; k < nw; ++k)
+                if (!read[k]) walks[k]->let_go(p, keep[k]);
             if (!more) return;
         }
     }

@@ -4,6 +4,8 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 #include <algorithm>
@@ -35,6 +37,13 @@ namespace {
 constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
 constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
+
+std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first) {
+    if (!m || !first || !m->shared_mapper()) return std::nullopt;
+    core::ReadRoute r = core::choose_read_route(*m->shared_mapper());
+    if (!r.explicit_route() || r.data != static_cast<const char*>(first)) return std::nullopt;
+    return r;
+}
 
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
                        const core::ReadRoute* route)

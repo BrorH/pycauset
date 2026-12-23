@@ -9,6 +9,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -55,9 +56,9 @@ constexpr uint64_t kTail = 64;                      // readable bytes after a pi
 #ifndef _WIN32
 int fd_of(const ReadRoute& r) { return static_cast<int>(reinterpret_cast<intptr_t>(r.handle)) - 1; }
 
-// want bytes from file offset at into p (the request's tail past the file's end is padding); a
-// failed read, or fewer than need bytes, throws.
-void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
+// want bytes from file offset at into p in one stream (the request's tail past the file's end is
+// padding); a failed read, or fewer than need bytes, throws.
+void pread_one(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
     uint64_t got = 0;
     while (got < want) {
         const ssize_t k = pread(fd, p + got, static_cast<size_t>(want - got), static_cast<off_t>(at + got));
@@ -71,6 +72,45 @@ void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
     if (got < need)
         throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(need) +
                                  " bytes at file offset " + std::to_string(at) + " (file changed or damaged?)");
+}
+
+// pread_one of a piece as up to kLanes contiguous slices of at least kSlice bytes, read side by
+// side: one pread stream of 64 MB got ~1 GB/s from a cloud disk that gives many 2 GB/s (C @ v of
+// the 18.4 GB file: 24 s explicit, 17 mapped), and lanes taking interleaved 4 MB steps of one
+// piece got 2.2-2.3 GB/s from a 3.0-3.3 GB/s disk (16 MB steps 2.9-3.0; each lane its own
+// stretch, as the disk check reads, 3.0).
+constexpr uint64_t kSlice = uint64_t{16} << 20;
+constexpr unsigned kLanes = 4;
+void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
+    const uint64_t slices = std::clamp<uint64_t>(want / kSlice, 1, kLanes);
+    if (slices <= 1) return pread_one(fd, p, at, want, need);
+    const uint64_t slice = ((want + slices - 1) / slices + 4095) / 4096 * 4096;  // (on a sector: direct reads)
+    std::atomic<uint64_t> next{0};
+    const auto lane = [&] {
+        for (uint64_t k; (k = next.fetch_add(1, std::memory_order_relaxed)) < slices;) {
+            const uint64_t b0 = k * slice;
+            if (b0 >= want) return;
+            const uint64_t len = std::min(slice, want - b0);
+            pread_one(fd, p + b0, at + b0, len, need > b0 ? std::min(len, need - b0) : 0);
+        }
+    };
+    std::vector<std::future<void>> lanes;
+    for (unsigned l = 1; l < slices; ++l) lanes.push_back(std::async(std::launch::async, lane));
+    std::exception_ptr failed;
+    try {
+        lane();
+    } catch (...) {
+        failed = std::current_exception();
+        next.store(slices);  // (the other lanes stop after their slice)
+    }
+    for (auto& f : lanes) {
+        try {
+            f.get();
+        } catch (...) {
+            if (!failed) failed = std::current_exception();
+        }
+    }
+    if (failed) std::rethrow_exception(failed);
 }
 #endif
 
