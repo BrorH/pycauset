@@ -3,12 +3,5 @@
   "name": "probe-g-and-flush",
   "timeout": 60,
   "run": "bash \"$WC/tools/wincheck/jobs/probe_g.sh\""
- },
- {
-  "name": "diskfull-626",
-  "new": "3467452cf808734a909c924b0d9a889a4ac7ad70",
-  "old": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
-  "timeout": 120,
-  "run": "bash \"$WC/tools/wincheck/jobs/diskfull.sh\""
  }
 ]

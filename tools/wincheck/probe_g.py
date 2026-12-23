@@ -23,12 +23,15 @@ if len(sys.argv) > 2 and sys.argv[2] == "--child":
     k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
                                     wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
+    k32.SetEndOfFile.argtypes = [wintypes.HANDLE]
     h = k32.CreateFileW(path, 0xC0000000, 7, None, 2, 0, None)
     ret = wintypes.DWORD()
     assert k32.DeviceIoControl(h, 0x900C4, None, 0, None, 0, ctypes.byref(ret), None), ctypes.get_last_error()
+    # SetEndOfFile on the sparse file (Python's truncate would write the zeros: the CRT's _chsize)
+    assert k32.SetFilePointerEx(h, 4 * GiB, None, 0) and k32.SetEndOfFile(h), ctypes.get_last_error()
     k32.CloseHandle(h)
     with open(path, "r+b") as f:
-        f.truncate(4 * GiB)  # SetEndOfFile on a sparse file
         print(f"sparse 4 GiB file made; volume free {__import__('shutil').disk_usage(sys.argv[1]).free / 2**20:.0f} MiB",
               flush=True)
         m = mmap.mmap(f.fileno(), 4 * GiB)
