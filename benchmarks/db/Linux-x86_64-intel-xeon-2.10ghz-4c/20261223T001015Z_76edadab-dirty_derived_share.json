@@ -1,0 +1,238 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "76edadabe3666c8b171318428f6fb0f99e71be1e",
+  "time": "2026-12-22T22:51:21+00:00",
+  "author_time": "2026-12-22T22:51:21+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "check_memory: RangeWriter.hpp is the sink (shared layer), after #445's queue claim"
+ },
+ "benchmarks": [
+  {
+   "group": "derived",
+   "name": "transitive_reduction+sum[n=20000,label=old]",
+   "fullname": "derived_share::derived::transitive_reduction+sum[n=20000,label=old]",
+   "params": {
+    "n": 20000,
+    "label": "old"
+   },
+   "param": "20000,old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17062674399994648,
+    "max": 0.17439812399970833,
+    "mean": 0.1725124339998274,
+    "stddev": 0.0026667683722629227,
+    "rounds": 2,
+    "median": 0.1725124339998274,
+    "iqr": 0.001885689999880924,
+    "q1": 0.17156958899988695,
+    "q3": 0.17345527899976787,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.17062674399994648,
+    "hd15iqr": 0.17439812399970833,
+    "ops": 5.796683617605212,
+    "total": 0.3450248679996548,
+    "iterations": 1,
+    "data": [
+     0.17439812399970833,
+     0.17062674399994648
+    ]
+   }
+  },
+  {
+   "group": "derived",
+   "name": "eigvals(C-C.T,k=4)[n=20000,label=old]",
+   "fullname": "derived_share::derived::eigvals(C-C.T,k=4)[n=20000,label=old]",
+   "params": {
+    "n": 20000,
+    "label": "old"
+   },
+   "param": "20000,old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.761303818000215,
+    "max": 0.7838412559999597,
+    "mean": 0.7725725370000873,
+    "stddev": 0.015936375240190873,
+    "rounds": 2,
+    "median": 0.7725725370000873,
+    "iqr": 0.011268718999872362,
+    "q1": 0.7669381775001511,
+    "q3": 0.7782068965000235,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.761303818000215,
+    "hd15iqr": 0.7838412559999597,
+    "ops": 1.294376841148169,
+    "total": 1.5451450740001746,
+    "iterations": 1,
+    "data": [
+     0.761303818000215,
+     0.7838412559999597
+    ]
+   }
+  },
+  {
+   "group": "derived",
+   "name": "transitive_reduction+sum[n=60000,label=old]",
+   "fullname": "derived_share::derived::transitive_reduction+sum[n=60000,label=old]",
+   "params": {
+    "n": 60000,
+    "label": "old"
+   },
+   "param": "60000,old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.0469927540002573,
+    "max": 2.090857403999962,
+    "mean": 2.0689250790001097,
+    "stddev": 0.03101699146916579,
+    "rounds": 2,
+    "median": 2.0689250790001097,
+    "iqr": 0.021932324999852426,
+    "q1": 2.0579589165001835,
+    "q3": 2.079891241500036,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.0469927540002573,
+    "hd15iqr": 2.090857403999962,
+    "ops": 0.48334278034045086,
+    "total": 4.137850158000219,
+    "iterations": 1,
+    "data": [
+     2.0469927540002573,
+     2.090857403999962
+    ]
+   }
+  },
+  {
+   "group": "derived",
+   "name": "eigvals(C-C.T,k=4)[n=60000,label=old]",
+   "fullname": "derived_share::derived::eigvals(C-C.T,k=4)[n=60000,label=old]",
+   "params": {
+    "n": 60000,
+    "label": "old"
+   },
+   "param": "60000,old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.7340421260000767,
+    "max": 3.979116504999638,
+    "mean": 3.8565793154998573,
+    "stddev": 0.1732937552856718,
+    "rounds": 2,
+    "median": 3.8565793154998573,
+    "iqr": 0.12253718949978065,
+    "q1": 3.795310720749967,
+    "q3": 3.9178479102497477,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.7340421260000767,
+    "hd15iqr": 3.979116504999638,
+    "ops": 0.2592971434506562,
+    "total": 7.713158630999715,
+    "iterations": 1,
+    "data": [
+     3.7340421260000767,
+     3.979116504999638
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T00:10:15.676757+00:00",
+ "version": "5.1.0",
+ "suite": "derived_share",
+ "argv": [
+  "old",
+  "--profile",
+  "ratchet-old"
+ ],
+ "profile": {
+  "name": "ratchet-old",
+  "timer": "time.perf_counter",
+  "label": "old",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "16696"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 13.937
+}

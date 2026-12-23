@@ -94,6 +94,11 @@ inline const void* structure_class_of(const pycauset::VectorBase* src, const std
     return as_structure<pycauset::DenseVectorBase>(src, type);
 }
 
+// A warning of class `category` (pycauset._internal.warnings) from engine work: at once on a
+// Python thread, else at the end of the operation (bind_order.cpp). `may_raise`: an error filter
+// raises here (to stop the work); otherwise it is reported as unraisable.
+void notice(std::string text, const char* category, bool may_raise);
+
 // NumPy export of any matrix (every class, dtype, view): bind_matrix.cpp.
 py::object export_matrix_numpy(const pycauset::MatrixBase& m);
 
