@@ -55,6 +55,9 @@ public:
 
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
+    // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
+    // the route (no claim of its own), the route's want.
+    uint64_t working() const;
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
@@ -65,6 +68,10 @@ public:
     // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static bool export_fits(uint64_t bytes);
+    // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
+    // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
+    // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
+    static bool derived_fits(uint64_t bytes);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

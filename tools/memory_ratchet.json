@@ -1,15 +1,11 @@
 {
   "fit_questions": {
     "include/pycauset/math/Access.hpp": 3,
-    "src/bindings/bind_core.cpp": 2,
     "src/bindings/bind_persistence.cpp": 2,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/compute/ooc/Panels.hpp": 2,
     "src/compute/ooc/SlabLu.cpp": 1,
-    "src/math/CausalMatrix.cpp": 2,
     "src/math/Elementwise.cpp": 1,
-    "src/math/LinearAlgebra.cpp": 1,
-    "src/order/families/Products.cpp": 1
+    "src/math/LinearAlgebra.cpp": 1
   },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
@@ -33,7 +29,6 @@
   },
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
-    "src/bindings/bind_matrix.cpp": 1,
     "src/bindings/bind_persistence.cpp": 2,
     "src/compute/ooc/PanelProduct.cpp": 1,
     "src/compute/ooc/Panels.hpp": 4,

@@ -292,7 +292,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    The seven kernels' fractions and the two export guards take claims; RangeReader's
    "fits in memory" asks `room()`. Deletes the direct reads. (472's half.)
    *As built:* `budget::room()`, `fits(bytes, Margin)`, `derived_share()` (bits built only to
-   speed the passes after: half the room, one rule for the three sites that had it) and `Claim`
+   speed the passes after: half the room, one rule for the three sites that had it; since the
+   ratchet's leftovers, `Plan::derived_fits(bytes)`, asked by the order layer's planner itself) and `Claim`
    (the order layer's product waves, the one site that sizes working memory from the free
    memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
    baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.

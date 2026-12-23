@@ -374,9 +374,6 @@ class MatrixBase:
     def _io_prefetch(self) -> None:
         ...
 
-    def _io_resident_bytes(self) -> int:
-        ...
-
     def _order_view(self) -> MatrixBase:
         """
         Internal: the same matrix as the source of a causal set made from it (a valid order): element writes are checked to keep it an order, other writes mark it for validation. Storage shared.

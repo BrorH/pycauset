@@ -128,6 +128,8 @@ const Route& Plan::route() const {
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
 
+uint64_t Plan::working() const { return !s_ ? 0 : s_->claim ? s_->claim->bytes() : s_->route.work_want; }
+
 namespace {
 thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
 
@@ -159,6 +161,8 @@ bool Plan::place(uint64_t bytes) {
 }
 
 bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
+
+bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 void Plan::serve_only() { t_serves = true; }
 
