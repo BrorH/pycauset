@@ -4,8 +4,10 @@ the release of written pages, the pause and its Ctrl-C, placement under pressure
 from __future__ import annotations
 
 import _thread
+import mmap
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -188,8 +190,34 @@ def test_new_objects_go_to_files_while_memory_is_short():
     assert not _in_file(m2)  # RAM
 
 
+def _dirty(grow):
+    """The machine's unwritten data grows by 96 MB (a mapped file written, not synced): what a
+    pause lets the disk catch up on (growth of private memory alone, which a pause cannot give
+    back, does not pause: the A + A.T rule in WriteBehind.cpp). On Windows the written pages count
+    as unwritten once they leave the working set (the modified page list), so it is emptied."""
+    fd, path = tempfile.mkstemp(prefix="pycauset_dirty_")
+    os.ftruncate(fd, 96 * MIB)
+    m = mmap.mmap(fd, 96 * MIB)
+    os.close(fd)
+    m[:] = b"\1" * (96 * MIB)
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.SetProcessWorkingSetSize.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t)
+        k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+    grow.append((m, path))
+
+
+def _clean(grow):
+    for m, path in grow:
+        m.close()
+        os.remove(path)
+
+
 def _start_pause():
-    """A file view registered, memory "short", and PyCauset growing: the write-behind pauses."""
+    """A file view registered, memory "short", and unwritten data growing: the write-behind pauses."""
     with _NoRam():
         f = pc.zeros((512, 512), dtype=pc.float64)  # a file view keeps the write-behind running
     assert _in_file(f)
@@ -201,8 +229,8 @@ def _start_pause():
     native._set_pressure_override(2)
     grow = []
     ok = False
-    for _ in range(10):  # PyCauset's process grows (private memory) while memory is short
-        grow.append(np.ones(96 * MIB // 8))
+    for _ in range(10):  # unwritten data grows while memory is short
+        _dirty(grow)
         if _wait_for(native._write_behind_throttled, 0.6):
             ok = True
             break
@@ -217,7 +245,7 @@ def test_writers_pause_while_memory_is_short_and_pycauset_grows():
         # Memory comes back: the pause ends.
         native._set_pressure_override(0)
         assert _wait_for(lambda: not native._write_behind_throttled(), 2.0)
-        del grow
+        _clean(grow)
         np.testing.assert_array_equal(to_np(f), np.zeros((512, 512)))
     finally:
         native._set_pressure_override(-1)
@@ -235,7 +263,8 @@ def test_a_pause_lasts_while_pycauset_has_memory_to_give_back():
         assert _wait_for(lambda: not native._write_behind_throttled(), 6.0)
         held = time.monotonic() - t0
         assert held >= 1.5, held  # not an instant release: it held while the passes gave back
-        del grow, f
+        _clean(grow)
+        del f
     finally:
         native._set_pressure_override(-1)
 
@@ -256,14 +285,15 @@ def test_ctrl_c_ends_a_pause():
                     pc.materialize(a + 1.0)
                     if not native._write_behind_throttled():
                         native._set_pressure_override(2)
-                        grow.append(np.ones(96 * MIB // 8))
+                        _dirty(grow)
                         _wait_for(native._write_behind_throttled, 0.6)
         finally:
             timer.cancel()
         assert time.perf_counter() - t0 < 5.0
     finally:
         native._set_pressure_override(-1)
-    del grow, f
+    _clean(grow)
+    del f
     assert _wait_for(lambda: not native._write_behind_throttled(), 3.0)
     np.testing.assert_array_equal(to_np(pc.matrix(np.ones((4, 4))) + 1.0), np.full((4, 4), 2.0))
 
@@ -449,3 +479,78 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
     # (Two readings a few ms apart: 64 MB of slack for the rest of the machine.)
     assert r["available"] + r["process_file_resident"] <= mem_available + 64 * MIB
     assert r["commit_room"] == r["available"]  # (the commit room differs on Windows only)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
+@pytest.mark.parametrize("case", ["closing", "pool"])
+def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
+    # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
+    # refused ("about 0 MB are free") while the slab LU's scratch file was still being closed
+    # (its pages counted as held, and counted again off the available figure); and freed storage
+    # kept by the memory pool counted against the limit and was never given back to a plan. Each
+    # in a fresh process: the room is set from its own resident size.
+    import subprocess
+
+    code = r"""
+import re, sys, time
+import numpy as np, pycauset as pc
+case = sys.argv[1]
+n = 6000
+a = np.random.default_rng(0).standard_normal((n, n))
+s = (a + a.T) / 2 if case == "pool" else None
+rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
+pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+A = pc.matrix(a)  # 274 MB: a file
+time.sleep(1.5)
+if case == "pool":
+    S = pc.symmetric(s)  # leaves freed blocks in the pool
+    time.sleep(1.5)
+    pc.det(A)
+else:
+    for _ in range(5):
+        pc.det(A)
+        pc.slogdet(A)  # straight after: the scratch file still closing
+print("ok")
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, case], env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
+
+
+def test_a_saved_causal_set_loads_under_a_limit_the_session_is_past(tmp_path):
+    # Catalog 658: the load read its points through the user export's guard, whose room under a
+    # limit the process is past (NumPy work it holds) is 0: a 1.6 MB read was refused.
+    import subprocess
+
+    code = r"""
+import os, sys
+os.environ["PYCAUSET_MEMORY_LIMIT"] = "100M"
+import numpy as np, pycauset as pc
+from pycauset.spacetime import MinkowskiDiamond
+p = os.path.join(sys.argv[1], "c.pycauset")
+c = MinkowskiDiamond(4).sprinkle(50_000, seed=12)
+ballast = np.ones(150_000_000 // 8)  # what a session holds (NumPy work)
+c.save(p)
+print(pc.load(p).n)
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True,
+                       timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("50000"), r.stderr[-2000:]
+
+
+def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
+    # E4 site 24: the refusal said "the N PyCauset holds" for the whole process's private memory
+    # (Python, NumPy and every library in it): the limit counts the whole process, and the text
+    # says how much of it is PyCauset's.
+    rng = np.random.default_rng(0)
+    a, b = pc.matrix(rng.standard_normal((400, 400))), pc.matrix(rng.standard_normal((400, 2)))
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a LAPACK solve (in RAM only) is refused
+    try:
+        with pytest.raises(MemoryError) as e:
+            pc.solve(a, b)
+    finally:
+        pc.set_memory_limit(limit)
+    msg = str(e.value)
+    assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg

@@ -143,6 +143,10 @@ DenseMatrix([[11., 22.],
 DenseVector([3., 7.], dtype=float64)
 ```
 
+An in-place operator on the NumPy array (`a += M`), and `out=` given a NumPy array, raise
+`TypeError`: PyCauset writes only into PyCauset objects. Write `a += np.asarray(M)` to stay in
+NumPy, or `a = a + M` for a PyCauset result.
+
 NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
 functions). The math ones work on a PyCauset matrix or vector and compute in PyCauset, with
 NumPy's values and result dtypes: no copy goes through RAM, and a triangle or diagonal keeps its

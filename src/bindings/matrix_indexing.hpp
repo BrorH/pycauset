@@ -50,12 +50,11 @@ std::string describe(const MatrixBase& mat);
 py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j);
 void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
 void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
-std::optional<py::object> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j);
+std::optional<py::object> pending_product_value(const MatrixBase& mat, uint64_t i, uint64_t j);
 
 // M[key] and M[key] = value for every class; the other operand of a bitwise operator as a matrix.
 py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key);
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value);
-std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other);
 
 template <typename M>
 using element_of_t = std::decay_t<decltype(std::declval<const M&>().get(uint64_t{0}, uint64_t{0}))>;

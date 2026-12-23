@@ -384,14 +384,17 @@ Acc run(const MatrixBase& a, const Acc& init) {
     Mirror m = mirror_of<Acc>(a);
     const bool upper = m != Mirror::None;
     if (!Acc::kCounts && m == Mirror::Same) m = Mirror::None;
-    // A diagonal: its stored diagonal and the zeros off it.
+    // A diagonal: its stored diagonal and the zeros off it. An identity, square or rectangular:
+    // one value min(rows, n) times (a rectangular one read whole was O(rows n): every complex
+    // product with it scanned its magnitudes that way).
     C dv{};
     const bool identity = a.get_structure() == Structure::IDENTITY && S.r.patterned() && S.r.diagonal_constant(dv);
-    if ((identity || S.r.reads_diagonal()) && S.r.patterned() && rows == n) {
+    if ((identity || (S.r.reads_diagonal() && rows == n)) && S.r.patterned()) {
         Acc acc = init;
-        if (identity) {  // (one value n times: O(1); the first at 0)
+        const uint64_t nd = std::min(rows, n), total = rows * n;
+        if (identity) {  // (one value nd times: O(1); the first at 0)
             at(acc, 0);
-            acc.repeat(dv, n, Mirror::None);
+            acc.repeat(dv, nd, Mirror::None);
         } else {
             zip::Lazy<C> buf(n);
             const C* d = S.r.diagonal(0, n, buf.get());
@@ -401,8 +404,8 @@ Acc run(const MatrixBase& a, const Acc& init) {
                 acc.values(d, n, Mirror::None);
             }
         }
-        at(acc, 1);  // (the first zero: (0, 1))
-        if (n > 1) acc.repeat(S.r.zero(), n * n - n, Mirror::None);
+        at(acc, 1);  // (the first zero: (0, 1), or (1, 0) of one column)
+        if (total > nd) acc.repeat(S.r.zero(), total - nd, Mirror::None);
         return acc;
     }
     // Row-major storage of the values (or of the values before a real factor): one span, cut into
@@ -962,7 +965,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // (argmax(A, axis=0) of float32 at n = 4000, benchmarks/packed_lines.py argF0).
     uint64_t gp = 1;  // panels a part
     if (a.is_file_backed()) {
-        const uint64_t bytes = S.bits ? pw / 8 : pw * sizeof(C);  // a panel's of a row
+        const uint64_t bytes = S.bits ? (pw + 7) / 8 : pw * sizeof(C);  // a panel's of a row (a part byte: 1)
         const uint64_t lo = (8192 + bytes - 1) / bytes, hi = (access::kRunBytes + bytes - 1) / bytes;
         gp = std::clamp<uint64_t>(std::clamp<uint64_t>(np * nb / 32, lo, hi), 1, np);
         debug_trace::log_only("reduce.columns: a file's runs");
