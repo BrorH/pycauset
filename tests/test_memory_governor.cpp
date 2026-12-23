@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #include <gtest/gtest.h>
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 

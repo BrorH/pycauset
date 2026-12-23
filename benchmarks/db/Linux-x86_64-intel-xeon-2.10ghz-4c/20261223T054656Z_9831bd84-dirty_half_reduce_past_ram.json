@@ -1,0 +1,475 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "9831bd8431b22b5bd34a3a026d82330b9c93ea00",
+  "time": "2026-12-23T05:31:50+00:00",
+  "author_time": "2026-12-23T05:31:50+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-odprut",
+  "subject": "Mixed-dtype A @ v of a file on the walk's pieces (the row reader's blocks)"
+ },
+ "benchmarks": [
+  {
+   "group": "half_reduce_past_ram",
+   "name": "argmax[build=old,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::argmax[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     21.9,
+     22.1
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.arg"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.04,
+    "max": 12.18,
+    "mean": 12.11,
+    "stddev": 0.09899494936611705,
+    "rounds": 2,
+    "median": 12.11,
+    "iqr": 0.07000000000000028,
+    "q1": 12.075,
+    "q3": 12.145,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.04,
+    "hd15iqr": 12.18,
+    "ops": 0.08257638315441784,
+    "total": 24.22,
+    "iterations": 1,
+    "data": [
+     12.04,
+     12.18
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "argmax[build=new,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::argmax[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     17.9,
+     18.2
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.arg"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.66,
+    "max": 8.85,
+    "mean": 8.754999999999999,
+    "stddev": 0.13435028842544366,
+    "rounds": 2,
+    "median": 8.754999999999999,
+    "iqr": 0.09499999999999886,
+    "q1": 8.7075,
+    "q3": 8.802499999999998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.66,
+    "hd15iqr": 8.85,
+    "ops": 0.11422044545973731,
+    "total": 17.509999999999998,
+    "iterations": 1,
+    "data": [
+     8.66,
+     8.85
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "max[build=old,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::max[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     21.3,
+     22.5
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "extremes",
+     "reduce.extremes"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.83,
+    "max": 12.58,
+    "mean": 12.205,
+    "stddev": 0.5303300858899106,
+    "rounds": 2,
+    "median": 12.205,
+    "iqr": 0.375,
+    "q1": 12.0175,
+    "q3": 12.3925,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.83,
+    "hd15iqr": 12.58,
+    "ops": 0.0819336337566571,
+    "total": 24.41,
+    "iterations": 1,
+    "data": [
+     11.83,
+     12.58
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "max[build=new,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::max[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     16.8,
+     16.6
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "extremes",
+     "io.explicit",
+     "reduce.extremes"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.23,
+    "max": 8.33,
+    "mean": 8.280000000000001,
+    "stddev": 0.0707106781186545,
+    "rounds": 2,
+    "median": 8.280000000000001,
+    "iqr": 0.049999999999998934,
+    "q1": 8.255,
+    "q3": 8.305,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.23,
+    "hd15iqr": 8.33,
+    "ops": 0.12077294685990336,
+    "total": 16.560000000000002,
+    "iterations": 1,
+    "data": [
+     8.33,
+     8.23
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "sum[build=old,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::sum[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     23.6,
+     23.5
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.sum"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.07,
+    "max": 13.25,
+    "mean": 12.66,
+    "stddev": 0.8343860018001259,
+    "rounds": 2,
+    "median": 12.66,
+    "iqr": 0.5899999999999999,
+    "q1": 12.365,
+    "q3": 12.955,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.07,
+    "hd15iqr": 13.25,
+    "ops": 0.07898894154818326,
+    "total": 25.32,
+    "iterations": 1,
+    "data": [
+     13.25,
+     12.07
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "sum[build=new,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::sum[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     18.2,
+     16.8
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.sum"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.97,
+    "max": 8.66,
+    "mean": 8.315,
+    "stddev": 0.48790367901871806,
+    "rounds": 2,
+    "median": 8.315,
+    "iqr": 0.34500000000000064,
+    "q1": 8.1425,
+    "q3": 8.4875,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.97,
+    "hd15iqr": 8.66,
+    "ops": 0.12026458208057728,
+    "total": 16.63,
+    "iterations": 1,
+    "data": [
+     8.66,
+     7.97
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "var[build=old,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::var[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     27.7,
+     24.6
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.var"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.61,
+    "max": 12.91,
+    "mean": 12.26,
+    "stddev": 0.9192388155425123,
+    "rounds": 2,
+    "median": 12.26,
+    "iqr": 0.6500000000000021,
+    "q1": 11.934999999999999,
+    "q3": 12.585,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.61,
+    "hd15iqr": 12.91,
+    "ops": 0.08156606851549755,
+    "total": 24.52,
+    "iterations": 1,
+    "data": [
+     12.91,
+     11.61
+    ]
+   }
+  },
+  {
+   "group": "half_reduce_past_ram",
+   "name": "var[build=new,n=96000]",
+   "fullname": "half_reduce_past_ram::half_reduce_past_ram::var[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     23.4,
+     23.6
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.var"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.21,
+    "max": 9.25,
+    "mean": 9.23,
+    "stddev": 0.028284271247461298,
+    "rounds": 2,
+    "median": 9.23,
+    "iqr": 0.019999999999999574,
+    "q1": 9.22,
+    "q3": 9.24,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.21,
+    "hd15iqr": 9.25,
+    "ops": 0.10834236186348863,
+    "total": 18.46,
+    "iterations": 1,
+    "data": [
+     9.21,
+     9.25
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:46:56.552272+00:00",
+ "version": "5.1.0",
+ "suite": "half_reduce_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "rounds": 2,
+  "old": "PR 595 at its second commit",
+  "new": "+ the reduction family's cursor walk",
+  "file": "float16 96000 x 96000, cold, no cap",
+  "script": "handoff/slot9-kernels-10/probe.py",
+  "env": {
+   "PYCAUSET_GUARD_PID": "10203"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.24
+}

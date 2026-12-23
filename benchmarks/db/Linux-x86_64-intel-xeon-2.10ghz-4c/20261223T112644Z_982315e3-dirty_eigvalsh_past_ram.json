@@ -1,0 +1,257 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "982315e393548422034ca3769d0b588991fecd19",
+  "time": "2026-12-23T10:21:44+00:00",
+  "author_time": "2026-12-23T10:21:44+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-wcbz4b",
+  "subject": "Merge commit 'b2408118' into claude/project-thread-wcbz4b"
+ },
+ "datetime": "2026-12-23T11:26:44.114044+00:00",
+ "version": "5.1.0",
+ "suite": "eigvalsh_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.time",
+  "file_bytes": 8464188745,
+  "rounds": 1,
+  "old": "PR 608 at 982315e3 (r2 merged)",
+  "new": "+ explicit reads let their pages go past the kept part; the kept part read through the mapping; a walk's own resident pages make up a short buffer claim (final form)",
+  "file": "packed symmetric float64 n = 46,000 (A + A.T of residency.py's a46k, 8.5 GB), cold, 10 GiB balloon on 15 GB RAM (row 5's setup)",
+  "script": "handoff/slot9-kernels-12/eig2.py, probe_t.py",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=old,n=46000]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_past_ram::eigvalsh_k4[build=old,n=46000]",
+   "params": {
+    "build": "old",
+    "n": 46000
+   },
+   "param": "old,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64",
+    "disk_read_bytes": 1027304517632.0,
+    "eigenvalues": [
+     45999.376163450615,
+     175.1734403834956,
+     175.019707479021,
+     -174.91807650960692
+    ],
+    "routes": {
+     "io.explicit": 125,
+     "cpu.block.packed": 125
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 637.7712643146515,
+    "max": 637.7712643146515,
+    "mean": 637.7712643146515,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 637.7712643146515,
+    "iqr": 0.0,
+    "q1": 637.7712643146515,
+    "q3": 637.7712643146515,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 637.7712643146515,
+    "hd15iqr": 637.7712643146515,
+    "ops": 0.0015679602640526603,
+    "total": 637.7712643146515,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=new,n=46000]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_past_ram::eigvalsh_k4[build=new,n=46000]",
+   "params": {
+    "build": "new",
+    "n": 46000
+   },
+   "param": "new,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64",
+    "disk_read_bytes": 832676888576.0,
+    "eigenvalues": [
+     45999.376163450615,
+     175.1734403834956,
+     175.019707479021,
+     -174.91807650960692
+    ],
+    "routes": {
+     "io.explicit": 125,
+     "cpu.block.packed": 125
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 506.6198933124542,
+    "max": 506.6198933124542,
+    "mean": 506.6198933124542,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 506.6198933124542,
+    "iqr": 0.0,
+    "q1": 506.6198933124542,
+    "q3": 506.6198933124542,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 506.6198933124542,
+    "hd15iqr": 506.6198933124542,
+    "ops": 0.0019738664296454246,
+    "total": 506.6198933124542,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "S@X16_x5[build=old,n=46000]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_past_ram::S@X16_x5[build=old,n=46000]",
+   "params": {
+    "build": "old",
+    "n": 46000
+   },
+   "param": "old,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, five calls in one process",
+    "disk_read_bytes": [
+     8470000000.000001,
+     8289999999.999999,
+     8240000000.0,
+     8230000000.0,
+     8230000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 4.41,
+    "max": 5.91,
+    "mean": 4.968,
+    "stddev": 0.6187244944238106,
+    "rounds": 5,
+    "median": 4.92,
+    "iqr": 0.7400000000000002,
+    "q1": 4.43,
+    "q3": 5.17,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 4.41,
+    "hd15iqr": 5.91,
+    "ops": 0.20128824476650564,
+    "total": 24.84,
+    "iterations": 1,
+    "data": [
+     4.92,
+     4.43,
+     4.41,
+     5.17,
+     5.91
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "S@X16_x5[build=new,n=46000]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_past_ram::S@X16_x5[build=new,n=46000]",
+   "params": {
+    "build": "new",
+    "n": 46000
+   },
+   "param": "new,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, five calls in one process",
+    "disk_read_bytes": [
+     8470000000.000001,
+     6520000000.0,
+     6360000000.0,
+     6300000000.0,
+     6250000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 3.95,
+    "max": 5.25,
+    "mean": 4.358,
+    "stddev": 0.5153348426023608,
+    "rounds": 5,
+    "median": 4.2,
+    "iqr": 0.20999999999999996,
+    "q1": 4.09,
+    "q3": 4.3,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 3.95,
+    "hd15iqr": 4.3,
+    "ops": 0.2294630564479119,
+    "total": 21.79,
+    "iterations": 1,
+    "data": [
+     5.25,
+     4.3,
+     4.2,
+     4.09,
+     3.95
+    ]
+   }
+  }
+ ]
+}

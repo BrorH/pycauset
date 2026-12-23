@@ -749,11 +749,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-        ParallelFor(0, tasks, [&](size_t t) {
-            const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+        map::flat_walk<C, 2>(total, kBlock, {fa, fb}, {&a, &b}, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, 2>& x) {
             Out* o = dst.flat(k0, k1 - k0);
-            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o, k1 - k0, f);
-            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o, k1 - k0, f);
+            if (x[0] && x[1]) zip_span_fast(x[0], x[1], o, k1 - k0, f);
+            else zip_span_or_k(x[0], A.k, x[1], B.k, o, k1 - k0, f);
             bounds.add(t, o, k1 - k0);
             dst.put_flat(o, k0, k1 - k0);
         });
@@ -1106,10 +1105,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
             const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
             Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-            ParallelFor(0, tasks, [&](size_t t) {
-                const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-                std::array<const C*, N> x;
-                for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
+            map::flat_walk<C, N>(total, kBlock, flat, in, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, N>& x) {
                 Out* o = dst.flat(k0, k1 - k0);
                 nary_span(x, kv, o, k1 - k0, f);
                 bounds.add(t, o, k1 - k0);

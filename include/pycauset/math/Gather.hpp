@@ -140,6 +140,14 @@ struct IndexResult {
 IndexResult index_positions(const MatrixBase& a, IndexForm form);
 IndexResult index_positions(const MaskRows& mask, IndexForm form);
 
+// a[mask]: the values of a dense, non-bool, not transposed matrix at a mask's set positions, in
+// row-major order (NumPy's), the mask read as index_positions reads it and each row's values
+// written straight into its slice (no position lists). A new dense vector of a's dtype, a's view
+// kept or its integer factor folded in, as gather_dense_points. Null for any other `a` (the
+// caller takes the positions and a points gather). The mask's shape must be a's.
+std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MatrixBase& mask);
+std::unique_ptr<VectorBase> gather_dense_masked(const MatrixBase& a, const MaskRows& mask);
+
 // The right-hand side of a scatter: a plain DenseMatrix of the target's dtype (broadcast as
 // NumPy: an axis of length 1 repeats; `as_column`: a 1 x n value runs down a column target,
 // A[rows, j] = v), or `scalar`, one T (a bool for bits) for every position.

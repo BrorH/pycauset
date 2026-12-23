@@ -1,9 +1,12 @@
 """Index results of a causal matrix (math/Gather.hpp index_positions): pc.nonzero(C) against
 NumPy's np.nonzero of the unpacked bool array, where that fits in memory; pc.argwhere; the count
 pass alone (`pc._native._index_positions(C, "count")`, the first of the tool's two passes) where
-the results would not fit (n = 10^5 at ~25% density: 2.5e9 pairs, 40 GB).
+the results would not fit (n = 10^5 at ~25% density: 2.5e9 pairs, 40 GB). With --mask, a[mask] of a
+dense matrix (math/Gather.hpp gather_dense_masked) against NumPy's: B[M] with the mask made once, and
+B[B > 0] with its comparison, for float64, float32 and int32 (about half the positions set).
 
     python benchmarks/index_results.py --n 20000 50000 --count-only 100000
+    python benchmarks/index_results.py --n --mask 200 1000 2000 4000 --repeat 9
 """
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, nargs="*", default=[20000], help="full nonzero / argwhere at these sizes")
     ap.add_argument("--numpy-max", type=int, default=20000, help="largest n also timed in NumPy")
     ap.add_argument("--count-only", type=int, nargs="*", default=[], help="the count pass alone at these sizes")
+    ap.add_argument("--mask", type=int, nargs="*", default=[], help="a[mask] of dense matrices at these sizes")
     ap.add_argument("--repeat", type=int, default=3)
     add_arguments(ap)
     args = ap.parse_args()
@@ -62,6 +66,25 @@ def main() -> None:
             del r, a
         del C
         gc.collect()
+    for n in args.mask:
+        rng = np.random.default_rng(0)
+        for dt in ("float64", "float32", "int32"):
+            a = rng.integers(-5, 5, (n, n)).astype(dt) if dt == "int32" else rng.standard_normal((n, n)).astype(dt)
+            B, m = pc.matrix(a), a > 0
+            M = B > 0
+            assert np.array_equal(np.asarray(B[M]), a[m])
+            params = {"n": n, "dtype": dt, "selected": int(m.sum())}
+            cases = (("B[M]", lambda B=B, M=M: B[M], lambda: a[m]),
+                     ("B[B > 0]", lambda B=B: B[B > 0], lambda: a[a > 0]))
+            for name, fp, fn in cases:
+                fp(), fn()  # (warm)
+                tp, _ = _time(fp, args.repeat)
+                tn, _ = _time(fn, args.repeat)
+                rec.add(name, tp, group="mask", params=params, impl="pycauset")
+                rec.add(name, tn, group="mask", params=params, impl="numpy")
+                print(f"n={n} {dt} {name}: {1e3 * min(tp):.3f} ms, NumPy {1e3 * min(tn):.3f} ms "
+                      f"({min(tp) / min(tn):.2f}x)")
+            del B, M, cases
     path = rec.save()
     if path:
         print(f"recorded: {path}")
