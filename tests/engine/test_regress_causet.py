@@ -787,7 +787,7 @@ def test_skew_and_arnoldi_take_the_pauli_jordan_operator_stored_dense():
         w = np.asarray(w)
         assert w.dtype == np.complex128 and np.all(w.imag == 0)
         np.testing.assert_allclose(np.sort(w.real), want, atol=1e-8)
-    np.testing.assert_array_equal(np.asarray(pc.eigvals_skew(dense, 6)), np.asarray(pc.eigvals_skew(iD, 6)))
+    np.testing.assert_allclose(np.asarray(pc.eigvals_skew(dense, 6)), np.asarray(pc.eigvals_skew(iD, 6)), rtol=1e-12)
     w, V = pc.eig_skew(dense, 4)
     V, w = np.asarray(V), np.asarray(w)
     assert np.abs(np.asarray(iD) @ V - V * w).max() < 1e-10

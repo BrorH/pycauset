@@ -524,7 +524,8 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
 // storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
-// read through the value reader; b null: the identity's n columns (the inverse).
+// read through the value reader; b null: the identity's n columns (the inverse). No interchanges
+// (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
                                                    const MatrixBase* b, DataType dt, int trans, bool singular_raises) {
     const uint64_t n = lu.rows(), nrhs = b ? b->cols() : n;
@@ -535,7 +536,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     debug_trace::set_last(F.is_file_backed() ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), F.is_file_backed(), n, piv.data(), b, nrhs,
+        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), F.is_file_backed(), n, piv.empty() ? nullptr : piv.data(), b, nrhs,
                               cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises);
     });
     return x;
@@ -589,6 +590,18 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
     if (c.cols() != n) throw std::invalid_argument("cho_solve: the Cholesky factor must be square");
     if (b.rows() != n) throw std::invalid_argument("cho_solve: 'b' must have the same number of rows as the factor");
     const DataType dt = lapack_dtype(c.get_data_type(), b.get_data_type());
+    if (ooc::slabbed(n, n, lapack_elem(dt))) {
+        // A factor past one slab (cholesky's of a matrix past one slab): by its chunks, as the LU's
+        // solves (no interchanges), from L's columns: L's transpose is c^T (lower) or conj(c)
+        // (upper: L = U^H), written out dense in dt (only L's triangle is read).
+        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt));
+        std::unique_ptr<MatrixBase> l = c.view_clone();
+        if (!lower) {
+            l = c.transpose();
+            l->set_conjugated(!l->is_conjugated());
+        }
+        return slab_solve_with(*l, {}, &b, dt, 0, false);
+    }
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
     const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
     auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
@@ -972,9 +985,10 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     int m,
     double tol,
     bool vectors,
-    bool hermitian
+    bool hermitian,
+    const char* name
 ) {
-    const char* op = hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
+    const char* op = name ? name : hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
     if (m < 0) throw std::invalid_argument(std::string(op) + ": m must be positive, got " + std::to_string(m));
     // (tol >= 1 returned values that were not eigenvalues: a residual as large as |w| proves nothing.)
@@ -1018,57 +1032,41 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     return std::make_pair(std::move(w), std::move(v));
 }
 
-std::unique_ptr<VectorBase> eigvals_skew(
-    const MatrixBase& a,
-    int k
-) {
-    if (k <= 0) {
-        throw std::invalid_argument("eigvals_skew: k must be positive");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eigvals_skew: matrix must be square");
-    }
-    std::complex<double> factor;
-    if (const auto b = real_form(a, factor, "eigvals_skew")) return scaled(*eigvals_skew(*b, k), factor);
-    const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigvalsh, n, n, 0, DataType::COMPLEX_FLOAT64));
-    require_skew(a, "eigvals_skew");
-    const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
-    if (kk > 0) cpu::eigvals_skew(a, *out, kk);  // 0 x 0: empty
-    return out;
-}
+// eigvals_skew / eig_skew: the k eigenpairs of largest magnitude of a real, exactly
+// skew-symmetric matrix, through the one top-k solver (eig_topk): the block solver's matrix-vector
+// products (file-backed or a lazy closure, never copied), or its dense LAPACK route where that is
+// faster or the basis reaches n (k about n / 2). Catalog 642: the dense solve of the whole n x n
+// -iA ran whatever k was (n = 3,000, k = 4: 3.0 s), and past the memory limit it was refused with
+// "use k". The residual tolerance is the skew entries' own (they take none): 1e-10 of |w|, the
+// values to about 1e-14 of the largest (measured, a random n = 3,000), the vectors to 1e-10 /
+// gap. A single-precision matrix is read in double precision (the Python layer), as before.
+constexpr double kSkewTol = 1e-10;
 
-std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
-    const MatrixBase& a,
-    int k
-) {
-    if (k <= 0) {
-        throw std::invalid_argument("eig_skew: k must be positive");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eig_skew: matrix must be square");
-    }
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_topk(const MatrixBase& a, int k,
+                                                                                    bool vectors, const char* op) {
+    if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive");
+    if (a.rows() != a.cols()) throw std::invalid_argument(std::string(op) + ": matrix must be square");
     std::complex<double> factor;
-    if (const auto b = real_form(a, factor, "eig_skew")) {
-        auto wv = eig_skew(*b, k);
+    if (const auto b = real_form(a, factor, op)) {
+        auto wv = skew_topk(*b, k, vectors, op);
         return std::make_pair(scaled(*wv.first, factor), std::move(wv.second));
     }
+    require_skew(a, op);
     const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigh, n, n, 0, DataType::COMPLEX_FLOAT64));
-    require_skew(a, "eig_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
-    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);
+    if (kk == 0)  // 0 x 0: empty
+        return std::make_pair(ObjectFactory::create_vector(0, DataType::COMPLEX_FLOAT64, Structure::VECTOR),
+                              vectors ? ObjectFactory::create_matrix(0, 0, DataType::COMPLEX_FLOAT64, Structure::DENSE)
+                                      : nullptr);
+    return eig_topk(a, kk, 0, kSkewTol, vectors, false, op);
+}
 
-    if (kk > 0) cpu::eig_skew(a, *w, *v, kk);  // 0 x 0: empty
-    return std::make_pair(std::move(w), std::move(v));
+std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k) {
+    return skew_topk(a, k, false, "eigvals_skew").first;
+}
+
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k) {
+    return skew_topk(a, k, true, "eig_skew");
 }
 
 static std::vector<double> singular_values(const MatrixBase& a) {
