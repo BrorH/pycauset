@@ -188,12 +188,13 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         const MemoryMapper* mp = pin.get();
         const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
         const bool walk = is_run(cols) && mp && !mp->is_pending() && pitch > 0;
-        const std::optional<core::ReadRoute> route = walk ? io::explicit_route(&a, a.data()) : std::nullopt;
+        const uint64_t at = static_cast<uint64_t>(base + cp[0] * bc - a.data()) * sizeof(T);
+        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(), at, nc * pitch) : std::nullopt;
         run_loop(run, nr * nc, [&] {
-            if (route || (walk && io::read_by_pieces(a, base + cp[0] * bc, nc * pitch))) {
+            if (by) {
                 const access::Layout L = io::pitched_rows(a.data(), mp->get_data_size() / pitch, pitch, true);
                 io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
-                               route ? &*route : nullptr)
+                               by->explicit_route())
                     .for_each([&](const io::RowPiece& q) {
                         columns(q.r0 - first, q.r1 - first,
                                 reinterpret_cast<const T*>(q.data) + a.col_offset());
