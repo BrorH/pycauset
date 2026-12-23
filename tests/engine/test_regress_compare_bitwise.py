@@ -1137,7 +1137,8 @@ def test_a_list_operand_is_an_array_for_every_operator():
              (lambda a: a < [[1, 2], [3, 5]], M, M_np), (lambda a: a + [1, 2], M, M_np),
              (lambda a: [10, 20] - a, M, M_np), (lambda a: a * (2, 3), M, M_np), (lambda a: a / [[1], [2]], M, M_np),
              (lambda a: a & [1, 0], M, M_np), (lambda a: a // [1, 2], M, M_np),
-             (lambda a: a + [1.0, 2.0, 3.0], v, v_np)]
+             (lambda a: a + [1.0, 2.0, 3.0], v, v_np), (lambda a: a * range(3), v, v_np),
+             (lambda a: a < range(2), M, M_np), (lambda a: range(2) - a, M, M_np)]
     for f, a, a_np in cases:
         got, want = np.asarray(f(a)), f(a_np)
         assert got.dtype == want.dtype and got.shape == want.shape, (got, want)
