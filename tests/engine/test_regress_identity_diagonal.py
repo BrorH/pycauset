@@ -1222,3 +1222,18 @@ def test_windows_of_structured_classes_read_like_numpy():
                 assert np.isclose(pc.det(W), np.linalg.det(w))
                 if abs(np.linalg.det(w)) > 1e-9:
                     assert np.allclose(np.asarray(pc.inv(W)), np.linalg.inv(w))
+
+
+def test_a_rectangular_identity_is_read_as_its_diagonal():
+    # A complex product with a rectangular scaled identity scanned its magnitudes over all
+    # m x n values (0.18 s at 20,000 x 10,000; a zero block of a joined set is one). At
+    # 200,000 x 100,000 (2e10 values) only min(m, n) are read.
+    m, n = 200_000, 100_000
+    for dt in ("complex128", "float64"):
+        I = pc.identity((m, n), dtype=dt) * 0.5
+        y = pc.to_numpy(I @ pc.vector(np.ones(n, dt)))
+        assert np.all(y[:n] == 0.5) and np.all(y[n:] == 0)
+        z = pc.to_numpy(pc.vector(np.ones(m, dt)) @ I)
+        assert np.all(z == 0.5)
+        assert complex(pc.sum(I)) == 0.5 * n
+        assert complex(pc.sum(I.T)) == 0.5 * n

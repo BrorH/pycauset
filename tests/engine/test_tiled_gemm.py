@@ -55,11 +55,10 @@ def _product(x, y, room=None):
     native._debug_kernel_log_start()
     try:
         with pinned_room(room) if room is not None else contextlib.nullcontext():
-            out = pc.matmul(x, y)
-            out[0, 0]  # realized here (a lazy product)
+            out = pc.materialize(pc.matmul(x, y))  # realized here (an element would compute only its block)
     finally:
         log = list(native._debug_kernel_log_stop())
-    # (The plan carries the call's name: the element read realizing the lazy product.)
+    # (The plan carries the call's name: materialize realizing the lazy product.)
     plans = [k for k in log if k.startswith("plan: ") and "gemm;" in k]
     _product.plans = plans
     return to_np(out), [k.split("route ")[1].split(";")[0] for k in plans]

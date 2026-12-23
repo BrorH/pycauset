@@ -149,6 +149,7 @@ std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bo
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const DataType dt = a.get_data_type();
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
+    if (auto d = pending_product_diagonal(a, offset)) return d;  // the product stays pending (catalog 492)
     debug_trace::set_last("diagonal");
     auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
     visit_dtype(dt, [&](auto tag) {
