@@ -48,8 +48,17 @@ computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense
 memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
 bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
 read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
-13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). The panel routines are still on the
-mapped route.
+13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). An element-wise result's flat span
+(`C + 1`, `C * D`: a dense operand stored as one span into a dense result) walks its stored
+operands together (`map::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
+thin `C @ X`: `ooc::panel_gemm`) gives its walk the operand's route (`io::explicit_route`, the one
+route choice). The explicit route's two buffers stay small beside the storage: a flat span's
+pieces are at most a 32nd of it, and a walk whose widest piece is more than an eighth of its bytes
+reads through the mapping (a 72 MB file past the memory). On Linux a piece is read as 4 MB preads,
+8 in flight (one 64 MB pread stream got ~1 GB/s from a cloud disk that gives many 2 GB/s). On a
+4-core cloud VM with a noisy disk (1.1-2.6 GB/s), the 18.4 GB file: `C + 1` 32.9 s mapped, 27.1 s
+explicit; `C @ v` 20.2 s, 16.1 s; `C * C` 28.5 s, 27.2 s (read 18.4 GB, write 18.4 GB). The other
+panel routines (tiled GEMM strips, the packed and half matvecs) are still on the mapped route.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
