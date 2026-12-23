@@ -637,19 +637,23 @@ bool flush_view_for_reads(const void* base) {
     }
     if (!p) return true;
     // Pages being written now (workers writing this file while it is read) hold the flush off: it
-    // is retried for at most kFlushWait in all, then the reader is told to read through the
-    // mapping, which sees those writes (10,000 retries of a 1 ms Sleep per 256 MB slice, up to
-    // 15.6 ms each at the default timer resolution, then OSError: a read Linux never refuses).
+    // is retried while the waits for locked pages add up to less than kFlushWait, then the reader
+    // is told to read through the mapping, which sees those writes (10,000 retries of a 1 ms Sleep
+    // per 256 MB slice, up to 15.6 ms each at the default timer resolution, then OSError: a read
+    // Linux never refuses). Only the waits count: the flushes' own writing time does not (a large
+    // dirty view takes longer than kFlushWait to write and is still flushed).
     constexpr auto kFlushWait = std::chrono::seconds(1);
-    const auto deadline = std::chrono::steady_clock::now() + kFlushWait;
+    std::chrono::steady_clock::duration waited{};
     for (size_t off = 0; off < n; off += kSlice) {
         for (;;) {
             unsigned long err = 0;
             if (flush_range(p + off, std::min(kSlice, n - off), 0, err)) break;
             if (err != ERROR_LOCK_VIOLATION)
                 throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
-            if (std::chrono::steady_clock::now() >= deadline) return false;
+            if (waited >= kFlushWait) return false;
+            const auto t0 = std::chrono::steady_clock::now();
             Sleep(1);
+            waited += std::chrono::steady_clock::now() - t0;
         }
     }
 #else
