@@ -12,7 +12,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
@@ -83,8 +83,9 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
     } else if (m.is_private() && m.written_since_mapped()) {
         // A loaded file written since: its written pages are private memory, not in the file.
         r.reason = "mapped: written copy-on-write file";
-    } else if (mode == ExplicitReads::Auto && budget::fits(r.size)) {
-        // It stays in memory: the mapping reads it from the file cache at memory speed.
+    } else if (mode == ExplicitReads::Auto && Plan::of(m) == Residency::Resident) {
+        // It stays in memory (its call's plan's record: core::Plan::of): the mapping reads it from
+        // the file cache at memory speed.
         r.reason = "mapped: fits in memory";
     } else if (!m.read_handle()) {
         const std::string why = m.no_read_handle_reason();
