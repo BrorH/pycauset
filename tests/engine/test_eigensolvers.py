@@ -584,7 +584,7 @@ def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(for
 @pytest.mark.parametrize("k", [1, 2, 3, 4])
 def test_a_conjugate_pair_cut_by_k_returns_its_positive_member_on_both_routes(k, route):
     # The order's tie rule: the larger real part, then the larger imaginary part. Arnoldi returned
-    # 1.55 - 20.58i for k = 1 of this matrix (catalog 697); the block solver +20.58i.
+    # 1.55 - 20.58i for k = 1 of this matrix (catalog 721); the block solver +20.58i.
     a = np.random.default_rng(3).standard_normal((400, 400))
     ref = np.linalg.eigvals(a)
     top = ref[np.argsort(-np.abs(ref), kind="stable")]
