@@ -72,6 +72,7 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
+#include "EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -405,6 +406,8 @@ template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     if (rows == 0 || n == 0) return init;
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("reduce", in, 0);
     if (a.shared_mapper() && a.shared_mapper()->is_pending())
         if (const auto src = elementwise_rows(a))
             if (auto r = run_rows<C>(*src, a, init)) return *r;
