@@ -13,7 +13,7 @@
 // The route is chosen once per operand per call, on the calling thread, from the storage alone
 // (choose_read_route), and recorded in the kernel log for file-backed storage ("io.explicit",
 // "io.mapped: <reason>"; pc.last_io_trace). One rule on every system; the lowest read differs:
-// Windows overlapped direct ReadFile, POSIX pread through the page cache (posix_fadvise for a prefetch).
+// Windows overlapped direct ReadFile, POSIX pread through the page cache (a prefetch's on a thread of its own).
 
 #include <cstddef>
 #include <cstdint>
