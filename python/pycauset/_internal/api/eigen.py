@@ -287,8 +287,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
         In (0, 1). For symmetric and other normal `a`, the relative accuracy of each
         eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
-        ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
-        more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
+        ValueError, and residuals stop near 1e-7 of the largest value: the floor is then
+        `4 eps32 sqrt(n) |w_1|` (eps32 = 1.19e-07; 1.4e-5 of |w_1| at n = 900), the rounding of
+        a single-precision product (convert to float64 for more digits). Scales from about
+        1e-280 to 1e300 are handled (sums of squares are
         rescaled by powers of two, exactly); below that the products themselves lose digits
         (subnormal numbers), and the solver raises rather than return them.
     dtype : dtype or None

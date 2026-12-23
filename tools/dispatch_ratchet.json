@@ -76,7 +76,7 @@
     "src/math/Gather.cpp": 3,
     "src/math/LinearAlgebra.cpp": 52,
     "src/math/LinearAlgebraShared.hpp": 15,
-    "src/math/MatVec.cpp": 96,
+    "src/math/MatVec.cpp": 95,
     "src/math/MatrixFunctions.cpp": 2,
     "src/math/ReduceAccumulators.hpp": 4,
     "src/math/Reductions.cpp": 16,
