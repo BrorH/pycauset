@@ -286,8 +286,7 @@ def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> An
 
 # NumPy's dtype of a vector norm: a real float of a float or complex input's precision, float64
 # for integers and bool.
-_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex_float16": "float16", "complex_float32": "float32",
-               "complex64": "float32"}
+_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex_float32": "float32", "complex64": "float32"}
 
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
@@ -349,7 +348,7 @@ def sum(x: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     print(A.sum(axis=1))  # [3 7]
     C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
     # the number of relations of a causal set
-    print(pc.sum(C))  # 248886
+    print(pc.sum(C))  # 242603
 
     See Also
     --------
@@ -494,7 +493,7 @@ def count_nonzero(a: Any, axis: int | None = None, *, keepdims: bool = False) ->
     --------
     import pycauset as pc
 
-    C = pc.causal_matrix(4)
+    C = pc.causal_matrix(4, populate=False)  # empty
     print(pc.count_nonzero(C))  # 0
     print(pc.count_nonzero(pc.matrix([ [0, 1], [2, 0] ]), axis=0))  # [1 1]
 
@@ -653,7 +652,7 @@ def argmin(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
 
 # NumPy's dtype of var / std along an axis: a float input's own precision (complex: its real
 # part's), float64 otherwise.
-_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex_float16": "float16", "complex_float32": "float32"}
+_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex_float32": "float32"}
 
 
 def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool) -> Any:
@@ -928,10 +927,10 @@ def mean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
         n = m.shape[ax]
         if n == 0:
             _nan_warn("Mean of empty slice")
-        half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(m.dtype))
+        half = {"float16": "float32"}.get(str(m.dtype))
         if half and n > 0:
             # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean,
-            # 60000, is not); complex_float16 likewise in complex64. The means rounded once.
+            # 60000, is not). The means rounded once.
             s = _native._reduce_axis(_native._cast(m, half), "sum", ax)
             return _native._cast(s / n, str(m.dtype))
         try:
@@ -997,8 +996,8 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
 # The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).
 def _np_name(dt: str) -> str:
-    """A PyCauset dtype's NumPy name (complex32, which NumPy lacks, as complex64)."""
-    return {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
+    """A PyCauset dtype's NumPy name."""
+    return {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
 
 
 def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
@@ -1009,9 +1008,7 @@ def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     dt = _normalize_dtype(dtype, np_module=_np)
     if dt is None or dt == "bool":
         raise TypeError(f"{name}: dtype={dtype!r} is not supported")
-    half = dt == "complex_float16"
-    safe = dt == src or (src in ("bool", "int8", "uint8", "float16", "complex_float16") if half else
-                         _np.can_cast(_np_name(src), _np_name(dt), "safe"))
+    safe = dt == src or _np.can_cast(_np_name(src), _np_name(dt), "safe")
     if not safe:
         raise TypeError(f"{name}: dtype={dtype!r} is not a safe cast of {src} (only a dtype it casts to safely)")
     return dt

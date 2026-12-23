@@ -62,7 +62,7 @@ namespace pycauset {
 // float32, complex stays complex (complex64 only when nothing needs double precision).
 DataType lapack_dtype(DataType a, DataType b) {
     auto single = [](DataType d) {
-        return d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
+        return d == DataType::FLOAT16 || d == DataType::FLOAT32 ||
                d == DataType::COMPLEX_FLOAT32;
     };
     const bool sp = single(a) && single(b);
@@ -508,7 +508,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
         }
     }
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
-    // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
+    // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
     const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
@@ -630,9 +630,10 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
     return x;
 }
 
-// NumPy's solve: LU with partial pivoting (lu_factor, a derived value: a second solve with the
-// same matrix, or one after lu / lu_factor / det, reuses the factor), then the two triangular
-// solves.
+// NumPy's solve: LU with partial pivoting, then the two triangular solves. Within one slab the
+// factor is lu_factor's (a derived value: a second solve with the same matrix, or one after lu /
+// lu_factor / det, reuses it); past one slab solve factors [A | B] itself (the forward pass folded
+// in) and nothing is reused, since the cache keeps no factor that large (at most 64 MB).
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
@@ -1019,9 +1020,10 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     int m,
     double tol,
     bool vectors,
-    bool hermitian
+    bool hermitian,
+    const char* name
 ) {
-    const char* op = hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
+    const char* op = name ? name : hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
     if (m < 0) throw std::invalid_argument(std::string(op) + ": m must be positive, got " + std::to_string(m));
     // (tol >= 1 returned values that were not eigenvalues: a residual as large as |w| proves nothing.)
@@ -1074,58 +1076,41 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     return std::make_pair(std::move(w), std::move(v));
 }
 
-std::unique_ptr<VectorBase> eigvals_skew(
-    const MatrixBase& a,
-    int k
-) {
-    if (k <= 0) {
-        throw std::invalid_argument("eigvals_skew: k must be positive");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eigvals_skew: matrix must be square");
-    }
-    if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC)
-        return times_i(*eigvals_skew(*b, k));
-    require_real(a, "eigvals_skew");
-    const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigvalsh, n, n, 0, DataType::COMPLEX_FLOAT64));
-    require_skew(a, "eigvals_skew");
-    const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
-    if (kk > 0) cpu::eigvals_skew(a, *out, kk);  // 0 x 0: empty
-    return out;
-}
+// eigvals_skew / eig_skew: the k eigenpairs of largest magnitude of a real, exactly
+// skew-symmetric matrix, through the one top-k solver (eig_topk): the block solver's matrix-vector
+// products (file-backed or a lazy closure, never copied), or its dense LAPACK route where that is
+// faster or the basis reaches n (k about n / 2). Catalog 642: the dense solve of the whole n x n
+// -iA ran whatever k was (n = 3,000, k = 4: 3.0 s), and past the memory limit it was refused with
+// "use k". The residual tolerance is the skew entries' own (they take none): 1e-10 of |w|, the
+// values to about 1e-14 of the largest (measured, a random n = 3,000), the vectors to 1e-10 /
+// gap. A single-precision matrix is read in double precision (the Python layer), as before.
+constexpr double kSkewTol = 1e-10;
 
-std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
-    const MatrixBase& a,
-    int k
-) {
-    if (k <= 0) {
-        throw std::invalid_argument("eig_skew: k must be positive");
-    }
-    if (a.rows() != a.cols()) {
-        throw std::invalid_argument("eig_skew: matrix must be square");
-    }
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_topk(const MatrixBase& a, int k,
+                                                                                    bool vectors, const char* op) {
+    if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive");
+    if (a.rows() != a.cols()) throw std::invalid_argument(std::string(op) + ": matrix must be square");
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
-        auto wv = eig_skew(*b, k);
+        auto wv = skew_topk(*b, k, vectors, op);
         return std::make_pair(times_i(*wv.first), std::move(wv.second));
     }
-    require_real(a, "eig_skew");
+    require_real(a, op);
+    require_skew(a, op);
     const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigh, n, n, 0, DataType::COMPLEX_FLOAT64));
-    require_skew(a, "eig_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
-    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);
+    if (kk == 0)  // 0 x 0: empty
+        return std::make_pair(ObjectFactory::create_vector(0, DataType::COMPLEX_FLOAT64, Structure::VECTOR),
+                              vectors ? ObjectFactory::create_matrix(0, 0, DataType::COMPLEX_FLOAT64, Structure::DENSE)
+                                      : nullptr);
+    return eig_topk(a, kk, 0, kSkewTol, vectors, false, op);
+}
 
-    if (kk > 0) cpu::eig_skew(a, *w, *v, kk);  // 0 x 0: empty
-    return std::make_pair(std::move(w), std::move(v));
+std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k) {
+    return skew_topk(a, k, false, "eigvals_skew").first;
+}
+
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k) {
+    return skew_topk(a, k, true, "eig_skew");
 }
 
 static std::vector<double> singular_values(const MatrixBase& a) {
@@ -1148,8 +1133,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
-        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32 ||
-                            ddt == DataType::COMPLEX_FLOAT16;
+        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32;
         std::vector<double> s(d.size());
         for (size_t i = 0; i < d.size(); ++i) s[i] = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
         if (std::all_of(s.begin(), s.end(), [](double x) { return std::isfinite(x); })) {

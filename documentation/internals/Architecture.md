@@ -41,7 +41,7 @@ The class is the structure: `DenseMatrix`, `TriangularMatrix` (strictly upper or
 diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (packed upper triangle),
 `DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`. One Python
-class per structure, each for all 15 dtypes (`DataType` and `Structure` in
+class per structure, each for all 14 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
 what the class guarantees. A class is named by its tag, (structure, dtype) and whether it is a
 view over a causal matrix's bits (`MatrixBase::as_bit_view`): one class per tag, so code asks
@@ -107,8 +107,13 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   (`MemoryMapper::pending`: a producer and a `ProductRecipe` holding the operands). The first
   read of its elements runs the eager product once. Matrix-vector products, `sum` and `trace`
   read the recipe instead (`A (B x)`, `(1^T A)(B 1)`, `sum(A * B^T)`), and a pending product times a narrow
-  operand is reordered when that costs fewer multiply-adds (`reordered_product`). Recipes
-  nest to depth 8; deeper trees are computed.
+  operand is reordered when that costs fewer multiply-adds (`reordered_product`). `diagonal`
+  reads row i of A against column i of B (`pending_product_diagonal`: `sum(A[rows] * B^T[cols],
+  axis=1)` by bands, tier A as `trace`); a step-1 window or an element (its first reads) is computed
+  from its operands, the product left pending (`pending_product_window`, `pending_product_element`):
+  integers from those rows of A and columns of B, floats from the blocks of the eager product's
+  grid (`ooc::gemm_grid`) the window touches, each block the same BLAS call as in the whole
+  product, so the values are its own bit for bit. Recipes nest to depth 8; deeper trees are computed.
 - **Deferred element-wise results** (`lazy_zip` in `Elementwise.cpp`, `lazy_abs` in
   `ElementwiseMath.cpp`, `lazy_cast` in `Conversions.cpp`; MEMORY_PLAN.md step 10): `A + B`,
   `A - B`, `A * B` of two whole operands of one class (dense, triangles, the symmetric family),
@@ -198,7 +203,10 @@ A new object lives in RAM while it fits the memory budget (`core::Plan::place`, 
 placement call: the operation's plan, carried into the pool's workers, then `budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
 working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
 less the process's private memory. Otherwise it goes to a temporary file in the backing
-directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
+directory; objects below 1 MiB always stay in RAM. Under `pc.set_memory_limit` the limit counts the
+whole process (Python, NumPy and every library, not only PyCauset's data); a refusal says so, and how
+much of the process is PyCauset's storage and scratch (`budget::refuse`; the pool's handed-out
+bytes, `pool_in_use`) and how much other libraries'. `storage="disk"` and `max_in_ram_bytes` are
 a per-thread placement request (`budget::set_thread_request`). Code outside core/ never reads
 the free memory itself, it asks the budget whether something fits or claims its working memory for
 the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels
@@ -225,7 +233,8 @@ ndarray-style methods. `_internal/context.py` loads the native module and builds
 objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning
 categories and `warn`, which attributes a warning to the user's line. `_internal/ops.py` holds the
-linear-algebra glue, `persistence.py` save and load, `container.py` the
+linear-algebra glue, `persistence.py` save and load, `stored.py` the stored form of a matrix or vector
+(one record that save, its sections, block-matrix leaves and pickle all write and read back), `container.py` the
 `.pycauset` format (block matrices are the engine class `BlockMatrix`, their grid
 ops in `math/BlockOps.cpp`: [[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the
 Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet` is a bit

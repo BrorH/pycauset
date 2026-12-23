@@ -18,7 +18,7 @@
 // 3. The first piece walked is asked for too (unless it is in memory already), as every later
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
-//    per walk (budget::keep_resident for Passes::again).
+//    per walk (core::Plan::keep for Passes::again: once a call).
 // 5. The piece contract: RowPiece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
@@ -30,9 +30,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
 
 namespace pycauset::core {
@@ -68,6 +71,8 @@ struct RowPiece {
     const char* data;
 };
 
+// (io::ask_band, a band asked at once, is declared in math/Access.hpp: defined in StoredRows.cpp.)
+
 // Stored rows `pitch` bytes apart from `base`, of no class's storage (a BLAS operand's strips, a
 // selection's rows): their layout for the source (offsets only, a row's values are the routine's).
 inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pitch, bool file) {
@@ -79,7 +84,7 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
 
 // Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
 // ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
-// not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one piece: each
+// not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one piece: each
 // piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
 // 25.8 ms by panels, 18.0 in one).
 bool read_by_pieces(bool file, const void* p, uint64_t bytes);
@@ -89,9 +94,20 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // rows end at their run).
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run = 0);
 
+// Rows that no storage holds yet, made a piece at a time (a pending element-wise result's:
+// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out, next) writes the stored
+// bytes [from, to) into out and asks for the bytes [to, next) of what it reads ahead (0: none).
+struct MadeRows {
+    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, uint64_t next) = nullptr;
+    const void* ctx = nullptr;
+};
+
 class StoredRows {
 public:
-    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes);
+    // `made`: the walk's rows are made, not stored (the layout's offsets only; no base, no file):
+    // each piece made into one buffer of the walk's widest piece, the next one's bytes asked for.
+    // A made walk runs forward.
+    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {});
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
     // next piece is asked for while f runs; a used piece is let go past what stays resident.
@@ -99,16 +115,32 @@ public:
     void for_each(F&& f) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
+        if (made_.make) {
+            const core::PoolScratch<char> buf(widest());
+            for (size_t p = 0; p < np; ++p) {
+                const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), p + 1 < np ? end_of(r1, pieces_.starts[p + 2]) : 0);
+                f(RowPiece{p, r0, r1, buf.get()});
+            }
+            return;
+        }
         const uint64_t keep = keep_from();
         for (size_t k = 0; k < np; ++k) {
             const size_t p = pieces_.backward ? np - 1 - k : k;
-            if (k == 0) ask_first(p);
-            if (k + 1 < np) ask(pieces_.backward ? p - 1 : p + 1);
+            reached(p);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
             f(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
         }
     }
+
+    // For a routine that owns its loop (the value reader: its rows come one call at a time, from
+    // any thread): reached(p) as it starts on piece p, before reading it (for_each calls it for
+    // every piece). The walk's first piece is asked for unless it is in memory already, and the
+    // next piece in the walk's order is asked for. [b0, b1): the bytes of each stored row it reads
+    // now, a part of them (rows a stride apart only): piece p's part is asked for, as the next
+    // piece's part is not known yet (0, 0: whole pieces, or their run).
+    void reached(size_t p, uint64_t b0 = 0, uint64_t b1 = 0) const;
 
     // Byte offsets of rows [r0, r1) (Layout::offset; with a run, their end is the last row's run,
     // not a stride past it: past the mapping's end for a negative step; no rows: begin = end).
@@ -157,13 +189,15 @@ public:
     };
 
 private:
+    uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
-    void ask(size_t p) const;      // piece p's bytes asked for (a file only)
+    void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
     void let_go(size_t p, uint64_t keep) const;
     access::Layout layout_;
     Pieces pieces_;
     Passes passes_;
+    MadeRows made_;
 };
 
 }  // namespace pycauset::io

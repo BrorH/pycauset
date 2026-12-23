@@ -365,9 +365,9 @@ void run(State& s) {
         // band of stripes opening after the last one's were written read as 80 MB of growth: a
         // 2 s pause each time, a third of `K + 1` of a 4.2 GB file past the memory.)
         const uint64_t private_now = r.process_private - std::min(r.process_private, explicit_write_buffered_bytes());
-        const bool grew = have_last && (private_now > last_private + 64 * kMiB ||
-                                        reported_now > last_reported + 64 * kMiB ||
-                                        (s.writable_views.load() > 0 && r.system_dirty > last_dirty + 64 * kMiB));
+        const bool grew_dirty = have_last && s.writable_views.load() > 0 && r.system_dirty > last_dirty + 64 * kMiB;
+        const bool grew = grew_dirty || (have_last && (private_now > last_private + 64 * kMiB ||
+                                                       reported_now > last_reported + 64 * kMiB));
         // The resident parts give way (MEMORY_SAFETY.md 3.4): released whole while memory is
         // short, halved while it is getting short, grown back a slice at a time when it is not.
         if (s.resident_on.load()) {
@@ -392,18 +392,26 @@ void run(State& s) {
         // later, the shortage is another program's: the writers go on, taking nothing more
         // than the minimal budget, and pause again as soon as PyCauset grows. (A reserve above
         // half the RAM, a test setting or a mistake, never makes memory "short": MemoryGovernor.)
+        // A pause only while it can give something back: unwritten data (the writers' reported
+        // pages, the machine's growing while PyCauset holds writable files: the pause lets the
+        // disk catch up) or a resident part. Growth of private memory alone, with nothing
+        // unwritten or kept, waited out its two seconds and gave back nothing. A call that
+        // writes through the explicit sink and reads a file past the memory keeps the level high
+        // by itself (PSI: the page cache it streams through is reclaimed all the time), and its
+        // private memory grows a band at a time: A + A.T of a 16 GB file stood still about a
+        // second a band, 12 of its 26 s.
         const auto now = std::chrono::steady_clock::now();
+        uint64_t kept = 0;
+        for (const View& v : s.views) kept += v.keep;
+        const bool given_back = s.pending.load() == 0 && kept == 0;
         if (!s.throttled.load()) {
-            if (high && grew) {
+            if (high && (grew_dirty || (grew && !given_back))) {
                 set_throttled(s, true);
                 s.pauses.fetch_add(1, std::memory_order_relaxed);
                 paused_since = now;
             }
-        } else {
-            uint64_t kept = 0;
-            for (const View& v : s.views) kept += v.keep;
-            const bool given_back = s.pending.load() == 0 && kept == 0;
-            if (!high || (given_back && now - paused_since > std::chrono::seconds(2))) set_throttled(s, false);
+        } else if (!high || (given_back && now - paused_since > std::chrono::seconds(2))) {
+            set_throttled(s, false);
         }
         last_private = private_now;
         last_reported = s.pending.load();
@@ -466,7 +474,9 @@ void write_behind_unregister(void* view) {
     s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
                   s.views.end());
     hold_resident(s);
-    if (s.writable_views.load() == 0) budget::hold(budget::Held::dirty, 0);
+    // (Held at once: with another writable view left, the freed file's unwritten bytes stayed held
+    // until the next pass, ~1 s, and a call under the limit right after was refused: catalog 660.)
+    budget::hold(budget::Held::dirty, s.writable_views.load() > 0 ? std::min(s.pending.load(), s.budget.load()) : 0);
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
@@ -605,22 +615,51 @@ uint64_t write_behind_keep(const void* base) {
     return 0;
 }
 
-void flush_view_for_reads(const void* base) {
-    State& s = state();
-    std::lock_guard<std::mutex> lk(s.m);
-    for (const View& v : s.views) {
-        if (v.p != base) continue;
-        if (!v.writable) return;
+bool flush_view_for_reads(const void* base) {
 #ifdef _WIN32
-        auto* p = static_cast<char*>(v.p);
-        for (size_t off = 0; off < v.n; off += kSlice) {
-            unsigned long err = 0;
-            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+    // The view found under the list lock, flushed outside it: held for the flush, every storage
+    // made or freed meanwhile (write_behind_register / unregister) and every pass waited for the
+    // whole write of the view's dirty pages (seconds for a few GB). The caller's storage keeps the
+    // view mapped for the call; a pass may flush the same pages at the same time (each then sees
+    // the other's lock, ERROR_LOCK_VIOLATION, and retries).
+    State& s = state();
+    char* p = nullptr;
+    size_t n = 0;
+    {
+        std::lock_guard<std::mutex> lk(s.m);
+        for (const View& v : s.views) {
+            if (v.p != base) continue;
+            if (!v.writable) return true;
+            p = static_cast<char*>(v.p);
+            n = v.n;
+            break;
         }
-#endif
-        return;
     }
+    if (!p) return true;
+    // Pages being written now (workers writing this file while it is read) hold the flush off: it
+    // is retried while the waits for locked pages add up to less than kFlushWait, then the reader
+    // is told to read through the mapping, which sees those writes (10,000 retries of a 1 ms Sleep
+    // per 256 MB slice, up to 15.6 ms each at the default timer resolution, then OSError: a read
+    // Linux never refuses). Only the waits count: the flushes' own writing time does not (a large
+    // dirty view takes longer than kFlushWait to write and is still flushed).
+    constexpr auto kFlushWait = std::chrono::seconds(1);
+    std::chrono::steady_clock::duration waited{};
+    for (size_t off = 0; off < n; off += kSlice) {
+        for (;;) {
+            unsigned long err = 0;
+            if (flush_range(p + off, std::min(kSlice, n - off), 0, err)) break;
+            if (err != ERROR_LOCK_VIOLATION)
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
+            if (waited >= kFlushWait) return false;
+            const auto t0 = std::chrono::steady_clock::now();
+            Sleep(1);
+            waited += std::chrono::steady_clock::now() - t0;
+        }
+    }
+#else
+    (void)base;  // (explicit reads go through the file cache, coherent with the mapping)
+#endif
+    return true;
 }
 
 uint64_t resident_bytes() {

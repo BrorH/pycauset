@@ -12,7 +12,7 @@ pycauset.eigvals(a, *, k=None, m=None, tol=None, dtype=None)
 The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
 Every dtype, structure and view, computed with integers and bool in
-float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
 complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
 eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
 when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a
@@ -29,7 +29,7 @@ the vectors.
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see `eig`).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision, 1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision, 1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
 * **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input raises TypeError, as it would drop the imaginary parts) solves in double precision, reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the whole spectrum, gives none.
 
 ## Returns

@@ -130,7 +130,7 @@ same, and NumPy's dtypes work too (`np.float32`).
 | `pc.int8`, `pc.int16`, `pc.int32`, `pc.int64` (`pc.int_`) | Signed integers. |
 | `pc.uint8`, `pc.uint16`, `pc.uint32`, `pc.uint64` | Unsigned integers. |
 | `pc.float16`, `pc.float32`, `pc.float64` | IEEE floats. |
-| `pc.complex_float16`, `pc.complex_float32` (`pc.complex64`), `pc.complex_float64` (`pc.complex128`) | Complex numbers; `complex_float16` has no NumPy equivalent and exports as `complex64`. |
+| `pc.complex_float32` (`pc.complex64`), `pc.complex_float64` (`pc.complex128`) | Complex numbers. |
 
 ## Element-wise arithmetic and comparisons
 
@@ -205,7 +205,7 @@ solver runs when.
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.eigvalsh.md|eigvalsh]] | Eigenvalues of a symmetric or Hermitian matrix, ascending; `k=` for the top `k`. |
+| [[docs/functions/pycauset.eigvalsh.md|eigvalsh]] | Eigenvalues of a symmetric or Hermitian matrix, ascending; `k=` for the top `k` (real symmetric, or all imaginary like `iΔ`). |
 | [[docs/functions/pycauset.eigh.md|eigh]] | The same with the eigenvectors. |
 | [[docs/functions/pycauset.eigvals.md|eigvals]] | Eigenvalues of a general square matrix (complex); `k=` for the top `k`. |
 | [[docs/functions/pycauset.eig.md|eig]] | The same with the right eigenvectors. |
@@ -358,6 +358,7 @@ needed, `KeyboardInterrupt` when Ctrl-C stops a long call) and one of its own:
 | :-- | :-- |
 | [[docs/classes/core/pycauset.PyCausetWarning.md|PyCausetWarning]] | The base of every PyCauset warning, for filtering. |
 | `PyCausetDTypeWarning` | A result dtype or a cast you should know about. |
+| `PyCausetLinAlgWarning` | A linear-algebra result that may be inaccurate (`sqrtm` of a singular matrix). |
 | `PyCausetOverflowRiskWarning` | A cast that can lose values. |
 | `PyCausetPerformanceWarning` | A slow or reduced path, such as a plot of a sample. |
 | `PyCausetStorageWarning` | Files and memory: objects left behind, values dropped on load. |

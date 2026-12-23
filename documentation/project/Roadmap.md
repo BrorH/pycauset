@@ -30,7 +30,7 @@ In scope:
 
 Number types come in two tiers. The fast tier (bool, int8-int64, float32, float64,
 complex64, complex128) is optimized and held to NumPy's speed. The storage tier (unsigned
-integers, float16, complex32) stores data compactly and computes through a fast-tier type:
+integers, float16) stores data compactly and computes through a fast-tier type:
 correct, not tuned.
 
 The R1 workloads, which must beat NumPy: building and analysing causal orders (sprinkling,

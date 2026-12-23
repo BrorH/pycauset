@@ -56,7 +56,7 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m) {
     // Row storage maps onto a vector. A view (factor, conjugation: -v, 2 * v, 2.5 * v, v.conj())
     // stays a view, as for matrices, for every dtype but bool (a bool row has no factor): vector
     // reads go through the one view rule (integer factors wrap as NumPy's) and vector kernels
-    // through the 1 x n matrix path (integer and complex_float16 views were
+    // through the 1 x n matrix path (integer and half-precision views were
     // written out).
     const DataType dt = m->get_data_type();
     const bool float_like = dt != DataType::BIT;
@@ -108,8 +108,8 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
 //               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
 //               complex128; complex64 for complex64, its own values)
-//   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16 and
-//               complex_float16 round once from the double they came from)
+//   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16
+//               rounds once from the double they came from)
 namespace {
 // a + i * d for i < n, in the compute type C (NumPy's fill: `start + i * delta`).
 template <typename C>
@@ -149,6 +149,7 @@ std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bo
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const DataType dt = a.get_data_type();
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
+    if (auto d = pending_product_diagonal(a, offset)) return d;  // the product stays pending (catalog 492)
     debug_trace::set_last("diagonal");
     auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
     visit_dtype(dt, [&](auto tag) {
@@ -179,14 +180,13 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
             }
         } else {
             T* p = static_cast<DenseMatrix<T>&>(*row).data();
-            if constexpr (std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>) {
+            if constexpr (std::is_same_v<T, float16_t>) {
                 // Rounded as T(double) does (to float, then to half), the halves in bulk (F16C
-                // where present; the per-element conversion was most of a complex32 diagonal).
-                constexpr uint64_t kW = std::is_same_v<T, complex_half> ? 2 : 1;
-                std::vector<float> f(n * kW);
+                // where present).
+                std::vector<float> f(n);
                 const double* src = reinterpret_cast<const double*>(buf);
-                for (uint64_t k = 0; k < n * kW; ++k) f[k] = static_cast<float>(src[k]);
-                cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n * kW);
+                for (uint64_t k = 0; k < n; ++k) f[k] = static_cast<float>(src[k]);
+                cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n);
                 return;
             }
             for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)

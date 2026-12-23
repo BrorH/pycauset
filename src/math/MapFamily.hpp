@@ -9,8 +9,8 @@
 // A functor is a struct with
 //     template <typename C> static constexpr bool accepts;   // the compute types it has a loop for
 //     template <typename C> R operator()(C x) const;          // R is C, or C's real type
-// The result is stored as R, or narrowed to half precision when the result dtype asks (float16 /
-// complex32 results are computed in float32 / complex64, as NumPy computes float16).
+// The result is stored as R, or narrowed to half precision when the result dtype asks (float16
+// results are computed in float32, as NumPy computes them).
 
 #include <algorithm>
 #include <atomic>
@@ -24,6 +24,7 @@
 #include <tuple>
 #include <type_traits>
 
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
@@ -89,6 +90,8 @@ struct Identity {
 template <typename C, typename Out, typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const F& f) {
     const uint64_t rows = a.rows(), n = a.cols();
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("map", in, result_bytes_of(rows, n, out_dt, st));
     MatrixOptions opts;
     opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
     values::Reader<C> reader(a);
@@ -316,6 +319,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
         const access::Bands bands = access::bands(reader.layout(), sizeof(Out));  // (held for the loops)
+        result_io.hold(bands);
         const uint64_t h = bands.rows;
         const auto region = [&](uint64_t i0) {
             return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
@@ -433,8 +437,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
-template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
 template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };

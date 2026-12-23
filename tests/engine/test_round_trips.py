@@ -1,8 +1,7 @@
 """Every kind of matrix and vector survives save / load, pickle and deepcopy with its class,
 dtype and values: structures, views (factors, transposes, conjugation,
 windows), the lazy views over causal bits (cast views, shifts, closures) and every dtype family.
-A pickling round trip of each kind found F-145 (a lower triangle pickled as zeros) and a
-complex_float16 that came back complex_float32."""
+A pickling round trip of each kind found F-145 (a lower triangle pickled as zeros)."""
 
 from __future__ import annotations
 
@@ -31,9 +30,8 @@ def _objects():
         "diagonal int*3": pc.diag(pc.diagonal(pc.matrix(B, dtype="int32"))) * 3, "2.5*I": 2.5 * i,
         "I(2,3)*2": pc.IdentityMatrix(2, 3) * 2, "dense window": pc.matrix(B)[1:4, 2:6],
         "dense.T.conj": pc.matrix(B + 1j).T.conj(), "float16*0.5": pc.matrix(B, dtype="float16") * 0.5,
-        "complex_float16": pc.matrix(B + 1j, dtype="complex_float16"), "uint8*3": pc.matrix(B, dtype="uint8") * 3,
+        "uint8*3": pc.matrix(B, dtype="uint8") * 3,
         "vector*2": pc.vector(np.arange(5)) * 2, "vector.T": pc.vector(np.arange(5.0)).T,
-        "complex_float16 vector": pc.vector(np.arange(3.0) - 1j, dtype="complex_float16"),
     }
 
 

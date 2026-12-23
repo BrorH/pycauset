@@ -69,6 +69,10 @@ void bind_diagnostics(py::module_& m) {
         d["throttled"] = w.throttled;
         d["write_speed"] = w.write_speed;
         d["resident"] = pycauset::core::resident_bytes();
+        using pycauset::core::budget::Held;  // (the budget's ledger of what the engine holds)
+        d["held_dirty"] = pycauset::core::budget::held(Held::dirty);
+        d["held_resident"] = pycauset::core::budget::held(Held::resident);
+        d["held_closing"] = pycauset::core::budget::held(Held::closing);
         return d;
     }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
     m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
@@ -92,6 +96,19 @@ void bind_diagnostics(py::module_& m) {
           "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
     m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
           "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    // Tests: one storage's pages in this process's memory now (IOAccelerator resident_bytes: Windows
+    // the working set's, Linux the page cache's), against which the process-wide reading
+    // (_memory_pressure's process_file_resident) is checked.
+    m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
+              const auto mapper = a.shared_mapper();
+              if (!mapper || mapper->is_heap()) return uint64_t{0};
+              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+          },
+          py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
+    // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);

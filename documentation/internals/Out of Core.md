@@ -151,7 +151,7 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
 | `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
-| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), one that fitted in memory when it was mapped (`fits when mapped`, Linux: a descriptor per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), a file that fitted when it was mapped and was renamed over since (`renamed since mapped`, Linux, whose descriptor for such a file is opened by name on its first explicit read: one kept per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
 | `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
 | `explicit` | otherwise (out of core, Windows and Linux) |
 
@@ -170,7 +170,10 @@ first pass). At most 24 reads are in flight in the process. A read that fails or
 raises `OSError` naming the file offset, never stale bytes and never a change of route.
 
 On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
-descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
+descriptor for a file that did not fit when it was mapped; for one that did, on a descriptor opened
+by name on its first explicit read, kept only if it is still the mapped file (its device and inode,
+taken at map time: a save may rename another file over the name). So every file of 64 MiB or more
+is read the same way on both systems, whatever fitted when it was mapped (E4 site 28). They are coherent with a shared mapping, so
 nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
 kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker
@@ -195,7 +198,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
@@ -208,6 +213,17 @@ what the call writes; the loop is the same on every route.
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
+- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
+  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
+  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
+  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
+  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
+  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
+  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
+  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
+  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
+  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+  `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
@@ -251,7 +267,12 @@ its writers reported, the resident parts). A background thread reads it every 20
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
   tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
-  it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
+  it holds writable files), and only while the pause can give something back: unwritten data (its
+  writers' reported bytes, or the machine's growing) or a resident part. Private memory growing with
+  nothing unwritten and nothing kept does not pause: past the memory a scan keeps the Linux level
+  high by itself (PSI counts the page cache it streams through being reclaimed), and each band of a
+  call writing through the explicit sink stood still for a second (A + A.T of a 16 GB file under a
+  10 GiB balloon: 31.0 s, 17.3 s without). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another
   program's, and PyCauset goes on at the minimal budget, pausing again when it grows. No time
   limit otherwise (the earlier five-second cap let a run with an 8 GiB reserve write until the

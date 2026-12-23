@@ -79,7 +79,8 @@ What computes a pending product, and what does not:
 
 | computes it | does not |
 |---|---|
-| reading an element, `P[i, j]` | `P.dot(x)` with a vector `x` |
+| reading an element `P[i, j]` or a window `P[:4]` of a product that is one BLAS call (2mkn below about 2 x 10^11: square up to about 4,600) | `P.dot(x)` with a vector `x` |
+| reading many elements, or a window over most of `P`, of a larger product (it runs in blocks: the first few elements and a small window compute only the blocks they touch) | [`pc.diagonal(P)`](../docs/functions/pycauset.diagonal.md) (rows of A times columns of B) |
 | [`pc.save`](../docs/functions/pycauset.save.md), `np.asarray(P)` | [`pc.sum(P)`](../docs/functions/pycauset.sum.md), [`pc.trace(P)`](../docs/functions/pycauset.trace.md) |
 | element-wise comparisons and quotients (`P > 0`, `P / P`) | `2 * P`, `-P`, `P.T`, `P + P`, `P * P` (they wait too) |
 | [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.det`](../docs/functions/pycauset.det.md), [`pc.eigh`](../docs/functions/pycauset.eigh.md) and the other solvers | `P.shape`, `P.dtype`, `P.is_lazy` |
@@ -90,7 +91,7 @@ A view stores a factor or a flag and reads the data of the matrix it came from:
 
 | expression | what it is |
 |---|---|
-| `s * A`, `A * s`, `-A` | `A` times the factor `s` |
+| `s * A`, `A * s`, `-A` | `A` times the factor `s` (a factor of `A`'s kind: a complex factor of a real matrix writes out a copy) |
 | `A.T` | the transpose |
 | `A.H` | the conjugate transpose |
 | `A.conj()` | the complex conjugate |
@@ -113,10 +114,10 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | waits until read | computed at once |
 |---|---|
 | a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
-| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | quotients and comparisons between matrices, and sums of other classes |
-| a large sum, difference or element-wise product `A + B`, `A - B`, `A * B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | quotients and comparisons between matrices, and sums of two different classes |
+| a large sum, difference or element-wise product `A + B`, `A - B`, `A * B` of dense, triangular, symmetric, antisymmetric or Hermitian matrices of one class (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
 | `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
-| `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
+| `C.dot(C)` of a large causal matrix; `A.astype(...)` of a large matrix to a float or complex type (a converted view) | `A.copy()`, `A.astype(...)` to an integer, bool or float16 type |
 
 A chain of float products, `A.dot(B).dot(M)`, waits as a whole, so its product with a vector
 is three matrix-vector products. Chains of causal matrices are the exception. `C.dot(C)` waits, but a longer chain such as

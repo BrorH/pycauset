@@ -422,12 +422,12 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         th[f"inv[{where}]"] = (pre + m12, "C = pc.inv(A)", None)
     out["placement"] = (th, 3)
     out["writebehind"] = ({
-        "matmul[file]": (files + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[file]": (files + ab16, "C = pc.materialize(A @ B)", 12 * GiB),
         "matmul[file,write_behind_off]": (files + ab16 + "pc._native._set_io_hints(False, True, True)\n",
-                                          "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[ram]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+                                          "C = pc.materialize(A @ B)", 12 * GiB),
+        "matmul[ram]": (ab16, "C = pc.materialize(A @ B)", 12 * GiB),
     }, 1)
-    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
+    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = pc.materialize(A @ B)", 3 * GiB)}, 1)
     sprinkle = ("N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
                 "ones = pc.vector(np.ones(N))\n")
     out["causal_axis"] = ({
@@ -633,6 +633,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A*=B[8k]": (m8i, "A *= B", None),
         "A+=A[8k]": (m8i, "A += A", None),
     }, 3)
+    # trace(A @ A) in RAM (PR 472's review: the mirrored route's blocks, sized for the reads past
+    # RAM, made it 1.6-5x slower here; the 1,024 blocks inside the read tiles keep both speeds).
+    out["inram_trace"] = ({
+        f"trace(A@A)[{n // 1000}k]": (
+            f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
+        for n in (2000, 4000, 8000, 12000)
+    }, 5)
     full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
     out["past_ram_inplace"] = ({
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
@@ -696,7 +703,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "11:inv(A)": (big, refuse("B = pc.inv(A); B[0, 0]"), None),
         "11:eigvals_skew(PJ,4)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
                                        refuse("e = pc.eigvals_skew(P, 4)"), None),
-        "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
+        "12:A@B[ram,8k]": (m8, "C = pc.materialize(A @ B)", None),
     }
     out["scorecard"] = (sc, 1)
     # Row 3 where the 30k operands fit the RAM (the PC's 34 GB): A @ A of the big file, operand and
@@ -734,7 +741,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
-        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
+        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = pc.materialize(X.T @ X)", None)
         for n in (30000, 46000)
     }, 1)
     # Catalog 555: the 17 GB float64 file times a float32 vector (a float32 result), both sides.
@@ -1053,21 +1060,11 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "Gram(X@X.T)": (gram, "G = X @ X.T; G[0, 0]", None),
         "sum(X@X.T)": (gram, "s = pc.sum(X @ X.T)", None),
     }, 1)
-    # Hunt round 9: a packed complex32 Hermitian (4.2 GB, n = 46,000, A + A.H of complex64 cast), a
-    # packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one), float16
-    # windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
-    h32 = ("H = pc.load('h46k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
-           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    # Hunt round 9: a packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one),
+    # float16 windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
     bl = ("B = pc.load('b92k_bool.pycauset'); B[0, 0]; N = B.shape[0]\n"
           "v = pc.vector(rng.random(N))\n")
     out["hunt9"] = ({
-        "H32@z": (h32, "w = H @ z", None),
-        "H32.T@z": (h32, "w = H.T @ z", None),
-        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
-        "z@H32": (h32, "w = z @ H", None),
-        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
-        "H32[:N//2]@z": (h32, "w = H[:N // 2] @ z", None),
-        "save(H32)": (h32, "pc.save(H, 'tmp_out.pycauset')", None),
         "B@v": (bl, "w = B @ v", None),
         "sum(B)": (bl, "s = pc.sum(B)", None),
         "sum(B,axis=1)": (bl, "s = pc.sum(B, axis=1)", None),
@@ -1224,20 +1221,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "S[1::2,::2]": (sy, "C = S[1::2, ::2]; C[0, 0]", None),
     }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
-    # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
-    # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
-    # of a random .npy in 1000-row blocks, saved (h32k_c32 also .astype(complex_float16)).
-    h32 = ("H = pc.load('h32k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
-           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    # at --balloon 13 (2 GB files, about 1.2x what is left): a float16 symmetric n = 46,000 and a
+    # bool symmetric n = 64,000, each A + A.T / A | A.T of a random .npy in 1000-row blocks, saved.
+    # (Its complex32 Hermitian cases went with complex32, 2026-12-22.)
     f16 = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
            "v = pc.vector(rng.random(N).astype(np.float32))\n")
     bs = "B = pc.load('s64k_b.pycauset'); B[0, 0]; N = B.shape[0]\nv = pc.vector(rng.random(N))\n"
     out["packed_converted"] = ({
-        "H32@z": (h32, "w = H @ z", None),
-        "H32.T@z": (h32, "w = H.T @ z", None),
-        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
-        "z@H32": (h32, "w = z @ H", None),
-        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
         "F16@v32": (f16, "w = S @ v", None),
         "v32@F16": (f16, "w = v @ S", None),
         "B@v": (bs, "w = B @ v", None),
@@ -1406,6 +1396,42 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
+    a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
+    loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
+    out["write_beside_view"] = ({
+        "beside A[:2,:2]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "beside A.T": (a12 + "W = A.T\n", "A[0, 0] = 1.0", None),
+        "beside 2*A": (a12 + "W = 2 * A\n", "A[0, 0] = 1.0", None),
+        "beside A[:2,:2],loaded": (loaded + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
+                        "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
+    }, 1)
+    # The bool symmetric family read by mirror tiles (planner D2; a byte an element, it had no block
+    # reader): b92k_sym = s92k_i8.astype(bool) (4.2 GB packed, n = 92,000; s92k_i8 = A + A.T of the
+    # int8 a92k_i8 file) at --balloon 11.5.
+    bs = "B = pc.load('b92k_sym.pycauset'); B[0, 0]\n"
+    out["bool_symmetric_tiles"] = ({
+        "where(B,B,B)": (bs, "C = pc.where(B, B, B); C[0, 0]", None),
+    }, 1)
+    # where / clip of transposed views (planner D2): the condition A.T > 0 is a transposed bool matrix,
+    # with which the three-operand loop read A.T by logical rows (its storage's columns); now run on
+    # the transposes. The int8 n = 92,000 dense file (8.5 GB; a92k_i8 = the random .npy saved) at
+    # --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    out["transposed_select"] = ({
+        "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
+        "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
+    }, 1)
+    # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
+    # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
+    parts = {}
+    for where, lim in (("ram", None), ("1GB", GiB)):
+        parts[f"diagonal(A@B)[{where}]"] = (m8, "d = pc.diagonal(A @ B)", lim)
+        parts[f"(A@B)[i,j][{where}]"] = (m8, "x = (A @ B)[4000, 17]", lim)
+        parts[f"(A@B)[:4][{where}]"] = (m8, "W = (A @ B)[:4]; W[0, 0]", lim)
+        parts[f"(A@B)[:4,:4][{where}]"] = (m8, "W = (A @ B)[:4, :4]; W[0, 0]", lim)
+    out["product_parts"] = (parts, 1)
     return out
 
 
@@ -1450,7 +1476,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue", "disk_raw",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
@@ -1458,7 +1484,8 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner")
+                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
+                "transposed_select", "bool_symmetric_tiles")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

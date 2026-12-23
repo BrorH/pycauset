@@ -134,8 +134,7 @@ def vector(
     if not isinstance(source, _np.ndarray):
         values = list(source)
         target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
-        # (complex_float16 through complex128: rounded once to half by from_array.)
-        wire = "complex128" if target == "complex_float16" else _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        wire = _matrix_api._NUMPY_DTYPE.get(target, "complex64")
         source = _np.array(values, dtype=wire)
         if source.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
@@ -410,7 +409,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -464,7 +463,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -516,7 +515,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float32"`, `"complex_float64"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -602,7 +601,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     matmul : C @ C counts the chains of length 2
     bitwise_and : element-wise AND
     sum : the sum of all elements, or along an axis
@@ -666,8 +665,10 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     d : int, optional
         The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
     density : float, optional
-        ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a
-        bare matrix and for a set built from a matrix (it has no density of its own).
+        ρ for d = 4, positive and finite; given with d = 2 it raises ValueError (the 2D formula
+        has no density). Default: a sprinkled set's `density`; required for a
+        bare matrix and for a set built from a matrix (its `c.density` is only n over its
+        region's volume, not a sprinkling density).
 
     Returns
     -------
@@ -682,7 +683,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
         diagonal triangle, a NumPy array), or `density` is not a real number.
     ValueError
         For another dimension (the massless propagator is known in 2 and 4), d = 4 without a
-        density, or a density that is not positive and finite.
+        density, a density given with d = 2, or a density that is not positive and finite.
 
     Examples
     --------
@@ -697,7 +698,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     eigh : eigenpairs of a symmetric or Hermitian matrix
     eigvalsh : eigenvalues of a symmetric or Hermitian matrix
     eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
