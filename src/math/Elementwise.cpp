@@ -680,40 +680,55 @@ static uint64_t scratch_bytes(uint64_t bytes) {
     return (bytes + kStep - 1) / kStep * kStep;
 }
 
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next) {
+// The byte of x's storage (an operand of s) where s's byte b (a row's first, or the end) is: the
+// same in its dtype; else the same element (dense) or row (packed rows of another element size:
+// their own offsets and padding).
+static uint64_t own(const ElementwiseRows& s, const MatrixBase& x, uint64_t b) {
+    const uint64_t e = element_bytes(s.dtype), ex = element_bytes(x.get_data_type());
+    if (ex == e || b == 0 || !s.layout) return b / e * ex;
+    const auto& off = s.layout->row_offsets;
+    const uint64_t i = b >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), b) - off.begin();
+    return access::packed_layout(cls::expect<TriangularMatrixBase>(x), ex, nullptr, x.require_mapper()->get_data_size(), false).offset(i);
+}
+
+// The files s's bytes between the boundaries `at` are read from (a pending operand's own, in turn).
+static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at, std::vector<io::MadeInput>& out) {
+    for (const MatrixBase* x : {s.a.get(), s.b.get()}) {
+        if (!x) continue;
+        std::vector<uint64_t> in(at.size());
+        for (size_t k = 0; k < at.size(); ++k) in[k] = own(s, *x, at[k]);
+        if (x->shared_mapper()->is_pending()) {
+            if (const auto inner = elementwise_rows(*x)) inputs_of(*inner, in, out);
+            continue;
+        }
+        const MemoryMapper* m = x->require_mapper();
+        const auto* base = static_cast<const char*>(m->get_data());
+        if (!x->is_file_backed() || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
+            continue;  // (one storage twice, S + S: walked once)
+        out.push_back({io::pitched_rows(base, m->get_data_size(), 1, true), std::move(in)});
+    }
+}
+
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out) {
     if (to <= from) return;
     visit_dtype(s.dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (kRowsType<T>) {
-            // The byte of x's storage where the result's byte b (a row's first, or the end) is:
-            // the same in its dtype; else the same element (dense) or row (packed rows of another
-            // element size: their own offsets and padding).
-            auto own = [&](const MatrixBase& x, uint64_t b) -> uint64_t {
-                const uint64_t ex = element_bytes(x.get_data_type());
-                if (ex == sizeof(T) || b == 0) return b / sizeof(T) * ex;
-                if (!s.layout) return b / sizeof(T) * ex;
-                const auto& off = s.layout->row_offsets;
-                const uint64_t i = b >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), b) - off.begin();
-                return access::packed_layout(cls::expect<TriangularMatrixBase>(x), ex, nullptr, x.require_mapper()->get_data_size(), false)
-                    .offset(i);
-            };
             // An operand's elements of bytes [from, to) in T: its storage, or made into dest or
             // scratch (pending: its own rows; stored in another dtype: read converted).
             auto operand = [&](const MatrixBase& x, std::optional<core::PoolScratch<char>>& buf, T* dest) -> const T* {
                 const DataType dx = x.get_data_type();
-                const uint64_t lo = own(x, from), hi = own(x, to);
+                const uint64_t lo = own(s, x, from), hi = own(s, x, to);
                 const bool as_is = dx == s.dtype && !dest && plain_view(x);
                 std::optional<core::PoolScratch<char>> made;
                 auto& raw = as_is ? buf : made;
                 const char* src = nullptr;
                 if (const auto inner = x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt) {
                     raw.emplace(scratch_bytes(hi - lo));
-                    make_rows(*inner, lo, hi, raw->get(), next > to ? own(x, next) : 0);
+                    make_rows(*inner, lo, hi, raw->get());
                     src = raw->get();
                 } else {
-                    const char* base = static_cast<const char*>(x.require_mapper()->get_data());
-                    if (x.is_file_backed() && next > to) core::read_soon(base + hi, own(x, next) - hi);
-                    src = base + lo;
+                    src = static_cast<const char*>(x.require_mapper()->get_data()) + lo;
                 }
                 if (as_is) return reinterpret_cast<const T*>(src);
                 T* d = dest;
@@ -765,15 +780,6 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                     rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
                 }, 1 << 14);
             }
-            // The used bytes let go past what stays resident (io::StoredRows' rule).
-            for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
-                if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
-                const char* base = static_cast<const char*>(t->require_mapper()->get_data());
-                const uint64_t total = t->require_mapper()->get_data_size();
-                const uint64_t lo = own(*t, from), hi = own(*t, to);
-                const uint64_t keep = core::Plan::keep(base, total, 2 * (uint64_t{64} << 20));  // (once a call: asked a panel)
-                if (hi > std::max(lo, keep)) core::read_done(base + std::max(lo, keep), hi - std::max(lo, keep));
-            }
         } else {
             throw std::logic_error("make_rows: not a dtype of element-wise rows");
         }
@@ -781,8 +787,11 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
 }
 
 io::MadeRows made_rows(const ElementwiseRows& s) {
-    return {[](const void* c, uint64_t from, uint64_t to, void* out, uint64_t next) {
-                make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out, next);
+    return {[](const void* c, uint64_t from, uint64_t to, void* out) { make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out); },
+            [](const void* c, const std::vector<uint64_t>& at) {
+                std::vector<io::MadeInput> out;
+                inputs_of(*static_cast<const ElementwiseRows*>(c), at, out);
+                return out;
             },
             &s};
 }
