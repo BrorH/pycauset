@@ -105,3 +105,14 @@ def test_a_file_backed_bool_matrix_narrower_than_a_byte_reduces(op, cols, axis):
     file = _placed(1, lambda: pc.matrix(b))
     assert file.backing_file not in ("", ":memory:")
     np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(b, axis=axis))
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_causal_matrix_narrower_than_a_byte_reduces(op, n, axis):
+    # The second bit structure that died of the same SIGFPE: a causal matrix of side under 8.
+    c = np.triu(np.random.default_rng(n).random((n, n)) < 0.5, 1)
+    file = _placed(1, lambda: pc.causal_matrix(c))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(c, axis=axis))
