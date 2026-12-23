@@ -4,9 +4,7 @@
     "src/bindings/bind_core.cpp": 2,
     "src/bindings/bind_persistence.cpp": 2,
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,
-    "src/compute/ooc/SlabLu.cpp": 1,
     "src/math/CausalMatrix.cpp": 2,
-    "src/math/Elementwise.cpp": 1,
     "src/math/LinearAlgebra.cpp": 1,
     "src/order/families/Products.cpp": 1
   },
@@ -34,7 +32,6 @@
     "include/pycauset/math/Access.hpp": 4,
     "src/bindings/bind_matrix.cpp": 1,
     "src/compute/ooc/SlabLu.cpp": 2,
-    "src/compute/ooc/TiledGemm.cpp": 1,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 2,

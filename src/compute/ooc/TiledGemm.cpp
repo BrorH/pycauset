@@ -32,13 +32,14 @@ struct Side {
         const blas_int w = s1 - s0;
         const blas_int rows = contiguous ? w : K, len = contiguous ? K : w;
         const T* src = at(s0);
-        // A strided strip of a file: its runs asked for first, their pages only (a fault's
-        // read-around, 32 pages, would read the neighbouring strips, gone before they are used).
-        if (file && !contiguous)
-            core::read_soon_runs(src, static_cast<int64_t>(ld) * static_cast<int64_t>(sizeof(T)), static_cast<size_t>(len) * sizeof(T),
-                                 static_cast<size_t>(rows));
-        ParallelFor(0, static_cast<size_t>(rows), [&](size_t r) {
-            std::copy_n(src + r * static_cast<size_t>(ld), len, buf + r * static_cast<size_t>(len));
+        // A strided file strip's runs asked for first, their pages only: a fault's read-around
+        // read the rest of each stored row (B's column strips of A @ A at n = 30,000 read the
+        // whole 7.2 GB file each, 36 GB for 7.2).
+        core::runs_ahead(file && !contiguous, src, static_cast<int64_t>(ld) * static_cast<int64_t>(sizeof(T)),
+                         static_cast<size_t>(len) * sizeof(T), 0, static_cast<size_t>(rows), [&](size_t k0, size_t k1) {
+            ParallelFor(k0, k1, [&](size_t r) {
+                std::copy_n(src + r * static_cast<size_t>(ld), len, buf + r * static_cast<size_t>(len));
+            });
         });
         return len;
     }
