@@ -192,14 +192,18 @@ a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
 (`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
 selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
-planner's pieces: `pieces_into`, `points_pieces`) put a band's values into scratch and from there
-their runs, in any order, through `io::Stored` (the bound below); a bit result's words keep the
-mapping. At n = 20,000 (3.2 GB) under a 2 GB limit, `A[p]` went from 6.0 to 4.7 s, `A.T[p]` wrote
-its 3.2 GB once, not 5.6, and `S[:, p]` of a symmetric file from 9-25 s to 4-6 s; `S[p]`, its rows in
-random order, about as before (9-11 s; benchmarks/gather_past_ram.py).
+planner's pieces: `pieces_into`, `points_pieces`) write a band's rows straight into the writer's
+bytes, its points through scratch in chunks of at most the band's claim, through `io::Stored` (the
+bound below); a bit result's words keep the mapping. Rows or points in another order than the
+result's are **scattered pieces**: the mapped route (stripes would each stay open until spilled),
+past the memory with the random-access hint while the call writes (no read-around beside a fault:
+it read back the pages the write-behind had paged out). At n = 20,000 (3.2 GB) under a 2 GB limit,
+`A[p]` went from 6.0 to 4.7 s, `A.T[p]` wrote its 3.2 GB once, not 5.6, `S[:, p]` of a symmetric
+file from 9-12 s to 3.4-4.6 s, and `S[p]`, its rows in random order, from 8.2-10.9 s to 7.0-9.3 s
+(reads 2.3 to 1.95 GB; benchmarks/gather_past_ram.py, PR 597).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
-  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+  of its result or some bytes twice, scattered pieces): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
 - **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
