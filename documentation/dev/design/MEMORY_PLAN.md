@@ -116,10 +116,15 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
   converted for a product) is a declared temporary of its route, so its cost is compared with a
   route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+  The file a plan's result will take past the memory (where it is not claimed) is checked
+  against the backing directory's disk when the plan is made (`require_storage_room`, E6d): a
+  call refuses before its result's file, not halfway into it. Declared temporaries are a bound,
+  not a forecast, and are not checked against the disk.
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
-  (`entry_plan`, src/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`, `scan::run`,
-  `reduce::run`), from the operands' storages (a pending operand by the storages it is made
+  (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
+  `scan::run`, `reduce::run`, and save's and `save_npy`'s write into their payload,
+  bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). A call whose storages are
   all below 1 MiB keeps the trivial plan, whose answers are the same.
 - **One record per storage (`Plan::of`: Resident or Streamed).** The plan classifies each
@@ -136,6 +141,12 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   A band of stored rows read by pieces is asked for once (`io::ask_band`, in
   `src/core/StoredRows.cpp`): inside its `core::AskedScope` the pieces' own small asks are
   skipped, so the disk reads the band's long runs (the zip square routes and `trace(A @ B)`).
+- **A new file's write route, decided once (E4 step 2).** `Plan::writes(bytes, share)`: Mapped
+  while the file fits in what is left of the room the governing plan read (less its claim), its
+  bytes drawn from that remainder and given back when the file goes; Explicit past it. The mapper
+  asks it once, when a fresh file is mapped, and keeps the answer: it pre-faults a Mapped file,
+  keeps a write handle for an Explicit one, and the sink (`RangeWriter`) writes it by the same
+  answer, on Linux and Windows alike (four budget readings before, a moment apart).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
   declared ones (§7's gate).
