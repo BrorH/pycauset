@@ -10,7 +10,8 @@ The operands are made panel by panel (no n x n NumPy array) and saved, then open
 files, so every row reads them from the disk as a user's saved matrix would be:
 - S, a dense float64 symmetric matrix: symmetric noise (splitmix64 of (min(i, j), max(i, j)),
   uniform in [-1/2, 1/2)) plus 8 planted eigenvalues, V V^T with V Gaussian / sqrt(n) times sqrt(c), on a 2^-20
-  grid so both triangles are equal bit for bit, c about (4 + j) sqrt(n), j = 0..7. The noise's spectrum ends near 0.58 sqrt(n), so the 8 largest are
+  grid so both triangles are equal bit for bit, c about (4 + j) sqrt(n), j = 0..7. The noise's
+  spectrum ends near 0.58 sqrt(n), so the 8 largest are
   well separated and a top-k solve converges in few passes (the hard case, pure noise with no gap,
   is the scorecard's row 5: residency.py `5:eigvalsh_k4(S)`, 675 s at n = 46,000);
 - P, the same matrix packed (pc.symmetric(S), half the bytes);
@@ -21,7 +22,8 @@ wall time, peak private memory growth, bytes of new files, bytes read and writte
 read over the operand's stored bytes); a MemoryError is the row's answer (its time and message).
 Each top-k row with vectors checks every pair with streamed products, max ||M x - w x|| / |w|;
 a values-only row compares with the planted c (the k largest eigenvalues sit within a few
-percent of them at these n: the noise moves each by about its edge squared over c). `--balloon G` holds G GiB of written anonymous memory in
+percent of them at these n: the noise moves each by about its edge squared over c). `--balloon G`
+holds G GiB of written anonymous memory in
 another process for the whole run (no swap), as residency.py's: real machine-wide pressure, not
 a cgroup. The derived-value cache is off: every row computes. Every run is recorded in the
 benchmark database (BENCHMARKS.md, "The database").
