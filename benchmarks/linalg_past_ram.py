@@ -51,7 +51,7 @@ def main() -> int:
     ap.add_argument("--engine-limit", help="pc.set_memory_limit (Windows, no cgroup): 24G")
     ap.add_argument("--slab-bytes", type=int, help="the slab size (default the engine's, 256 MiB)")
     ap.add_argument("--show-room", action="store_true",
-                    help="print the engine's room, claims and memory reading before each call, and a refusal's whole text")
+                    help="print the engine's room, claims and memory reading before each call, a refusal's text")
     ap.add_argument("--no-resident", action="store_true",
                     help="no write-behind resident parts (Windows): what the operands' kept pages cost the room")
     ap.add_argument("--dir", required=True, help="backing directory for the memory-mapped files")
