@@ -16,7 +16,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
     def test_complex_matmul_matches_dense(self):
         from pycauset import BlockMatrix
 
-        Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex_float64")
+        Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex128")
 
         A = B = expected = None
         try:
@@ -139,7 +139,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
 
         from pycauset import BlockMatrix
 
-        Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex_float64")
+        Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex128")
 
         tmpdir = None
         inner = outer = loaded = None
