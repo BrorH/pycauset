@@ -30,6 +30,7 @@ CASES = {
     "sel": (288, 472, 210),  # x @ A[::-2, 1::2], float64 6000 x 6000
     "i8": (144, 367, 157),   # A.T @ x, int8 12000 x 12000, a float64 x
     "h": (128, 346, 147),    # v @ H, float16 8000 x 8000
+    "ip": (144, 700, 300),   # A @ A, int32 6000 x 6000 (catalog 695: its panels took 256 MB whatever the room)
 }
 
 
@@ -43,6 +44,8 @@ def make(case: str, path: Path) -> None:
         a = rng.standard_normal((6000, 6000))
     elif case == "i8":
         a = rng.integers(-9, 9, (12000, 12000)).astype(np.int8)
+    elif case == "ip":
+        a = rng.integers(-20, 21, (6000, 6000)).astype(np.int32)
     else:
         a = rng.standard_normal((8000, 8000)).astype(np.float16)
     pc.save(pc.matrix(a), path)
@@ -65,6 +68,8 @@ def child(case: str, path: Path, repeat: int) -> None:
     elif case == "i8":
         x = pc.vector(rng.standard_normal(A.shape[0]))
         fn = lambda: A.T @ x  # noqa: E731
+    elif case == "ip":
+        fn = lambda: A @ A  # noqa: E731
     else:
         x = pc.vector(rng.standard_normal(A.shape[0]).astype(np.float16))
         fn = lambda: x @ A  # noqa: E731
@@ -82,7 +87,10 @@ def child(case: str, path: Path, repeat: int) -> None:
         t0 = time.perf_counter()
         run()
         samples.append(time.perf_counter() - t0)
-    sha = hashlib.sha1(np.ascontiguousarray(pc.to_numpy(y)).tobytes()).hexdigest()[:12]
+    h = hashlib.sha1()  # (a block of rows at a time: the same hash, no whole export in the limit)
+    for i in range(0, y.shape[0], 1024):
+        h.update(np.ascontiguousarray(pc.to_numpy(y[i : i + 1024])).tobytes())
+    sha = h.hexdigest()[:12]
     print(json.dumps({"first": first, "samples": samples, "sha": sha}), flush=True)
 
 
