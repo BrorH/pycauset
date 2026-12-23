@@ -1,0 +1,121 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2288faf129bd8a584a92325a6f3c1aee432e6",
+  "time": "2026-12-23T03:23:33+00:00",
+  "author_time": "2026-12-23T03:23:33+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "combo",
+  "subject": "Merge remote-tracking branch 'origin/claude/project-thread-10j7xu-disk' into combo"
+ },
+ "benchmarks": [
+  {
+   "group": "entry_plans",
+   "name": "map:abs(A)",
+   "fullname": "residency::entry_plans::map:abs(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3470143488,
+    "peak_bytes": 3513061376,
+    "written_bytes": 7200301056,
+    "read_bytes": 7201615872,
+    "device_written_bytes": 7200997376,
+    "device_read_bytes": 7201615872,
+    "temp_files_peak": 1,
+    "write_behind_passes": 55,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.03434333300001,
+    "max": 12.03434333300001,
+    "mean": 12.03434333300001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.03434333300001,
+    "iqr": 0.0,
+    "q1": 12.03434333300001,
+    "q3": 12.03434333300001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.03434333300001,
+    "hd15iqr": 12.03434333300001,
+    "ops": 0.08309551857788926,
+    "total": 12.03434333300001,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:39:18.081788+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "entry_plans",
+  "--only",
+  "map:abs(A)",
+  "--n",
+  "30000",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--python",
+  "/home/user/wt-base/python",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/wt-base/python",
+  "measured_commit": "78d066e07cd3f705e0c2538fbd6291b7189660a3",
+  "past_ram_n": 30000,
+  "past_ram_file_bytes": 7200004795,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5670830080,
+  "env": {
+   "PYCAUSET_GUARD_PID": "1554"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 13.379
+}
