@@ -53,7 +53,9 @@ in NumPy. What differs is scale:
 pip install pycauset
 ```
 
-Requires Python 3.10 or later on 64-bit Linux or Windows. macOS is not supported yet: there are
+Requires Python 3.10 or later. Wheels are published for CPython 3.10 to 3.13 on 64-bit (x86-64)
+Linux with glibc 2.27 or later and on 64-bit Windows; on other Pythons (3.14) or machines (ARM
+Linux), `pip install pycauset` builds from source. macOS is not supported yet: there are
 no macOS wheels and no macOS testing. Support may come later, with no date set.
 
 Dependencies, installed with it:
