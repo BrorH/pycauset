@@ -130,6 +130,13 @@ public:
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
     bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    // A file mapped shared across a fork: a forked child's view of its parent's file-backed
+    // storage, or the parent's own storage mapped before a fork since. A write there would
+    // reach the other process (a matrix in RAM, or a loaded file's copy-on-write mapping, is
+    // each process's own after a fork), so the write gate copies it first, as for a storage
+    // another object shares (PersistentObject::ensure_unique, Destination::take): one copy per
+    // storage per fork, at its first write.
+    bool shared_with_fork() const;
     // Counts a read answered from the recipe instead of the storage (an element of a lazy
     // product: a row times a column); false from read number `limit` + 1 on, when computing the
     // storage once is the cheaper answer. The count belongs to this storage. (It was kept per
@@ -324,6 +331,8 @@ private:
     void make_writable();
     bool unlink_on_close_ = false;
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
+    long owner_pid_ = 0;   // POSIX: the process that mapped a file shared (0: RAM, private, Windows)
+    uint64_t fork_generation_ = 0;  // POSIX: the forks this process had made when it mapped it
     bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)

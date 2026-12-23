@@ -24,9 +24,16 @@ the right column is the way round it:
 | `out=`, `dtype=`, `where=`, `initial=` of a reduction | `TypeError` | the result, then `astype` |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
-| `np.triu(v)` of a 1-D vector (a square built from it) | `ValueError` | `pc.triu(v.reshape(1, -1))` for its 1 x n row |
+| `pc.triu(v)` of a 1-D vector (NumPy's `np.triu(v)` builds a square from it; on a PyCauset vector `np.triu` does that on an exported copy) | `ValueError` | `pc.triu(v.reshape(1, -1))` for its 1 x n row |
 | `np.where(c, x, y)` on PyCauset objects | NumPy's own, on the exported values | [`pc.where(c, x, y)`](../docs/functions/pycauset.where.md) |
-| `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.tensordot` with a result of 3 or more dimensions, `np.einsum`, ... | `ValueError`, `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.sin(M, dtype=...)`, `where=`, `casting=` of an element-wise ufunc | `TypeError` | `np.sin(M).astype(...)`, [`pc.where`](../docs/functions/pycauset.where.md) |
+
+The `pc` namespace has no `*_like` constructors, `transpose`, `squeeze`, `stack`, `tile`,
+`repeat`, `roll`, `sort`/`argsort`/`unique`, `allclose`/`isclose`/`array_equal`,
+`median`/`percentile`/`average`, `any`/`all` (use `M.any()`, `M.all()`), `einsum`, `fft` or
+`random`. NumPy's own functions of these names take a PyCauset matrix by exporting a copy
+([[guides/Numpy Integration|NumPy Integration]]).
 
 ```pycon
 >>> import pycauset as pc
@@ -82,14 +89,19 @@ DenseVector([1, 2], dtype=int64)
 Where NumPy would widen to `float64`, PyCauset stays in the smaller type, which keeps a large
 single-precision matrix from doubling in size, and issues a `PyCausetDTypeWarning`
 ([`PyCausetWarning`](../docs/classes/core/pycauset.PyCausetWarning.md)) saying so. This
-happens for `float32` combined with `float64`, and for the division of two integers of 8 or 16
-bits, which gives `float32` (it holds both exactly). Cast one operand with
-`.astype("float64")` to get NumPy's result.
+happens when a single-precision operand meets a double-precision one: `float32` with `float64`
+gives `float32`, and `float32` or `complex_float32` with `complex_float64`, or `complex_float32`
+with `float64`, gives `complex_float32` (NumPy: `complex128`). It also happens for the division
+of two integers of 8 or 16 bits, which gives `float32` (it holds both exactly). A NumPy `float32`
+scalar counts too: `A * np.float32(0.5)` of a float64 `A` is float32; use a Python float or
+`np.float64`. Cast one operand with `.astype("float64")` to get NumPy's result.
 
 ### Booleans count
 
 `+` and `-` of booleans count, in `int8`, where NumPy's `bool + bool` is a logical or and its
-`bool - bool` raises. The matrix product of boolean matrices counts paths:
+`bool - bool` raises. A Python int with a bool matrix counts in `int8` too (`B + 1`, `B * 3`,
+`B << 1`, where NumPy gives `int64`), widened where the value needs it; the bitwise operators
+`& | ^` give NumPy's `int64`. The matrix product of boolean matrices counts paths:
 
 ```pycon
 >>> pc.vector([True, True]) + pc.vector([True, False])
@@ -100,12 +112,21 @@ DenseMatrix([[1, 2],
              [0, 1]], dtype=int32)
 ```
 
+### Operands are numbers
+
+A list, a tuple or an array operand is read as `np.asarray` reads it, and its elements must be
+numbers or booleans. A list NumPy makes an `object` or string array of (`M + [2**70]`,
+`M == ["a", "b"]`) raises `TypeError`, where NumPy computes with Python objects. An operand of
+more than two dimensions raises `ValueError`. A vector's `@` and `dot` take PyCauset objects
+and NumPy arrays only, not lists.
+
 ### Results do not share writes with their operands
 
 In NumPy `A.T`, a slice and a diagonal share memory with `A`, so a later write into `A` shows
 through them. In PyCauset they share memory as well, but the first write to either side gives
 it its own copy: writing into `A` afterwards changes nothing that was made from it, and the
-other way round.
+other way round. So `M[0]` is a new vector, and `M[0][0] = x` changes that vector, not `M`, and
+raises nothing: write `M[0, 0] = x` (one key) to change `M`.
 
 ```pycon
 >>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
@@ -150,23 +171,6 @@ As with any write, a copy that shares `A`'s storage keeps its values (copy on wr
 A += 1` leaves `B` as it was. `A @= B` is `A = A @ B`, a new matrix (NumPy writes the product
 into `A`).
 
-### Operators do not take lists
-
-`+`, `-`, `*` and `/` take PyCauset objects, NumPy arrays and scalars, and raise `TypeError` for
-a list, as do the comparisons. A function such as [`pc.add`](../docs/functions/pycauset.add.md)
-takes the list, and imports it the way NumPy would:
-
-```pycon
->>> A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
->>> A + [1.0, 2.0]
-Traceback (most recent call last):
-    ...
-TypeError: unsupported operand type(s) for +: ... and 'list'
->>> pc.add(A, [1.0, 2.0])
-DenseMatrix([[2., 4.],
-             [4., 6.]], dtype=float64)
-```
-
 ### No floating-point warnings
 
 Division by zero, overflow and invalid operations give NumPy's values (`inf`, `nan`) without
@@ -208,7 +212,7 @@ zero that is stored, such as a `False` in a causal matrix, follows NumPy.
   [`pc.inv`](../docs/functions/pycauset.inv.md),
   [`pc.eigh`](../docs/functions/pycauset.eigh.md),
   [`pc.svd`](../docs/functions/pycauset.svd.md) and the others): `float16` and `float32` in
-  `float32`, `complex64` in `complex64`. NumPy computes in double and rounds the result, so its
+  `float32`, `complex_float16` and `complex_float32` (NumPy's complex64) in `complex_float32`. NumPy computes in double and rounds the result, so its
   `float32` results are closer to the exact ones. Convert first, `A.astype("float64")`, for
   NumPy's digits.
 * **`eig` and `eigvals` always return complex values and vectors**, where NumPy returns
@@ -255,9 +259,11 @@ These matter only when the last digit, the sign of a zero or an `inf` does.
   store: a triangle's empty part, a diagonal matrix's off-diagonal) is `+0.0` under every view
   and through every route (export, `M[i, j]`, copies, save / load): `(-T)[1, 0]` is `+0.0` where
   NumPy's `-t` gives `-0.0`, so `1 / (-T)` is `+inf` there. An antisymmetric matrix reads `-0.0`
-  below a stored `0.0`. A Hermitian matrix stores a real diagonal, so its imaginary part there is
-  `+0.0` where NumPy's arithmetic gives `-0.0` (`S * S` of a skew-Hermitian `S` is Hermitian). On a
-  negative real diagonal value, a function with a branch cut there (`sqrt`, `log`, `**`) then gives
+  below a stored `0.0`. A Hermitian matrix stores a real diagonal, and its views read the imaginary part there by
+  their own rule: `+0.0` for `H` and `H.H`, `-0.0` for `H.T` and `H.conj()`. NumPy gives `+0.0`
+  for `h` and `h.T` and `-0.0` for `h.conj()` and `h.conj().T`, so `H.T` and `H.H` read the
+  opposite sign from NumPy, and so can `H` where NumPy's arithmetic gives `-0.0` (`S * S` of a
+  skew-Hermitian `S` is Hermitian). On a negative real diagonal value, a function with a branch cut there (`sqrt`, `log`, `**`) then gives
   the conjugate of NumPy's value: `sqrt(S * S)[0, 0]` is `2j` where NumPy's is `-2j`.
   The values compare equal; only `np.signbit` and `1 / x` tell, and the branch-cut functions above.
 * **Float sums** ([`pc.sum`](../docs/functions/pycauset.sum.md), `mean`, `trace`) add in another

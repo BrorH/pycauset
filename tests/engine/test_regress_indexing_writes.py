@@ -1846,7 +1846,7 @@ def test_crafted_metadata_raises_a_clear_error(tmp_path):
     spec.loader.exec_module(mod)
     cases = [
         (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("rows", "2"), "integers"),
-        (pc.matrix(np.ones((2, 2))), lambda m: m.setdefault("view", {}).__setitem__("scalar", "x"), "number"),
+        (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("scalar", "x"), "number"),
         (pc.matrix(np.ones((2, 2))), lambda m: m.__setitem__("structure", "identity"), "stores none"),
     ]
     for k, (obj, edit, msg) in enumerate(cases):
@@ -1859,7 +1859,7 @@ def test_crafted_metadata_raises_a_clear_error(tmp_path):
 
 def test_crafted_metadata_values_of_the_wrong_type_raise_value_error(tmp_path):
     """More edited metadata (checksums recomputed): a dict seed or structure, a payload
-    offset of 0 raised TypeError / RuntimeError; a string view, "yes" as is_transposed, a complex
+    offset of 0 raised TypeError / RuntimeError; a string flag, "yes" as is_transposed, a complex
     factor on float64 storage and 0.5 or nan on int32 storage loaded other values silently."""
     import importlib.util
 
@@ -1871,11 +1871,11 @@ def test_crafted_metadata_values_of_the_wrong_type_raise_value_error(tmp_path):
     cases = [
         (M, lambda m: m.__setitem__("seed", {"a": 1})),
         (M, lambda m: m.__setitem__("structure", {"a": 1})),
-        (M, lambda m: m.__setitem__("view", "str")),
-        (M, lambda m: m["view"].__setitem__("is_transposed", "yes")),
-        (M, lambda m: m["view"].__setitem__("scalar", {"real": 1.0, "imag": 1.0})),
-        (Mi, lambda m: m.setdefault("view", {}).__setitem__("scalar", 0.5)),
-        (Mi, lambda m: m.setdefault("view", {}).__setitem__("scalar", float("nan"))),
+        (M, lambda m: m.__setitem__("is_conjugated", "str")),
+        (M, lambda m: m.__setitem__("is_transposed", "yes")),
+        (M, lambda m: m.__setitem__("scalar", {"real": 1.0, "imag": 1.0})),
+        (Mi, lambda m: m.__setitem__("scalar", 0.5)),
+        (Mi, lambda m: m.__setitem__("scalar", float("nan"))),
     ]
     for k, (obj, edit) in enumerate(cases):
         p = tmp_path / f"c{k}.pycauset"

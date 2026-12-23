@@ -622,7 +622,10 @@ def test_vector_p_norms_take_their_powers_in_parallel_blocks():
 
     x = np.random.default_rng(0).normal(size=10**6).astype(np.float32)
     v = pc.vector(x)
-    assert best(lambda: pc.norm(v, 3)) < 4 * best(lambda: pc.norm(v, 1)) + 0.0005
+    # Against NumPy's own ord 3 (abs(x) ** 3 summed: 2.3 ms here), not PyCauset's ord 1: since
+    # PR 357 ord 1 is a lane sum (0.15 ms, was 2.4), and pow per element costs more than that.
+    # One thread's pow per element (19 ms) still fails.
+    assert best(lambda: pc.norm(v, 3)) < 4 * best(lambda: np.linalg.norm(x, 3)) + 0.0005
     exact = math.fsum(np.abs(x.astype(np.float64)) ** 3) ** (1 / 3)
     assert abs(pc.norm(v, 3) - exact) <= 1e-14 * exact
 
