@@ -177,7 +177,10 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
         case LapackWork::Eigh: copies = 3.0; break;
         case LapackWork::Eig: case LapackWork::Eigvals: copies = 2.2; break;
         case LapackWork::Qr: copies = 2.6; break;
-        case LapackWork::Svd: case LapackWork::Pinv: copies = 4.0; break;
+        // ?gesdd with vectors: 5.4 copies inside the routine (measured: 387 MB above the process
+        // at 3,000 float64, its outputs placed in files; 4.0 counted it less the outputs, which it
+        // writes after its workspace is gone).
+        case LapackWork::Svd: case LapackWork::Pinv: copies = 5.4; break;
         case LapackWork::Svdvals: case LapackWork::Eigvalsh: copies = 1.4; break;
         // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
         // input, Z, their complex forms, the product's scratch and the result, in complex (a
@@ -198,6 +201,11 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
                                             "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
+    // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
+    // while the routine runs (it is the routine's input): part of what the call needs, not of what
+    // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
+    for (const MatrixBase* x : written)
+        if (x && !lapack_reads_in_place(*x, dt)) bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
@@ -216,11 +224,9 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     if (w == LapackWork::Svd || w == LapackWork::Qr || w == LapackWork::Pinv)
         out = static_cast<double>(m) * k + k * static_cast<double>(n) + k;
     if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
-    for (const MatrixBase* x : written)
-        if (x && !lapack_reads_in_place(*x, dt)) out += static_cast<double>(x->rows()) * static_cast<double>(x->cols());
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
-    // One route, in RAM: the copy and its workspace claimed for the call. Its write-outs are
-    // counted with the outputs (`written`), not bounded apart.
+    // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
+    // the outputs are placed (in RAM from the claim while they fit, else in files).
     c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0, false};
     c.bound_storage = false;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";
