@@ -340,3 +340,23 @@ def test_expm_of_a_causal_matrix_is_planned_like_the_dense_one():
             pc.expm(C)
     finally:
         pc.set_memory_limit(old)
+
+
+@pytest.mark.parametrize("v", [np.inf, -np.inf, 2.0, -3.0, 1 + 2j])
+def test_expm_of_a_1x1_matrix_is_exp_of_its_value_as_scipys(v):
+    """Catalog 687 (hunt 18, H18-3): the Pade route gave nan for [[inf]] and [[-inf]]; scipy
+    takes exp of the value (inf, 0), as a DiagonalMatrix already did."""
+    a = np.array([[v]])
+    for make in (pc.matrix, _upper):
+        assert pc.to_numpy(pc.expm(make(a))).item() == sl.expm(a).item()
+
+
+@pytest.mark.parametrize("fn", ["sqrtm", "logm"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_sqrtm_and_logm_refuse_infs_and_nans_in_every_class(fn, bad):
+    """Catalog 687: a SymmetricMatrix (and a diagonal) returned nan, with LAPACK printing a DLASCL
+    complaint; scipy refuses the input (check_finite), as the dense route did."""
+    s = np.array([[4.0, 1.0], [1.0, bad]])
+    for m in (pc.matrix(s), pc.symmetric(s), pc.diag([4.0, bad]), _upper(np.triu(s))):
+        with pytest.raises(ValueError, match="infs or NaNs"):
+            getattr(pc, fn)(m)

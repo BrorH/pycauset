@@ -12,6 +12,7 @@
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -140,6 +141,10 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         res.value = make_matrix(Structure::DENSE, cd, 0, 0);
         return res;
     }
+    // scipy's sqrtm and logm refuse a matrix holding inf or nan (check_finite), of every class:
+    // the symmetric family's eigh returned nan for it (and LAPACK printed a DLASCL complaint).
+    if (f != Fn::Exp && (contains(*unary_math(a, MathFn::Isnan), false) || contains(*unary_math(a, MathFn::Isinf), false)))
+        throw std::invalid_argument("array must not contain infs or NaNs");
     const Structure st = a.get_structure();
     if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
         res.value = diagonal_fn(a, f);
