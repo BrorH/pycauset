@@ -15,7 +15,6 @@
 // The helpers below (logical_of, logical_span, the patches) are the rule's span
 // forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
 
-#include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -27,6 +26,8 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // kRunsAhead
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -510,11 +511,6 @@ private:
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
-            runs_file_ = !a_.is_transposed() && (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols() && typed.is_file_backed();
-        if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
-            if (!a_.is_transposed() && !runs_file_ && typed.is_file_backed())
-                ahead_ = std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
@@ -524,6 +520,20 @@ private:
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A file read a stored row after another: its rows by pieces that the stored-rows source
+        // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
+        // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
+        // 1.6 GB/s, a product's panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
+        if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
+            if (!a_.is_transposed() && typed.is_file_backed() && layout_.base) {
+                if constexpr (std::is_same_v<Src, DenseMatrix<In>>)
+                    runs_file_ = (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols();
+                ahead_ = runs_file_ ? core::kRunsAhead
+                                    : std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
+                io::Pieces pieces{{0}, 0, false};
+                for (uint64_t r = 0; r < layout_.stored_rows();) pieces.starts.push_back(r = std::min(layout_.stored_rows(), r + ahead_));
+                ahead_rows_.emplace(layout_, std::move(pieces), io::Passes::once);
+            }
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
@@ -692,21 +702,6 @@ private:
         }, into);
     }
 
-    // A file read a stored row after another: at the first row of each panel of `ahead_` rows
-    // (about 8 MB), the next panel asked for (the first too, at row 0), so the disk reads ahead of
-    // the faults. Without it a reduction of a dense file on Windows read 1.6 GB/s, a product's
-    // panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
-    template <typename Row>
-    void ask_ahead(uint64_t i, const Row& row) const {
-        if (i % ahead_ != 0) return;
-        const uint64_t n = a_.rows();
-        const auto ask = [&](uint64_t r0, uint64_t r1) {
-            if (r0 + 1 < r1) core::read_soon(row(r0), static_cast<size_t>(row(r1 - 1) - row(r0)));
-        };
-        if (i == 0) ask(0, std::min(n, ahead_ + 1));
-        if (i + ahead_ < n) ask(i + ahead_, std::min(n, i + 2 * ahead_ + 1));
-    }
-
     // Where the segment lies in storage: its first stored value and the step, or null.
     template <typename Src, typename In>
     const In* stored(const Src& m, uint64_t i, uint64_t j0, uint64_t j1, int64_t& stride) const {
@@ -715,11 +710,8 @@ private:
             const uint64_t bc = m.base_cols();
             const In* base = m.data() + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
-                // A narrow window of a file: the next kRunsAhead rows' runs asked for (catalog 551).
-                if (runs_file_ && i % core::kRunsAhead == 0)
-                    core::read_soon_runs(base + i * bc + j0, static_cast<int64_t>(bc * sizeof(In)), (j1 - j0) * sizeof(In),
-                                         std::min<uint64_t>(core::kRunsAhead, a_.rows() - i));
-                else if (ahead_ && j0 == 0) ask_ahead(i, [&](uint64_t r) { return reinterpret_cast<const char*>(base + r * bc); });
+                if (ahead_ && i % ahead_ == 0 && (runs_file_ || j0 == 0))
+                    ahead_rows_->reached(i / ahead_, runs_file_ ? j0 * sizeof(In) : 0, runs_file_ ? j1 * sizeof(In) : 0);
                 return base + i * bc + j0;
             }
             stride = static_cast<int64_t>(bc);  // (i, j) is base[j * bc + i]
@@ -730,7 +722,7 @@ private:
             const access::Layout& L = layout_;  // (set for every source stored() reads)
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
-            if (ahead_ && j0 == first) ask_ahead(i, [&](uint64_t r) { return L.stored_row(r).ptr; });
+            if (ahead_ && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
             return reinterpret_cast<const In*>(L.at(i, j0));
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
@@ -818,8 +810,9 @@ private:
     BlockFn block_fn_ = nullptr;
     access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;
-    bool runs_file_ = false;  // a narrow window of a mapped file (stored(): its runs asked for ahead)
-    uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows of a panel asked for ahead (ask_ahead)
+    bool runs_file_ = false;  // a narrow window of a file (stored(): the runs of its read columns asked for)
+    uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows a piece of ahead_rows_
+    std::optional<io::StoredRows> ahead_rows_;
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;

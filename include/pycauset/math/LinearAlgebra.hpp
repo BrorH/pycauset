@@ -11,6 +11,10 @@
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
+namespace pycauset::io {
+struct MadeRows;
+}
+
 namespace pycauset {
 
 class MatrixBase;
@@ -52,6 +56,23 @@ struct SumView {
 };
 std::optional<SumView> pending_sum_view(const MatrixBase& m);
 
+// Parts of a pending product (A @ B, its factor and transpose included) from its operands alone,
+// the product left pending (catalog 492: each part computed the whole product). Null when this
+// does not apply (then the whole product is computed, as any read does).
+// - pending_product_window: rows `rows`, columns [c0, c0 + width), bit for bit the values the
+//   whole product holds. Integers from those rows of A and columns of B (exact sums in any order).
+//   Floats (consecutive rows) from the blocks of the eager product's grid the window touches
+//   (ooc::gemm_grid), each the same BLAS call the whole product makes (a float sum's order is the
+//   call's), so a product of more than one block only.
+// - pending_product_element: m[i, j] as such a 1 x 1 window, for the first reads of a pending
+//   product (64 for integers, a quarter of the blocks for floats); then the product is computed.
+// - pending_product_diagonal: diagonal(m, offset) of a float product, row i of A times column i of
+//   B (O(n k)), as sum(A[rows] * B.T[cols], axis=1) by bands; tier A (LAZY.md §3), as trace.
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& m, const std::vector<uint64_t>& rows, uint64_t c0,
+                                                   uint64_t width);
+std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& m, uint64_t i, uint64_t j);
+std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& m, int64_t offset);
+
 // The stored rows of a pending element-wise result made from its operands' stored rows (LAZY.md
 // L5; the panel producer of MEMORY_PLAN.md §3.3), where they share its storage: each operand
 // whole plain storage of the result's dtype and layout (no factor, conjugation, transpose or
@@ -84,6 +105,9 @@ std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
 // files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).
 void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
+// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows.
+// s must outlive the walk.
+io::MadeRows made_rows(const ElementwiseRows& s);
 
 // A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
 // transpose and window) for slices with a step other than 1 on some axis: the gather_dense
@@ -161,9 +185,10 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a);
 
 std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol);
-// The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k; Decompositions.cpp).
+// The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k, eigvals_skew /
+// eig_skew; Decompositions.cpp). `name`: the entry its messages name (null: eigh ... eigvals).
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
-    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian);
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const char* name = nullptr);
 std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in);

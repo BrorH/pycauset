@@ -349,7 +349,7 @@ PyObject* matrix_subscript(PyObject* self, PyObject* key) noexcept {
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
                 case fast::Key::Index:
-                    if (auto v = ::pycauset_bindings::indexing::pending_product_element(mat, i, j)) return v->release().ptr();
+                    if (auto v = ::pycauset_bindings::indexing::pending_product_value(mat, i, j)) return v->release().ptr();
                     return element_get(mat, i, j).release().ptr();
                 case fast::Key::Error: return nullptr;
                 case fast::Key::Other: break;
@@ -410,14 +410,6 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def("_io_discard", [](const MatrixBase& m) {
             if (auto* acc = m.get_accelerator()) acc->discard(0, SIZE_MAX);
-        })
-        // Tests: the storage's pages in this process's memory now (IOAccelerator resident_bytes:
-        // Windows the working set's, Linux the page cache's), against which the process-wide
-        // reading (_memory_pressure's process_file_resident) is checked.
-        .def("_io_resident_bytes", [](const MatrixBase& m) {
-            const auto mapper = m.shared_mapper();
-            if (!mapper || mapper->is_heap()) return uint64_t{0};
-            return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
         })
         .def_property_readonly("seed", &MatrixBase::get_seed)
         // The view flags are read-only; persistence restores conjugation through `_restore_conjugated`

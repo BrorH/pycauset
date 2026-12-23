@@ -93,3 +93,52 @@ def test_a_file_s_columns_are_read_in_runs_of_its_rows(operands):
             log = list(nat._debug_kernel_log_stop())
             nat._set_derived_cache(True)
         assert ("reduce.columns: a file's runs" in log) == logged, log
+
+
+@pytest.mark.parametrize("kind", ["symmetric", "complex antisymmetric", "complex hermitian", "complex skew_hermitian",
+                                  "complex symmetric"])
+@pytest.mark.parametrize("p", [1, 2, 3, 0.5, -1, np.inf])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_packed_p_norm_is_the_same_in_ram_and_in_a_file(packed, operands, kind, p, axis):
+    """Catalog 682: norm(S, 3, axis=1) of a packed kind below n = 6,144 differed by 1 ulp in 13 of
+    64 entries (a file took the stored rows, RAM whole rows): |x|^p's sum is mirror-blind, and that
+    exempted it from the shared route though its last bits follow the grouping."""
+    rng = np.random.default_rng(6)
+    z = rng.standard_normal((300, 300)) + 1j * rng.standard_normal((300, 300))
+
+    def skew_hermitian():
+        m = pc.SkewHermitianMatrix(300)
+        m[:, :] = z - z.conj().T
+        return m
+
+    pairs = {"symmetric": lambda: operands["symmetric"],
+             "complex antisymmetric": lambda: packed["complex antisymmetric"],
+             "complex hermitian": lambda: packed["complex hermitian"],
+             "complex skew_hermitian": lambda: _pair(skew_hermitian),
+             "complex symmetric": lambda: _pair(lambda: pc.symmetric(z + z.T))}
+    ram, file = pairs[kind]()
+    r, d = np.asarray(pc.norm(ram, p, axis=axis)), np.asarray(pc.norm(file, p, axis=axis))
+    np.testing.assert_array_equal(r.view(np.uint8), d.view(np.uint8))
+
+
+@pytest.mark.parametrize("cols", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_bool_matrix_narrower_than_a_byte_reduces(op, cols, axis):
+    # A row's panel of bits under 8 columns is under a byte: a file's run count divided by its 0
+    # bytes and the process died of SIGFPE (bug catalog 652; max(B, axis=0) of a 100 x 5 file).
+    b = np.random.default_rng(cols).random((100, cols)) < 0.4
+    file = _placed(1, lambda: pc.matrix(b))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(b, axis=axis))
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 7, 8, 9])
+@pytest.mark.parametrize("op", ["max", "min", "argmax", "argmin"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_a_file_backed_causal_matrix_narrower_than_a_byte_reduces(op, n, axis):
+    # The second bit structure that died of the same SIGFPE: a causal matrix of side under 8.
+    c = np.triu(np.random.default_rng(n).random((n, n)) < 0.5, 1)
+    file = _placed(1, lambda: pc.causal_matrix(c))
+    assert file.backing_file not in ("", ":memory:")
+    np.testing.assert_array_equal(np.asarray(getattr(pc, op)(file, axis=axis)).ravel(), getattr(np, op)(c, axis=axis))

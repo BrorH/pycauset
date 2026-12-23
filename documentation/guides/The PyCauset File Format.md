@@ -46,7 +46,8 @@ keeps the values, class and dtype only.
     | class | follows the operation ([[guides/Matrix Guide|Matrix Guide]]) | kept | kept |
     | dtype | follows the operation | kept | kept |
     | view (factor, `.T`, `.conj()`) | a view of a view folds into one (`2 * (3 * A)` has factor 6) | written into the values | kept as a view |
-    | lazy result (`C - C.T`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
+    | lazy result over a causal matrix's bits (`C - C.T`, `C + C.T`, `2.5 * C`, the Pauli-Jordan operator) | read directly where it can be | stored | kept as the same lazy view: the file holds the bits (iΔ of 4,000 elements: 1 MB, not 128 MB) |
+    | other lazy results (`A + A`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
     | seed | kept by views of the same storage (`C.T`); a computed result has none | dropped | kept |
     | computed results (determinant, inverse, ...) | answered for scaled and transposed views where the math allows (`det(2.5 * A)` from `det(A)`) | not carried | kept, for the same version and the same values |
     | a write into the matrix | discards its computed results (a causal set's matrix is written through its source: the matrix of a set made from one, the coordinates of a sprinkled set, which drops its seed) | | the file is never changed by it |
@@ -131,8 +132,12 @@ matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]
 ## Where a file comes from
 
 Every file records the PyCauset version that wrote it (with its git commit when PyCauset runs
-from a source checkout), the date, the platform, the NumPy and BLAS versions and the revision of
-the sampler that draws sprinkled points. [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
+from a source checkout), when it was saved (local time with its offset from UTC), the platform,
+the NumPy and BLAS versions, the revision of the sampler that draws sprinkled points, the
+machine's cores and RAM, and the settings at the save (the memory limit, lazy mode, the thread
+count): what helps to tell why two files differ. Nothing names you or your machine: no user or
+host name, no paths, no place. A causal set drawn in the causal set builder also records where
+(`pc.info(path)["drawn"]`, [[guides/Drawing Causal Sets|Drawing Causal Sets]]). [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
 keeps your own record beside it, such as the run's parameters, so it cannot drift from the data
 the way a separate notes file can. [`pc.info`](../docs/functions/pycauset.info.md) reads all of it
 from the file's header, without loading the values:
@@ -147,7 +152,10 @@ from the file's header, without loading the values:
 ## Versions and NumPy files
 
 PyCauset is in an early stage, and a file written by one version may not load in another
-(`pc.info` shows the format revision; a file from a newer revision says so when it is loaded). For
+(`pc.info` shows the format revision). A PyCauset reads its own revision only (this one: 3) and
+refuses any other with a message saying so. Saving again in the PyCauset that wrote it writes the
+same revision, so the way across is the values: `pc.save_npy` there and `pc.load_npy` here (a
+file of a newer revision needs a newer PyCauset). For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

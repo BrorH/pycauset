@@ -281,14 +281,17 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
-// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first.
+// piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first,
+// unless `ask` is false: g is one tile of a region read in parallel tiles (raw_rows), whose every tile
+// would ask for the same stored rows' pages again (a mirror piece: one madvise per stored row per
+// tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
 template <typename In, typename F>
-void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false) {
+void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true) {
     if (!p.mirror) {
-        if (L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
+        if (ask && L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
             const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
             core::read_soon(a, static_cast<size_t>(L.at(p.r1 - 1, g.j1 - 1) - a) + L.elem);
-        } else if (L.file && !L.packed()) {  // (a window's runs only: catalog 551)
+        } else if (ask && L.file && !L.packed()) {  // (a window's runs only: catalog 551)
             core::read_soon_runs(L.at(p.r0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, p.r1 - p.r0);
         }
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -301,7 +304,7 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
     const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file) {
+    if (L.file && ask) {
         const char* starts[kWide];
         size_t sizes[kWide], count = 0;
         for (uint64_t r = p.r0; r < p.r1; ++r) {
@@ -354,3 +357,20 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
 }  // namespace
 
 }  // namespace pycauset::access
+
+// The stored-rows source's band ask (defined in core/StoredRows.cpp, the one source of read hints).
+namespace pycauset::io {
+
+// A band of a routine read in narrow pieces (the zip square route's direct operand, a piece's
+// columns of each band row at a time; trace's blocks): its stored pages asked for at once when
+// `ask`, the stored rows' runs of the band's columns (whole rows: one range), and the scope in
+// which the pieces' own asks of runs inside it are left out on this thread (core::AskedScope; a
+// piece's run of each row was 1-5 KB: 9 million calls and 4-7 KB disk requests for A + A.T of a
+// 16 GB file). A file's rows stored as the region's rows (not a transposed dense layout); none
+// otherwise.
+struct BandAsk {
+    std::unique_ptr<core::AskedScope> scope;
+};
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
+
+}  // namespace pycauset::io
