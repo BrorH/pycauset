@@ -124,6 +124,12 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   A band of stored rows read by pieces is asked for once (`io::ask_band`, in
   `src/core/StoredRows.cpp`): inside its `core::AskedScope` the pieces' own small asks are
   skipped, so the disk reads the band's long runs (the zip square routes and `trace(A @ B)`).
+- **A new file's write route, decided once (E4 step 2).** `Plan::writes(bytes, share)`: Mapped
+  while the file fits in what is left of the room the governing plan read (less its claim), its
+  bytes drawn from that remainder and given back when the file goes; Explicit past it. The mapper
+  asks it once, when a fresh file is mapped, and keeps the answer: it pre-faults a Mapped file,
+  keeps a write handle for an Explicit one, and the sink (`RangeWriter`) writes it by the same
+  answer, on Linux and Windows alike (four budget readings before, a moment apart).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
   declared ones (§7's gate).
