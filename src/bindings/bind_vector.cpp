@@ -94,6 +94,7 @@ inline void vector_fold_value_view(VectorBase& v) {
         v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
+    v.ensure_unique();  // first: a refused copy half way through the loop left half the values scaled
     pycauset::visit_dense_vector(v, [&](auto& typed) {
         using E = vec_element_t<std::decay_t<decltype(typed)>>;
         if constexpr (pycauset::rules::Rules<E>::is_bool) {
