@@ -1,5 +1,6 @@
 // The memory budget; see include/pycauset/core/MemoryBudget.hpp.
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/BufferPool.hpp"
 
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -119,9 +120,15 @@ void refuse(const std::string& what, uint64_t need, const char* why, const char*
     msg += ", and about " + h(room_now) + " is free for it: ";
     const std::string machine_text = "the machine's free memory (" + h(free_now) + ") less the reserve kept for the system (" +
                                      h(keep) + ")" + (ours ? " and the " + h(ours) + " running calls hold" : std::string());
-    if (by_limit)
-        msg += "set_memory_limit(" + h(cap) + ") less the " + h(holds) + " PyCauset holds bounds it (" + machine_text +
-               " would leave " + h(machine) + "); refused, nothing was allocated";
+    if (by_limit) {
+        // (The limit counts the whole process: say how much of it is PyCauset's, its storage and
+        // scratch from the pool and what running calls claim or the engine holds.)
+        const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+        msg += "set_memory_limit(" + h(cap) + ") less the " + h(holds) + " the process holds bounds it (the limit counts " +
+               "the whole process: " + h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory, " +
+               h(less(priv, mine)) + " Python's, NumPy's and other libraries'; " + machine_text + " would leave " +
+               h(machine) + "); refused, nothing was allocated";
+    }
     else
         msg += machine_text + " bounds it" +
                (cap ? " (set_memory_limit(" + h(cap) + ") would leave " + h(under_cap) + ")" : std::string()) +
