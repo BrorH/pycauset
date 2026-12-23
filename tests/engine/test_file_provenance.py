@@ -1,5 +1,6 @@
 """Files carry their provenance (hidden.md 7; Bror's answer 8): the writer record, the date and the
 user's attrs, read by `pc.info` without loading; the format's revision moved with #133."""
+import re
 import struct
 
 import pycauset as pc
@@ -28,7 +29,7 @@ def test_info_reads_the_writer_the_date_and_the_attrs(tmp_path):
     w = i["writer"]
     assert set(w) >= {"pycauset", "platform", "machine", "python", "numpy", "blas", "sampler"}
     assert w["sampler"] == spacetime._SAMPLER_VERSION
-    assert len(i["created"]) == 20 and i["created"].endswith("Z")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", i["created"])  # local time, with its offset
     np.testing.assert_array_equal(np.asarray(pc.load(p)), np.eye(3))  # attrs do not change the load
 
 
