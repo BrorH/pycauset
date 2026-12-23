@@ -1,0 +1,158 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "462140e1e1d6393e783c8015383e5ea05c97cd68",
+  "time": "2026-12-23T14:18:03+00:00",
+  "author_time": "2026-12-23T14:18:03+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Planner D2: a triangle's transpose knows its zeros and reads one element where it is stored (T + T.T past RAM: 240+ s and 116 GB read to 4.9 s, one pass; catalog 771)"
+ },
+ "benchmarks": [
+  {
+   "group": "triangle_transpose",
+   "name": "T+T.T",
+   "fullname": "residency::triangle_transpose::T+T.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 3759271936,
+    "read_bytes": 281369993216,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset computing a lazy result [##############------]  72%  5 min 24 s spent, ~2 min 07 s left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 400.0,
+    "max": 400.0,
+    "mean": 400.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 400.0,
+    "iqr": 0.0,
+    "q1": 400.0,
+    "q3": 400.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 400.0,
+    "hd15iqr": 400.0,
+    "ops": 0.0025,
+    "total": 400.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "triangle_transpose",
+   "name": "T*T.T",
+   "fullname": "residency::triangle_transpose::T*T.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 3397672960,
+    "read_bytes": 430553989120,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset computing a lazy result [############--------]  59%  6 min 14 s spent, ~4 min 19 s left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 400.0,
+    "max": 400.0,
+    "mean": 400.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 400.0,
+    "iqr": 0.0,
+    "q1": 400.0,
+    "q3": 400.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 400.0,
+    "hd15iqr": 400.0,
+    "ops": 0.0025,
+    "total": 400.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T14:46:46.710858+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "triangle_transpose",
+  "--dir",
+  "/home/user/big",
+  "--balloon",
+  "11.5",
+  "--python",
+  "/tmp/py_664old",
+  "--timeout",
+  "400"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/py_664old",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3110723584,
+  "env": {
+   "PYCAUSET_GUARD_PID": "13727"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 801.683
+}

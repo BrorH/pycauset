@@ -230,6 +230,8 @@ size_t resident_share(const State& s, size_t bytes) {
     return 0;
 #else
     if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    // (Switched off, none: the ledger held 743 MB of parts that resident_bytes reported as 0.)
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
     uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
     const uint64_t share = budget::room_for_held() / 4 * 3;
@@ -374,7 +376,11 @@ void run(State& s) {
             for (View& v : s.views) {
                 if (high) v.keep = 0;
                 else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
-                else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
+                // (Regrown within the share a new view gets, resident_share: the engine's limit
+                // too. Past it, an operand written under set_memory_limit(1G) on Windows regrew to
+                // ~700 MB held, and every slab call after it was refused, catalog 831.)
+                else if (v.keep < v.want && r.available > 3 * reserve)
+                    v.keep = std::min(v.want, v.keep + resident_share(s, std::min(kSlice, v.want - v.keep)));
             }
             hold_resident(s);
         }
@@ -696,6 +702,32 @@ uint64_t resident_part(const void* p, size_t bytes) {
 }
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
+
+namespace {
+// (Holding the list lock: the one release of the resident parts, for give_back's held step and any
+// later step that goes further, such as writing and dropping the pages.)
+bool release_resident_locked(State& s) {
+    bool any = false;
+    for (View& v : s.views) {
+        if (v.keep == 0) continue;
+#ifdef _WIN32
+        // (Out of the working set, VirtualUnlock as a pass: to the standby or modified list, so a
+        // call reading them again takes them back without the disk.)
+        VirtualUnlock(v.p, v.keep);
+#endif
+        v.keep = 0;
+        any = true;
+    }
+    if (any) hold_resident(s);
+    return any;
+}
+}  // namespace
+
+bool write_behind_release_resident() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    return release_resident_locked(s);
+}
 
 void write_behind_flush_now() {
     State& s = state();

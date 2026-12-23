@@ -1,0 +1,552 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "45620db011332b123e0716a6f1ed0848a83290cd",
+  "time": "2026-12-23T03:12:48+00:00",
+  "author_time": "2026-12-23T03:12:48+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-mwhjs3",
+  "subject": "Merge branch 'claude/project-thread-wnq2eh' into claude/project-thread-mwhjs3"
+ },
+ "benchmarks": [
+  {
+   "group": "explicit_reads",
+   "name": "var[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::var[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     16.817428285,
+     16.074859762
+    ],
+    "disk_read_bytes": [
+     18433380352,
+     18432110592
+    ],
+    "routes": [
+     "io.mapped: explicit reads off"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     2.807998561294791,
+     3.368249806570425
+    ],
+    "disk_gbps_after": [
+     3.349782557278433,
+     2.9733850935910793
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.898612924999952,
+    "max": 12.480518125000117,
+    "mean": 11.689565525000035,
+    "stddev": 1.1185758941143782,
+    "rounds": 2,
+    "median": 11.689565525000035,
+    "iqr": 0.7909526000000824,
+    "q1": 11.294089224999993,
+    "q3": 12.085041825000076,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.898612924999952,
+    "hd15iqr": 12.480518125000117,
+    "ops": 0.08554637876500522,
+    "total": 23.37913105000007,
+    "iterations": 1,
+    "data": [
+     12.480518125000117,
+     10.898612924999952
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "var[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::var[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     15.855519396,
+     16.059798407000002
+    ],
+    "disk_read_bytes": [
+     18432122880,
+     18432106496
+    ],
+    "routes": [
+     "io.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     3.349782557278433,
+     2.9733850935910793
+    ],
+    "disk_gbps_after": [
+     3.368249806570425,
+     2.9869257756423244
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.683887740000046,
+    "max": 8.858361672000001,
+    "mean": 8.771124706000023,
+    "stddev": 0.12337170045744897,
+    "rounds": 2,
+    "median": 8.771124706000023,
+    "iqr": 0.08723696599997766,
+    "q1": 8.727506223000034,
+    "q3": 8.814743189000012,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.683887740000046,
+    "hd15iqr": 8.858361672000001,
+    "ops": 0.11401046428127222,
+    "total": 17.542249412000047,
+    "iterations": 1,
+    "data": [
+     8.683887740000046,
+     8.858361672000001
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "argmax[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::argmax[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     14.455559417,
+     14.607967453
+    ],
+    "disk_read_bytes": [
+     18432409600,
+     18432040960
+    ],
+    "routes": [
+     "io.mapped: explicit reads off"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     2.9760789455525845,
+     3.193585635203079
+    ],
+    "disk_gbps_after": [
+     3.2268660068804036,
+     3.1122938611782245
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.40660482699991,
+    "max": 10.521530254000027,
+    "mean": 10.464067540499968,
+    "stddev": 0.08126454876254195,
+    "rounds": 2,
+    "median": 10.464067540499968,
+    "iqr": 0.05746271350005827,
+    "q1": 10.43533618374994,
+    "q3": 10.492798897249997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.40660482699991,
+    "hd15iqr": 10.521530254000027,
+    "ops": 0.09556513240473795,
+    "total": 20.928135080999937,
+    "iterations": 1,
+    "data": [
+     10.521530254000027,
+     10.40660482699991
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "argmax[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::argmax[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     15.213606017,
+     15.381748692
+    ],
+    "disk_read_bytes": [
+     18432036864,
+     18432036864
+    ],
+    "routes": [
+     "io.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     3.2268660068804036,
+     3.1122938611782245
+    ],
+    "disk_gbps_after": [
+     3.193585635203079,
+     3.258298476618559
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.625874228999919,
+    "max": 8.763521149000098,
+    "mean": 8.694697689000009,
+    "stddev": 0.097331070541569,
+    "rounds": 2,
+    "median": 8.694697689000009,
+    "iqr": 0.06882346000008965,
+    "q1": 8.660285958999964,
+    "q3": 8.729109419000054,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.625874228999919,
+    "hd15iqr": 8.763521149000098,
+    "ops": 0.11501262444870715,
+    "total": 17.389395378000017,
+    "iterations": 1,
+    "data": [
+     8.625874228999919,
+     8.763521149000098
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "sum[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::sum[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     12.881988846999999,
+     12.856974817000001
+    ],
+    "disk_read_bytes": [
+     18432860160,
+     18432147456
+    ],
+    "routes": [
+     "io.mapped: explicit reads off"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     3.1854437292940814,
+     2.994899648790275
+    ],
+    "disk_gbps_after": [
+     3.027513918593745,
+     3.0002957152668364
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.757150157999831,
+    "max": 10.962213580000025,
+    "mean": 10.859681868999928,
+    "stddev": 0.14500173626965576,
+    "rounds": 2,
+    "median": 10.859681868999928,
+    "iqr": 0.10253171100009695,
+    "q1": 10.80841601349988,
+    "q3": 10.910947724499977,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.757150157999831,
+    "hd15iqr": 10.962213580000025,
+    "ops": 0.09208372879270084,
+    "total": 21.719363737999856,
+    "iterations": 1,
+    "data": [
+     10.757150157999831,
+     10.962213580000025
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "sum[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::sum[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     13.857545275,
+     13.920260284
+    ],
+    "disk_read_bytes": [
+     18432143360,
+     18432143360
+    ],
+    "routes": [
+     "io.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     3.027513918593745,
+     3.0002957152668364
+    ],
+    "disk_gbps_after": [
+     2.994899648790275,
+     3.0756900626610797
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.840077148000091,
+    "max": 8.972297300000037,
+    "mean": 8.906187224000064,
+    "stddev": 0.09349376608867738,
+    "rounds": 2,
+    "median": 8.906187224000064,
+    "iqr": 0.06611007599997265,
+    "q1": 8.873132186000078,
+    "q3": 8.93924226200005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.840077148000091,
+    "hd15iqr": 8.972297300000037,
+    "ops": 0.11228149317423251,
+    "total": 17.812374448000128,
+    "iterations": 1,
+    "data": [
+     8.840077148000091,
+     8.972297300000037
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "square[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::square[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     26.218430171999998,
+     25.762288236
+    ],
+    "disk_read_bytes": [
+     18434314240,
+     18432176128
+    ],
+    "routes": [
+     "io.mapped: explicit reads off",
+     "io.write.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     2.9961380694805184,
+     3.244389508369205
+    ],
+    "disk_gbps_after": [
+     3.072494127786662,
+     3.2054373413161894
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.038787485000057,
+    "max": 27.41465875699987,
+    "mean": 27.226723120999964,
+    "stddev": 0.26578112528428105,
+    "rounds": 2,
+    "median": 27.226723120999964,
+    "iqr": 0.18793563599990648,
+    "q1": 27.13275530300001,
+    "q3": 27.320690938999917,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.038787485000057,
+    "hd15iqr": 27.41465875699987,
+    "ops": 0.03672862119895362,
+    "total": 54.45344624199993,
+    "iterations": 1,
+    "data": [
+     27.038787485000057,
+     27.41465875699987
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "square[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::square[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     23.748071232999997,
+     22.977965229
+    ],
+    "disk_read_bytes": [
+     18432311296,
+     18432761856
+    ],
+    "routes": [
+     "io.explicit",
+     "io.write.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     3.072494127786662,
+     3.2054373413161894
+    ],
+    "disk_gbps_after": [
+     3.244389508369205,
+     2.9605294713527104
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.43982406200007,
+    "max": 27.57974054200008,
+    "mean": 27.509782302000076,
+    "stddev": 0.09893589180775958,
+    "rounds": 2,
+    "median": 27.509782302000076,
+    "iqr": 0.06995824000000539,
+    "q1": 27.474803182000073,
+    "q3": 27.54476142200008,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.43982406200007,
+    "hd15iqr": 27.57974054200008,
+    "ops": 0.03635070568796525,
+    "total": 55.01956460400015,
+    "iterations": 1,
+    "data": [
+     27.57974054200008,
+     27.43982406200007
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T03:34:25.593958+00:00",
+ "version": "5.1.0",
+ "suite": "explicit_reads",
+ "argv": [
+  "--file",
+  "/home/user/data/dense_f64_48000.pycauset",
+  "--dir",
+  "/home/user/data",
+  "--rounds",
+  "2",
+  "--ops",
+  "var",
+  "argmax",
+  "sum",
+  "square"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004775,
+  "ram_bytes": 16868503552,
+  "rounds": 2,
+  "env": {
+   "PYCAUSET_GUARD_PID": "5213"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 268.388
+}

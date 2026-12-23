@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
@@ -13,6 +14,7 @@
 
 namespace pycauset::io {
 struct MadeRows;
+struct HeldBytes;
 }
 
 namespace pycauset {
@@ -101,9 +103,10 @@ std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
 // float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
 // of a BLAS dtype, dense or packed rows; null otherwise.
 std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
-// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read. Values
-// as the eager result's, bit for bit (one operation of the result's dtype an element).
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out);
+// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (where
+// io::held_at says: a made walk's pieces of them in hand, else their mapping). Values as the eager
+// result's, bit for bit (one operation of the result's dtype an element).
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, const std::vector<io::HeldBytes>& held);
 // s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows,
 // its operands' files walked beside them (asked for ahead, let go). s must outlive the walk.
 io::MadeRows made_rows(const ElementwiseRows& s);
@@ -245,6 +248,11 @@ uint64_t set_block_width(uint64_t w);
 // Process-wide; returns the previous setting.
 double set_eigen_check_offset(double offset);
 double eigen_check_offset();
+// The route of general (not symmetric or antisymmetric) top-k input (tests, A/B measurements):
+// 0 the default (the block solver where the plan reads the operand past the memory, else
+// Arnoldi: CpuIterative.cpp), 1 Arnoldi, 2 the block solver. Process-wide; returns the previous setting.
+int set_eigen_general_route(int route);
+int eigen_general_route();
 
 }
 

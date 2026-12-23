@@ -1,0 +1,187 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c869b2d55b359a32375143cc73b414098ad78c64",
+  "time": "2026-12-22T23:02:50+00:00",
+  "author_time": "2026-12-22T23:02:50+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "WIP E2: Linux prefetch preads on a thread of its own; a mapped span stays one piece"
+ },
+ "benchmarks": [
+  {
+   "group": "explicit_reads",
+   "name": "checksum[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::checksum[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     8.790436749000001,
+     7.812370507
+    ],
+    "disk_read_bytes": [
+     18431991808,
+     18431991808
+    ],
+    "routes": [
+     "io.mapped: explicit reads off"
+    ],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     1.9877713842768692,
+     2.6069861955626217
+    ],
+    "disk_gbps_after": [
+     2.680046641317577,
+     2.9701555814053626
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.05720915999973,
+    "max": 13.967507987000317,
+    "mean": 13.512358573500023,
+    "stddev": 0.6436784734782757,
+    "rounds": 2,
+    "median": 13.512358573500023,
+    "iqr": 0.45514941350029403,
+    "q1": 13.284783866749876,
+    "q3": 13.73993328025017,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.05720915999973,
+    "hd15iqr": 13.967507987000317,
+    "ops": 0.07400632499208287,
+    "total": 27.024717147000047,
+    "iterations": 1,
+    "data": [
+     13.967507987000317,
+     13.05720915999973
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "checksum[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::checksum[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     9.455709115,
+     8.557856547
+    ],
+    "disk_read_bytes": [
+     18431991808,
+     18431991808
+    ],
+    "routes": [
+     "io.explicit"
+    ],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     2.680046641317577,
+     2.9701555814053626
+    ],
+    "disk_gbps_after": [
+     2.6069861955626217,
+     2.7732597335907556
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.774316950999491,
+    "max": 7.048507788999814,
+    "mean": 6.911412369999653,
+    "stddev": 0.19388220088925007,
+    "rounds": 2,
+    "median": 6.911412369999653,
+    "iqr": 0.1370954190001612,
+    "q1": 6.842864660499572,
+    "q3": 6.979960079499733,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.774316950999491,
+    "hd15iqr": 7.048507788999814,
+    "ops": 0.14468822672782441,
+    "total": 13.822824739999305,
+    "iterations": 1,
+    "data": [
+     7.048507788999814,
+     6.774316950999491
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T23:17:56.419368+00:00",
+ "version": "5.1.0",
+ "suite": "explicit_reads",
+ "argv": [
+  "--file",
+  "/home/user/data/dense_f64_48000.pycauset",
+  "--ops",
+  "checksum",
+  "--rounds",
+  "2",
+  "--dir",
+  "/home/user/data"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "ram_bytes": 16868515840,
+  "rounds": 2,
+  "env": {
+   "PYCAUSET_GUARD_PID": "9524"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 46.783
+}
