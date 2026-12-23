@@ -217,21 +217,27 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
 // rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads).
+// 512 (about 9 reads). Every band past 64 MB is claimed, file or RAM, the floor's too, and is as
+// tall as was granted: an unclaimed floor of 512 rows of 400 KB went past the memory limit
+// (A.T.copy() of a 100,000 x 1,000 float32 file +265 MB under set_memory_limit(300 MB), of a
+// 60,000 x 1,000 one in RAM +231 MB: catalog 712).
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
     constexpr uint64_t kHeld = uint64_t{64} << 20;
+    const uint64_t floor = std::min(kTile, L.rows);
+    const uint64_t want = std::min({run, L.rows, L.file ? run : std::max(kTile, kHeld / row)});  // (rows)
     Bands out{0, core::Plan()};
     uint64_t held = kHeld;
-    if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
-        out.claim = core::Plan::step("access.bands", kHeld, want);
+    if (want * row > kHeld) {
+        out.claim = core::Plan::step("access.bands", kHeld, want * row);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
-            debug_trace::log_only("access.bands: a file's");
+            if (L.file) debug_trace::log_only("access.bands: a file's");
         }
     }
-    out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
+    out.rows = std::max<uint64_t>(1, std::min(want, held / row));
+    if (out.rows < floor) debug_trace::log_only("access.bands: below the floor");
     return out;
 }
 

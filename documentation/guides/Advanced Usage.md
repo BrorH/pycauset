@@ -117,14 +117,16 @@ from the environment, when it is set there:
 
 ### Using PyCauset from several Python threads
 
-Operations on operands of 2^18 elements or more (about 512 x 512): products, `solve`, `inv`,
-`det`, the eigensolvers, `svd` and the other factorisations, element-wise operations, `sum`, let
-other Python threads run while they compute. Calls on smaller operands keep the GIL for their whole
-length, so a factorisation or eigensolver of a smaller matrix (an `eig` of 500 x 500 takes about
-0.2 s) holds up the other threads until it ends. Each call already uses every core by default, and
-several calls at once on the default threads run slower than one after another; to compute several
-at once, give each call one thread with `pc.set_num_threads(1)`. Four determinants
-([`pc.det`](../docs/functions/pycauset.det.md)) of 600 x 600 on four threads:
+Engine calls let other Python threads run while they compute: factorisations, eigensolvers
+and products (`solve`, `inv`, [`pc.det`](../docs/functions/pycauset.det.md), `eig`, `svd`, `@`, ...)
+from about 64 x 64, element-wise operations and reductions (`+`, `sum`, ...) from about 128 x 128.
+Each call uses every core by default, so factorisations, eigensolvers and products from several
+Python threads take turns: they take as long together as one after another (not longer), and a
+call gives the same bits whatever else runs. Small calls (below about 256 x 256) take no turn, so
+they never wait behind a long one. To compute several at once, give each call one thread
+with `pc.set_num_threads(1)`: then they run side by side (four `det` of 600 x 600 on a 4-core
+machine: about 2.9x sooner than with the default threads). Four determinants of 600 x 600 on four
+threads:
 
 ```pycon
 >>> from concurrent.futures import ThreadPoolExecutor
