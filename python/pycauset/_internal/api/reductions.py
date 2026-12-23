@@ -555,7 +555,11 @@ def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
     def whole(m: Any) -> Any:
         lo, hi = _native._extremes(m)
-        return hi - lo
+        r = hi - lo
+        if not isinstance(r, (float, complex)):
+            return r  # (an integer range: exact, a Python int)
+        # The exact difference rounded once to the dtype by the engine's cast, as ptp along an axis.
+        return _keeps_dtype(vector([r]), m, 0)[0]
 
     return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
 
