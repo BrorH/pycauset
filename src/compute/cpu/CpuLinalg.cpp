@@ -210,10 +210,12 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     double out = mn;
     if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * k;
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
-    if (w == LapackWork::Svd || w == LapackWork::Qr) out = static_cast<double>(m) * k + k * static_cast<double>(n) + k;
+    // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
+    // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
+    // counting both stages at once claimed 618).
+    if (w == LapackWork::Svd || w == LapackWork::Qr || w == LapackWork::Pinv)
+        out = static_cast<double>(m) * k + k * static_cast<double>(n) + k;
     if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
-    // pinv: the SVD's U and V^H, then V S^+ and U^H (they replace U and V^H), and the product.
-    if (w == LapackWork::Pinv) out = 2.0 * (static_cast<double>(m) * k + k * static_cast<double>(n)) + k + mn;
     for (const MatrixBase* x : written)
         if (x && !lapack_reads_in_place(*x, dt)) out += static_cast<double>(x->rows()) * static_cast<double>(x->cols());
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
