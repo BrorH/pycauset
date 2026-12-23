@@ -44,6 +44,15 @@ constexpr auto wrapping_apply(A a, B b, Op op) {
 #else
 #define PYCAUSET_SCALAR_INLINE inline
 #endif
+// A loop kept out of its callers: inlined into a caller's band loop, the loop is compiled into a
+// slower form (Gather.cpp's transposed_rows: A.T[p] at n = 3,000 2.3x slower under GCC 13 -O3).
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define PYCAUSET_NOINLINE __declspec(noinline)
+#else
+#define PYCAUSET_NOINLINE
+#endif
 
 // x / y as NumPy computes it. Complex: Smith's method with NumPy's zero-denominator branch
 // (each part divided by |Re y|), so infinities and NaNs match NumPy where std::complex

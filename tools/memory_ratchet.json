@@ -52,6 +52,7 @@
     "src/core/PersistentObject.cpp": 1,
     "src/core/RangeWriter.cpp": 1,
     "src/core/ReadRoute.cpp": 1,
+    "src/core/Stored.cpp": 1,
     "src/core/StoredRows.cpp": 1,
     "src/core/WriteBehind.cpp": 1
   },

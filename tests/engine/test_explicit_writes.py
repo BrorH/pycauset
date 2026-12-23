@@ -204,10 +204,36 @@ def test_dense_gathers_are_written_through_the_sink(dtype):
     with _Explicit():
         A = pc.matrix(a)
         T = pc.triu(A)
-        cases = [(A, a, (rows, slice(None))), (A, a, (rows[:, None], cols)), (A.T, a.T, (rows[:, None], cols)),
-                 (A.T, a.T, (slice(100, 1400), slice(None))), (T, np.triu(a), (slice(50, 1450), slice(None)))]
+        cases = [(A, a, lambda m: m[rows]), (A, a, lambda m: m[:, cols]), (A.T, a.T, lambda m: m[rows]),
+                 (A.T, a.T, lambda m: m[100:1400]), (T, np.triu(a), lambda m: m[50:1450])]
         for M, m, key in cases:
-            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[key]))
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(key(M)))
             assert np.array_equal(on, off)
-            np.testing.assert_array_equal(on, m[key])
+            np.testing.assert_array_equal(on, key(m))
+            assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+@pytest.mark.parametrize("dtype", ["float64", "int32", "complex64"])
+def test_vector_and_flat_gathers_are_written_through_the_sink(dtype):
+    """Lines (A[i], A[:, j], a step), a mask's points (dense: points_dense; a triangle: points_rows),
+    ravel and reshape (rows_into's row route into a vector, and into rows of another width): their
+    values through io::write_rows, the same bits on both routes, NumPy's values."""
+    rng = np.random.default_rng(9)
+    w = (rng.standard_normal((4, 1_200_000)) * 50).astype(dtype)
+    a = (rng.standard_normal((1300, 1300)) * 50).astype(dtype)
+    mask = rng.random((1300, 1300)) < 0.9
+    with _Explicit():
+        W, A = pc.matrix(w), pc.matrix(a)
+        T = pc.triu(A)
+        M = pc.matrix(mask)
+        t = np.triu(a)
+        cases = [(lambda: W[2], lambda: w[2]), (lambda: W[1, ::-3], lambda: w[1, ::-3]),
+                 (lambda: W.T[:, 3], lambda: w.T[:, 3]), (lambda: A[M], lambda: a[mask]),
+                 (lambda: T[M], lambda: t[mask]), (lambda: pc.ravel(T), lambda: t.ravel()),
+                 (lambda: pc.reshape(T, (1690, 1000)), lambda: t.reshape(1690, 1000)),
+                 (lambda: pc.reshape(T, (2600, 650)), lambda: t.reshape(2600, 650))]
+        for f, g in cases:
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(f()))
+            assert np.array_equal(on, off)
+            np.testing.assert_array_equal(on, g())
             assert "io.write.explicit" in log_on and bytes_on > 0
