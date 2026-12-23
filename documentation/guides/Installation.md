@@ -41,9 +41,9 @@ pip install .          # or `pip install -e .` for an editable install
 ```
 
 pip fetches the build tools and the OpenBLAS build itself; no system BLAS is needed. The build
-also downloads the Eigen and Spectra headers (from gitlab.com and github.com archives) unless
-they are installed: behind a proxy that refuses those downloads, install them first (on Debian and
-Ubuntu, `sudo apt install libeigen3-dev libspectra-dev`), or see
+also downloads the Eigen headers (a gitlab.com archive) unless they are installed: behind a proxy
+that refuses that download, install them first (on Debian and Ubuntu, `sudo apt install
+libeigen3-dev`), or see
 [[internals/Build System|Build System]] for local copies.
 
 The engine is template-heavy: a build takes about 11 minutes with 4 parallel compiles on a fast

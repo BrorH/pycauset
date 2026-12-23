@@ -29,15 +29,19 @@
 #include <immintrin.h>  // the target("avx2,f16c") span conversions
 #endif
 
+namespace pycauset::cpu {
+enum class TopkKind;  // CpuSolver.hpp
+}
+
 namespace pycauset::cpu_detail {
 
-    // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
-    // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
-    // cpu::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
-    // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
-    // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
-    // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are
-    // the vectors the fresh residual check multiplied: no product of their own.
+    // The top-k eigenvalues of a real operator (symmetric, antisymmetric or general: `kind`) by
+    // block Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
+    // cpu::eig_topk's path for every iterative top-k). A conjugate pair cut by k gives both: k + 1
+    // values. The eigenvectors of its values, when asked for: X (n x c, column-major) holds real
+    // columns; value t's unit eigenvector is X[:, col[t]] (sign 0: a real value), X[:, col[t]] + i
+    // X[:, col[t] + 1] (sign +1: A x = z x, z = i mu or a + ib) or its conjugate (sign -1, the value
+    // conj(z)). They are the vectors the fresh residual check multiplied: no product of their own.
     struct BlockVectors {
         std::vector<double> X;
         uint64_t n = 0;
@@ -49,12 +53,12 @@ namespace pycauset::cpu_detail {
     // The one order of top-k values (eigh / eig with k, eigvals_skew, eig_skew): |value|
     // descending, ties (kTopkTie) by the larger real part, then the larger imaginary part.
     std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals);
-    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
-    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
+    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,

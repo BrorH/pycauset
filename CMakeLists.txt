@@ -175,25 +175,6 @@ message(STATUS "BLAS: scipy-openblas64 in ${PYCAUSET_BLAS_LIB_DIR}")
 # parallelism is off (EIGEN_DONT_PARALLELIZE): its work here is small and would run on a third
 # pool outside the thread budget.
 
-# Spectra (header-only, MPL-2.0): ARPACK-style restarted Lanczos/Arnoldi eigensolvers
-# on top of Eigen, used by eigvals_arnoldi. Use a system copy if present (e.g. Debian/Ubuntu
-# libspectra-dev), otherwise fetch the pinned release headers. Only the headers are used;
-# Spectra's own CMake (which would look for a system Eigen) is not run.
-find_path(SPECTRA_INCLUDE_DIR NAMES Spectra/SymEigsSolver.h)
-if(NOT SPECTRA_INCLUDE_DIR)
-    include(FetchContent)
-    FetchContent_Declare(
-        spectra
-        URL https://github.com/yixuan/spectra/archive/refs/tags/v1.0.1.zip
-    )
-    FetchContent_GetProperties(spectra)
-    if(NOT spectra_POPULATED)
-        FetchContent_Populate(spectra)
-    endif()
-    set(SPECTRA_INCLUDE_DIR "${spectra_SOURCE_DIR}/include")
-endif()
-message(STATUS "Spectra headers: ${SPECTRA_INCLUDE_DIR}")
-
 # --- Source Files ---
 set(PYCAUSET_SOURCES
     src/core/MemoryMapper.cpp
@@ -306,7 +287,6 @@ set(PYCAUSET_SOURCES
 # library, not a static one: every object is linked, as with the shared library.
 add_library(pycauset_core OBJECT ${PYCAUSET_SOURCES})
 target_include_directories(pycauset_core PUBLIC include)
-target_include_directories(pycauset_core SYSTEM PRIVATE ${SPECTRA_INCLUDE_DIR})
 
 target_link_libraries(pycauset_core PUBLIC PyCausetBLAS PRIVATE Eigen3::Eigen)
 target_compile_definitions(pycauset_core PRIVATE EIGEN_DONT_PARALLELIZE)

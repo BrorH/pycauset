@@ -29,12 +29,6 @@ by those licenses. For PyCauset's own license, see `LICENSE` (MIT).
   eigensolvers. Source: an installed Eigen 3.4, or fetched via CMake FetchContent
   (`eigen-3.4.0.zip`).
 
-### Spectra (1.0.1)
-- **License:** Mozilla Public License 2.0.
-- **Attribution:** © Yixuan Qiu and contributors, <https://spectralib.org>
-- **Use:** header-only, compiled into the engine (`_pycauset`) for `eigvals_arnoldi`
-  and the top-k eigensolvers of non-symmetric matrices (restarted Arnoldi).
-
 ### pybind11 (2.12.0)
 - **License:** BSD-3-Clause.
 - **Attribution:** © 2016 Wenzel Jakob <wenzel.jakob@epfl.ch> and contributors.

@@ -26,8 +26,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
                                         (being replaced by the order layer, below)
  ──────────────────────────────────────────────────────────────────────────────────
  libraries     scipy-openblas64 (OpenBLAS + LAPACKE, ILP64, pinned; compute/cpu/Blas.hpp),
-               Eigen 3.4 (header-only, single-threaded), Spectra 1.0.1
-               (restarted Krylov eigensolvers), pybind11
+               Eigen 3.4 (header-only, single-threaded), pybind11
 ```
 
 ## Object model

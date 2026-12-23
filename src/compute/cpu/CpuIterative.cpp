@@ -1,9 +1,6 @@
 // cpu::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
-// call, Spectra Arnoldi for general input), eigvals_arnoldi (a forwarder to it), and the dense
-// skew solvers.
+// call for every kind), eigvals_arnoldi (a forwarder to it), and the dense skew solvers.
 #include "pycauset/core/ClassQuestions.hpp"
-#include <Spectra/GenEigsSolver.h>
-#include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -65,58 +62,6 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
 
 namespace {
 
-// y = A x through the matvec entry (math/MatVec.cpp), so every structure, dtype and
-// storage (RAM or disk-backed) works here. Spectra drives it.
-class MatVecOperator {
-public:
-    using Scalar = double;
-    MatVecOperator(const MatrixBase& a, const char* op)
-        : a_(a), n_(a.rows()), op_(op) {}
-    Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
-    Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
-    void perform_op(const double* x_in, double* y_out) const {
-        core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
-        // The block solver's product entry, one vector wide: a stored class writes into y_out
-        // (no result vector a product: past the room each was a new file, 1,200 of them for
-        // eigvals_arnoldi at n = 3,000), a closure its bits summed on one digit a value.
-        pycauset::matrix_block_multiply(a_, x_in, 1, y_out, BlockSums::OneDigit);
-        // An inf or nan in the matrix: Spectra's Schur step failed with an unrelated message, or
-        // the values came back nan (as the block solver, which checks its products too).
-        if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))
-            throw std::runtime_error(std::string(op_) + ": a matrix-vector product is not finite (inf or nan in the matrix)");
-        if (products_++ == 0) first_zero_ = std::all_of(y_out, y_out + n_, [](double v) { return v == 0.0; });
-        // Spectra squares its vectors' entries (norms, its Schur step): for a matrix scaled by
-        // 1e-200 they underflow ("a matrix-vector product is not finite"), by 1e160 overflow
-        // ("Schur decomposition failed"). The first nonzero product fixes a power of two that
-        // brings its largest entry near 1 when that lies outside [2^-400, 2^400] (else 1); every
-        // product is multiplied by it and the eigenvalues divided: exact, so a matrix in the
-        // normal range gives the same values as without it.
-        if (scale_ == 0.0) {
-            double mx = 0.0;
-            for (uint64_t i = 0; i < n_; ++i) mx = std::max(mx, std::abs(y_out[i]));
-            if (mx > 0.0) {
-                const int e = std::ilogb(mx);
-                scale_ = (e < -400 || e > 400) ? std::ldexp(1.0, -e) : 1.0;
-            }
-        }
-        if (scale_ != 0.0 && scale_ != 1.0)
-            for (uint64_t i = 0; i < n_; ++i) y_out[i] *= scale_;
-    }
-    // Whether the first product since the last reset (the solver's A v0) was exactly zero.
-    bool first_product_zero() const { return first_zero_; }
-    void reset_count() { products_ = 0; first_zero_ = false; scale_ = 0.0; }
-    // The factor every product was multiplied by (1 when none).
-    double scale() const { return scale_ == 0.0 ? 1.0 : scale_; }
-
-private:
-    const MatrixBase& a_;
-    uint64_t n_;
-    mutable uint64_t products_ = 0;
-    mutable bool first_zero_ = false;
-    mutable double scale_ = 0.0;  // 0: not yet fixed
-    const char* op_;
-};
-
 std::string tol_str(double tol) {
     char b[32];
     std::snprintf(b, sizeof b, "%.3g", tol);
@@ -126,39 +71,6 @@ std::string tol_str(double tol) {
 // LAPACK's skew solve of eigvals_skew (below): mu ascending, -iA's eigenvalues.
 std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
                                          const char* op);
-
-// Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
-// guard: for the zero matrix that is 0 / 0, every Ritz value is nan and the solver raises
-// ("TridiagEigen: eigen decomposition failed"). The first product is checked; only when it is
-// exactly zero is `a` read, row by row. All zero: returns false (every eigenvalue is 0, exactly).
-// Otherwise a column j holding a nonzero gives the start v0 + e_j, whose product A v0 + A e_j
-// = A e_j is that column: not zero.
-template <class Solver>
-bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const char* op) {
-    eigs.init();
-    if (!mv.first_product_zero()) return true;
-    const uint64_t n = a.rows();
-    std::vector<double> row(n);
-    uint64_t col = n;
-    for (uint64_t i = 0; i < n && col == n; ++i) {
-        read_rows(a, i, i + 1, row.data());
-        for (uint64_t j = 0; j < n; ++j) {
-            if (row[j] != 0.0) {
-                col = j;
-                break;
-            }
-        }
-    }
-    if (col == n) return false;
-    Eigen::VectorXd v0 = Spectra::SimpleRandom<double>(0).random_vec(static_cast<Eigen::Index>(n));
-    v0(static_cast<Eigen::Index>(col)) += 1.0;
-    mv.reset_count();
-    eigs.init(v0.data());
-    if (mv.first_product_zero()) {
-        throw std::runtime_error(std::string(op) + ": the starting vector's product is zero for a nonzero matrix");
-    }
-    return true;
-}
 
 }  // namespace
 
@@ -227,10 +139,11 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 }  // namespace
 
 // The k eigenvalues of largest magnitude and, when `vectors` is given, their unit eigenvectors
-// (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi). Symmetric and antisymmetric input
-// (`kind`, decided exactly by the caller) -> block Krylov-Schur (block_krylov_schur,
-// CpuBlockKrylov.cpp; every value checked with a fresh product of its vector), otherwise
-// implicitly restarted Arnoldi (Spectra, complex; its vectors checked the same way here).
+// (eigh / eig / eigvalsh / eigvals with k, eigvals_arnoldi): block Krylov-Schur for every kind
+// (`kind`, symmetric, antisymmetric or general, decided exactly by the caller; block_krylov_schur,
+// CpuBlockKrylov.cpp; every value checked with a fresh product of its vector). Past RAM a pass
+// costs a read of the matrix and multiplies a block of vectors (EIGEN_PAST_RAM.md: the general
+// kind took 61 one-vector passes by Spectra's Arnoldi before it moved onto the block solver).
 // Convergence is checked against `tol`; non-convergence raises instead of returning
 // approximations. Small problems where Krylov parameters can't be satisfied use a dense
 // eigensolver. The values are multiplied by `factor` before they are ordered (i for iD = i B,
@@ -287,12 +200,10 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         });
     }
     const bool want = out.vectors();
-    // The progress line: the block solver reports its convergence; Arnoldi's is unknown (the
-    // time spent alone), not each pass's loop from 0 to 100%.
+    // The progress line: the block solver reports its convergence, not each pass's loop from 0 to 100%.
     const core::OwnProgress progress;
     const bool symmetric = kind == TopkKind::Symmetric;
     const bool skew = kind == TopkKind::Antisymmetric;
-    constexpr int kMaxRestarts = 1000;
 
     // Structure rule (as eigvals): a triangular (either orientation), diagonal or identity
     // matrix's eigenvalues are its diagonal entries, exactly, with no iteration. The causal
@@ -340,19 +251,9 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                                     "single precision; a larger tol, or the input as float64 for more digits");
     }
 
-    // Krylov constraints (the sizes from which the iteration runs; below them a dense solver):
-    // k < m <= n for symmetric input, k + 2 <= m <= n otherwise (Arnoldi's; the antisymmetric
-    // solver keeps it). m = 0: the default (the block solver's its own; Arnoldi max(4k + 20, 60)).
-    // On a crowded spectrum (a random matrix's disc: the k-th and (k+1)-th largest moduli almost
-    // equal) a basis of 2k + 1 made the restart count a lottery in tol: n = 6000, k = 50, 1e-8 took
-    // 105-554 restarts over 5 seeds, 1e-7 more than 1e-8 on some and fewer on others; with 4k + 20
-    // it is 13-18 and grows smoothly with tol (k = 20: 2k + 1 gave 72-189, 4k + 20 21-30). With 30
-    // for k = 10 an n = 6000 matrix did not converge in 1000 restarts.
-    const int64_t kk = static_cast<int64_t>(k);
-    const int64_t m_given = m > 0 ? m : kind == TopkKind::General ? std::max<int64_t>(4 * kk + 20, 60)
-                                                                  : std::max<int64_t>(2 * kk + 1, 30);
-    const int64_t min_ncv = symmetric ? k + 1 : k + 2;
-    const int64_t ncv = std::min<int64_t>(n, std::max<int64_t>(m_given, std::max<int64_t>(min_ncv, 2 * k + 1)));
+    // Below the sizes from which an iteration makes sense (k < n for symmetric input, k + 2 <= n
+    // otherwise, as m's own range), a dense solver.
+    const bool too_small = n < static_cast<int64_t>(k) + (symmetric ? 1 : 2);
     // The block solver's basis reaching n (k about n / 2 or more, or n below its default
     // subspace) spans the whole space: the dense solver is exact there and needs less memory than
     // the basis and its products (n = 600, k = 300: 67 s against 0.2).
@@ -371,8 +272,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
-    if (ncv < min_ncv || n <= 2 || dense_faster ||
-        ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
+    if (too_small || n <= 2 || dense_faster || block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n)) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
         // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
         // that reaches n comes here at any n): past RAM refused before the copy is written.
@@ -451,70 +351,14 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
-    if (symmetric || skew) {
-        BlockVectors bv;
-        std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
-        finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
-            const uint64_t c = static_cast<uint64_t>(bv.col[j]);
-            const double re = bv.X[c * bv.n + i];
-            if (bv.sign[j] == 0) return std::complex<double>(re, 0.0);
-            const double im = bv.X[(c + 1) * bv.n + i];
-            return std::complex<double>(re, bv.sign[j] > 0 ? im : -im);
-        });
-        return;
-    }
-
-    MatVecOperator mv(a, op);
-    std::vector<std::complex<double>> vals;
-    Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
-    if (!start_krylov(eigs, mv, a, op)) {  // the zero matrix: every value 0, the unit vectors
-        finish_topk(out, std::vector<std::complex<double>>(static_cast<size_t>(k)), factor,
-                    [](size_t j, size_t i) { return i == j ? 1.0 : 0.0; });
-        return;
-    }
-    eigs.compute(Spectra::SortRule::LargestMagn, kMaxRestarts, tol, Spectra::SortRule::LargestMagn);
-    if (eigs.info() != Spectra::CompInfo::Successful) {
-        throw std::runtime_error(std::string(op) + " did not converge to tol=" + tol_str(tol) +
-                                 " (Arnoldi, k=" + std::to_string(k) + ", m=" + std::to_string(ncv) +
-                                 "); increase m or tol");
-    }
-    const Eigen::VectorXcd ev = eigs.eigenvalues();  // of the scaled operator
-    Eigen::MatrixXcd X;
-    {
-        // Every value checked as the block solver's, the values-only calls too: its Ritz vector
-        // multiplied afresh (its real and imaginary parts, the same scaled operator), the residual
-        // within twice Spectra's own test plus the products' rounding. Arnoldi's vectors come from
-        // its basis, not from a product of their own, and on a non-normal matrix its converged
-        // values can be spurious: a tridiagonal Toeplitz (2, 1.5 above, 0.2 below; norm 3.7, real
-        // eigenvalues in [0.9, 3.1]) gave values of modulus 28-30 at n = 400, 800 with no error
-        // where only the vectors were checked. 2k products, small next to the solve.
-        X = eigs.eigenvectors();
-        const double eps = std::numeric_limits<double>::epsilon();
-        const double eps23 = std::pow(eps, 2.0 / 3.0);
-        const double top = ev.size() ? std::abs(ev(0)) : 0.0;
-        Eigen::VectorXd xr(n), xi(n), yr(n), yi(n);
-        for (Eigen::Index j = 0; j < X.cols(); ++j) {
-            xr = X.col(j).real();
-            xi = X.col(j).imag();
-            mv.perform_op(xr.data(), yr.data());
-            mv.perform_op(xi.data(), yi.data());
-            const Eigen::VectorXcd r = (yr.cast<std::complex<double>>() + std::complex<double>(0.0, 1.0) * yi.cast<std::complex<double>>()) -
-                                       ev(j) * X.col(j);
-            const double res = r.norm() / X.col(j).norm();
-            const double thr = 2.0 * tol * std::max(eps23, std::abs(ev(j))) + 64.0 * eps * std::sqrt(static_cast<double>(n)) * top;
-            if (!(res <= thr)) {
-                char msg[320];
-                std::snprintf(msg, sizeof msg,
-                              "%s: the eigenvalue (%.17g%+.17gj) failed its residual check (||a x - w x|| = %.3g > "
-                              "%.3g with a fresh product)",
-                              op, ev(j).real() / mv.scale(), ev(j).imag() / mv.scale(), res / mv.scale(), thr / mv.scale());
-                throw std::runtime_error(msg);
-            }
-        }
-    }
-    for (Eigen::Index i = 0; i < ev.size(); ++i) vals.push_back(ev(i) / mv.scale());
+    BlockVectors bv;
+    std::vector<std::complex<double>> vals = block_krylov_schur(a, kind, k, m, tol, want ? &bv : nullptr, op);
     finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) {
-        return X(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(j));
+        const uint64_t c = static_cast<uint64_t>(bv.col[j]);
+        const double re = bv.X[c * bv.n + i];
+        if (bv.sign[j] == 0) return std::complex<double>(re, 0.0);
+        const double im = bv.X[(c + 1) * bv.n + i];
+        return std::complex<double>(re, bv.sign[j] > 0 ? im : -im);
     });
 }
 
