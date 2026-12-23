@@ -55,6 +55,16 @@ uint64_t free_less(uint64_t keep, For what = For::allocations) {
 uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
 void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
 
+namespace {
+std::atomic<int> g_governing{0};
+}  // namespace
+
+void plan_governs(int delta) { g_governing.fetch_add(delta, std::memory_order_relaxed); }
+
+bool calls_running() {
+    return g_governing.load(std::memory_order_relaxed) > 0 || g_claimed.load(std::memory_order_relaxed) > 0;
+}
+
 uint64_t claimed() {
     return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
 }
