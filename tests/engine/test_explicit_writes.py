@@ -13,6 +13,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import to_np
+
 native = pc._native
 
 
@@ -136,4 +138,54 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                     assert native._explicit_write_bytes() > written
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)
-                np.testing.assert_array_equal(np.asarray(C), f(m))
+                np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
+
+
+@pytest.mark.parametrize("n", [7, 300, 1100])
+def test_the_lapack_kernels_write_their_factors_through_the_sink(n):
+    """eigh / eig vectors, QR's Q and R, SVD's U and Vh and lstsq's X are computed in the kernel's
+    buffers and written to their outputs in bands of rows (CpuLinalg.cpp, write_rows): the same bits
+    on both routes, and the factors reproduce their matrix."""
+    rng = np.random.default_rng(n)
+    a = rng.standard_normal((n, n))
+    s = a + a.T
+    b = rng.standard_normal((n, 3))
+    with _Explicit():
+        A, S, B = pc.matrix(a), pc.matrix(s), pc.matrix(b)
+
+        def factors():
+            out = []
+            for r in (pc.eigh(S), pc.eig(A), pc.qr(A), pc.qr(A, mode="complete"), pc.svd(A),
+                      pc.svd(A, full_matrices=False), (pc.lstsq(A, B),)):
+                out.extend(np.asarray(x) for x in r)
+            return out
+
+        (on, log_on, bytes_on), (off, log_off, _) = _routes(factors)
+        for x, y in zip(on, off, strict=True):
+            assert np.array_equal(x, y, equal_nan=True)
+        assert "io.write.explicit" in log_on and (bytes_on > 0 or n * n * 8 < 8192)
+        w, v, ew, ev, q, r, qc, rc, u, sv, vh, ur, svr, vhr, x = on
+        np.testing.assert_allclose((v * w) @ v.T, s, atol=1e-9 * n)
+        np.testing.assert_allclose(a @ ev, ev * ew, atol=1e-9 * n)
+        np.testing.assert_allclose(q @ r, a, atol=1e-10 * n)
+        np.testing.assert_allclose(qc @ rc, a, atol=1e-10 * n)
+        assert np.array_equal(r, np.triu(r))
+        np.testing.assert_allclose((u * sv) @ vh, a, atol=1e-10 * n)
+        np.testing.assert_allclose((ur * svr) @ vhr, a, atol=1e-10 * n)
+        np.testing.assert_allclose(x, np.linalg.lstsq(a, b)[0], rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.parametrize("kind", ["symmetric", "triangular", "strict"])
+def test_a_packed_principal_window_is_written_through_the_sink(kind):
+    """A[a:b, a:b] of a packed matrix (Gather.cpp, packed_principal_window): its rows through
+    io::Stored, the same bits on both routes."""
+    n = 1700
+    a = np.random.default_rng(3).standard_normal((n, n))
+    with _Explicit():
+        M = {"symmetric": lambda: pc.matrix(a) + pc.matrix(a).T, "triangular": lambda: pc.triu(pc.matrix(a)),
+             "strict": lambda: pc.triu(pc.matrix(a), 1)}[kind]()
+        ref = np.asarray(M)
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[100:1600, 100:1600]))
+        assert np.array_equal(on, off)
+        np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
+        assert "io.write.explicit" in log_on and bytes_on > 0

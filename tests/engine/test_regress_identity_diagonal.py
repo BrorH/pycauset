@@ -1,7 +1,6 @@
-"""Regression tests of identity, diagonal and unit-vector operands."""
+"""Regression tests of identity and diagonal operands."""
 from __future__ import annotations
 
-import operator
 import warnings
 
 import pycauset as pc
@@ -21,25 +20,6 @@ def test_transpose_pair_with_nonfinite_diagonal_stays_dense():
     np.testing.assert_array_equal(to_np(d), a - a.T)
 
 
-def test_unit_vector_dot_is_exact_and_keeps_numpy_nan_rules():
-    """dot with a unit vector reads u_k y_k plus the 0 * y_i terms only for inf / NaN (it read
-    every element of both through the virtual accessor, 0.05x NumPy). Integer dtypes give an
-    exact int, as every other integer dot (they returned a float)."""
-    n = 1000
-    y = np.arange(n, dtype=np.int64) * 3 - 7
-    u = pc.UnitVector(n, 5, dtype="int64")
-    got = u.dot(pc.vector(y))
-    assert type(got) is int and got == int(y[5])
-    assert (u * 3).dot(pc.vector(y)) == 3 * int(y[5])
-    for i, v in [(5, np.inf), (7, np.inf), (7, np.nan), (5, -np.inf)]:
-        yf = np.ones(n)
-        yf[i] = v
-        with np.errstate(all="ignore"):
-            want = np.dot(np.asarray(pc.UnitVector(n, 5)), yf)
-        got = pc.UnitVector(n, 5).dot(pc.vector(yf))
-        assert (np.isnan(got) and np.isnan(want)) or got == want, (i, v, got, want)
-
-
 def test_antisymmetric_diagonal_reads_plus_zero_in_bulk_reads():
     """A materialized `anti * -1.0` stores 0 * -1 = -0.0 on the diagonal; the logical diagonal
     is +0.0 (F-078), so 1 / A is +inf there. The bulk reader must not pass the stored sign."""
@@ -50,17 +30,6 @@ def test_antisymmetric_diagonal_reads_plus_zero_in_bulk_reads():
         got = np.asarray(d / a)
     assert np.all(np.diag(got) == np.inf)
     assert np.all(np.diag(np.asarray(1.0 / a)) == np.inf)
-
-
-def test_unit_vector_pairs_dot_exactly():
-    """Two unit vectors: one product or none, in the right type (int for integers)."""
-    n = 1000
-    for dt in ("float64", "int16", "complex_float64"):
-        u, v, w = pc.UnitVector(n, 5, dtype=dt), pc.UnitVector(n, 5, dtype=dt), pc.UnitVector(n, 7, dtype=dt)
-        assert u.dot(v) == np.dot(np.asarray(u), np.asarray(v))
-        assert u.dot(w) == 0
-    assert type(pc.UnitVector(n, 1, dtype="int32").dot(pc.UnitVector(n, 1, dtype="int32"))) is int
-    assert (pc.UnitVector(n, 1, dtype="int32") * 3).dot(pc.UnitVector(n, 1, dtype="int32") * -2) == -6
 
 
 def test_3_8_C4_diagonal_of_a_vector_builds_no_square_array():
@@ -361,21 +330,6 @@ def test_identity_and_diagonal_fill_paths():
         np.testing.assert_allclose(np.asarray(got), np.asarray(v) * s, rtol=1e-3)
 
 
-def test_unit_vector_dot_by_proxy():
-    # Dot of two unit vectors with a float / complex result is the dot of length-3
-    # one-hot proxies (the same products, the rest exact zeros): 2^20 elements were written out
-    # first. Same values and dtypes as the dense copies; integer results keep the general path.
-    n = 5000
-    for dt in ("float32", "float64", "complex64", "complex128", "int16"):
-        for ka, kb in ((7, 7), (7, 4000)):
-            for fa, fb in ((lambda u: u, lambda u: u), (lambda u: u * 2.5, lambda u: u * -3)) + (
-                    ((lambda u: u.conj() * (1 + 2j), lambda u: u * 1j),) if dt.startswith("complex") else ()):
-                U, W = fa(pc.UnitVector(n, ka, dtype=dt)), fb(pc.UnitVector(n, kb, dtype=dt))
-                got = pc.dot(U, W)
-                want = pc.dot(pc.vector(np.asarray(U)), pc.vector(np.asarray(W)))
-                assert got == want and type(got) is type(want), (dt, ka, kb, got, want)
-
-
 def test_half_scalar_ops_on_views_and_diagonal_classes():
     # float16 / complex32 scalar ops read a dense operand's view (factor, conj, transpose) from
     # its storage in spans, and a diagonal / identity operand is a fill plus its diagonal (the
@@ -461,35 +415,6 @@ def test_structural_zeros_times_a_nonfinite_scalar_are_zero(dtype):
             np.testing.assert_array_equal(np.asarray(s * M), got)
 
 
-@pytest.mark.parametrize("dtype", ["bool", "int8", "int32", "float64", "complex_float64"])
-def test_unit_vector_operations_on_transposed_and_paired_operands(dtype):
-    # u.T + w.T wrote both unit vectors out (the shortcut wanted its proxy result transposed, which
-    # a proxy never is), and u == w had no shortcut (both wrote 2^20 elements: 0.3-0.5x NumPy).
-    # The shortcuts give what the dense vectors give, shape included.
-    n = 100
-    np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
-    ops = [operator.eq, operator.ne, operator.lt, operator.ge, operator.add, operator.mul]
-    if dtype != "bool":
-        ops += [operator.sub]
-    for ka, kb in ((3, 70), (5, 5)):
-        a, b = np.zeros(n, dtype=np_dt), np.zeros(n, dtype=np_dt)
-        a[ka] = b[kb] = 1
-        u, w = pc.UnitVector(n, ka, dtype=dtype), pc.UnitVector(n, kb, dtype=dtype)
-        dense_u, dense_w = pc.vector(a, dtype=dtype), pc.vector(b, dtype=dtype)
-        for x, y, dx, dy in ((u, w, dense_u, dense_w), (u.T, w.T, dense_u.T, dense_w.T)):
-            for f in ops:
-                got, want = f(x, y), f(dx, dy)
-                assert got.shape == want.shape and got.dtype == want.dtype, (f, got.shape, want.shape)
-                np.testing.assert_array_equal(to_np(got), to_np(want))
-                if dtype != "bool" or f in (operator.eq, operator.ne, operator.lt, operator.ge):
-                    np.testing.assert_array_equal(to_np(got).ravel(), f(a, b))  # (bool + bool counts)
-            unary = [lambda v: v + 2, lambda v: 3 * v] + ([lambda v: -v, lambda v: 3 - v] if dtype != "bool" else [])
-            for g in unary:
-                got, want = g(x), g(dx)
-                assert got.shape == want.shape and got.dtype == want.dtype
-                np.testing.assert_array_equal(to_np(got), to_np(want))
-
-
 @pytest.mark.parametrize("dtype", ["bool", "int32", "float32", "float64", "complex_float32", "complex_float64",
                                    "float16", "complex_float16"])
 @pytest.mark.parametrize("cls", ["triangular", "strict", "symmetric", "antisymmetric", "hermitian", "diagonal"])
@@ -536,21 +461,6 @@ def test_diagonals_of_packed_matrices_under_views(cls, dtype):
             got = pc.diagonal(view, k)
             assert got.dtype == view.dtype
             np.testing.assert_array_equal(to_np(got), np.diagonal(dense, k))
-
-
-@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64", "uint8"])
-def test_dot_of_integer_unit_vectors_keeps_the_full_length_dtype(dtype):
-    # dot(u, w) of two integer unit vectors wrote both out (2^20 elements: 1.8 ms, NumPy 0.4); it
-    # is now the dot of length-3 proxies, with the dtype the full length gives (an integer dot's
-    # dtype depends on the length: int8 at 2^20 is int32) and its value.
-    n = 1 << 12
-    for ka, kb in ((3, 70), (5, 5)):
-        u, w = pc.UnitVector(n, ka, dtype=dtype), pc.UnitVector(n, kb, dtype=dtype)
-        du, dw = pc.vector(to_np(u), dtype=dtype), pc.vector(to_np(w), dtype=dtype)
-        for x, y, dx, dy in ((u, w, du, dw), (u * 3, w * 2, du * 3, dw * 2), (u.T, w, du.T, dw)):
-            got, want = pc.dot(x, y), pc.dot(dx, dy)
-            assert got == want and type(got) is type(want), (got, want, type(got), type(want))
-            assert np.asarray(got).dtype == np.asarray(want).dtype
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.complex64, np.complex128, np.int16, np.bool_])
@@ -740,16 +650,14 @@ def test_antisymmetric_times_symmetric_of_two_dtypes_keeps_a_zero_diagonal():
                 np.testing.assert_array_equal(to_np(R).astype(np.complex128), want, err_msg=f"{adt} {sdt} {d}")
 
 
-def test_copy_of_a_bool_identity_and_unit_vector_keeps_bool():
+def test_copy_of_a_bool_identity_keeps_bool():
     # copy() of a bool identity was `I * 1`: a DiagonalMatrix of int8 (a dense int8 matrix for a
-    # rectangular one; a bool unit vector's copy an int8 vector).
+    # rectangular one).
     for shape in (3, (2, 3)):
         identity = pc.identity(shape, dtype="bool")
         c = identity.copy()
         assert type(c) is type(identity) and str(c.dtype) == "bool"
         assert to_np(c).tolist() == to_np(identity).tolist()
-    u = pc.UnitVector(4, 1, dtype="bool")
-    assert str(u.copy().dtype) == "bool" and to_np(u.copy()).tolist() == [False, True, False, False]
 
 
 def test_diagonal_offsets_are_integers():
@@ -1013,18 +921,6 @@ def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_divisio
             for op in (lambda a, b: a * b, lambda a, b: a / b):
                 np.testing.assert_array_equal(pc.to_numpy(op(X, s)), pc.to_numpy(op(W, s)))
         np.testing.assert_array_equal(pc.to_numpy(X / 3), pc.to_numpy(W / 3))
-
-
-def test_a_conjugated_unit_vector_reads_plus_zero_at_its_zeros():
-    # u.conj() keeps the UnitVector class; its zeros are structural zeros, +0.0 under every view
-    # (NumPy's conjugate of a stored 0 is 0 - 0j). -u is a computed dense vector, as NumPy's.
-    u = pc.UnitVector(4, 1, "complex128")
-    zeros = np.arange(4) != 1
-    for v, active in ((u.conj(), 1), (u.conj().conj(), 1)):
-        for g in (pc.to_numpy(v), np.array([v[i] for i in range(4)]), pc.to_numpy(v.copy())):
-            assert g[1] == active
-            assert np.all(g[zeros] == 0)
-            assert not np.signbit(g[zeros].real).any() and not np.signbit(g[zeros].imag).any()
 
 
 def test_a_scaled_float16_identity_keeps_its_structural_zeros_in_a_product():
@@ -1334,16 +1230,6 @@ def test_a_scaled_half_diagonal_times_a_vector_stays_o_n():
     np.testing.assert_array_equal(np.asarray(x @ (D * 0.5)), (h * np.float16(0.5)).astype(np.float16))
 
 
-def test_unitvector_takes_sizes_and_indices_like_its_siblings():
-    """A whole float is a size and bool is not (as DenseVector); a float index is a clean
-    TypeError, not pybind's signature dump."""
-    assert pc.UnitVector(1e1, 2).shape == (10,)
-    with pytest.raises(TypeError, match="a size must be an integer"):
-        pc.UnitVector(True, 0)
-    with pytest.raises(TypeError, match="an index must be an integer"):
-        pc.UnitVector(3, 1.0)
-
-
 def test_windows_of_structured_classes_read_like_numpy():
     """The row and diagonal readers read every class (windows of structured ones through the
     accessor): no caller writes them out first. A window of a diagonal or triangle need not be
@@ -1365,3 +1251,18 @@ def test_windows_of_structured_classes_read_like_numpy():
                 assert np.isclose(pc.det(W), np.linalg.det(w))
                 if abs(np.linalg.det(w)) > 1e-9:
                     assert np.allclose(np.asarray(pc.inv(W)), np.linalg.inv(w))
+
+
+def test_a_rectangular_identity_is_read_as_its_diagonal():
+    # A complex product with a rectangular scaled identity scanned its magnitudes over all
+    # m x n values (0.18 s at 20,000 x 10,000; a zero block of a joined set is one). At
+    # 200,000 x 100,000 (2e10 values) only min(m, n) are read.
+    m, n = 200_000, 100_000
+    for dt in ("complex128", "float64"):
+        I = pc.identity((m, n), dtype=dt) * 0.5
+        y = pc.to_numpy(I @ pc.vector(np.ones(n, dt)))
+        assert np.all(y[:n] == 0.5) and np.all(y[n:] == 0)
+        z = pc.to_numpy(pc.vector(np.ones(m, dt)) @ I)
+        assert np.all(z == 0.5)
+        assert complex(pc.sum(I)) == 0.5 * n
+        assert complex(pc.sum(I.T)) == 0.5 * n

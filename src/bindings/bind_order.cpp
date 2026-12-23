@@ -59,10 +59,15 @@ std::shared_ptr<const order::Relation> rel_of(const py::object& o, std::shared_p
     return r;
 }
 
-// Build notices raised where no Python warning could be (a thread without the GIL), for the next
-// one that can (and pycauset's flush: _take_build_notices).
+// Notices raised where no Python warning could be (a thread without the GIL), for the next
+// one that can (and pycauset's flush: _take_build_notices): (text, warning class).
 std::mutex g_notice_mutex;
-std::vector<std::string> g_notices;
+std::vector<std::pair<std::string, const char*>> g_notices;
+
+void warn_all(std::vector<std::pair<std::string, const char*>>& all) {
+    const py::module_ w = py::module_::import("pycauset._internal.warnings");
+    for (const auto& [t, category] : all) w.attr("warn")(t, w.attr(category));
+}
 
 std::string notice_text(uint64_t n, uint64_t bytes, const char* from) {
     char size[64];
@@ -84,51 +89,56 @@ std::atomic<uint64_t> g_notice_bytes{uint64_t{64} << 20};
 
 void build_notice(uint64_t n, uint64_t bytes, const char* from) {
     if (bytes < g_notice_bytes.load(std::memory_order_relaxed)) return;
-    std::string text = notice_text(n, bytes, from);
-    // A thread with no Python state (the thread pool's) cannot warn: its notice waits for the next
-    // one that can. A Python thread that released the GIL (an operation running without it, as
-    // most do) takes it back for the warning.
-    if (!PyGILState_Check() && PyGILState_GetThisThreadState() == nullptr) {
-        const std::lock_guard<std::mutex> lock(g_notice_mutex);
-        g_notices.push_back(std::move(text));
-        return;
-    }
-    const py::gil_scoped_acquire gil;
-    std::vector<std::string> all;
-    {
-        const std::lock_guard<std::mutex> lock(g_notice_mutex);
-        all.swap(g_notices);
-    }
-    all.push_back(std::move(text));
-    const py::module_ w = py::module_::import("pycauset._internal.warnings");
-    for (const auto& t : all) w.attr("warn")(t, w.attr("PyCausetPerformanceWarning"));  // may raise: no build
+    pycauset_bindings::notice(notice_text(n, bytes, from), "PyCausetPerformanceWarning", true);  // may raise: no build
 }
 
 // The end of an operation on a Python thread: the notices its thread pool raised, as warnings
-// (the build is done: an error filter cannot stop it, so it is reported, not raised).
-void flush_build_notices() {
+// (the work is done: an error filter cannot stop it, so it is reported, not raised).
+void flush_notices() {
     {
         const std::lock_guard<std::mutex> lock(g_notice_mutex);
         if (g_notices.empty()) return;
     }
     if (!PyGILState_Check()) return;
-    std::vector<std::string> all;
+    std::vector<std::pair<std::string, const char*>> all;
     {
         const std::lock_guard<std::mutex> lock(g_notice_mutex);
         all.swap(g_notices);
     }
     try {
-        const py::module_ w = py::module_::import("pycauset._internal.warnings");
-        for (const auto& t : all) w.attr("warn")(t, w.attr("PyCausetPerformanceWarning"));
+        warn_all(all);
     } catch (py::error_already_set& e) {
-        // An error filter: too late to stop that build, and the operation's result stands. The
+        // An error filter: too late to stop that work, and the operation's result stands. The
         // error is reported as unraisable (sys.unraisablehook: printed), never dropped.
-        e.discard_as_unraisable("pycauset: bits built on a worker thread despite an error filter on "
-                                "PyCausetPerformanceWarning");
+        e.discard_as_unraisable("pycauset: a notice raised on a worker thread despite an error filter on its warning");
     }
 }
 
 }  // namespace
+
+// A thread with no Python state (the thread pool's) cannot warn: its notice waits for the next
+// one that can. A Python thread that released the GIL (an operation running without it, as
+// most do) takes it back for the warning.
+void pycauset_bindings::notice(std::string text, const char* category, bool may_raise) {
+    if (!PyGILState_Check() && PyGILState_GetThisThreadState() == nullptr) {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        g_notices.emplace_back(std::move(text), category);
+        return;
+    }
+    const py::gil_scoped_acquire gil;
+    std::vector<std::pair<std::string, const char*>> all;
+    {
+        const std::lock_guard<std::mutex> lock(g_notice_mutex);
+        all.swap(g_notices);
+    }
+    all.emplace_back(std::move(text), category);
+    if (may_raise) return warn_all(all);
+    try {
+        warn_all(all);
+    } catch (py::error_already_set& e) {
+        e.discard_as_unraisable("pycauset: a notice raised inside an operation despite an error filter on its warning");
+    }
+}
 
 void bind_order(py::module_& m) {
     // An edges relation from its lists (tests: the routes-equality suite over the third
@@ -202,7 +212,7 @@ void bind_order(py::module_& m) {
     // The causal matrix of points (RelationMatrix.hpp): a TriangularMatrix bool whose bits are built
     // from the points the first time an operation reads them.
     order::set_build_notice(&build_notice);
-    core::set_operation_end_hook(&flush_build_notices);
+    core::set_operation_end_hook(&flush_notices);
     m.def(
         "_relation_matrix",
         [](const std::shared_ptr<order::EmbeddedPoints>& p) -> std::shared_ptr<MatrixBase> {
@@ -215,7 +225,7 @@ void bind_order(py::module_& m) {
         "_sprinkle_points",
         [](const std::shared_ptr<CausalSpacetime>& space, uint64_t n, uint64_t seed) {
             if (!space) throw std::invalid_argument("spacetime must not be None");
-            return released_and_watched(static_cast<double>(n), [&] {
+            return without_gil(static_cast<double>(n), [&] {
                 return std::make_shared<order::EmbeddedPoints>(space, Sprinkler::sprinkle_points(*space, n, seed), n);
             });
         },
@@ -267,7 +277,7 @@ void bind_order(py::module_& m) {
         "_natural_labelling",
         [](const std::shared_ptr<MatrixBase>& b) {
             if (!b) throw std::invalid_argument("_natural_labelling: matrix must not be None");
-            NaturalLabelling r = released_and_watched(static_cast<double>(b->rows()) * static_cast<double>(b->rows()),
+            NaturalLabelling r = without_gil(static_cast<double>(b->rows()) * static_cast<double>(b->rows()),
                                                       [&] { return natural_labelling(*b); });
             py::array_t<int64_t> labels(static_cast<py::ssize_t>(r.labels.size()));
             std::copy(r.labels.begin(), r.labels.end(), labels.mutable_data());
@@ -284,7 +294,7 @@ void bind_order(py::module_& m) {
             const auto r = order::relation_of(*mat);
             if (!r) throw std::invalid_argument("_closure: a causal matrix (strict upper bool triangle)");
             return std::shared_ptr<MatrixBase>(
-                released_and_watched(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows()),
+                without_gil(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows()),
                                      [&] { return order::closure(*r); })
                     .release());
         },
@@ -294,7 +304,7 @@ void bind_order(py::module_& m) {
         "_percolation",
         [](uint64_t n, double p, uint64_t key) -> std::shared_ptr<MatrixBase> {
             return std::shared_ptr<MatrixBase>(
-                released_and_watched(static_cast<double>(n) * static_cast<double>(n),
+                without_gil(static_cast<double>(n) * static_cast<double>(n),
                                      [&] { return order::percolation(n, p, key); })
                     .release());
         },
@@ -322,7 +332,7 @@ void bind_order(py::module_& m) {
         "_build_bits",
         [](const std::shared_ptr<MatrixBase>& c) {
             if (!order::pending_relation(*c)) return false;
-            return released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->rows()),
+            return without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->rows()),
                                         [&] { return order::build_planned(*c); });
         },
         py::arg("matrix"));
@@ -358,10 +368,11 @@ void bind_order(py::module_& m) {
         [] {
             const std::lock_guard<std::mutex> lock(g_notice_mutex);
             std::vector<std::string> out;
-            out.swap(g_notices);
+            for (auto& [t, category] : g_notices) out.push_back(std::move(t));
+            g_notices.clear();
             return out;
         },
-        "The build notices raised on threads without the GIL since the last call (emitted as warnings by pycauset).");
+        "The notices raised on threads without the GIL since the last call (emitted as warnings by pycauset).");
 
     // The row test of a space on n points (a row per point): point i against [j0, j1), as the
     // earlier point or the later one; the words, LSB first.

@@ -60,7 +60,7 @@ read; products past the memory are the tiled GEMM's, MEMORY_PLAN.md §3.4). Wind
 
 ## 3. The access planner (to build)
 
-One header, `include/pycauset/math/Access.hpp` (planned as a header pair; as built it needs no `.cpp`), with two parts.
+One header pair, `include/pycauset/math/Access.hpp` / `src/math/Access.cpp`, with two parts.
 
 **Layout** (the only place that computes stored offsets): built once per operand from its class,
 `access::Layout L(const MatrixBase&)`: the stored kind (dense rows, packed upper rows, bit rows,
@@ -141,7 +141,7 @@ On it: the packed product (`CpuMatvecPacked.cpp` `packed_t`: every packed class,
 precision and bool bytes converted as their rows are read), the packed substitution
 (`packed_solve_t`, now given a `Layout`) and the bool symmetric product's rows
 (`MatVec.cpp` `bool_symmetric_counts`). Their own offset lambdas over `get_row_offset` are gone.
-Panels stay `ooc/Panels.hpp`'s (`panel_starts` / `for_each_panel` over `Layout::offset`).
+Panels stay `ooc/Panels.hpp`'s (`panel_starts` over `Layout::offset`), walked by `io::StoredRows`.
 
 Transposed operands are read in stored panels in one round of the pool: each worker takes its
 share of the output blocks through every panel in order, so the workers go down the stored rows
@@ -175,7 +175,7 @@ those files onto `Layout`.
 
 For whoever adds a product or a solve: read a packed operand through `access::Layout`
 (`stored_row`, `offset`, `at`), never the class's offset table; take its rows by
-`ooc::for_each_panel` over `Layout::offset`; read a transposed operand's stored rows a panel at a
+`io::StoredRows` over the `Layout`; read a transposed operand's stored rows a panel at a
 time, the workers each with their output blocks through every panel in order (one round of the
 pool, not one per panel); measure what the product
 needs (magnitudes, integer range) on the product's own read; and run
@@ -236,6 +236,16 @@ The handoff's dense float64 `x @ (s A)` (3.0) no longer reads past 2.5 in this r
 triangles alike, whoever builds the layout), so no triangle is read as the folded symmetric family
 (its unstored half as a mirror instead of zeros). `tests/test_access_layout.cpp` checks every
 packed layout's elements against the classes' `get()` and fails without that rule.
+
+### Known budgets: the crossed pair and a generic norm order (2026-12-22)
+
+From PR 357 (`kron`, `norm(axis=)`, `tensordot`), measured against r2's snapshot. These are budgets
+by rule in `tests/atlas/reads.py` `RULES`, not kernels of their own:
+
+| Cells | Reads | Why |
+| --- | --- | --- |
+| `tensordot_crossed` (`sum(x * y.T)`): dense, triangular, strict triangular, causal; plain, T, scaled (53 cells) | 3.2-16 | The zip family's crossed pair, where one operand is read across its stored order. `x * y.T` on its own reads the same (5.0 for float32 dense), so this belongs to the zip's square route and not to tensordot. The fix is that route's band of pieces covering both operands. |
+| `norm(x, p, axis)` of a generic p (`norm3_axis*`): bool of every structure, the 1-4 byte dense dtypes (23 cells) | 7-16 | `AbsPower`'s term is `pow(|x|, p)`, and the family's `Lane` interface is static (`lanes(z, x, len)` takes no parameter), so these columns are read by the transposed tiles. p = 1, ±inf and 2 have lanes and pass. A lane carrying its accumulator's parameters would remove the rule. |
 
 ### As built: step 3 (2026-12-21)
 
@@ -355,17 +365,51 @@ What the reductions still read past 2.5 times through the gate after the budgets
   bit storage, so their lines are whole logical rows at every size. A mirrored bit pass (the bit
   blocks' transpose, as `each_column` does for bits) is the fix.
 - **Dense axis 0 without lanes** (`argmax`, `argmin`, `var`, `std`, `prod`; plain and scaled
-  views, and the `T` views' axis 1, which is the same pass): in RAM `each_column` cuts the columns
-  into 64-wide panels (1.6x faster than page-wide ones at n = 1,448); a file takes one panel of
-  whole rows. The gate's operands are in RAM, so it sees the panels; it cannot map a file, so the
-  file route is not gated yet.
+  views, and the `T` views' axis 1, which is the same pass): budgeted in RAM (below, "As built: one
+  split for RAM and a file"); a file reads them in runs.
 - **Whole `argmax` / `argmin` of a transposed dense or triangular view** (and complex `max` / `min`
   of them, whose first nan is positional): `run` reads the view's rows. The fix is `run`'s mirror
   route for positions: the stored rows with `at(s, step = n)`; `reduce_row`'s bit path and `covers`
   assume positions grow within a part and must treat ties strictly there.
-- **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
-  5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
-  of tiles.
+- **Bit matrices along axis 0**: done (below, "As built: one split").
+
+### As built: one split for RAM and a file, a file's columns in runs (2026-12-22)
+
+`var`, `std` and `prod` along an axis gave different last bits for the same data in RAM and in a
+file (the memory and disk analysis, finding F1: 3,263 of 4,096 `var(A, axis=0)` columns of a dense
+float64 at n = 4,096): `each_column` cut a file into one panel of whole rows and RAM into 64-column
+panels, and the panel count set the row blocks and the tile height, so a float product or squared
+deviation grouped its sums differently (MEMORY_PLAN.md §3.4: split points are the shape's). And
+`each_row` read a symmetric-family file by its stored rows below `kMirroredRows`, RAM by whole rows.
+- **One split**: `each_column`'s panels, row blocks and tiles come from the shape alone; a file
+  reads that split in parts of whole panels 8-32 KB of a row wide (as many as make 32 parts,
+  `ParallelForFew` below 32), its panels in turn within each tile, so a tile's pages are read about
+  once (logged `reduce.columns: a file's runs`). `each_row` takes the stored rows at every size for
+  an accumulator that counts in floating point (`kGrouped`: not `kExact`, so an integer operand's
+  squared deviations too: a product, a sum of squares, squared deviations), and a complex factor
+  other than +-1 on the antisymmetric and Hermitian kinds reads whole rows in both (`mirror(k x)`
+  differs from `k mirror(x)` in a zero's sign; the prover's 307 cases, 0 now of 51,408).
+  tests/engine/test_reduce_placement_bits.py: every line reduction bit for bit in RAM and a file
+  (16 cells differed before).
+- **Speed** (benchmarks/packed_lines.py, recorded, old = 377's head): a file's `argmax(D, axis=0)`
+  float64 at n = 8,000 236 -> 46 ms (the old file route's 64 blocks of whole rows took tiles of 32
+  rows), `var` 64 -> 49; RAM unchanged within the machine's noise (argF0, argD0, varD0). The
+  symmetric family's `var` / `prod` along an axis below 6,144 now take the stored rows in RAM too:
+  1.2-1.6x slower at n = 1,024-2,048 (0.29 -> 0.43 ms at 1,024), 1.3-1.7x faster at 4,000
+  (run 20261222T103938Z: varS0, varS1, prodS1, varA1); the stored rows' pass is the one a file
+  needs, and one route keeps the bits.
+- **Bit matrices take whole rows** (RAM and a file): 64-column panels were 8 bytes of a row, so
+  every panel's part read all of its block's pages (a bool triangle's `argmax(A, axis=0)` 7 reads
+  through the gate, a dense bool 16), and a file's one part of 32 KB runs ran on one thread. Now
+  blocks of at least 512 whole rows (a multiple of 64), the counts held by 64-column block (one
+  flush of the whole width at a triangle's diagonal cost twice the counting): 55 gate cells to
+  1.0, none worse. A causal file's `argmax(C, axis=0)` 2.0 -> 0.9 ms at n = 4,000, 17.1 -> 13.1
+  at 16,000, `var` 22.1 -> 13.6; RAM `argmax(C, axis=0)` 1.07 -> 0.89 / 12.5 -> 13.1 (run
+  20261222T111455Z, argCF0, varCF0, argC0; earlier runs on this machine moved 3x run to run).
+- **RAM keeps the panels** (values, not bits): blocks of a tile's rows read each page once through the gate (168
+  cells) but `argmax(A, axis=0)` of float32 at n = 4,000 took 1.8x its time (run
+  20261222T102137Z, argF0 7.5 vs 4.0 ms); the gate budgets the RAM cells (RULES: a line
+  reduction down the stored columns without lanes).
 
 ### As built: a file's bands, and odd sides in the gate (2026-12-22)
 
@@ -395,3 +439,17 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
 - **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
   (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
   and reads again at an odd one fails.
+
+### As built: one tiling for byte classes' whole rows (consolidation move 13, 2026-12-22)
+`raw_rows` (RawRows.hpp), the reader's whole rows (`Reader::rows`, `read_rows`), read what lies
+across the stored order through the planner: a transposed dense storage, a byte triangle (either
+way) and the symmetric family go through `planned_rows`, which takes `plan()`'s pieces of the
+tile's rows and copies `read()`'s runs (mirrored values through the kind's `mirror_as`, null runs
+as the structural zero). Its own copies are deleted: `gather_dense_columns`, `gather_columns`, the
+SSE2 16 x 16 byte and 8 x 8 word transposes and `lower_tiles` (RawRows.hpp: -212 / +39 lines).
+Same bits (36 export / map / scan / reduce cases at n = 3,000 hashed old vs new, engine suite,
+atlas), the same speed in RAM (A/B, three rounds at n = 3,000 and 5,000: every case within the
+machine's noise, int8 included, where the SSE transposes had been measured against an element loop
+and not against the planner's 8-row gather). What still reads whole rows and not `tiles()`: a
+triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
+after the week).

@@ -6,7 +6,7 @@ search:
 # pycauset.eigh
 
 ```python
-pycauset.eigh(a, *, k=None, m=None, tol=None)
+pycauset.eigh(a, *, k=None, m=None, tol=None, dtype=None)
 ```
 
 The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
@@ -26,9 +26,11 @@ a block Krylov solver that reads `a` through matrix-vector products only: `a` is
 copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
 operator `pc.pauli_jordan(c)` over the causal bits). Its memory, besides the matrix's own storage, is the
 Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures from
-32,768 elements, max(30, 2k + 2) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
-passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
-buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
+32,768 elements, max(30, 2k + 2) otherwise), the solver's other working vectors, the n x k
+result, and for a file-backed matrix the read buffers of the passes (up to a quarter of the
+free memory). For the Pauli-Jordan matrix with k = 10 that is about 300 vectors of length n
+(470 MB measured at n = 200,000; about 2.4 GB at n = 10^6) plus the buffers.
+Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
 This is not the full spectrum's order (ascending, as NumPy's): `w[-1]` is the largest
 eigenvalue without `k` and the k-th largest in magnitude with it, so read `w[0]` for the
 largest in magnitude of a top-k result, or sort it. For the Pauli-Jordan matrix, whose
@@ -47,17 +49,12 @@ max(20, n / 90) for a stored matrix and n^2 / 12,500 for a causal closure, value
 (`eigvalsh`) from max(8, n / 115) and n / 35. Its values agree with the other function's to
 rounding (bit for bit otherwise).
 
-**Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
-error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
-pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
-eigenvalue repeated exactly among the k largest can come back once, and the next distinct
-value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
-266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
-96.04, -96.04, -96.04). Every returned pair is a true
-eigenpair; what is missing cannot be detected from them. Symmetric structures do this
-(lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
-For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
-resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
+**Repeated eigenvalues.** A Krylov solver sees as many copies of an eigenvalue as it has
+start vectors: the top-k solver starts from blocks of 4, and when a converged value shows
+4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
+k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
+-266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
+values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 
@@ -66,7 +63,8 @@ rounding level of the largest one instead.
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision, 1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input raises TypeError, as it would drop the imaginary parts) solves in double precision, reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the whole spectrum, gives none.
 
 ## Returns
 

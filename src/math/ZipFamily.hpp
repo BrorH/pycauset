@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <atomic>
 #include <complex>
@@ -325,8 +326,9 @@ struct Side {
     const MatrixBase& m;
     values::Reader<C> r;
     bool row_bc, col_bc, bits;
-    Side(const MatrixBase& a, uint64_t rows, uint64_t cols)
-        : m(a), r(a), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols) : Side(a, rows, cols, values::Reader<C>(a)) {}
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols, values::Reader<C> reader)
+        : m(a), r(std::move(reader)), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
           bits(r.two_valued() && !row_bc && !col_bc) {
         if (row_bc && col_bc) {  // a 1 x 1 operand: its value, read once
             C buf[1];
@@ -345,13 +347,15 @@ public:
     explicit Lazy(uint64_t n) : n_(n) {}
     void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
-        if (!buf_) buf_.emplace(n_);
+        if (!buf_) buf_ = std::make_unique<core::PoolScratch<T>>(n_);
         return buf_->get();
     }
 
 private:
     uint64_t n_ = 0;
-    std::optional<core::PoolScratch<T>> buf_;
+    // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
+    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 
 enum class Mode { Bits, Const, Values };
@@ -680,8 +684,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         return;
     }
     const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
-    // The values through one sink (map::OutRows); a bool result's words through the mapping.
-    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);
+    // The values through one sink (io::Stored::rows); a bool result's words through the mapping.
+    io::Stored result_io(out, !rules::Rules<Out>::is_bool);
+    auto dst = result_io.rows<Out>();
 
     if (st == Structure::DIAGONAL) {
         // n values: each operand's diagonal as a span (a diagonal's storage), or element by element.
@@ -703,7 +708,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             bounds.add(t, o, i1 - i0);
             dst.put_span(o, i0, i1 - i0);
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -734,7 +739,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                     const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
                     whole_words(o + k0, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
                 });
-                dst.finish();
+                result_io.finish();
                 return;
             }
         }
@@ -756,7 +761,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             bounds.add(t, o, k1 - k0);
             dst.put_flat(o, k0, k1 - k0);
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -781,9 +786,15 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const access::Layout& L = (tiled_a ? A : B).r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            const pycauset::io::BandAsk ask_a = read_a ? pycauset::io::ask_band(A.r.layout(), k.g, first) : pycauset::io::BandAsk{};
+            const pycauset::io::BandAsk ask_b = read_b ? pycauset::io::ask_band(B.r.layout(), k.g, first) : pycauset::io::BandAsk{};
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0;
             Scratch<C> sc(w, A.r.segments_cheap() ? w : a.cols(), B.r.segments_cheap() ? w : b.cols());
@@ -812,7 +823,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 }
             }
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -851,7 +862,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             }
         }
     });
-    dst.finish();
+    result_io.finish();
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
             auto& d = static_cast<DenseMatrix<bool>&>(out);
@@ -1063,7 +1074,8 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         }
         return;
     }
-    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);  // (as run's)
+    io::Stored result_io(out, !rules::Rules<Out>::is_bool);
+    auto dst = result_io.rows<Out>();  // (as run's)
     if (st == Structure::DIAGONAL) {  // n values: each operand's diagonal as a span, or its constant
         constexpr uint64_t kChunk = uint64_t{1} << 12;
         ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
@@ -1079,7 +1091,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             nary_span(x, kv, o, m, f);
             dst.put_span(o, i0, m);
         });
-        dst.finish();
+        result_io.finish();
         return;
     }
 
@@ -1106,7 +1118,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 bounds.add(t, o, k1 - k0);
                 dst.put_flat(o, k0, k1 - k0);
             });
-            dst.finish();
+            result_io.finish();
             bounds.record(out);
             return;
         }
@@ -1131,9 +1143,16 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         const access::Layout& L = S[ref].r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            std::array<pycauset::io::BandAsk, N> asks;
+            for (size_t q = 0; q < N; ++q)
+                if (read[q]) asks[q] = pycauset::io::ask_band(S[q].r.layout(), k.g, first);
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0, h = x.i1 - x.i0;
             ScratchN<C, N> sc;
@@ -1173,7 +1192,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 }
             }
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -1220,7 +1239,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             }
         }
     });
-    dst.finish();
+    result_io.finish();
     bounds.record(out);
 }
 

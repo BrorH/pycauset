@@ -111,6 +111,12 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
 # (ACCESS_PLANNER.md "Budgets").
 MIRRORED = ("symmetric", "antisymmetric", "hermitian", "skew_hermitian")
 RULES: list[tuple] = [
+    (lambda c, out: c.op == "tensordot_crossed", CAP,
+     "sum(x * y.T): the zip family's crossed pair (one operand read across its stored order), 3.2-16 "
+     "reads; x * y.T alone reads the same (ACCESS_PLANNER.md, \"Known budgets: the crossed pair\")"),
+    (lambda c, out: c.op.startswith("norm3_axis"), CAP,
+     "norm(x, p, axis) of a generic p: AbsPower's term needs p, and the family's lanes are static "
+     "(no parameter), so its columns are read by the transposed tiles (ACCESS_PLANNER.md, as above)"),
     (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
      "symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts "
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
@@ -122,6 +128,14 @@ RULES: list[tuple] = [
      "most 64 MB of the result (math/Access.hpp bands; RAM's route left as it was), each band's run of a "
      "stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at odd sides). "
      "A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
+    (lambda c, out: c.structure in ("dense", "triangular", "strict_triangular") and c.dtype != "bool"
+     and c.op.split("_axis")[0] in ("argmax", "argmin", "var", "std", "prod")
+     and (c.op.endswith("_axis0") and c.view != "T" or c.op.endswith("_axis1") and c.view == "T"), CAP,
+     "a line reduction down the stored columns without lanes, in RAM (ReduceFamily.hpp each_column): parts "
+     "of a block of rows by a 64-column panel, several panels a page, so each panel's part reads the "
+     "block's pages again. Blocks of a tile's rows read them once but argmax(A, axis=0) of float32 at "
+     "n = 4000 took 1.8x its time (benchmarks/db run 20261222T102137Z, argF0). A file reads the same "
+     "split in parts 8-32 KB of a row wide: tests/engine/test_reduce_placement_bits.py"),
 ]
 
 
@@ -231,7 +245,7 @@ def cells(only=(), dtypes=DTYPES, structures=None, views=VIEWS):
             continue
         if c.dtype not in dtypes or c.view not in views or (structures and c.structure not in structures):
             continue
-        if c.structure in ("vector", "unit_vector", "block"):  # vectors stream; grids: their leaves' cells
+        if c.structure in ("vector", "block"):  # vectors stream; grids: their leaves' cells
             continue
         if c.view == "conj" and A.kind(c.dtype) != "c":
             continue

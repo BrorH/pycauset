@@ -11,11 +11,11 @@ from typing import Any
 from .fs import open_for_read as _open_for_read
 
 _MAGIC = b"PYCAUSET"  # 8 bytes
-# The file format's revision. 2 (R2): block matrices as one grid of sections (#133), the writer
-# record (`writer`, `created`) and user `attrs`. Revision 1 files (0.8) load, except block
-# matrices, whose layout changed (a clear error instead of "invalid file").
-_FORMAT_VERSION = 2
-_READABLE_VERSIONS = (1, 2)
+# The file format's revision, the one this PyCauset reads and writes (no other: there is no user
+# data to carry over). 3 (R2): one stored-form record (stored.py; the view's flags and factor at
+# the top level, as in sections), a lazy view over a causal matrix's bits saved as its bits,
+# block matrices as one grid of sections, the writer record and user `attrs`.
+_FORMAT_VERSION = 3
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -29,7 +29,6 @@ _METADATA_ENCODING_VERSION = 1
 _PAYLOAD_LAYOUT = {
     "dense": "raw_dense",
     "vector": "raw_dense",
-    "unit_vector": "raw_dense",
     "identity": "raw_dense",
     "triangular": "raw_triangular",
     "symmetric": "raw_triangular",
@@ -272,9 +271,12 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         magic, version, endian, header_bytes, reserved = struct.unpack("<8sIBHB", preamble)
         if magic != _MAGIC:
             raise ValueError("invalid file: magic mismatch")
-        if version not in _READABLE_VERSIONS:
-            raise ValueError(f"this file has format revision {version}, written by a newer PyCauset; this one reads "
-                             f"revisions {_READABLE_VERSIONS[0]}-{_READABLE_VERSIONS[-1]}: upgrade PyCauset to load it")
+        if version != _FORMAT_VERSION:
+            age = "an older" if version < _FORMAT_VERSION else "a newer"
+            way = ("export it with pc.save_npy in the PyCauset that wrote it and pc.load_npy it here"
+                   if version < _FORMAT_VERSION else "upgrade PyCauset to read it")
+            raise ValueError(f"{path}: this file has format revision {version}, written by {age} PyCauset; this "
+                             f"PyCauset reads revision {_FORMAT_VERSION} only: {way}")
         if endian != _ENDIAN_LITTLE:
             raise ValueError("unsupported endian marker")
         if header_bytes != _HEADER_BYTES:

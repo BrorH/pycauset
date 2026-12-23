@@ -206,8 +206,10 @@ set(PYCAUSET_SOURCES
     src/core/MemoryPlan.cpp
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
-    src/core/RangeReader.cpp
+    src/core/ReadRoute.cpp
+    src/core/StoredRows.cpp
     src/core/RangeWriter.cpp
+    src/core/Stored.cpp
     src/core/ReadGate.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
@@ -223,7 +225,6 @@ set(PYCAUSET_SOURCES
     src/core/ObjectFactory.cpp
     src/vector/VectorBase.cpp
     src/vector/DenseVector.cpp
-    src/vector/UnitVector.cpp
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatvecPacked.cpp
@@ -232,6 +233,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuProductPanels.cpp
     src/compute/ooc/PanelProduct.cpp
     src/compute/ooc/TiledGemm.cpp
+    src/compute/ooc/SlabLu.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
     src/order/Edges.cpp
@@ -267,6 +269,7 @@ set(PYCAUSET_SOURCES
     src/math/Elementwise.cpp
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
+    src/math/Kron.cpp
     src/math/Decompositions.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
@@ -449,6 +452,17 @@ if(BUILD_TESTS)
     target_link_libraries(test_io_accelerator PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME IOAcceleratorTests COMMAND test_io_accelerator)
 
+    # io::Stored: every piece shape over every kind of stored rows, in RAM and explicit
+    add_executable(test_stored tests/test_stored.cpp)
+    target_include_directories(test_stored PRIVATE include)
+    target_link_libraries(test_stored PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME StoredTests COMMAND test_stored)
+    # The write sink's bound (any piece order within it)
+    add_executable(test_range_writer tests/test_range_writer.cpp)
+    target_include_directories(test_range_writer PRIVATE include)
+    target_link_libraries(test_range_writer PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME RangeWriterTests COMMAND test_range_writer)
+
     # CoW Tests
     add_executable(test_cow tests/test_cow.cpp)
     target_include_directories(test_cow PRIVATE include)
@@ -468,6 +482,11 @@ if(BUILD_TESTS)
     target_include_directories(test_access_layout PRIVATE include)
     target_link_libraries(test_access_layout PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME AccessLayoutTests COMMAND test_access_layout)
+
+    add_executable(test_stored_rows tests/test_stored_rows.cpp)
+    target_include_directories(test_stored_rows PRIVATE include)
+    target_link_libraries(test_stored_rows PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME StoredRowsTests COMMAND test_stored_rows)
 
     # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
     add_executable(test_dtype_rules tests/test_dtype_rules.cpp)

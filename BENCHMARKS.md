@@ -61,6 +61,8 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 | `python benchmarks/overhead.py [--label L]` | the machine-headroom checks in normal use (element writes, a loaded file's first write, products, save, export, the skew eigensolver): run once per build, compare the medians |
 | `python benchmarks/headroom.py [--causal-n N ...] [--dense-n N ...]` | heavy calls: wall time and the memory they leave the machine (lowest available, peak working set, disk writes) |
 | `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
+| `python benchmarks/ab_sweep.py --label L [--past-ram DIR]` | everyday operations (element-wise, products, reductions, indexing, transposes, solves, eigenvalues, causal and bit matrices) at small, medium and large sizes in four dtypes, for two builds run in turns; `--past-ram` with a memory limit and the operands in files |
+| `python benchmarks/cholesky_room.py N LABEL SLAB_MB [LIMIT_MB]` | Cholesky of a dense SPD matrix, three calls, under a memory limit and slab size (the panels' budgeted route) |
 | `python benchmarks/benchdb.py list` | the database: every run recorded (above) |
 
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its

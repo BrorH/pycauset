@@ -93,17 +93,29 @@ rss0 = _start()
 pc._native._reset_write_behind_stats()
 d0 = _dev(); io0 = _io()
 th = threading.Thread(target=_watch, daemon=True); th.start()
+try:  # (the kernel log: which read and write routes the call took, "io.explicit", "io.mapped: <why>")
+    pc._native._debug_kernel_log_start()
+except Exception:
+    pass
 t0 = time.perf_counter()
 {code}
 t = time.perf_counter() - t0
 _stop = True; th.join()
 io1 = _io(); d1 = _dev()
+try:
+    _log = pc._native._debug_kernel_log_stop()
+    _routes = {{}}
+    for _k in _log:
+        if _k.startswith("io."):
+            _routes[_k] = _routes.get(_k, 0) + 1
+except Exception:
+    _routes = None
 print("RESULT " + json.dumps(dict(
     seconds=t, peak_growth_bytes=_peak() - rss0, peak_bytes=_peak(),
     written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
     device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
     temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
-    pressure=pc._native._memory_pressure()["level"], extra=globals().get("EXTRA"))))
+    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, extra=globals().get("EXTRA"))))
 '''
 
 # The child's counters. Linux: /proc (the process's read / written bytes, its resident peak reset
@@ -206,9 +218,62 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
+# Plain sequential I/O for the `disk_raw` case (a measurement's setup): 8 MiB pieces from a
+# page-aligned buffer; `direct` opens past the page cache.
+RAW_IO = r'''
+import mmap, ctypes
+_PIECE = 8 << 20
+def _raw_open(name, write, direct):
+    if os.name == "nt":
+        import msvcrt
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = ctypes.c_void_p
+        k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                  ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        flags = 0x08000000 | (0x20000000 if direct else 0)  # SEQUENTIAL_SCAN | NO_BUFFERING
+        h = k.CreateFileW(name, 0x40000000 if write else 0x80000000, 1, None, 2 if write else 3, flags, None)
+        if h in (None, ctypes.c_void_p(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return msvcrt.open_osfhandle(h, os.O_BINARY)
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_TRUNC) if write else os.O_RDONLY
+    return os.open(name, flags | (os.O_DIRECT if direct else 0), 0o644)
+def _raw_read(name, direct):
+    buf = mmap.mmap(-1, _PIECE)
+    fd = _raw_open(name, False, direct)
+    n = 0; t = time.perf_counter()
+    while True:
+        got = os.readv(fd, [buf]) if hasattr(os, "readv") else _win_read(fd, buf)
+        if got <= 0:
+            break
+        n += got
+    t = time.perf_counter() - t
+    os.close(fd)
+    return "%.0f MB/s (%d bytes)" % (n / t / 2**20, n)
+def _win_read(fd, buf):
+    import msvcrt
+    got = ctypes.c_uint32(0)
+    ok = ctypes.windll.kernel32.ReadFile(ctypes.c_void_p(msvcrt.get_osfhandle(fd)),
+                                         (ctypes.c_char * _PIECE).from_buffer(buf), _PIECE, ctypes.byref(got), None)
+    return got.value if ok else 0
+def _raw_write(name, size, direct):
+    buf = mmap.mmap(-1, _PIECE)
+    buf[:] = np.random.default_rng(1).bytes(_PIECE)
+    fd = _raw_open(name, True, direct)
+    n = 0; t = time.perf_counter()
+    while n < size:
+        n += os.write(fd, buf)
+    if not direct:
+        os.fsync(fd)
+    t = time.perf_counter() - t
+    os.close(fd)
+    return "%.0f MB/s (%d bytes)" % (n / t / 2**20, n)
+'''
+
+
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
+             "file_bands", "pc_queue", "disk_raw")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -315,16 +380,17 @@ def _balloon_alive(balloon: subprocess.Popen | None) -> None:
         raise SystemExit(f"the balloon died (exit {balloon.returncode}): the measurements since are not under pressure")
 
 
-def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
-    """A random float64 n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
-    make_npy(work / f"{name}.npy", n, seed)
+def make_pycauset(work: Path, name: str, n: int, seed: int, int8: bool = False) -> None:
+    """A random float64 (or int8) n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
+    make_npy(work / f"{name}.npy", n, seed, int8)
     save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy', mmap_mode='c'), '{name}.pycauset')"
     subprocess.run([sys.executable, "-c", save], cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)),
                    check=True)
     (work / f"{name}.npy").unlink()
 
 
-def make_npy(path: Path, n: int, seed: int) -> None:
+def make_npy(path: Path, n: int, seed: int, int8: bool = False) -> None:
+    """Random float64 values in [0, 1), or int8 values in [-100, 100]."""
     if path.exists():
         return
     import numpy as np
@@ -332,9 +398,11 @@ def make_npy(path: Path, n: int, seed: int) -> None:
     # Plain writes, not a writable mapping: past the RAM, a mapping's dirty pages crowd the memory
     # (Windows keeps them on its modified list) while a write goes out as it is made.
     with open(path, "wb") as f:
-        np.lib.format.write_array_header_1_0(f, {"descr": "<f8", "fortran_order": False, "shape": (n, n)})
+        np.lib.format.write_array_header_1_0(f, {"descr": "|i1" if int8 else "<f8", "fortran_order": False,
+                                                 "shape": (n, n)})
         for i in range(0, n, 1000):
-            rng.random((min(1000, n - i), n)).tofile(f)
+            rows = (min(1000, n - i), n)
+            (rng.integers(-100, 100, rows, dtype=np.int8, endpoint=True) if int8 else rng.random(rows)).tofile(f)
 
 
 def cases(work: Path, big_n: int = 46000) -> dict:
@@ -354,12 +422,12 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         th[f"inv[{where}]"] = (pre + m12, "C = pc.inv(A)", None)
     out["placement"] = (th, 3)
     out["writebehind"] = ({
-        "matmul[file]": (files + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[file]": (files + ab16, "C = pc.materialize(A @ B)", 12 * GiB),
         "matmul[file,write_behind_off]": (files + ab16 + "pc._native._set_io_hints(False, True, True)\n",
-                                          "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[ram]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+                                          "C = pc.materialize(A @ B)", 12 * GiB),
+        "matmul[ram]": (ab16, "C = pc.materialize(A @ B)", 12 * GiB),
     }, 1)
-    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
+    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = pc.materialize(A @ B)", 3 * GiB)}, 1)
     sprinkle = ("N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
                 "ones = pc.vector(np.ones(N))\n")
     out["causal_axis"] = ({
@@ -565,6 +633,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A*=B[8k]": (m8i, "A *= B", None),
         "A+=A[8k]": (m8i, "A += A", None),
     }, 3)
+    # trace(A @ A) in RAM (PR 472's review: the mirrored route's blocks, sized for the reads past
+    # RAM, made it 1.6-5x slower here; the 1,024 blocks inside the read tiles keep both speeds).
+    out["inram_trace"] = ({
+        f"trace(A@A)[{n // 1000}k]": (
+            f"N = {n}\nA = pc.matrix(rng.standard_normal((N, N)))\n", "t = pc.trace(A @ A)", None)
+        for n in (2000, 4000, 8000, 12000)
+    }, 5)
     full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
     out["past_ram_inplace"] = ({
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
@@ -628,7 +703,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "11:inv(A)": (big, refuse("B = pc.inv(A); B[0, 0]"), None),
         "11:eigvals_skew(PJ,4)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
                                        refuse("e = pc.eigvals_skew(P, 4)"), None),
-        "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
+        "12:A@B[ram,8k]": (m8, "C = pc.materialize(A @ B)", None),
     }
     out["scorecard"] = (sc, 1)
     # Row 3 where the 30k operands fit the RAM (the PC's 34 GB): A @ A of the big file, operand and
@@ -666,7 +741,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
-        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
+        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = pc.materialize(X.T @ X)", None)
         for n in (30000, 46000)
     }, 1)
     # Catalog 555: the 17 GB float64 file times a float32 vector (a float32 result), both sides.
@@ -1276,6 +1351,41 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "K+1": (k32, "C = K + 1; C[0, 0]", None),
         "sqrt(K)": (k32, "C = pc.sqrt(K); C[0, 0]", None),
     }, 1)
+    # The prover (PR 377: a file's bands as tall as its runs ask): a dense int8 file (n = 80,000,
+    # 6.4 GB) read transposed past the memory (--balloon 10 on a 15 GB machine). One value a band
+    # row of each stored row: bands of 512-838 rows are runs under a page, every band reading every
+    # page. File: a80k_i8 in --dir. With the scorecard's row 4 for the 8-byte runs.
+    i8 = "A = pc.load('a80k_i8.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["file_bands"] = ({
+        "I8.T.copy()[80k]": (i8, "C = A.T.copy(); C[0, 0]", None),
+        "I8.T.astype(int16)[80k]": (i8, "C = A.T.astype(pc.int16); C[0, 0]", None),
+        "max(I8.T,axis=1)[80k]": (i8, "s = pc.max(A.T, axis=1)", None),
+        "4:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "4:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+    }, 1)
+    # The PC queue (sprint, 2026-12-22): reductions down the stored columns of the big file
+    # (max(A, axis=0) read a 51 GB file 2.4-4 times on Windows before planner step 3) and the
+    # in-place add of the loaded file (it wrote a second 51 GB file), at --n 80000 on the PC.
+    out["pc_queue"] = ({
+        "max(A,axis=0)": (big, "s = pc.max(A, axis=0)", None),
+        "argmax(A,axis=0)": (big, "s = pc.argmax(A, axis=0)", None),
+        "sum(A,axis=0)": (big, "s = pc.sum(A, axis=0)", None),
+        "max(A.T,axis=1)": (big, "s = pc.max(A.T, axis=1)", None),
+        "A+=1[loaded]": (big, "A += 1.0; A[0, 0]", None),
+    }, 1)
+    # The disk's own speed (sprint, 2026-12-22: Linux against Windows): every other row's bytes per
+    # second are read as a share of these. Plain Python, no engine: the big file read from its start
+    # in 8 MiB pieces, through the page cache (as the engine's reads go; the harness empties the
+    # cache first) and past it (O_DIRECT / FILE_FLAG_NO_BUFFERING: the device alone), and 8 GiB
+    # written to a new file the same two ways (the buffered one timed to the end of its fsync).
+    # EXTRA is the speed in MB/s (2^20 bytes).
+    raw = RAW_IO + f"NAME = '{_big_names(big_n)[0]}'\n"
+    out["disk_raw"] = ({
+        "raw:read(cache)": (raw, "EXTRA = _raw_read(NAME, False)", None),
+        "raw:read(direct)": (raw, "EXTRA = _raw_read(NAME, True)", None),
+        "raw:write(cache+fsync)": (raw, "EXTRA = _raw_write('tmp_out.npy', 8 << 30, False)", None),
+        "raw:write(direct)": (raw, "EXTRA = _raw_write('tmp_out.npy', 8 << 30, True)", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1303,6 +1413,26 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
+    a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
+    loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
+    out["write_beside_view"] = ({
+        "beside A[:2,:2]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "beside A.T": (a12 + "W = A.T\n", "A[0, 0] = 1.0", None),
+        "beside 2*A": (a12 + "W = 2 * A\n", "A[0, 0] = 1.0", None),
+        "beside A[:2,:2],loaded": (loaded + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "loop,n=4000": ("A = pc.matrix(rng.random((4000, 4000)))\n",
+                        "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = float(i)", None),
+    }, 1)
+    # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
+    # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
+    parts = {}
+    for where, lim in (("ram", None), ("1GB", GiB)):
+        parts[f"diagonal(A@B)[{where}]"] = (m8, "d = pc.diagonal(A @ B)", lim)
+        parts[f"(A@B)[i,j][{where}]"] = (m8, "x = (A @ B)[4000, 17]", lim)
+        parts[f"(A@B)[:4][{where}]"] = (m8, "W = (A @ B)[:4]; W[0, 0]", lim)
+        parts[f"(A@B)[:4,:4][{where}]"] = (m8, "W = (A @ B)[:4, :4]; W[0, 0]", lim)
+    out["product_parts"] = (parts, 1)
     return out
 
 
@@ -1347,14 +1477,15 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
+                "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "hunt13", "hunt13b",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner")
+                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
@@ -1380,6 +1511,8 @@ def main(argv=None) -> int:
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     if "a30k.pycauset" in setups and not (work / "a30k.pycauset").exists():
         make_pycauset(work, "a30k", 30000, 6)
+    if "a80k_i8.pycauset" in setups and not (work / "a80k_i8.pycauset").exists():
+        make_pycauset(work, "a80k_i8", 80000, 8, int8=True)
     for case, tag, n in (("past_ram_pair", "34k", 34000), ("past_ram_pair_46k", "46k", 46000)):
         if case not in chosen:
             continue
@@ -1460,6 +1593,8 @@ def main(argv=None) -> int:
                                           "write_behind_passes", "pressure")}
             if last.get("extra"):
                 extra["observed"] = last["extra"]
+            if last.get("io_routes"):
+                extra["io_routes"] = last["io_routes"]  # the call's read / write routes, with their counts
             if limit:
                 extra["memory_limit_bytes"] = limit
             if last.get("timed_out"):
@@ -1474,6 +1609,8 @@ def main(argv=None) -> int:
                   f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}"
                   + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
+            if last.get("io_routes"):
+                print("    routes: " + ", ".join(f"{k} x{v}" for k, v in sorted(last["io_routes"].items())), flush=True)
             for g in last.get("guard") or []:
                 print("    " + g, flush=True)
             run.save()  # after each measurement (the same file): a run stopped later keeps what it measured

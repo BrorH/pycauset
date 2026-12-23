@@ -23,12 +23,15 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
 #include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
+#include "pycauset/matrix/DenseBitMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -121,6 +124,19 @@ inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const 
     return L;
 }
 
+// Stored rows a fixed `stride` apart from `base`, `cols` columns of `elem` bytes each (a dense
+// storage or window, a dense bit storage, a diagonal as n rows of one value); the view's
+// transposition in `transposed` (logical (i, j) at stored (j, i)).
+inline Layout strided_layout(const MatrixBase& m, uint64_t elem, uint64_t cols, uint64_t stride, const void* base,
+                             bool transposed) {
+    Layout L;
+    L.elem = elem, L.rows = m.rows(), L.cols = cols, L.stride = stride;
+    L.base = static_cast<const char*>(base);
+    L.transposed = transposed, L.file = m.is_file_backed();
+    L.bytes = (transposed ? cols : L.rows) * stride;
+    return L;
+}
+
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
 // A bit triangle (a causal matrix's storage): rows of 64-bit words from column first(r), its
@@ -133,12 +149,8 @@ inline Layout layout_of(const TriangularMatrix<bool>& m) {
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
 Layout layout_of(const DenseMatrix<T>& m) {
-    Layout L;
-    L.elem = sizeof(T), L.rows = m.rows(), L.cols = m.cols(), L.stride = m.base_cols() * sizeof(T);
-    L.base = reinterpret_cast<const char*>(m.data() + m.row_offset() * m.base_cols() + m.col_offset());
-    L.transposed = m.is_transposed(), L.file = m.is_file_backed();
-    L.bytes = (L.transposed ? L.cols : L.rows) * L.stride;
-    return L;
+    return strided_layout(m, sizeof(T), m.cols(), m.base_cols() * sizeof(T),
+                          m.data() + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
 }
 
 // The symmetric family's packed upper rows (the view's transposition is in its factor and
@@ -156,6 +168,18 @@ Layout layout_of(const TriangularMatrix<T>& m) {
     static_assert(!std::is_same_v<T, bool>, "a bit triangle's rows are words: packed_layout with elem 0");
     const MemoryMapper* mp = m.require_mapper();
     return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
+}
+
+// A dense bit storage: rows of 64-bit words, stride_bytes() apart (no window: a result's storage).
+inline Layout layout_of(const DenseMatrix<bool>& m) {
+    if (m.is_subview()) throw std::logic_error("access::layout_of: a window of a dense bit matrix");
+    return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(), m.is_transposed());
+}
+
+// A diagonal's n values as n stored rows of one value each (column 0 of stored row i is (i, i)).
+template <typename T>
+Layout layout_of(const DiagonalMatrix<T>& m) {
+    return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(), false);
 }
 
 }  // namespace
@@ -288,8 +312,8 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     }
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
-    // scratch row is written in runs (RawRows.hpp's gather_dense_columns: a column at a time down
-    // the rows ran at memory latency). `whole`: scratch holds every row of g (block()).
+    // scratch row is written in runs (a column at a time down the rows ran at memory latency).
+    // `whole`: scratch holds every row of g (block()).
     constexpr uint64_t B = 8;
     const uint64_t sub = whole ? g.i1 - g.i0 : sub_rows(L, g, w);
     for (uint64_t a0 = g.i0; a0 < g.i1; a0 += sub) {
@@ -330,3 +354,20 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
 }  // namespace
 
 }  // namespace pycauset::access
+
+// The stored-rows source's band ask (defined in core/StoredRows.cpp, the one source of read hints).
+namespace pycauset::io {
+
+// A band of a routine read in narrow pieces (the zip square route's direct operand, a piece's
+// columns of each band row at a time; trace's blocks): its stored pages asked for at once when
+// `ask`, the stored rows' runs of the band's columns (whole rows: one range), and the scope in
+// which the pieces' own asks of runs inside it are left out on this thread (core::AskedScope; a
+// piece's run of each row was 1-5 KB: 9 million calls and 4-7 KB disk requests for A + A.T of a
+// 16 GB file). A file's rows stored as the region's rows (not a transposed dense layout); none
+// otherwise.
+struct BandAsk {
+    std::unique_ptr<core::AskedScope> scope;
+};
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
+
+}  // namespace pycauset::io

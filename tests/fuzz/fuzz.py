@@ -56,7 +56,7 @@ from tests.atlas import atlas as A
 # complex32 (complex_float16) is shelved (documentation/dev/design/OPERATOR_LAYER.md): not grown,
 # not fuzzed.
 DTYPES = [d for d in A.DTYPES if d != "complex_float16"]
-MATRICES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+MATRICES = [s for s in A.STRUCTURES if s != "vector"]
 ELEMENTWISE = ("elementwise", "compare", "bitwise", "zip", "map")
 PAIR_GROUPS = ("product", *ELEMENTWISE)
 PROFILES = ("small", "wide", "special")
@@ -189,6 +189,10 @@ def _side(r: random.Random, op: A.Op, structure: str) -> int:
         # Up to 20: past it a single-precision determinant overflows and 0 / 1 matrices grow too
         # ill-conditioned for the oracle's tolerance.
         n = min(n, 20)
+    if op.name == "kron":
+        # An n^4 result (and NumPy's oracle beside it): n = 260 is 36 GB, past a CI runner's
+        # memory (the runner was killed: PR 357's fuzz job). Up to 24: 330,000 elements.
+        n = min(n, 24)
     if op.linalg and n % 2 and structure in ("antisymmetric", "skew_hermitian"):
         n += 1  # odd antisymmetric matrices are singular
     return n

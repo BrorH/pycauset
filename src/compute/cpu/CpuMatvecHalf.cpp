@@ -8,6 +8,7 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -352,12 +353,15 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                 });
             }
             const core::PoolScratch<In> values(copied ? std::min(pr, cols) * rows : 0);
-            for (uint64_t p0 = 0; copied && p0 < cols; p0 += pr) {
-                const uint64_t p1 = std::min(cols, p0 + pr);
-                if (typed.is_file_backed()) {  // (this panel at the first, then the next one ahead of its use)
-                    if (p0 == 0) core::read_soon(S, (p1 - p0) * rows * sizeof(In));
-                    if (p1 < cols) core::read_soon(S + p1 * rows * kW, (std::min(cols, p1 + pr) - p1) * rows * sizeof(In));
-                }
+            // (A file's panels by the stored-rows source: the next one asked for ahead of its use,
+            // a used one let go past what stays resident.)
+            std::vector<uint64_t> starts;
+            for (uint64_t p0 = 0; copied && p0 < cols; p0 += pr) starts.push_back(p0);
+            starts.push_back(cols);
+            if (copied)
+                io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(In), typed.is_file_backed()), {std::move(starts)},
+                               io::Passes::again).for_each([&](const io::RowPiece& q) {
+                const uint64_t p0 = q.r0, p1 = q.r1;
                 const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
                 ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {
                     const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
@@ -370,7 +374,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                         rounded_rows<In, Wd>(*stored, r0, r1, o);
                 });
                 ParallelFor(0, nb, [&](size_t b) { block(reinterpret_cast<const uint16_t*>(values.get()), p0, p1, b); });
-            }
+            });
             for (uint64_t j = 0; j < rows; ++j) {
                 const float* acc = part[j / w].data() + (j % w) * kW;
                 if constexpr (kC) {

@@ -1,8 +1,8 @@
 #pragma once
-// The panel source (documentation/dev/design/MEMORY_PLAN.md §3.3): how a routine reads an operand
-// past the memory. A panel is a run of stored rows, in storage order; the routine computes on
-// one while the next one's bytes are asked for (core::read_soon), so a file is read front to
-// back once, whatever the routine does with the rows.
+// The panels (documentation/dev/design/MEMORY_PLAN.md §3.3): how a routine reads an operand past
+// the memory. A panel is a run of stored rows, in storage order; the routine walks them with the
+// stored-rows source (core/StoredRows.hpp), which asks for the next one's bytes while it computes
+// on one, so a file is read front to back once, whatever the routine does with the rows.
 //
 // The panels' boundaries are a function of the shape and the dtype only: about kPanelBytes of
 // stored rows each, the same in RAM and in a file. A routine that splits a sum at them
@@ -18,8 +18,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "pycauset/core/IOAccelerator.hpp"  // read_soon, read_done
-#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -49,56 +47,6 @@ std::vector<uint64_t> panel_starts(uint64_t rows, uint64_t unit, Offset&& offset
     }
     starts.push_back(rows);
     return starts;
-}
-
-// Whether a routine whose values do not depend on the panels (the packed kernel's chunks; not
-// ?gemv, whose last bits depend on its row count) reads [p, p + bytes) by panels: a file that
-// does not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one
-// panel: each panel waits for its slowest thread (the packed product of a 1.02 GB file in the
-// page cache: 25.8 ms by panels, 18.0 in one).
-inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
-    return file_backed && core::budget::keep_resident(p, bytes, 2 * kPanelBytes) < bytes;
-}
-
-// Whether [p, p + bytes) is in memory but for a panel's worth: then a read-ahead request for it
-// is only cost (Windows' PrefetchVirtualMemory checks every page: 0.42 s for a resident 11.7 GB
-// file, each pass of an eigensolver's products over it).
-inline bool in_memory(const char* p, uint64_t bytes) { return core::resident_bytes(p, bytes) + kPanelBytes >= bytes; }
-
-// Calls f(p, i0, i1) for each panel [i0, i1) of `starts` in order, the next panel's bytes
-// [offset(i1), offset(i2)) asked for first when the storage is a file. f runs on the calling
-// thread (its own ParallelFor inside). A file that does not stay in memory whole keeps its
-// first budget::keep_resident bytes there: the panels past them are let go first once used
-// (core::read_done), so the next pass finds that part in memory and reads only the rest.
-// `run`: the bytes read of each row, when that is less than the row (a window of a matrix,
-// rows offset(i + 1) - offset(i) apart): only those runs' pages are asked for (catalog 551).
-// `backward`: the panels last to first (a back substitution's rows), the previous one asked for.
-template <typename Offset, typename F>
-void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool file_backed, Offset&& offset, F&& f,
-                    uint64_t run = 0, bool backward = false) {
-    auto ask = [&](uint64_t i0, uint64_t i1) {
-        if (run && i1 > i0) core::read_soon_runs(base + offset(i0), static_cast<int64_t>(offset(i0 + 1) - offset(i0)), run, i1 - i0);
-        else core::read_soon(base + offset(i0), offset(i1) - offset(i0));
-    };
-    uint64_t keep = UINT64_MAX;  // the byte offset past which a used panel is let go
-    if (file_backed && starts.size() > 2) {
-        const uint64_t b0 = offset(starts.front()), b1 = offset(starts.back());
-        const uint64_t k = core::budget::keep_resident(base + b0, b1 - b0, 2 * kPanelBytes);
-        if (k < b1 - b0) keep = b0 + k;
-    }
-    const size_t np = starts.size() - 1;
-    for (size_t k = 0; k < np; ++k) {
-        const size_t p = backward ? np - 1 - k : k;
-        if (file_backed && k + 1 < np) {
-            const size_t q = backward ? p - 1 : p + 1;
-            ask(starts[q], starts[q + 1]);
-        } else if (file_backed && np == 1 && !in_memory(base + offset(starts[0]), offset(starts[1]) - offset(starts[0]))) {
-            ask(starts[0], starts[1]);
-        }
-        f(p, starts[p], starts[p + 1]);
-        const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);
-        if (to > from) core::read_done(base + from, to - from);
-    }
 }
 
 // Whether read_block reads x's columns through a window (windowed_clone: dense storage of a

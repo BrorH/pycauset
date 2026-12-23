@@ -36,8 +36,7 @@ public:
                 const std::string& backing_file,
                 size_t offset,
                 uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed)
+                std::complex<double> scalar)
         : DenseVectorBase(n) {
         
         uint64_t size_in_bytes = n * sizeof(T);
@@ -52,7 +51,6 @@ public:
         
         set_seed(seed);
         set_scalar(scalar);
-        set_transposed(is_transposed);
     }
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
@@ -86,14 +84,6 @@ public:
 
 
 
-    std::unique_ptr<VectorBase> transpose() const override {
-        auto out = std::make_unique<DenseVector<T>>(n_, mapper_);
-        out->set_scalar(scalar_);
-        out->set_seed(seed_);
-        out->set_transposed(!is_transposed());
-        out->set_conjugated(is_conjugated());
-        return out;
-    }
 };
 
 template <>
@@ -105,8 +95,7 @@ public:
                 const std::string& backing_file,
                 size_t offset,
                 uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed);
+                std::complex<double> scalar);
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
@@ -118,7 +107,6 @@ public:
     uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
 
     
-    std::unique_ptr<VectorBase> transpose() const override;
 };
 
 } // namespace pycauset

@@ -37,7 +37,7 @@ flowchart LR
 Bit matrices (a causal matrix, its links, any `DenseMatrix<bool>`) are read through the order
 layer (`include/pycauset/order`, `src/order`; `documentation/internals/Order Layer.md`): a
 `Relation` hands out row blocks of its bits (`StoredBits`: pointers into the storage, no copy;
-out of core through a `RangeReader`, the next block read ahead; `EmbeddedPoints`: n sorted
+out of core through a stored-rows cursor (`io::StoredRows::Cursor`), the next block read ahead; `EmbeddedPoints`: n sorted
 points and their space, each block made by the space's row test, `CausalSpacetime::row_test`,
 into a buffer of its own), and each family is one kernel over those blocks, whatever produced
 them:
@@ -54,7 +54,7 @@ them:
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
 the bulk reader (`math/RawRows.hpp`: stored values a tile of rows at a time, transposes
-gathered in blocks) and apply the view rule themselves; plain dense operands are read in
+gathered by the access planner's pieces) and apply the view rule themselves; plain dense operands are read in
 place. Matrix-vector products of structured matrices run over the packed storage: diagonal
 directly, triangular as gathers (scatters when transposed), and the symmetric family as one
 pass that gathers each stored row and scatters its mirror (real: four rows at a time, partial

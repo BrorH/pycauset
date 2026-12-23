@@ -40,22 +40,8 @@ lives in a file instead of RAM, with no change to your code ([[guides/Storage an
 
 ### Unit vectors
 
-A [`UnitVector`](../docs/classes/vector/pycauset.UnitVector.md) is a basis vector: a 1 at one
-index and zeros elsewhere, the vector you multiply by to pick one column of a matrix.
-[`pc.UnitVector(length, index)`](../docs/classes/vector/pycauset.UnitVector.md) stores only those two numbers, so a unit vector of any length
-costs nothing.
-
-```pycon
->>> u = pc.UnitVector(5, 2)
->>> u
-UnitVector([0., 0., 1., 0., 0.], dtype=float64)
->>> M = pc.matrix([ [1.0, 2.0, 3.0, 4.0, 5.0], [6.0, 7.0, 8.0, 9.0, 10.0] ])
->>> M.dot(u)
-DenseVector([3., 8.], dtype=float64)
-```
-
-A third argument sets the dtype, as in `UnitVector(3, 0, "int8")`. Arithmetic with a unit vector
-gives an ordinary [`DenseVector`](../docs/classes/vector/pycauset.DenseVector.md).
+There is no unit-vector class (it was removed on 2026-12-22): a basis vector is an ordinary
+vector, `e = pc.zeros(n); e[k] = 1`, and `M @ e` picks column `k` of `M`.
 
 ## Arithmetic
 
@@ -72,7 +58,8 @@ DenseVector([9, 8, 7], dtype=int32)
 DenseVector([0.5, 1. , 1.5], dtype=float64)
 ```
 
-A Python list is not an operand: wrap it with [`pc.vector`](../docs/functions/pycauset.vector.md) (or `np.array`) first.
+A Python list or tuple is an operand as NumPy reads it (`np.asarray`): `v + [1, 2, 3]` and `M < [[1, 2], [3, 4]]` work
+as they do on NumPy arrays.
 
 Integers never wrap ([[guides/Value Bounds|Value Bounds]]). Where NumPy's `int8` sum of 100 and
 100 wraps to -56, PyCauset widens:
@@ -116,7 +103,7 @@ DenseVector([4., 6.], dtype=float64)
 |---|---|
 | [`v.dot(w)`](../docs/classes/vector/pycauset.VectorBase.md#dot-product), [`pc.dot(v, w)`](../docs/functions/pycauset.dot.md) | the dot product, a Python number |
 | [`pc.vecdot(v, w)`](../docs/functions/pycauset.vecdot.md) | `sum(conj(v) * w)`, the complex inner product |
-| [`pc.outer(v, w)`](../docs/functions/pycauset.outer.md), `v.dot(w.T)` | the outer product, a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) |
+| [`pc.outer(v, w)`](../docs/functions/pycauset.outer.md) | the outer product, a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) |
 | [`pc.cross(v, w)`](../docs/functions/pycauset.cross.md) | the cross product of two 3-vectors |
 | `M.dot(x)` | a vector of length `M.shape[0]` |
 | `x.dot(M)` | a vector of length `M.shape[1]` |
@@ -133,26 +120,27 @@ vector with itself gives its squared length:
 A dot product of integer vectors is exact: it never wraps ([[guides/Value Bounds|Value
 Bounds]]).
 
-## Rows: `v.T`
+## Rows and `v.T`
 
-In NumPy, `v.T` of a 1-D array is the same array, so an outer product needs `np.outer` or a
-reshape. In PyCauset `v.T` is a row vector, of shape `(1, n)`, so products read as they do on
-paper: a row times a column is a number, a column times a row a matrix. The double brackets in
-the output mark the row; `v.T.T` is the plain vector again.
+A vector has no orientation, as NumPy's 1-D arrays: `v.T` is a view of `v` (and `v.H` is
+`v.conj()`). A row or a column is a matrix, made with `reshape`, and an outer product is
+[`pc.outer`](../docs/functions/pycauset.outer.md).
 
 ```pycon
->>> v.T
-DenseVector([[1, 2, 3]], dtype=int32)
 >>> v.T.shape
-(1, 3)
+(3,)
 >>> v.T.dot(w)
 32
->>> v.T.dot(pc.ones((3, 2)))
-DenseVector([[6., 6.]], dtype=float64)
+>>> v.reshape(1, -1).shape
+(1, 3)
+>>> pc.outer(v, w).shape
+(3, 3)
 ```
 
-A row times a matrix gives a row, and `v.dot(w.T)` is the outer product. An element-wise
-operation with a row in it gives a row.
+Until 2026-12-22, `v.T` was a row vector of shape `(1, n)`, so `v @ w.T` was the outer product
+and `v.T @ w` the inner one. Code written for that now gets the inner product from `v @ w.T`:
+write `pc.outer(v, w)` for the outer product. A vector saved or pickled transposed before then
+is refused when it is read.
 
 ## Indexing
 
@@ -189,8 +177,9 @@ into a NumPy array.
 array([1, 2, 3], dtype=int32)
 ```
 
-NumPy's ufuncs do not apply to a PyCauset vector (`np.sin(v)` raises `TypeError`): convert with
-`np.asarray(v)` first ([[guides/Numpy Integration|NumPy Integration]]).
+NumPy's element-wise functions apply to a vector as to a matrix: `np.sin(v)` is a PyCauset
+vector ([[guides/Element-wise Math|Element-wise Math]]). For NumPy's other functions, convert
+with `np.asarray(v)` first ([[guides/Numpy Integration|NumPy Integration]]).
 
 ## Saving
 
@@ -207,7 +196,6 @@ DenseVector([1, 2, 3], dtype=int32)
 
 - [[docs/functions/pycauset.vector.md|pycauset.vector]]
 - [[docs/classes/vector/pycauset.DenseVector.md|pycauset.DenseVector]]
-- [[docs/classes/vector/pycauset.UnitVector.md|pycauset.UnitVector]]
 - [[docs/functions/pycauset.dot.md|pycauset.dot]], [[docs/functions/pycauset.outer.md|pycauset.outer]], [[docs/functions/pycauset.vecdot.md|pycauset.vecdot]]
 - [[guides/Matrix Guide|Matrix Guide]]
 - [[guides/Value Bounds|Value Bounds]]: how integer results are sized

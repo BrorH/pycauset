@@ -17,7 +17,7 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
-from tests.conftest import pinned_room
+from tests.conftest import pinned_room, to_np
 
 native = pc._native
 
@@ -55,14 +55,13 @@ def _product(x, y, room=None):
     native._debug_kernel_log_start()
     try:
         with pinned_room(room) if room is not None else contextlib.nullcontext():
-            out = pc.matmul(x, y)
-            out[0, 0]  # realized here (a lazy product)
+            out = pc.materialize(pc.matmul(x, y))  # realized here (an element would compute only its block)
     finally:
         log = list(native._debug_kernel_log_stop())
-    # (The plan carries the call's name: the element read realizing the lazy product.)
+    # (The plan carries the call's name: materialize realizing the lazy product.)
     plans = [k for k in log if k.startswith("plan: ") and "gemm;" in k]
     _product.plans = plans
-    return np.asarray(out), [k.split("route ")[1].split(";")[0] for k in plans]
+    return to_np(out), [k.split("route ")[1].split(";")[0] for k in plans]
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -153,7 +152,7 @@ def test_a_thin_gram_product_in_a_file_is_numpys_and_exactly_symmetric():
     # runs asked for first); 2,000 rows of C from an inner dimension of 8, as panels (the fixture).
     x = np.random.default_rng(554).standard_normal((8, 2000))
     out = _in_file(lambda: pc.matmul(pc.matrix(x).T, pc.matrix(x)))
-    got = np.asarray(out)
+    got = to_np(out)
     np.testing.assert_allclose(got, x.T @ x, rtol=1e-12, atol=1e-12)
     assert np.array_equal(got, got.T)
 
@@ -176,7 +175,7 @@ def test_a_hermitian_product_is_packed_with_a_real_diagonal(operands):
     out = pc.matmul(z, z.conj().T)
     assert type(out) is pc.HermitianMatrix
     want = np.asarray(operands["zp"][0]) @ np.asarray(operands["zp"][0]).conj().T
-    got = np.asarray(out)
+    got = to_np(out)
     np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-9)
     assert np.all(np.diagonal(got).imag == 0)
 
@@ -190,7 +189,7 @@ def test_a_packed_product_of_every_shape_is_numpys(k, n):
     m = pc.matrix(x)
     out = pc.matmul(m.T, m)
     assert k == 0 or type(out) is pc.SymmetricMatrix
-    np.testing.assert_allclose(np.asarray(out), x.T @ x, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(to_np(out), x.T @ x, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.int16, np.float32])

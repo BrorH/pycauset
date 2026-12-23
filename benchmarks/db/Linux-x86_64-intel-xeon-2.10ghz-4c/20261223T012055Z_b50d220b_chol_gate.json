@@ -1,0 +1,123 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b50d220b595191515dd73a69747016f459d4af63",
+  "time": "2026-12-22T19:44:58+00:00",
+  "author_time": "2026-12-22T19:44:58+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ib2sij",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-ib2sij"
+ },
+ "benchmarks": [
+  {
+   "group": "linalg",
+   "name": "cholesky[n=6000,slab_mb=24]",
+   "fullname": "chol_gate::linalg::cholesky[n=6000,slab_mb=24]",
+   "params": {
+    "n": 6000,
+    "slab_mb": 24
+   },
+   "param": "6000,24",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "77f5433"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7632425719998537,
+    "max": 0.845466844999919,
+    "mean": 0.8130737093332906,
+    "stddev": 0.04379806724269955,
+    "rounds": 3,
+    "median": 0.8305117110000992,
+    "iqr": 0.04111213650003265,
+    "q1": 0.7968771414999765,
+    "q3": 0.8379892780000091,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.7632425719998537,
+    "hd15iqr": 0.845466844999919,
+    "ops": 1.229900793151935,
+    "total": 2.439221127999872,
+    "iterations": 1,
+    "data": [
+     0.8305117110000992,
+     0.7632425719998537,
+     0.845466844999919
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T01:20:55.997909+00:00",
+ "version": "5.1.0",
+ "suite": "chol_gate",
+ "argv": [
+  "6000",
+  "77f5433",
+  "24"
+ ],
+ "profile": {
+  "name": "chol-bisect",
+  "timer": "time.perf_counter",
+  "build": "77f5433",
+  "slab_mb": 24,
+  "n": 6000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "6351"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "77f54333337e"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 0.35
+}

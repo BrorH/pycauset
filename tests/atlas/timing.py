@@ -151,7 +151,7 @@ def _sparse_int_values(dtype, shape, seed):
 def _operand(structure, dtype, view, seed, n, linalg, outer=False):
     A.N = n
     A.W = n - 2
-    if structure in ("vector", "unit_vector") and not linalg and not outer:
+    if structure == "vector" and not linalg and not outer:
         A.N = n * n  # vectors: throughput at n^2 elements, not per-call overhead
     key = (structure, dtype, seed, A.N, linalg)
     if key not in _OPERANDS:
@@ -164,9 +164,6 @@ def _operand(structure, dtype, view, seed, n, linalg, outer=False):
         try:
             if structure == "vector":  # reference() draws N x N first: draw the vector directly
                 a = A._values(dtype, (A.N,), seed)
-            elif structure == "unit_vector":
-                a = np.zeros(A.N, dtype=A.np_dtype(dtype))
-                a[seed % A.N] = 1
             else:
                 a = A.reference(structure, dtype, seed)
         finally:
@@ -206,6 +203,8 @@ def cell_inputs(name, structure, dtype, view):
     with the atlas's vector and right-hand side set up for it (y, b are None for one operand)."""
     op = A.OP_BY_NAME[name]
     n = N_QUADRATIC if op.o_n2 else N_CUBIC
+    if name == "kron":  # an n x n pair is an n^4 result: 32 x 32 operands, a 1024 x 1024 result
+        n = 32
     seed = zlib.crc32("/".join((name, dtype, structure)).encode()) % 1000
     outer = name == "outer"  # an n^2-element vector pair is an n^4 result
     x, a, xdt = _operand(structure, dtype, view, seed, n, op.linalg, outer)
@@ -262,7 +261,7 @@ def main(argv=None) -> None:
     lazy_before = pc._native._get_lazy() if hasattr(pc._native, "_get_lazy") else True
     for i, c in enumerate(cells):
         op = A.OP_BY_NAME[c.op]
-        n = N_QUADRATIC if op.o_n2 else N_CUBIC
+        n = 32 if c.op == "kron" else N_QUADRATIC if op.o_n2 else N_CUBIC
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")

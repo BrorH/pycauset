@@ -1,7 +1,9 @@
 # Vectors as ndim-1 matrices (design note, 2026-12-22)
 
-Status: **design only.** The migration is on hold until Bror decides (sprint plan, decision 2).
-Owner: sprint slot 5. If it is approved, this note is the plan; if not, it is the R3 handoff.
+Status: **approved by Bror (2026-12-22), in a re-sequenced order** (finding 2 of the engine-structure review):
+the atlas compares shapes strictly (PR 389), `v.T` is `v` (PR 405, V2), `UnitVector` is deleted (V3), then the
+orientation argument and one family at a time. The one-class step (§3 step 3-4) is the R3 handoff: it has no
+clean halfway point and its product part belongs inside the product planner (P1).
 
 ## 1. The problem
 
@@ -82,6 +84,11 @@ same front.
 2. **The operand front** (`operand_of`), used by `matrix_arith` / `matrix_power` / compare on matrices. The ladders in
    `bind_matrix.cpp` go. Atlas: `M + [1, 2]` and friends become cells. Size M. This step stands on its own and is worth
    landing even if the rest waits.
+   **Done** (catalog 644): `src/bindings/operand.hpp`, for the matrix operators (arithmetic, power, comparisons,
+   bitwise, `@`) and the vector's arithmetic, power, comparisons and bitwise operators. Lists and tuples are operands
+   there; comparisons and bitwise operators take a scalar through the engine's `scalar_operand` (`weak_scalar`'s
+   NumPy calls are gone). Left for step 4: the vector's `@` and `dot` keep their own overloads (`v @ [1, 2]` still
+   raises `TypeError`), and go with the vector entry points.
 3. **Vectors become 1-row matrices in the engine.** `DenseVector<T>` is replaced by `DenseMatrix<T>` with `ndim 1`,
    and the 150 `as_row_matrix` / `as_vector` sites become identity code and are deleted. MatVec.cpp,
    VectorProducts.cpp and VectorOps.cpp lose their vector entry points, and `matrix_vector_multiply`, `vecmat` and
@@ -109,11 +116,11 @@ sites, VectorOps.cpp's vector entries, the Python branches), against about +300 
   Otherwise steps 3-5 are the R3 handoff, in this note.
 - **V2. `v.T` follows NumPy** (a no-op on 1-d). Recommendation: yes. A row vector is then `v.reshape(1, -1)` or
   `v[None, :]`, as in NumPy. Code that relied on `v.T @ w` for an outer product uses `outer`.
-- **V3. `UnitVector`.** It is used in four Python places and five test files, and it has its own reduction proxy and
-  conversion code. Recommendation: delete it, and make `pc.unit_vector(n, k)` return a dense 1-d object. If storage-free
-  basis vectors matter later, they come back as a matrix structure class (a one-hot row), so they never need their own
-  hierarchy again.
-- **V4. Old vector files.** Recommendation: refused with a clear error (pre-alpha policy), not converted.
+- **V3. `UnitVector`.** Decided 2026-12-22: deleted (no replacement function; a basis vector is
+  `pc.zeros(n)` with one element set). If storage-free basis vectors matter later, they come back as a matrix
+  structure class (a one-hot row), so they never need their own hierarchy again.
+- **V4. Old vector files.** Decided 2026-12-22: no backwards compatibility at all (there is no user base). A
+  transposed vector or a unit vector in an old file is refused.
 
 ## 6. Risks
 

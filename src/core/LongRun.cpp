@@ -1,5 +1,6 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 
 #include <cstring>
 
@@ -71,6 +72,17 @@ void watch(OpState& st, Clock::time_point now);  // below
 }  // namespace
 
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
+
+namespace {
+std::atomic<GilProbe> g_gil_probe{nullptr};
+std::atomic<bool> g_gil_audit{false};
+}  // namespace
+void set_gil_probe(GilProbe probe) { g_gil_probe.store(probe); }
+void set_gil_audit(bool on) { g_gil_audit.store(on, std::memory_order_relaxed); }
+void gil_audit_point(const char* where) {
+    if (!g_gil_audit.load(std::memory_order_relaxed)) return;
+    if (const GilProbe probe = g_gil_probe.load()) probe(where);
+}
 void set_progress_report(ProgressReport report) { g_report.store(report); }
 void set_notice_report(NoticeReport report) { g_notice.store(report); }
 void set_progress_after(double seconds) { g_report_after.store(seconds); }
@@ -292,6 +304,7 @@ void run_watched(const std::function<void()>& work) {
 void run_step_watched(const std::function<void()>& step) {
     OpState* op = t_op;
     if (!op || !t_watching) {
+        gil_audit_point("blocking step");
         step();
         return;
     }
@@ -300,15 +313,17 @@ void run_step_watched(const std::function<void()>& step) {
     bool finished = false;
     std::exception_ptr error;
     // The calling thread's per-thread settings and records the step must see: its kernel / IO
-    // traces (written for the caller to read) and its placement request (MemoryBudget.hpp).
+    // traces (written for the caller to read), its placement request (MemoryBudget.hpp) and its plan.
     void* trace_state = debug_trace::current_state();
     const int64_t request = core::budget::thread_request();
     const char* name = t_name;
+    core::Plan::State* const plan = core::Plan::governing_state();
     std::thread worker([&] {
         t_op = op;
         t_name = name;
         debug_trace::use_state(trace_state);
         core::budget::set_thread_request(request);
+        const core::Plan::OnWorker carried(plan);
         try {
             step();
         } catch (...) {

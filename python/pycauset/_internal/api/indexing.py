@@ -27,8 +27,7 @@ def nonzero(a: Any) -> tuple:
     Returns
     -------
     tuple of DenseVector
-        int64 index vectors, as many as `a` has dimensions (a transposed vector is a (1, n) row:
-        two).
+        int64 index vectors, as many as `a` has dimensions.
 
     Examples
     --------
@@ -139,7 +138,8 @@ def where(condition: Any, x: Any = _NO_VALUE, y: Any = _NO_VALUE) -> Any:
     ValueError
         Only one of `x` and `y` given, or shapes that do not broadcast.
     TypeError
-        No matrix or vector among the operands.
+        An operand that is not a matrix, vector, array-like or scalar (with one argument, a
+        scalar `condition` too).
 
     Examples
     --------
