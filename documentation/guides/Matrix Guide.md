@@ -82,7 +82,7 @@ IdentityMatrix([[1., 0., 0.],
                 [0., 0., 1.]], dtype=float64)
 >>> pc.hermitian([ [2.0, 1j], [-1j, 3.0] ])
 HermitianMatrix([[2.+0.j, 0.+1.j],
-                 [0.-1.j, 3.+0.j]], dtype=complex_float64)
+                 [0.-1.j, 3.+0.j]], dtype=complex128)
 ```
 
 Data that does not have the structure is refused:
@@ -191,10 +191,10 @@ Python type, and `A.dtype` is a string that compares equal to each of them:
 True
 ```
 
-(Complex dtypes are named by their parts: `complex64` reads back as `'complex_float32'`.)
+(Complex dtypes are named by their parts: `complex64` reads back as `'complex64'`.)
 
 The dtype of a result follows NumPy's rules with three exceptions: integer results never wrap
-around, Python integers become `int32`, and `float32` (or `complex_float32`) combined with a
+around, Python integers become `int32`, and `float32` (or `complex64`) combined with a
 double-precision type stays single precision (so that a large single-precision matrix does not
 double in size by accident);
 [[guides/Differences from NumPy|Differences from NumPy]] explains each.

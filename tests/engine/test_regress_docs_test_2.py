@@ -95,7 +95,7 @@ def _exact_var(a):
 
 @pytest.mark.parametrize("offset", [0.0, 1e6, 1e9, 1e10])
 def test_var_keeps_numpys_accuracy_far_from_zero(offset):
-    """Catalog 676: var(1e9 + noise) was 4.5e-9 off (NumPy's two passes: 5.6e-16): each span's
+    """Catalog 783: var(1e9 + noise) was 4.5e-9 off (NumPy's two passes: 5.6e-16): each span's
     sum was formed unshifted."""
     a = offset + np.random.default_rng(1).standard_normal(20_000)
     exact = _exact_var(a)

@@ -124,8 +124,8 @@ The result dtype is the one `M * k` would have. An integer result is exact. Wher
 dtype has, the dtype widens instead of wrapping (`int8` values up to 4, to the power 5, give
 int16). A result past 64 bits raises `OverflowError`. A negative integer exponent of an integer
 matrix raises `ValueError`, as in NumPy. Float powers use the platform's C library and agree with
-NumPy to within 4 units in the last place. A `complex_float32` power with a non-integer exponent
-is computed in `complex_float64` and rounded once, so it can be closer to the exact value than NumPy's,
+NumPy to within 4 units in the last place. A `complex64` power with a non-integer exponent
+is computed in `complex128` and rounded once, so it can be closer to the exact value than NumPy's,
 whose single-precision `cpow` differs between platforms.
 
 `M ** 2` of a triangle or a diagonal keeps its class, and so does any positive exponent.
@@ -185,7 +185,7 @@ DenseMatrix([[5.        , 4.12310563],
 
 Dtypes are NumPy's: the float functions give a float for integer input (float16 for int8 and
 uint8, as `np.hypot` does; a bool matrix with a Python int gives float64, as NumPy's) and refuse
-complex input; `float_power` is float64 (`complex_float64` for complex input); `gcd` and `lcm`
+complex input; `float_power` is float64 (`complex128` for complex input); `gcd` and `lcm`
 take integers only; `ldexp(x, k)` needs an integer `k`; the
 logical functions give bool for any input, `maximum` and `minimum` keep the operands' promoted
 dtype. `gcd` and `lcm` never wrap: `gcd(-128, 0)` of two int8 matrices is 128 in int16, where

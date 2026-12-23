@@ -23,8 +23,8 @@ Examples:
 - `int16`, `int32`, `int64`
 - `uint16`, `uint32`, `uint64`
 - `float16`, `float32`, `float64`
-- `complex_float32` (a.k.a. `complex64`)
-- `complex_float64` (a.k.a. `complex128`)
+- `complex64` (a.k.a. `complex64`)
+- `complex128` (a.k.a. `complex128`)
 
 ### Supported scalar set (current)
 
@@ -32,7 +32,7 @@ Examples:
 - `int8`, `int16`, `int32`, `int64`
 - `uint8`, `uint16`, `uint32`, `uint64`
 - `float16`, `float32`, `float64`
-- `complex_float32`, `complex_float64`
+- `complex64`, `complex128`
 
 Complex permutations of non-float dtypes (`complex int*`, `complex bit`) are intentionally unsupported.
 
@@ -41,8 +41,8 @@ Complex permutations of non-float dtypes (`complex int*`, `complex bit`) are int
 Every dtype above is stored, read, converted, exported and saved, and every operation accepts
 it. They differ in how operations compute:
 
-- **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex_float32`,
-  `complex_float64`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
+- **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex64`,
+  `complex128`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
   `uint32` are compute types too, for a result stored in them: an integer operation whose
   exact result fits computes in the result's type (wrapping `+ - *` and casts are exact modulo
   2^bits; `promotion::compute_dtype_for`), so `uint8 A + B` is one pass of byte arithmetic.
