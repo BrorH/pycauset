@@ -111,6 +111,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // back once (budget::give_back) and the room read again, then refused with the numbers. A
     // route whose minimum is below budget::kSmallBytes always fits (as a small object is placed in
     // RAM whatever the room).
+    // (A route's passes at the work it would be granted: its want, or what is there past its minimum.)
     // (A route that needs its result in RAM: only where the thread's placement request lets the
     // result be in RAM (storage="disk" does not), and the result in this plan's own room, which its
     // claim then holds, not in a caller's claim, which does not place it.)
@@ -118,18 +119,23 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const bool in_ram = !cost.routes[0].result_in_ram ||
                         (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
     uint64_t room = 0, avail = 0;
+    double passes[4];
     int pick = -1;
     for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
         if (attempt && !budget::give_back()) break;
         room = budget::room();
         avail = sat_add(room, outer_claim);
+        for (int i = 0; i < cost.n_routes; ++i) {
+            const Route& r = cost.routes[i];
+            passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
+        }
         const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
         if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
                 if (!cost.routes[i].result_in_ram &&
                     (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                    (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
     }
@@ -141,6 +147,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
+    s.route.passes = passes[pick];
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
     // they fit (the result's storage is then drawn from it: placed in RAM).
