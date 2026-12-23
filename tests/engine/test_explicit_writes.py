@@ -319,3 +319,31 @@ def test_natural_labelling_writes_its_rows_through_the_sink():
         np.testing.assert_array_equal(on[0], off[0])
         np.testing.assert_array_equal(on[0], M[np.ix_(on[1], on[1])])
         assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+@pytest.mark.parametrize("n", [3, 900, 4100])
+def test_closures_write_their_rows_through_the_sink_and_read_them_back(n):
+    """A closure (and transitive percolation, its draws) writes each row once, from the last up,
+    through the result's sink, ORing rows above it read back from the sink (RangeWriter::read: the
+    stripe while held, the mapping once written through the cache). Through the mapping its rows
+    written backwards made Windows zero fill the file below the first (catalog 744). The same bits
+    on both routes, and NumPy's closure."""
+    rng = np.random.default_rng(n)
+    R = np.triu(rng.random((n, n)) < 3.0 / max(n, 1), 1)
+    with _Explicit():
+        direct = pc.triu(pc.matrix(R), 1)
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: to_np(native._closure(direct)).astype(bool))
+        np.testing.assert_array_equal(on, off)
+        C = R.copy()
+        while n <= 1000:  # (NumPy's closure: C | C @ C until it stops growing)
+            nxt = C | ((C.astype(np.int32) @ C.astype(np.int32)) > 0)
+            if (nxt == C).all():
+                break
+            C = nxt
+        if n <= 1000:
+            np.testing.assert_array_equal(on, C)
+        (on, log_on2, bytes_on2), (off, _, _) = _routes(lambda: to_np(native._percolation(n, 0.01, 7)).astype(bool))
+        np.testing.assert_array_equal(on, off)
+        if n * n // 16 >= 8192:
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            assert "io.write.explicit" in log_on2 and bytes_on2 > 0

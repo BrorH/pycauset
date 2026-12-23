@@ -230,6 +230,13 @@ factors in buffers of their own and write each output through it in bands of row
   budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
   bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
   `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
+- **Builders that read their own rows back** (the closure and transitive percolation: each row,
+  from the last up, ORs rows above it) open the sink with `read_back`: `RangeWriter::read` (and
+  `io::Bits::row`) copies a range from its stripe while the sink holds it (open, or complete and
+  not yet written), else from the mapping, and such a sink writes its stripes through the file
+  cache (Windows: the file's own handle, as a spill), so the mapping sees them. Through the
+  mapping, the rows written from the last up made NTFS zero fill the whole file below the first
+  (4.95 GB written for a 2.50 GB causal matrix: catalog 744).
 - **Windows: sparse from the explicit pick on.** Backing files are plain: `SetEndOfFile` reserves
   their clusters, so the open's room check (and the next file's) counts them. But NTFS keeps a
   plain file's valid data at its first bytes and writes zeros over the whole gap below the first

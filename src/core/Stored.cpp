@@ -33,7 +33,8 @@ access::Layout stored_rows_of(const MatrixBase& m) {
 
 }  // namespace
 
-Stored::Stored(MatrixBase& m, bool whole) : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole) {}
+Stored::Stored(MatrixBase& m, bool whole, bool read_back)
+    : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, read_back) {}
 
 Stored::~Stored() {
     for (const auto& [p, bytes] : buffers_) core::pool_release(p, static_cast<size_t>(bytes));
