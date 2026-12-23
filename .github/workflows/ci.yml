@@ -24,7 +24,7 @@ jobs:
     # code, the build and the suites on Linux and Windows with the atlas and the RAM test. The
     # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests:
     # ~70 of the ~155 runner minutes a push took) runs in the batch, or on a PR labelled
-    # `full-ci` (read when the run starts: label it, then push or re-run). No engine jobs for a
+    # `full-ci` (set it before the push; it is read when the run starts). No engine jobs for a
     # draft (they run when it is marked ready), for a PR stacked on another branch (they run
     # when its base becomes r2 or main), or for a PR changing only documentation, Markdown or
     # the benchmark database. An edit that is not a base change runs nothing.
@@ -44,14 +44,12 @@ jobs:
           BASE_CHANGED: ${{ github.event.changes.base != null }}
           BASE: ${{ github.event.pull_request.base.ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           run=true; engine=true; full=true
           if [ "$EVENT" = pull_request ]; then
-            # The labels as they are now (not the event's copy), so labelling a PR `full-ci` and
-            # re-running its CI runs the batch tier.
-            full=false
-            gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name' | grep -qx full-ci && full=true
+            full=$FULL_LABEL
             if [ "$ACTION" = edited ] && [ "$BASE_CHANGED" != true ]; then
               run=false; engine=false; full=false; echo "an edit that is not a base change"
             elif [ "$DRAFT" = true ]; then
