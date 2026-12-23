@@ -15,7 +15,8 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -75,6 +76,14 @@ private:
     unsigned char tail_[32] = {};  // the last update's bytes past its 32-byte blocks
     uint64_t tail_len_ = 0;
 };
+
+// A payload walked whole as plain bytes through the stored-rows source, in stream pieces (each but
+// the last a multiple of PayloadHash's 32-byte block).
+static_assert(pycauset::io::kStreamPieceBytes % 32 == 0);
+pycauset::io::StoredRows payload_bytes(const pycauset::core::ReadRoute& route) {
+    const pycauset::access::Layout L = pycauset::io::pitched_rows(route.data, route.size, 1, route.file_backed);
+    return {L, pycauset::io::pieces_by_bytes(L, 0, route.size, 1, pycauset::io::kStreamPieceBytes), pycauset::io::Passes::once};
+}
 
 // A 128-bit integer as decimal text and back (the container's integers are 64-bit).
 std::string int128_digits(pycauset::int128 v) {
@@ -273,8 +282,9 @@ void bind_persistence(py::module_& m) {
     // descriptor on POSIX, the OS handle on Windows): a positioned write into it, so the file is
     // opened once per save (an open costs ~2.5 ms on Windows). Returns (bytes written,
     // checksum). The GIL is released during the write.
-    // The storage is read through the shared reader (RangeReader: read-ahead on the mapping,
-    // explicit reads on Windows), the next chunk in flight while this one is hashed and written.
+    // The storage is read through the stored-rows source as plain bytes (StoredRows::Cursor:
+    // read-ahead on the mapping, or explicit reads), the next piece in flight while this one is
+    // hashed and written.
     auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const uint64_t size = mapper->get_data_size();
@@ -310,21 +320,20 @@ void bind_persistence(py::module_& m) {
         };
         PayloadHash hash;
         pycauset::core::OperationPhase phase("writing");
-        released_and_watched(static_cast<double>(size) / 8.0, [&] {
-            constexpr uint64_t chunk = 64ull << 20;  // a multiple of the hash's 32-byte block
+        without_gil(static_cast<double>(size) / 8.0, [&] {
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
-            pycauset::core::RangeReader reader(route);
-            std::future<void> writing;  // the previous chunk's write (joined before its buffer is reused)
-            for (uint64_t at = 0; at < size; at += chunk) {
-                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, size, started, reported);  // Ctrl-C, progress
-                const uint64_t len = std::min(chunk, size - at);
-                const char* data = reader.get(at, len);
-                hash.update(reinterpret_cast<const unsigned char*>(data), len);  // its pages read in
+            const pycauset::io::StoredRows bytes = payload_bytes(route);
+            pycauset::io::StoredRows::Cursor reader(bytes, route);
+            std::future<void> writing;  // the previous piece's write (joined before its buffer is reused)
+            for (size_t p = 0; p < bytes.pieces(); ++p) {
+                const pycauset::io::RowPiece q = reader.get(p);
+                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, size, started, reported);  // Ctrl-C, progress
+                hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);  // its pages read in
                 if (writing.valid()) writing.get();
                 if (!ok) break;
-                if (at + len < size) reader.prefetch(at + len, std::min(chunk, size - at - len));
-                writing = std::async(std::launch::async, write_chunk, data, len, offset + at);  // from the cache
+                if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
+                writing = std::async(std::launch::async, write_chunk, q.data, q.r1 - q.r0, offset + q.r0);  // from the cache
             }
             if (writing.valid()) writing.get();
             if (reported) pycauset::core::long_run_finish(started);
@@ -349,18 +358,17 @@ void bind_persistence(py::module_& m) {
         const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
         // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
         pycauset::core::OperationPhase phase("checking the checksum");
-        return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
-            constexpr uint64_t chunk = 64ull << 20;
+        return without_gil(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
             PayloadHash hash;
-            pycauset::core::RangeReader reader(route);
-            for (uint64_t at = 0; at < n; at += chunk) {
-                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, n, started, reported);
-                const uint64_t len = std::min(chunk, n - at);
-                const auto* p = reinterpret_cast<const unsigned char*>(reader.get(at, len));
-                if (at + len < n) reader.prefetch(at + len, std::min(chunk, n - at - len));
-                hash.update(p, len);
+            const pycauset::io::StoredRows bytes = payload_bytes(route);
+            pycauset::io::StoredRows::Cursor reader(bytes, route);
+            for (size_t p = 0; p < bytes.pieces(); ++p) {
+                const pycauset::io::RowPiece q = reader.get(p);
+                pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, n, started, reported);
+                if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
+                hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);
             }
             if (reported) pycauset::core::long_run_finish(started);
             return hash.finish();

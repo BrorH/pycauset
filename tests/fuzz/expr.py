@@ -50,7 +50,7 @@ import numpy as np
 from tests.atlas import atlas as A
 
 DTYPES = list(A.DTYPES)
-MATRICES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+MATRICES = [s for s in A.STRUCTURES if s != "vector"]
 SQUARE_VIEWS = ("plain", "plain", "plain", "T", "scaled_int", "scaled_float", "conj", "H", "lazy_sum", "conj_cscale")
 WINDOW_VIEWS = ("window0", "window1", "window_shift")
 KINDS = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
@@ -570,7 +570,7 @@ class Tree:
                         name = f"{'x'.join(map(str, shape))}:{dtype}"
                     else:
                         if u < 0.4:
-                            structure = "vector" if self.r.random() < 0.85 else "unit_vector"
+                            structure = "vector"
                             view = self.r.choice(("plain", "plain", "scaled_int", "scaled_float", "conj", "lazy_sum",
                                                   "conj_cscale", "vwindow"))
                         else:

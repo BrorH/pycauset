@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <string>
 #include <memory>
 
 namespace pycauset::core {
@@ -28,6 +29,10 @@ struct Route {
     uint64_t temp_bytes = 0;               // storage the route writes out beside its result
     double passes = 1.0;                   // reads of the operands' storage
     bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
+    // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
+    // claim so that keeping those pages (budget::keep_resident) does not count it against them.
+    const void* pages = nullptr;
+    uint64_t pages_bytes = 0;
 };
 
 struct Cost {
@@ -42,6 +47,7 @@ struct Cost {
 
 class Plan {
 public:
+    struct State;
     Plan();  // no plan (to be assigned one)
     explicit Plan(const Cost& cost);
     Plan(Plan&&) noexcept;
@@ -51,9 +57,34 @@ public:
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
 
-    // Called where a new storage of `bytes` is created on this thread: throws past the bound of
-    // the thread's governing plan; returns true when the bytes come out of its claim (RAM).
-    static bool charge(uint64_t bytes);
+    // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
+    // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
+    // to it: refused past its bound (pycauset::storage_error), placed in RAM when its claim covers
+    // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
+    // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
+    static bool place(uint64_t bytes);
+    // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
+    // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
+    // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
+    static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
+    // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
+    static void serve_only();
+
+    // The thread pool carries the calling thread's governing plan into the workers running its
+    // loop's chunks, for the chunk (storage is created and sources are opened on workers too: a
+    // worker with no plan was a second decider). The caller outlives its chunks (ParallelUtils).
+    static State* governing_state();
+    class OnWorker {
+    public:
+        explicit OnWorker(State* s);
+        ~OnWorker();
+        OnWorker(const OnWorker&) = delete;
+        OnWorker& operator=(const OnWorker&) = delete;
+
+    private:
+        State* saved_;
+    };
 
     // Storage made inside a call that is the user's, not the call's (a lazy result realized).
     class Outside {
@@ -63,8 +94,6 @@ public:
         Outside(const Outside&) = delete;
         Outside& operator=(const Outside&) = delete;
     };
-
-    struct State;
 
 private:
     std::unique_ptr<State> s_;

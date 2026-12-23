@@ -12,6 +12,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
 namespace pycauset::ooc {
@@ -28,16 +29,19 @@ struct Side {
 
     const T* at(blas_int s0) const { return contiguous ? p + static_cast<size_t>(s0) * ld : p + s0; }
     // The strip [s0, s1) copied into `buf` in its stored layout, packed; its leading dimension.
-    // A file's stored rows are let go after the copy unless they are read again.
-    blas_int copy(blas_int s0, blas_int s1, blas_int K, T* buf, bool let_go) const {
+    blas_int copy(blas_int s0, blas_int s1, blas_int K, T* buf) const {
         const blas_int w = s1 - s0;
         const blas_int rows = contiguous ? w : K, len = contiguous ? K : w;
         const T* src = at(s0);
         ParallelFor(0, static_cast<size_t>(rows), [&](size_t r) {
             std::copy_n(src + r * static_cast<size_t>(ld), len, buf + r * static_cast<size_t>(len));
         });
-        if (let_go && file && contiguous) core::read_done(src, static_cast<size_t>(w) * ld * sizeof(T));
         return len;
+    }
+    // Its D strips' stored rows for the stored-rows source (a contiguous file's only: the
+    // others' strips are columns of every stored row, read as they come).
+    access::Layout rows(blas_int D, bool walked) const {
+        return io::pitched_rows(p, static_cast<uint64_t>(D), static_cast<uint64_t>(ld) * sizeof(T), file && contiguous && walked);
     }
 };
 
@@ -84,37 +88,38 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const size_t total = static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws);
     size_t done = 0;
     const bool tracked = core::write_behind_tracks(out.base());  // C is a file: its panels are reported
-    for (blas_int h0 = 0; h0 < DH; h0 += wh) {
-        const blas_int h1 = std::min(DH, h0 + wh);
-        // (A Gram strip's rows are streamed next: not let go.)
-        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get(), !gram), h0, H.contiguous};
+    // The held strips by panels: a contiguous file's next strip asked for, a used one let go past
+    // what stays resident (a Gram product's held rows are streamed next: kept).
+    std::vector<uint64_t> hstarts;
+    for (blas_int h = 0; h < DH; h += wh) hstarts.push_back(static_cast<uint64_t>(h));
+    hstarts.push_back(static_cast<uint64_t>(DH));
+    io::StoredRows(H.rows(DH, !gram), {std::move(hstarts)}, io::Passes::again).for_each([&](const io::RowPiece& g) {
+        const blas_int h0 = static_cast<blas_int>(g.r0), h1 = static_cast<blas_int>(g.r1);
+        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get()), h0, H.contiguous};
         // The streamed strips: all of them, or from the held rows' first column block when only the
         // upper triangle is computed (a Gram product, a packed result).
         std::vector<uint64_t> starts;
         const blas_int from = hold_a && (gram || out.packed) ? h0 / grid.cols * grid.cols : 0;
         for (blas_int s = from; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
         starts.push_back(static_cast<uint64_t>(DS));
-        for_each_panel(
-            starts, reinterpret_cast<const char*>(S.p), S.file && S.contiguous,
-            [&](uint64_t i) { return i * static_cast<uint64_t>(S.ld) * sizeof(T); },
-            [&](size_t, uint64_t u0, uint64_t u1) {
-                const blas_int s0 = static_cast<blas_int>(u0), s1 = static_cast<blas_int>(u1);
-                const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get(), false);
-                const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
-                const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
-                const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
-                const blas_int r0 = hold_a ? h0 : s0, r1 = hold_a ? h1 : s1, c0 = hold_a ? s0 : h0, c1 = hold_a ? s1 : h1;
-                for (blas_int p0 = r0; p0 < r1; p0 += grid.rows)
-                    for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
-                        gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
-                                      j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
-                // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
-                if (tracked) out.account(r0, r1, c0, c1);
-                core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
-            });
+        io::StoredRows(S.rows(DS, true), {std::move(starts)}, io::Passes::again).for_each([&](const io::RowPiece& u) {
+            const blas_int s0 = static_cast<blas_int>(u.r0), s1 = static_cast<blas_int>(u.r1);
+            const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
+            const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
+            const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
+            const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
+            const blas_int r0 = hold_a ? h0 : s0, r1 = hold_a ? h1 : s1, c0 = hold_a ? s0 : h0, c1 = hold_a ? s1 : h1;
+            for (blas_int p0 = r0; p0 < r1; p0 += grid.rows)
+                for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
+                    gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
+                                  j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
+            // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
+            if (tracked) out.account(r0, r1, c0, c1);
+            core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
+        });
         if (gram && !out.packed)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
             mirror_lower(out.c, static_cast<size_t>(out.ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
-    }
+    });
     if (reported) core::long_run_finish(started);
 }
 

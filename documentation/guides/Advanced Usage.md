@@ -52,12 +52,13 @@ up at exit (or, after a crash, at the next import). To keep a matrix, save it wi
 [`pc.save`](../docs/functions/pycauset.save.md)
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).
 
-```pycon
->>> f = M.backing_file
->>> del M
->>> os.path.exists(f)
-False
-```
+`backing_file` is the name the file was made under. On Linux the name leaves the directory as
+soon as the file is made (the file lives on while an object uses it), which is why a killed
+process leaves nothing behind, so you will not see the file with `ls`. Its disk space comes back
+when the last object using it goes.
+
+A file is refused before it is made, with a `MemoryError` naming the bytes, when it would leave
+less than 5% of the disk (at most 10 GiB) free for the rest of the machine.
 
 ## Memory reserve
 
@@ -160,7 +161,7 @@ matrix before it starts. Here it is lowered to 1000 bytes only to show the error
 >>> np.asarray(pc.zeros((100, 100)))
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling; pass allow_huge=True via pycauset.to_numpy(...) to override.
+MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.set_export_max_bytes(None)
 ```
 

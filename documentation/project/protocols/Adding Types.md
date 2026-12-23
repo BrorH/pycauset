@@ -64,7 +64,7 @@ few more shared places, which a new structure must also teach (a dtype mostly ne
 6. The C++ tables of dtypes, which no test compares (read each; a `default:` there is the
    case a new dtype silently takes):
    - `core/Types.hpp`: the enum, `dtype_name` (the persistence and Python key) and the kind
-     predicates (`is_float_dtype`, `is_storage_tier`, ...);
+     predicates (`is_real_float_dtype`, `is_storage_tier`, ...);
    - `math/DtypeRules.hpp` (`rules::Rules<T>`, `compute_dtype`, `held_as`) and
      `src/core/PromotionResolver.cpp` (the promotion rows; [[internals/DType System|DType System]]);
    - `core/DTypeDispatch.hpp` (`visit_dtype` and the element type of each dtype),

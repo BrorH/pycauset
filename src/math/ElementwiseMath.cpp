@@ -464,11 +464,9 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
             return detail::map_predicate(a, f, algebra_of(f),
                                          d == DataType::BIT ? DataType::INT8 : is_int_dtype(d) ? d : rules::compute_dtype(d));
         case MathFn::Square: {
-            // NumPy's square of bool is int8 (bool * bool is bool).
-            if (d == DataType::BIT) {
-                const auto w = convert(a, DataType::INT8, Keep::Structure);
-                return elementwise_multiply(*w, *w);
-            }
+            // NumPy's square of bool is int8, and x * x = x for 0 and 1: the operand's values in int8
+            // (one pass, the call's result: it takes an out=).
+            if (d == DataType::BIT) return convert(a, DataType::INT8, Keep::Structure);
             return elementwise_multiply(a, a);
         }
         case MathFn::Abs: case MathFn::Sign: case MathFn::Floor: case MathFn::Ceil: case MathFn::Trunc:

@@ -101,7 +101,6 @@ takes and how many bytes it stores.
 | [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | A grid of other matrices, never assembled. |
 | [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]] | The base class of vectors. |
 | [[docs/classes/vector/pycauset.DenseVector.md|DenseVector]] | Every element of a vector. |
-| [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]] | The basis vector `e_k`: nothing stored. |
 
 ### Attributes and methods of every matrix
 

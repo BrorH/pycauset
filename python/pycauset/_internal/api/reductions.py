@@ -40,8 +40,7 @@ def _keep(name: str, keepdims: Any) -> bool:
 def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | None, post: Any = None) -> Any:
     """NumPy's reduction `name` of x: whole(a) with axis None, else the engine's `op` of each line
     (post(result, matrix, axis) applied; op None: post(None, ...) is the result), a 1 x n / n x 1
-    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one);
-    a transposed vector is its 1 x n row."""
+    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one)."""
     a = _ops._import_operand(x)
     keep = _keep(name, keepdims)
     if axis is None:
@@ -51,12 +50,9 @@ def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | No
     axis = _axis_of(a, axis, name)
     m = a
     if isinstance(a, _native.VectorBase):
-        if not a.is_transposed():
-            if not keep:
-                return whole(a)
-            m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
-        else:
-            m = _native._row_matrix(a)
+        if not keep:
+            return whole(a)
+        m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
     r = _native._reduce_axis(m, op, axis) if op else None
     if post is not None:
         r = post(r, m, axis)
@@ -197,8 +193,8 @@ def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     return _extreme(a, 0, "min", axis, out, keepdims, initial, where)
 
 
-def norm(x: Any, ord: Any = None) -> float:
-    """The norm of a vector or matrix with NumPy's `ord` values, computed in the engine.
+def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> Any:
+    """The norm of a vector or matrix, or of each row or column, with NumPy's `ord` values, computed in the engine.
 
     Sums are in double precision. The singular-value norms (`2`, `-2`, `'nuc'`) come from the
     singular values in the input's precision, as `svdvals`: float32 / complex64 input in single
@@ -213,11 +209,18 @@ def norm(x: Any, ord: Any = None) -> float:
         (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`),
         `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p`
         (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
+    axis : None, int or pair of int
+        `None`: the whole vector or matrix. An integer: the vector norm of each column (`0`) or
+        row (`1`, `-1`), one engine pass (a structured class's zeros counted, not read). A pair:
+        the matrix norm, `(1, 0)` that of the transpose.
+    keepdims : bool
+        With an integer axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
 
     Returns
     -------
-    float
-        The norm.
+    float or vector
+        The norm; with an integer axis a vector of NumPy's dtype (float64 for integers and bool,
+        a real float of the input's precision otherwise), summed in double.
 
     Raises
     ------
@@ -240,6 +243,8 @@ def norm(x: Any, ord: Any = None) -> float:
     print(pc.norm(A))  # 5.477225575051661
     # the largest singular value
     print(pc.norm(A, 2))  # 5.464985704219043
+    # the 1-norm of each column
+    print(pc.norm(A, 1, axis=0))  # [4. 6.]
 
     See Also
     --------
@@ -249,15 +254,47 @@ def norm(x: Any, ord: Any = None) -> float:
     sum : the sum of all elements, or along an axis
     """
 
-    return _ops.norm(x, ord=ord)  # traced (last_io_trace), every ord
+    if axis is None:
+        if _keep("norm", keepdims):
+            raise TypeError("norm: keepdims=True is supported with an axis only")
+        return _ops.norm(x, ord=ord)  # traced (last_io_trace), every ord
+    if isinstance(axis, (tuple, list)):
+        if len(axis) == 1:
+            axis = axis[0]
+        elif len(axis) == 2:
+            a = _ops._import_operand(x)
+            ndim = 1 if isinstance(a, _native.VectorBase) else 2
+            if ndim == 1:
+                raise ValueError("Improper number of dimensions to norm.")  # NumPy's
+            r, c = (_axis_of(a, ax, "norm") for ax in axis)
+            if r == c:
+                raise ValueError("Duplicate axes given.")  # NumPy's
+            if _keep("norm", keepdims):
+                raise TypeError("norm: keepdims=True is supported with an integer axis only")
+            return _ops.norm(a if r == 0 else a.T, ord=ord)
+        else:
+            raise ValueError("Improper number of dimensions to norm.")  # NumPy's
+    if isinstance(ord, str):
+        raise ValueError(f"Invalid norm order '{ord}' for vectors")  # NumPy's
+    p = 2.0 if ord is None else float(ord)
+
+    def lines(_: Any, m: Any, ax: int) -> Any:
+        return _as_dtype(_native._norm_axis(m, p, ax), _NORM_DTYPE.get(str(m.dtype), "float64"))
+
+    return _along(x, axis, keepdims, "norm", lambda a: _ops.norm(a, ord=ord), None, lines)
+
+
+# NumPy's dtype of a vector norm: a real float of a float or complex input's precision, float64
+# for integers and bool.
+_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex_float32": "float32", "complex64": "float32"}
 
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
     """`axis` of the reduction `name` on `a`, checked and made non-negative: an integer (TypeError
-    otherwise) within a's dimensions (AxisError otherwise). A transposed vector has two, (1, n)."""
+    otherwise) within a's dimensions (AxisError otherwise)."""
     if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
         raise TypeError(f"{name}: axis must be an integer or None, not {type(axis).__name__}")
-    ndim = 1 if isinstance(a, _native.VectorBase) and not a.is_transposed() else 2
+    ndim = 1 if isinstance(a, _native.VectorBase) else 2
     axis = int(axis)
     if not -ndim <= axis < ndim:
         raise _np.exceptions.AxisError(axis, ndim)
@@ -983,8 +1020,6 @@ def _scan(name: str, a: Any, axis: Any, dtype: Any, out: Any) -> Any:
     if axis is not None:
         axis = _axis_of(x, axis, name)
     if isinstance(x, _native.VectorBase):
-        if x.is_transposed() and axis == 0:  # (a 1 x n row: each column of one element)
-            return _inplace.maybe_into(out, lambda: _native._scan(_native._row_matrix(x), name, 0, dt), name)
         return _inplace.maybe_into(out, lambda: _native._scan(x, name, 0, dt), name)
     return _inplace.maybe_into(out, lambda: _native._scan(x, name, -1 if axis is None else axis, dt), name)
 

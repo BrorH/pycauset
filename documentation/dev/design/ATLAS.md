@@ -17,7 +17,7 @@ keeps looking (it runs in CI).
 |---|---|
 | operation | every public operation: element-wise `+ - * /` (matrix⊕matrix, ⊕scalar, reflected), unary `-`, `~`, bitwise `& \| ^`, comparisons; reductions (`sum`, `trace`, `norm`, `dot`); products (`@` matrix/vector/vector-matrix, outer); linear algebra (`inv`, `solve`, `det`, `eig*`, `svd*`, `qr`, `lu`, `cholesky`, `pinv`, `matrix_power`, `lstsq`); construction and conversion (`matrix`, `vector`, `zeros/ones/empty`, `astype`/cast, export to NumPy); indexing (get, set, slice, slice-assign); persistence (save/load round trip); causal-set kernels (links, transitive closure/reduction, interval counts) |
 | dtype | the 13 dtypes (bool/bit, int8–64, uint8–64, float16/32/64, complex64/128) |
-| structure | dense, triangular (strict and with diagonal), diagonal, identity, symmetric, antisymmetric, C ± Cᵀ closure, dense vector, unit vector |
+| structure | dense, triangular (strict and with diagonal), diagonal, identity, symmetric, antisymmetric, C ± Cᵀ closure, dense vector |
 | view | plain, transposed, scaled (int and float factors), conjugated, Hermitian, window at (0,0), window with offset, lazy (closure, integer factor) |
 | storage | RAM, file-backed (forced via the memory threshold), disk (past the memory, explicit routes forced: `past_memory.py`) |
 | second operand | for binary operations: same dtype/structure, plus every dtype pair at dense/plain (dtype promotion), plus every structure pair at float64 |

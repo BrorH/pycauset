@@ -18,7 +18,7 @@ import pytest
 from tests.atlas import atlas as A
 from tests.atlas.atlas import _ulp_close
 
-STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+STRUCTURES = [s for s in A.STRUCTURES if s != "vector"]
 VIEWS = [v for v in A.VIEWS if v != "vwindow"]
 NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128"}
 

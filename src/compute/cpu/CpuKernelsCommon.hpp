@@ -44,6 +44,11 @@ namespace pycauset::cpu_detail {
         std::vector<int64_t> col;
         std::vector<int> sign;
     };
+    // The tie of the top-k order: magnitudes within kTopkTie of the largest are equal to rounding.
+    constexpr double kTopkTie = 1e-12;
+    // The one order of top-k values (eigh / eig with k, eigvals_skew, eig_skew): |value|
+    // descending, ties (kTopkTie) by the larger real part, then the larger imaginary part.
+    std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals);
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");

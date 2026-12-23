@@ -1,4 +1,5 @@
-// Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
+// Matrix-vector and vector-matrix products and the block products of the solvers (the outer
+// product is a Kronecker product: Kron.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/order/Families.hpp"
@@ -9,79 +10,6 @@
 #include "../compute/ooc/Panels.hpp"  // kPanelBytes
 
 namespace pycauset {
-
-// Outer product, NumPy's outer: out[i, j] = a[i] * b[j] for vectors of any lengths n and m, in
-// NumPy's multiply dtype (integers wrap; bool is logical and). Normaliser: each vector as a
-// dense 1 x len row in the computation dtype (as_row_matrix + convert: every dtype and view).
-// Kernel: one loop per element type; bool copies b's packed row into each row where a[i] is
-// set. float16 is computed in float32 (a product of two float16 is
-// exact there) and rounded once.
-std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b) {
-    const uint64_t n = a.size(), m = b.size();
-    const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
-    DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
-    // Value bounds: the interval of a[i] * b[j] chooses an integer result's dtype; the
-    // kernel below is exact when the operands convert to it without wrapping, otherwise each
-    // element is computed in 128 bits and checked (it must not wrap: int8 100 * 100 is not 16).
-    if (const auto plan = n && m ? int_plan(a, b, r, range_mul) : std::nullopt) {
-        r = plan->dt;
-        if (!plan->fast) {
-            const auto x = int_values(a), y = int_values(b);
-            const bool ua = da == DataType::UINT64, ub = db == DataType::UINT64;
-            auto out = ObjectFactory::create_matrix(n, m, r, Structure::DENSE);
-            debug_trace::set_last("cpu.outer.int_checked");
-            for (uint64_t i = 0; i < n; ++i)
-                for (uint64_t j = 0; j < m; ++j) store_checked(*out, i * m + j, int_at(x, ua, i) * int_at(y, ub, j));
-            return out;
-        }
-    }
-    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
-    // A bool result has bool operands: convert keeps their packed bits.
-    auto row = [c](const VectorBase& v) { return convert(*as_row_matrix(v), c); };
-    auto ra = row(a);
-    auto rb = row(b);
-    std::unique_ptr<MatrixBase> out;
-    {
-        // Every element is written below (bool: only the rows where a[i] is set; zeroed there).
-        std::optional<UninitializedStorage> u;
-        if (c != DataType::BIT) u.emplace();
-        out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE);
-    }
-    debug_trace::set_last("cpu.outer");
-    if (c == DataType::BIT) {
-        auto& o = static_cast<DenseMatrix<bool>&>(*out);
-        const auto& x = static_cast<const DenseMatrix<bool>&>(*ra);
-        const auto& y = static_cast<const DenseMatrix<bool>&>(*rb);
-        const uint64_t words = o.stride_bytes() / 8;  // same column count: same row stride as y
-        uint64_t* dst = o.data();
-        const uint64_t* src = y.data();
-        ParallelFor(0, n, [&](size_t i) {
-            if (x.get(0, i)) std::copy(src, src + words, dst + i * words);
-        });
-        return out;
-    }
-    visit_dtype(c, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (values::is_compute_v<T>) {
-            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
-            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
-            T* z = static_cast<DenseMatrix<T>&>(*out).data();
-            // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
-            // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
-            // outer at n = 1024 0.26 ms, NumPy 0.07).
-            ParallelFor(0, n, [&](size_t i) {
-                const T xi = x[i];
-                T* __restrict zi = z + i * m;
-                for (uint64_t j = 0; j < m; ++j) zi[j] = static_cast<T>(xi * y[j]);
-            });
-            return;
-        }
-        throw std::logic_error(std::string("outer: no kernel for ") + dtype_name(c));
-    });
-    if (c != r) return convert(*out, r, Keep::Structure);
-    return out;
-}
 
 static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r);
 
@@ -133,7 +61,7 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     }
     debug_trace::set_last("cpu.matvec.bool_symmetric");
     if (rd == DataType::INT64) return up;
-    return as_vector(convert(*as_row_matrix(*up), rd), false);
+    return as_vector(convert(*as_row_matrix(*up), rd));
 }
 
 std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd);
@@ -211,7 +139,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
         if (ra && rb) {
             const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
             if (target != rd && is_int_dtype(target) && target != v.get_data_type()) {
-                const auto wide = as_vector(convert(*as_row_matrix(v), target), false);
+                const auto wide = as_vector(convert(*as_row_matrix(v), target));
                 return bit_matvec_rule(m0, *wide, target);
             }
         }
@@ -339,7 +267,7 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     } else {
         row = as_row_matrix(*yr);
     }
-    auto out = as_vector(rd == row->get_data_type() ? std::move(row) : convert(*row, rd), left && v.is_transposed());
+    auto out = as_vector(rd == row->get_data_type() ? std::move(row) : convert(*row, rd));
     debug_trace::set_last(left ? "vecmat.bit_split" : "matvec.bit_split");
     return out;
 }
@@ -372,7 +300,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     for (uint64_t i = 0; i < n; ++i) y[i] = k * (y[i] + sg * z[i]);  // within the bound: no overflow
     debug_trace::set_last("cpu.matvec.int_closure");
     if (target == DataType::INT64) return up;
-    return as_vector(convert(*as_row_matrix(*up), target), false);
+    return as_vector(convert(*as_row_matrix(*up), target));
 }
 
 // Structure rule: a dense float / complex matrix (any transpose, conjugation, factor, window)
@@ -392,12 +320,12 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     auto finite = [](std::complex<double> s) { return std::isfinite(s.real()) && std::isfinite(s.imag()); };
     if (!finite(m.get_scalar()) || !finite(v.get_scalar())) {
         const std::unique_ptr<MatrixBase> mw = finite(m.get_scalar()) ? nullptr : write_out(m);
-        const std::unique_ptr<VectorBase> vw = finite(v.get_scalar()) ? nullptr : as_vector(write_out(*as_row_matrix(v)), false);
+        const std::unique_ptr<VectorBase> vw = finite(v.get_scalar()) ? nullptr : as_vector(write_out(*as_row_matrix(v)));
         return dense_gemv_rule(mw ? *mw : m, vw ? *vw : v);
     }
     if (composed_factor_leaves_range(m.get_scalar(), v.get_scalar())) {
         const auto mw = write_out(m);
-        return dense_gemv_rule(*mw, *as_vector(write_out(*as_row_matrix(v)), false));
+        return dense_gemv_rule(*mw, *as_vector(write_out(*as_row_matrix(v))));
     }
     // A half / single view's values are rounded products: not the factor as alpha (1e300 * A of
     // float32 is +-inf, not 1e300 times the sums). A float64 / complex128 view whose factor takes
@@ -414,7 +342,7 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     const bool unknown = view_range_unknown(m);
     if (view_rounds_values(m) || (!unknown && view_leaves_range(m))) return dense_gemv_rule(*write_out(m), v);
     if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
-        return dense_gemv_rule(m, *as_vector(write_out(*rv), false));
+        return dense_gemv_rule(m, *as_vector(write_out(*rv)));
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -603,7 +531,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     if (bound.lo < -lim || bound.hi > lim) return int_matvec_exact(m, v, r);
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
     if (!wide) wide = float_product();
-    auto out = as_vector(convert(*as_row_matrix(*wide), target), false);  // exact: integers below 2^53
+    auto out = as_vector(convert(*as_row_matrix(*wide), target));  // exact: integers below 2^53
     debug_trace::set_last("cpu.matvec.int_via_f64");
     return out;
 }
@@ -643,8 +571,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     const DataType want = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     // (Only for a float16 result: with a wider matrix the vector's own dtype keeps the product's,
     // float64 with float64; in float32 it gives float32.)
-    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 && want == DataType::FLOAT16 ? DataType::FLOAT32 : vd),
-                              v.is_transposed());
+    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 && want == DataType::FLOAT16 ? DataType::FLOAT32 : vd));
     // The matrix's own non-finite values are 0 in the product too, and their terms added below:
     // a stored inf times the vector's zeroed entry is nan (diag([inf, 1]) @ [inf, 1] must not
     // give [nan, 1]; (2 * M) @ v of a dense M too).
@@ -663,8 +590,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     // Plain storage to patch (a result can be a view: v @ (-2 I) is -2 times the stored values).
     if (out->get_structure() != Structure::VECTOR ||  // (a real float dtype: DenseVector<double / float / half>)
         out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated()) {
-        const bool t = out->is_transposed();
-        out = as_vector(write_out(*as_row_matrix(*out)), t);
+        out = as_vector(write_out(*as_row_matrix(*out)));
     }
     const uint64_t len = out->size();
     std::vector<double> extra(len, 0.0);
@@ -689,8 +615,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
         if constexpr (rules::Rules<T>::is_real) add_nonfinite_terms(cls::expect<DenseVector<T>>(*out), extra, hit);
     });
     if (want == DataType::FLOAT16 && out->get_data_type() != want) {
-        const bool t = out->is_transposed();
-        out = as_vector(convert(*as_row_matrix(*out), want), t);
+        out = as_vector(convert(*as_row_matrix(*out), want));
     }
     debug_trace::set_last(left ? "vecmat.nonfinite" : "matvec.nonfinite");
     return out;
@@ -720,8 +645,8 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     auto part = [&](bool imag) -> std::unique_ptr<VectorBase> {
         auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
         for (uint64_t k = 0; k < n; ++k) row->data()[k] = imag ? x[k].imag() : x[k].real();
-        if (vd == DataType::COMPLEX_FLOAT32) return as_vector(convert(*row, DataType::FLOAT32), false);
-        return as_vector(std::move(row), false);
+        if (vd == DataType::COMPLEX_FLOAT32) return as_vector(convert(*row, DataType::FLOAT32));
+        return as_vector(std::move(row));
     };
     const auto xr = part(false), xi = part(true);
     const auto yr = left ? vector_matrix_multiply(*xr, m) : matrix_vector_multiply(m, *xr);
@@ -740,7 +665,6 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
         for (uint64_t k = 0; k < ny; ++k) o->data()[k] = std::complex<float>(static_cast<float>(pr[k]), static_cast<float>(pi[k]));
         out = std::move(o);
     }
-    out->set_transposed(left && v.is_transposed());
     debug_trace::set_last("matvec.real_times_complex");
     return out;
 }
@@ -765,7 +689,7 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
     const auto wm = m.get_structure() == Structure::DENSE ? nullptr : single_operand(m, r);
     auto wrow = single_operand(*as_row_matrix(v), r);
     if (!wm && !wrow) return nullptr;
-    const auto wv = wrow ? as_vector(std::move(wrow), v.is_transposed()) : nullptr;
+    const auto wv = wrow ? as_vector(std::move(wrow)) : nullptr;
     const MatrixBase& mm = wm ? *wm : m;
     const VectorBase& vv = wv ? *wv : v;
     return left ? vector_matrix_multiply(vv, mm) : matrix_vector_multiply(mm, vv);
@@ -777,7 +701,8 @@ namespace {
 // file in memory beside its result (its working memory: the file's bytes; nothing for storage
 // already in RAM); past the room, the out-of-core route reads the file once by panels of stored
 // rows (the panel product, ooc/Panels.hpp: one panel of working memory, a single front-to-back
-// scan). Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
+// scan). The RAM route's claim names the file's pages (Route::pages): keeping them between the
+// passes is what it is for. Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
 // copy of the matrix (an int8 matrix widened for a float vector) runs while it fits in the room;
 // a temporary that would spill to disk (the bits of C written out as int64: 320 GB at
 // n = 200,000) is refused. The plan decides whether a call runs and names its route; the panels
@@ -785,16 +710,17 @@ namespace {
 core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
     uint64_t file = 0;
+    const void* pages = nullptr;
     if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) {
         ms = mp->get_data_size();
-        if (m.is_file_backed()) file = ms;
+        if (m.is_file_backed()) file = ms, pages = mp->get_data();
     }
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
     const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
     core::Cost c;
     c.op = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
-    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false};
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false, pages, file};
     c.n_routes = 1;
     if (file) {
         const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
@@ -834,7 +760,7 @@ std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const Vec
     const auto bt = m.is_transposed() ? bits.transpose() : nullptr;
     const auto y = matrix_vector_multiply(bt ? *bt : static_cast<const MatrixBase&>(bits), v);
     if (!is_int_dtype(y->get_data_type())) return nullptr;
-    auto out = as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, ScalarArg::from_int64(*k)), false);
+    auto out = as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, ScalarArg::from_int64(*k)));
     // The dtype of the product of k C's dtype with the vector's, as the dense route gives
     // (product_int_dtype; exact: the bound holds every value), not C x's dtype times k, which
     // would make (2 C) @ uint8 v uint8 (NumPy and the dense copy: int16) and @ bool v int32 (int8).
@@ -853,7 +779,7 @@ std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const Vec
         }
         const auto ro = int_range(*as_row_matrix(*out));
         if (is_int_dtype(t) && t != out->get_data_type() && ro && bounded_int_dtype(*ro, t))
-            out = as_vector(convert(*as_row_matrix(*out), t), false);
+            out = as_vector(convert(*as_row_matrix(*out), t));
     }
     debug_trace::set_last("cpu.matvec.bit_scaled_int");
     return out;
@@ -935,7 +861,7 @@ static std::unique_ptr<VectorBase> with_carried_check(const MatrixBase& m, const
         wm = convert(m, m.get_data_type(), Keep::Structure);
         if (wm->get_scalar() != std::complex<double>(1.0, 0.0)) wm.reset();
     }
-    if (on_v) wv = as_vector(convert(*as_row_matrix(v), v.get_data_type()), v.is_transposed());
+    if (on_v) wv = as_vector(convert(*as_row_matrix(v), v.get_data_type()));
     if (!wm && !wv) return y;
     return product(wm ? *wm : m, wv ? *wv : v);
 }
@@ -960,7 +886,6 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     auto times = [&](const MatrixBase& t) { return left ? vector_matrix_multiply(x, t) : matrix_vector_multiply(t, x); };
     auto out = binary_op(*times(*s->left), *times(*s->right), s->subtract ? VectorBinaryOp::Sub : VectorBinaryOp::Add);
     if (out->get_data_type() != r) throw std::logic_error("lazy sum product: the terms' products are not the planned dtype");
-    if (left) out->set_transposed(v.is_transposed());
     debug_trace::set_last(left ? "lazy.sum.vecmat" : "lazy.sum.matvec");
     return out;
 }
@@ -986,7 +911,6 @@ std::unique_ptr<VectorBase> measured_packed_product(const MatrixBase& m, const V
     const std::complex<double> f = (carried_factor(m) ? m.get_scalar() : std::complex<double>(1.0, 0.0)) *
                                    (carried_vector_factor(v) ? v.get_scalar() : std::complex<double>(1.0, 0.0));
     if (view_leaves_range(m, seen) || carried_result_suspect(*out, f)) return nullptr;
-    if (left) out->set_transposed(v.is_transposed());
     return out;
 }
 
@@ -1009,7 +933,6 @@ std::unique_ptr<VectorBase> rows_product(const MatrixBase& m, const VectorBase& 
     if (int_rows) {
         auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), DataType::FLOAT64, Structure::VECTOR);
         cpu::matrix_vector_multiply(left ? *m.transpose() : m, v, *out);
-        if (left) out->set_transposed(v.is_transposed());
         return out;
     }
     // A factor: the packed kernel's (its range measured on the same read), as for stored rows.
@@ -1020,7 +943,6 @@ std::unique_ptr<VectorBase> rows_product(const MatrixBase& m, const VectorBase& 
                           ? cpu::rows_gemv(*src, m.base_rows(), m.base_cols(), m.is_transposed() != left, v, *out)
                           : cpu::packed_gemv(left ? *m.transpose() : m, v, *out);
     if (!done) return nullptr;
-    if (left) out->set_transposed(v.is_transposed());
     return out;
 }
 
@@ -1033,7 +955,6 @@ std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const Ve
     if (!s || v.get_data_type() != m.get_data_type()) return nullptr;
     auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
     if (!cpu::selection_gemv(*s->source, s->rows, s->cols, left, v, *out)) return nullptr;
-    if (left) out->set_transposed(v.is_transposed());
     return out;
 }
 
@@ -1051,7 +972,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         auto col = as_row_matrix(v);
         col->set_transposed(true);
         const auto p = block::matmul(m, *col);
-        return as_vector(convert(*p, p->get_data_type()), false);
+        return as_vector(convert(*p, p->get_data_type()));
     }
     const core::Plan plan(matvec_cost(m, v, false));
     if (auto r = rect_identity_product(m, v, false)) return r;
@@ -1072,7 +993,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (uint64_with_signed(m.get_data_type(), v.get_data_type())) {  // (dot's comment)
         auto col = as_row_matrix(v);
         col->set_transposed(true);  // n x 1
-        return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
+        return as_vector(dispatch_matmul(m, *col));
     }
     if (auto r = bit_split_product(m, v, false)) return r;
     if (auto r = real_complex_product(m, v, false)) return r;
@@ -1179,7 +1100,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             cls::closure(m) == nullptr) {
             auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
             cpu::matrix_vector_multiply(m, v, *wide);
-            auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
+            auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.bit_complex64");
             return out;
         }
@@ -1198,7 +1119,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             if (view_rounds_values(m) && !(st == Structure::DENSE && !m.is_subview() && m.get_data_type() == rd))
                 return matrix_vector_multiply(*write_out(m), v);
             if (const auto rv = as_row_matrix(v); view_rounds_values(*rv) || factor_not_finite(*rv))
-                return matrix_vector_multiply(m, *as_vector(write_out(*rv), false));
+                return matrix_vector_multiply(m, *as_vector(write_out(*rv)));
             // A non-finite factor is no factor of the sum ((M * inf) x is not inf * (M x): -inf
             // where NumPy has inf * 0 = nan): the view's values, its class kept (a
             // structural zero stays 0), as the float64 product does.
@@ -1210,7 +1131,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
             cpu::matrix_vector_multiply(m, v, *wide);
-            auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
+            auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.rows_half");
             return out;
         }
@@ -1219,7 +1140,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto out = int_matvec_rule(m, v)) return out;
     auto col = as_row_matrix(v);
     col->set_transposed(true);  // n x 1
-    return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
+    return as_vector(dispatch_matmul(m, *col));
 }
 
 // The block product of the iterative eigensolver (CpuBlockKrylov.cpp): Y = M X for w float64
@@ -1238,15 +1159,11 @@ static bool closure_product_rule(const MatrixBase& m) {
                DataType::FLOAT64 &&
            !view_leaves_range(m) && !factor_not_finite(m) && cpu::closure_product_ok(m);
 }
-// Where the eigensolver takes blocks of several vectors: the closure from 32,768 columns.
-static bool closure_block_rule(const MatrixBase& m) {
-    return closure_product_rule(m) && cpu::closure_block_ok(m);
-}
 
-static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 1, 4, 8 or 16
+static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 4, 8 or 16
 
 uint64_t set_block_width(uint64_t w) {
-    if (w != 0 && w != 1 && w != 4 && w != 8 && w != 16) throw std::invalid_argument("block width: 0 (automatic), 1, 4, 8 or 16");
+    if (w != 0 && w != 4 && w != 8 && w != 16) throw std::invalid_argument("block width: 0 (automatic), 4, 8 or 16");
     return g_block_width.exchange(w);
 }
 
@@ -1270,7 +1187,10 @@ static bool stored_block_rule(const MatrixBase& m) {
 static constexpr uint64_t kWideBlockBytes = uint64_t{8000} * 1000 * 1000;  // 8 GB stored: 16-wide blocks
 
 uint64_t matrix_block_width(const MatrixBase& m) {
-    if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
+    // Never one vector: a Krylov space from one start vector holds one direction of each
+    // eigenspace, so a repeated eigenvalue showed once (float32's single products, a view, a
+    // small closure: 10, 10, -10 gave 10, -10, 7; catalog 641). A block of w finds up to w copies;
+    // without a block product its columns are single products, one after another.
     const uint64_t w = g_block_width.load();
     if (w) return w;
     // 4 by default: out of core a 4-wide pass of a closure costs a single pass (the disk is the
@@ -1293,7 +1213,7 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
-    if (sums == BlockSums::OneDigit && w > 1 && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
+    if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {
@@ -1425,7 +1345,7 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
     if (block::grid_of(m) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered
         const auto p = block::matmul(*as_row_matrix(v), m);
-        return as_vector(convert(*p, p->get_data_type()), v.is_transposed());
+        return as_vector(convert(*p, p->get_data_type()));
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
     const core::Plan plan(matvec_cost(m, v, true));
@@ -1433,13 +1353,12 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     // integer product would write k C out dense).
     if (int_cast_view(m)) {
         if (auto r = scaled_bit_int_matvec(*m.transpose(), v)) {
-            r->set_transposed(v.is_transposed());
             return r;
         }
     }
     if (auto r = rect_identity_product(m, v, true)) return r;
     if (uint64_with_signed(v.get_data_type(), m.get_data_type()))  // (dot's comment)
-        return as_vector(dispatch_matmul(*as_row_matrix(v), m), v.is_transposed());
+        return as_vector(dispatch_matmul(*as_row_matrix(v), m));
     if (auto r = bit_split_product(m, v, true)) return r;
     if (auto r = real_complex_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
@@ -1460,7 +1379,6 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             if (sv || p->factor == std::complex<double>(1.0, 0.0)) {
                 auto x = vector_matrix_multiply(sv ? *sv : v, *p->left);
                 auto out = vector_matrix_multiply(*x, *p->right);
-                out->set_transposed(v.is_transposed());
                 debug_trace::set_last("lazy.vecmat");
                 return out;
             }
@@ -1480,7 +1398,6 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (m.get_structure() == Structure::DENSE && !m.is_subview() && lazy_float(m.get_data_type()) &&
         v.get_data_type() == m.get_data_type()) {
         if (auto out = dense_gemv_rule(*m.transpose(), v)) {
-            out->set_transposed(v.is_transposed());
             return out;
         }
     }
@@ -1490,7 +1407,6 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (cls::lazy_closure(m)) {
         std::unique_ptr<VectorBase> out = matrix_vector_multiply(m, v);
         if (m.get_structure() == Structure::ANTISYMMETRIC) out = negate(*out);
-        out->set_transposed(v.is_transposed());
         return out;
     }
     // v @ M = (M^T v)^T: the bit and structured matrix-vector rules above on the transposed view.
@@ -1499,7 +1415,6 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
                                                v.get_data_type()).result_dtype;
         if (auto out = bit_matvec_rule(*m.transpose(), v, rd)) {
-            out->set_transposed(v.is_transposed());
             return out;
         }
         // (float32 / complex64 results too: the packed single-precision kernel; v @ S of a float32
@@ -1516,18 +1431,16 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
              rd == DataType::COMPLEX_FLOAT32 || half) &&
             cls::closure(m) == nullptr) {
             auto out = matrix_vector_multiply(*m.transpose(), v);
-            out->set_transposed(v.is_transposed());
             return out;
         }
     }
     if (auto out = int_matvec_rule(*m.transpose(), v)) {  // v @ M = (M^T v)^T
-        out->set_transposed(v.is_transposed());
         return out;
     }
     auto row = as_row_matrix(v);  // 1 x n
     // NumPy's shapes: (k,) @ (k, n) is 1-D (n,); a transposed (1, k) vector gives the (1, n) row.
     // (ndarray @ M and pc.dot give (n,).)
-    return as_vector(dispatch_matmul(*row, m), v.is_transposed());
+    return as_vector(dispatch_matmul(*row, m));
 }
 
 }  // namespace pycauset

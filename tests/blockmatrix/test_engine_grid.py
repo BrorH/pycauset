@@ -247,3 +247,58 @@ def test_an_empty_window_of_a_grid_takes_every_operation():
         for r1 in range(r0, 7):
             np.testing.assert_array_equal(np.asarray(v[r0:r1, :] * 2 - v[r0:r1, :]), x[r0:r1])
             np.testing.assert_array_equal(np.asarray(v[:, r0 % 5:r1 % 5] + 1), x[:, r0 % 5:r1 % 5] + 1)
+
+
+@pytest.mark.parametrize("make", [lambda B: B + B.T, lambda B: B * B.T, lambda B: B & B.T,
+                                  lambda B: pc.maximum(B, B.T)])
+def test_a_write_into_a_grid_changes_one_element_whatever_its_leaf_class(make):
+    """A leaf's class is the grid's storage: B + B.T has symmetric diagonal leaves, and a write
+    into one makes it dense first rather than writing its mirror too (bug hunt 13)."""
+    a = np.arange(1, 37, dtype=np.int64).reshape(6, 6)
+    B = BlockMatrix([[pc.matrix(a[:3, :3]), pc.matrix(a[:3, 3:])], [pc.matrix(a[3:, :3]), pc.matrix(a[3:, 3:])]])
+    S = make(B)
+    ref = np.asarray(S).copy()
+    S[2, 0] = -4
+    ref[2, 0] = -4
+    np.testing.assert_array_equal(np.asarray(S), ref)
+
+
+def test_a_write_below_a_causal_leaf_or_into_an_identity_leaf():
+    C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))
+    G = BlockMatrix([[C, pc.identity(4, dtype="bool")]])
+    ref = np.asarray(G).copy()
+    G[1, 0] = True
+    G[0, 5] = True
+    ref[1, 0] = ref[0, 5] = True
+    np.testing.assert_array_equal(np.asarray(G), ref)
+
+
+def test_a_write_into_a_grid_takes_the_grids_dtype_not_its_leafs():
+    """The int8 leaf of a float64 grid holds 0.5 and 300 once written (NumPy's cast is the grid's)."""
+    G = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)), pc.matrix(np.ones((2, 2)))]])
+    ref = np.asarray(G).copy()
+    for v in (0.5, 2.5, 300):
+        G[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(G), ref)
+    H = BlockMatrix([[pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.ones((2, 2), dtype=complex))]])
+    ref = np.asarray(H).copy()
+    for v in (1j, 7):
+        H[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(H), ref)
+
+
+@pytest.mark.parametrize("dtype", ["bool", "float64"])
+def test_a_grid_with_a_1x1_triangle_leaf_multiplies(dtype):
+    """The disjoint union of causal sets, one of a single element: G @ G raised "a result other
+    than the call's was written into the destination" (a 1 x 1 sum of leaf products, catalog 626)."""
+    C1 = pc.causal_matrix(1, seed=1) if dtype == "bool" else pc.TriangularMatrix(1, dtype=dtype, has_diagonal=True)
+    if dtype != "bool":
+        C1[0, 0] = 2.0
+    C2 = pc.causal_matrix(2, seed=3) if dtype == "bool" else pc.TriangularMatrix(2, dtype=dtype, has_diagonal=True)
+    for rows in (((C1, pc.zeros((1, 1), dtype=dtype)), (pc.zeros((1, 1), dtype=dtype), C1)),
+                 ((C2, pc.zeros((2, 1), dtype=dtype)), (pc.zeros((1, 2), dtype=dtype), C1))):
+        G = pc.block([list(r) for r in rows])
+        g = np.asarray(G)
+        np.testing.assert_array_equal(np.asarray(G @ G), g @ g)

@@ -78,7 +78,7 @@ def test_3_6_C16_closure_values_use_the_view_rule():
 
 def test_ndim_is_numpys():
     """Matrices and vectors had no `ndim` (NumPy's attribute; found writing the 3.7 C-1 test)."""
-    assert pc.zeros((2, 3)).ndim == 2 and pc.zeros(4).ndim == 1 and pc.zeros(4).T.ndim == 2
+    assert pc.zeros((2, 3)).ndim == 2 and pc.zeros(4).ndim == pc.zeros(4).T.ndim == 1
     assert pc.causal_matrix(3).ndim == np.asarray(pc.causal_matrix(3)).ndim
 
 
@@ -90,7 +90,7 @@ def test_3_6_C8_vector_matrix_product_is_1d():
     for got in (V @ M, pc.matmul(V, M), pc.dot(V, M), v @ M):
         assert got.shape == (2,)
         np.testing.assert_allclose(np.asarray(got), v @ m)
-    assert (V.T @ M).shape == (1, 2)
+    assert (V.T @ M).shape == (2,)  # V.T is V, as NumPy's
     S = pc.symmetric(np.eye(3) + 1)  # the structured rule
     assert (V @ S).shape == (3,)
 
@@ -912,7 +912,7 @@ def test_materialize_of_a_vector():
     v = pc.vector(x)
     w = pc.materialize(2 * v)
     assert type(w) is type(v) and w.scalar == 1 and to_np(w).tolist() == (2 * x).tolist()
-    assert to_np(pc.materialize((2 * v).T)).tolist() == [(2 * x).tolist()]
+    assert to_np(pc.materialize((2 * v).T)).tolist() == (2 * x).tolist()
     assert pc.materialize(v) is v
 
 
@@ -1208,29 +1208,6 @@ def test_every_bit_result_keeps_its_padding_clear():
             assert int(got.sum()) == int(want.sum()), name
             gram = np.asarray(got @ got.T)
             assert np.array_equal(gram, want.astype(np.int64) @ want.T.astype(np.int64)), name
-
-
-def test_a_transposed_vector_is_the_1_by_n_matrix_numpy_sees():
-    # v.T has shape (1, n), and NumPy treats its export as a 1 x n matrix: norm(v.T, 1) is its
-    # largest column (4 for [3, 4, 0]), not the vector's sum (7); 'fro', diagonal, svd, pinv and
-    # the square checks of det / inv raised "1-dimensional" or a conversion error.
-    r = pc.vector([3.0, 4.0, 0.0]).T
-    a = to_np(r)
-    assert a.shape == (1, 3)
-    for o in (None, "fro", 1, -1, 2, np.inf, -np.inf, "nuc"):
-        assert pc.norm(r, o) == pytest.approx(np.linalg.norm(a, o)), o
-    np.testing.assert_array_equal(to_np(pc.diagonal(r)), np.diagonal(a))
-    np.testing.assert_allclose(to_np(pc.svd(r, compute_uv=False)), np.linalg.svd(a, compute_uv=False))
-    np.testing.assert_allclose(to_np(pc.pinv(r)), np.linalg.pinv(a))
-    for f in (pc.det, pc.inv):
-        with pytest.raises(np.linalg.LinAlgError, match="square"):
-            f(r)
-    q = pc.vector([2.0]).T
-    assert pc.det(q) == 2.0
-    np.testing.assert_array_equal(to_np(pc.inv(q)), [[0.5]])
-    np.testing.assert_array_equal(to_np(pc.matrix_power(q, 3)), [[8.0]])
-    s = 2.5 * pc.vector([1j, 2.0]).conj().T
-    assert pc.norm(s, 1) == pytest.approx(np.linalg.norm(to_np(s), 1))
 
 
 def test_astype_of_a_plain_real_matrix_or_vector_is_one_typed_cast_loop():

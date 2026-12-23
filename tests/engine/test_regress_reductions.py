@@ -142,7 +142,7 @@ def test_ndarray_methods_as_numpy():
             pc.matrix(rng.standard_normal((2, 3)) + 1j), c, c.T * 2, 0.5 * (c - c.T),
             pc.diag(pc.diagonal(pc.matrix(np.diag([1, 2, 3]), dtype="int16"))), pc.IdentityMatrix(3) * 2,
             pc.vector(rng.standard_normal(5)), pc.vector(np.arange(5), dtype="int8") * 3,
-            pc.vector(np.array([True, False, True])), pc.UnitVector(4, 1) * 2, pc.matrix(np.zeros((2, 2)))]
+            pc.vector(np.array([True, False, True])), pc.matrix(np.zeros((2, 2)))]
     for m in objs:
         a = to_np(m)
         assert m.sum() == pytest.approx(a.sum()) and m.mean() == pytest.approx(a.mean())
@@ -403,30 +403,6 @@ def test_trace_and_diagonal_read_packed_row_starts(dt):
             got = M.trace()
             assert got == want, (name, got, want)
             np.testing.assert_array_equal(np.asarray(M.diagonal()), np.diagonal(r))
-
-
-def test_unit_vector_reductions_by_proxy():
-    # Sum / min / max / norm of a unit vector are those of the length-2 one-hot vector
-    # with its dtype and view (no n-element write-out: 8-16 MB for 2^20 elements). Against NumPy on
-    # the exported values, views and special factors included.
-    n = 1000
-    for dt in ("bool", "int8", "uint16", "int64", "float32", "float64", "complex64", "complex128"):
-        views = [lambda u: u]
-        if dt not in ("bool",):
-            views.append(lambda u: u * 3)
-        if dt.startswith("float") or dt.startswith("complex"):
-            views += [lambda u: u * -0.0, lambda u: u * -2.5]
-        if dt.startswith("complex"):
-            views += [lambda u: u.conj(), lambda u: u * (1 - 2j)]
-        for k in (0, 517, n - 1):
-            for f in views:
-                U = f(pc.UnitVector(n, k, dtype=dt))
-                u = np.asarray(U)
-                assert pc.sum(U) == u.sum(), (dt, k)
-                assert np.isclose(pc.norm(U), np.linalg.norm(u.astype(np.complex128)), rtol=1e-6)
-                if not dt.startswith("complex"):
-                    assert pc.max(U) == u.max() and pc.min(U) == u.min(), (dt, k)
-    assert pc.sum(pc.UnitVector(1, 0, dtype="int32") * 5) == 5
 
 
 def test_half_scalar_ops_from_any_operand_in_tiles():
@@ -727,20 +703,12 @@ def test_a_bit_matrix_times_int64_is_exact_when_only_a_partial_sum_leaves_int64(
 
 
 def test_axis_reductions_of_a_transposed_or_empty_vector_follow_numpy():
-    # mean(axis=0) of an empty vector divided by zero; v.T's (1, n) shape was
-    # ignored by sum / mean / any / all with an axis; all(axis=1.0) named sum.
+    # mean(axis=0) of an empty vector divided by zero; all(axis=1.0) named sum.
     e = pc.vector(np.zeros(0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         assert np.isnan(e.mean(axis=0))
     v = pc.vector([1.0, 2.0, 3.0])
-    a = np.array([1.0, 2.0, 3.0])[None, :]
-    for axis in (0, 1, -1, -2):
-        np.testing.assert_array_equal(np.asarray(pc.sum(v.T, axis=axis)).ravel(), a.sum(axis=axis))
-        np.testing.assert_array_equal(np.asarray(v.T.mean(axis=axis)).ravel(), a.mean(axis=axis))
-        np.testing.assert_array_equal(np.asarray(v.T.any(axis=axis)).ravel(), a.any(axis=axis))
-    with pytest.raises(np.exceptions.AxisError):
-        v.T.sum(axis=2)
     with pytest.raises(np.exceptions.AxisError):
         v.sum(axis=1)
     M = pc.matrix(np.eye(2))
@@ -1057,16 +1025,15 @@ def test_trace_of_a_vector_raises_numpys_error():
         pc.trace(pc.vector(np.ones(5)))
     with pytest.raises(ValueError, match="at least two dimensions"):
         pc.trace([1, 2])
-    assert pc.trace(pc.vector(np.array([3.0, 4.0])).T) == 3.0
 
 
 def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
-    """u.sum(axis=1) of a uint64 row (a transposed vector) past uint64 raised
-    "OverflowError: int too big to convert"; a matrix says the row sum does not fit."""
-    u = pc.vector(np.array([-1, -2, 3], np.int64)).T.astype("uint64")
+    """u.sum(axis=1) of a uint64 row past uint64 raised "OverflowError: int too big to convert";
+    a matrix says the row sum does not fit."""
+    u = pc.vector(np.array([-1, -2, 3], np.int64)).reshape(1, -1).astype("uint64")
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
-    assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+    assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).reshape(1, -1).sum(axis=1)).tolist() == [6]
 
 
 # Bug catalog 527: an axis reduction of a transpose reads it as stored, its axis flipped (column by

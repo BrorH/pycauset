@@ -32,7 +32,6 @@ def _objects():
         "dense.T.conj": pc.matrix(B + 1j).T.conj(), "float16*0.5": pc.matrix(B, dtype="float16") * 0.5,
         "uint8*3": pc.matrix(B, dtype="uint8") * 3,
         "vector*2": pc.vector(np.arange(5)) * 2, "vector.T": pc.vector(np.arange(5.0)).T,
-        "unit vector*3": pc.UnitVector(5, 2) * 3,
     }
 
 

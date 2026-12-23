@@ -37,14 +37,19 @@ from ._internal.api.arithmetic import (
     bitwise_xor,
     compute_k,
     cross,
+    diff,
     divide,
     dot,
+    inner,
     invert,
+    kron,
     materialize,
     matmul,
+    multi_dot,
     multiply,
     outer,
     subtract,
+    tensordot,
     vecdot,
 )
 from ._internal.api.binary import (
@@ -335,7 +340,6 @@ AntiSymmetricMatrix = _native.AntiSymmetricMatrix
 HermitianMatrix = _native.HermitianMatrix
 SkewHermitianMatrix = _native.SkewHermitianMatrix
 DenseVector = _native.DenseVector
-UnitVector = _native.UnitVector
 
 _settings.init()
 _methods.install()
@@ -372,10 +376,11 @@ def __dir__():
 # warning classes stay out (documentation/internals/Public API Contract.md).
 __all__ = [
     "AntiSymmetricMatrix", "BlockMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
-    "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix", "UnitVector",
-    "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
+    "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix", "VectorBase",
+    "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
     "eigvalsh", "get_memory_limit", "get_num_threads", "lstsq", "lu", "lu_factor", "lu_solve", "cho_factor",
-    "cho_solve", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr", "prod", "mean", "std",
+    "cho_solve", "materialize", "matrix_rank", "max", "min", "norm", "outer", "kron", "inner", "tensordot",
+    "multi_dot", "diff", "pinv", "qr", "prod", "mean", "std",
     "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum", "cumsum", "cumprod", "nancumsum",
     "nancumprod", "nanmax", "nanmin", "nanmean", "set_memory_limit",
     "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot", "plot_hasse", "plot_causal_matrix", "show",

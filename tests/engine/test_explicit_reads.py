@@ -1,15 +1,14 @@
-"""Explicit reads (core/RangeReader.hpp; documentation/internals/Out of Core.md "Explicit reads").
+"""Explicit reads (core/ReadRoute.hpp; documentation/internals/Out of Core.md "Explicit reads").
 
 Kernels that scan large file-backed storage front to back (the bit row pass: C @ v, v @ C, row and
-column sums, the Pauli-Jordan products; the relation count) read it through a RangeReader. Out of
-core on Windows it reads the file with explicit reads instead of the mapping. The values never
+column sums, the Pauli-Jordan products; the relation count) read it through a stored-rows cursor. Out of
+core (Windows and Linux) it reads the file with explicit reads instead of the mapping. The values never
 depend on the route: every test here runs the same calls with explicit reads forced on (for files
 of any size) and switched off, and requires bitwise-equal results, and checks from the kernel log
 that each route really ran.
 """
 from __future__ import annotations
 
-import sys
 import warnings
 
 import pycauset as pc
@@ -21,7 +20,6 @@ from tests.conftest import requires_lazy
 
 native = pc._native
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="explicit reads are the Windows route in R1")
 
 
 class _Explicit:
@@ -106,7 +104,7 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
 
 @pytest.mark.parametrize("n", [1, 257, 4097, 33001])
 def test_chains_and_layers_are_the_same_on_both_routes(n):
-    # The chain-rank walk reads 256-row blocks through a RangeReader on the calling thread, the
+    # The chain-rank walk reads 256-row blocks through a stored-rows cursor on the calling thread, the
     # next block read while the column tasks push the current one.
     with _Explicit():
         c = _stored(n, seed=n + 1)

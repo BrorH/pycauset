@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -29,6 +31,38 @@ bool python_interrupt_pending() {
     return PyErr_CheckSignals() != 0;
 }
 
+}  // namespace
+thread_local int t_gil_kept = 0;  // (bindings_common.hpp GilKept)
+std::atomic<uint64_t> g_gil_releases{0};  // (bindings_common.hpp GilRelease)
+namespace {
+// The GIL audit (core/LongRun.hpp set_gil_audit): a fan-out point reached while this thread
+// holds the GIL records the Python frames above the call (the innermost three), with the
+// operation's name. Read and cleared by _gil_audit.
+std::mutex g_gil_audit_m;
+std::vector<std::string> g_gil_audit;
+void gil_probe(const char* where) {
+    if (t_gil_kept > 0 || !PyGILState_Check()) return;
+    std::string entry = where;
+    if (const char* op = pycauset::core::operation_name()) entry += std::string(" [") + op + "]";
+    PyFrameObject* f = PyEval_GetFrame();  // borrowed
+    Py_XINCREF(f);
+    for (int depth = 0; f && depth < 3; ++depth) {
+        PyCodeObject* code = PyFrame_GetCode(f);
+        const char* file = PyUnicode_AsUTF8(code->co_filename);
+        const char* fn = PyUnicode_AsUTF8(code->co_name);
+        const char* slash = file ? std::strrchr(file, '/') : nullptr;
+        entry += std::string(" < ") + (slash ? slash + 1 : (file ? file : "?")) + ":" +
+                 std::to_string(PyFrame_GetLineNumber(f)) + " " + (fn ? fn : "?");
+        Py_DECREF(code);
+        PyFrameObject* back = PyFrame_GetBack(f);
+        Py_DECREF(f);
+        f = back;
+    }
+    Py_XDECREF(f);
+    std::lock_guard<std::mutex> lk(g_gil_audit_m);
+    if (g_gil_audit.size() < 10000) g_gil_audit.push_back(std::move(entry));
+}
+
 void format_seconds(double s, char* out, size_t n) {
     const long t = static_cast<long>(s + 0.5);
     if (t >= 3600) std::snprintf(out, n, "%ld h %02ld min", t / 3600, (t % 3600) / 60);
@@ -41,6 +75,36 @@ void format_seconds(double s, char* out, size_t n) {
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
 // In log style (stderr is a file: a batch job's log), the same text as a plain line once a
 // minute, nothing erased: `\r` frames twice a second filled a 10-hour job's log with ~70,000.
+// Every line PyCauset writes (the progress line, notices, debug events), from whichever thread
+// decided: it takes the GIL to write. sys.stderr.write is Python code (pytest's capture, a
+// notebook's stream), so a Ctrl-C still pending when it runs is raised inside it; and
+// PySys_WriteStderr, used here before, drops whatever the write raised: the KeyboardInterrupt
+// was lost and the call ran on to its end, as if Ctrl-C had never been pressed (bug catalog 634:
+// "DID NOT RAISE" in the Ctrl-C tests, under load). A KeyboardInterrupt from the write is sent
+// again (PyErr_SetInterrupt), for the call's next check; an exception already set stays set.
+void write_stderr(const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    {
+        py::error_scope keep;  // an exception already set (a Ctrl-C the call is unwinding with) stays
+        bool interrupted = false;
+        PyObject* err = PySys_GetObject("stderr");  // borrowed
+        if (err == nullptr || err == Py_None) {
+            std::fputs(text, stderr);
+        } else if (PyObject* r = PyObject_CallMethod(err, "write", "s", text)) {
+            Py_DECREF(r);
+        } else {
+            interrupted = PyErr_ExceptionMatches(PyExc_KeyboardInterrupt);
+            PyErr_Clear();
+            if (!interrupted) std::fputs(text, stderr);  // as PySys_WriteStderr: a broken sys.stderr
+        }
+        if (interrupted) PyErr_SetInterrupt();
+    }
+    if (!held) PyGILState_Release(st);
+}
+
 constexpr int kBarWidth = 20;
 constexpr int kLineWidth = 120;
 constexpr int64_t kBarInterval = 400'000'000, kLogInterval = 60'000'000'000;
@@ -85,32 +149,21 @@ void python_progress(const char* name, double fraction, double elapsed, double r
         if (log) std::snprintf(line, sizeof line, "pycauset %s [%s] %s  %s spent%s\n", name, bar, pct, spent, left);
         else std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("%s", line);
-    if (!held) PyGILState_Release(st);
+    write_stderr(line);
 }
 
 // pycauset.debug_mode's engine events (DebugTrace.hpp): one "[pycauset] kind: text" line each on
 // stderr, from whichever thread decided (it takes the GIL to write, as the progress line).
 void python_event(const char* kind, const char* text) {
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("[pycauset] %.40s: %.900s\n", kind, text);
-    if (!held) PyGILState_Release(st);
+    char line[1000];
+    std::snprintf(line, sizeof line, "[pycauset] %.40s: %.900s\n", kind, text);
+    write_stderr(line);
 }
 
 void python_notice(const char* text) {
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("\n%s\n", text);
-    if (!held) PyGILState_Release(st);
+    char line[1000];
+    std::snprintf(line, sizeof line, "\n%.990s\n", text);
+    write_stderr(line);
 }
 }  // namespace
 
@@ -140,6 +193,18 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    pycauset::core::set_gil_probe(&gil_probe);
+    m.def("_gil_audit", [](bool on) {
+        pycauset::core::set_gil_audit(on);
+        std::lock_guard<std::mutex> lk(g_gil_audit_m);
+        std::vector<std::string> out;
+        out.swap(g_gil_audit);
+        return out;
+    }, py::arg("on"),
+          "Internal: the GIL audit on or off (core/LongRun.hpp); returns, and clears, the engine work "
+          "recorded so far that ran while its thread held the GIL.");
+    m.def("_gil_releases", []() { return g_gil_releases.load(); },
+          "Internal: how many times an engine call has released the GIL (the GIL audit's small calls).");
     m.def("_set_debug_events", [](bool on) {
         pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
     }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
@@ -170,7 +235,7 @@ PYBIND11_MODULE(_pycauset, m) {
             // Watched: a lazy product computed on its first read is the long part of that read.
             pycauset::core::OperationName name("computing a lazy result");
             pycauset::core::OperationPhase phase("computing a lazy result");  // inside another call's name
-            released_and_watched(1e18, [&] { body(); });
+            without_gil(1e18, [&] { body(); });
         } else {
             pycauset::core::OperationPhase phase("computing a lazy result");
             body();

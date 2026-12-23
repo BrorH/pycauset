@@ -182,7 +182,6 @@ nav:
         - docs/classes/vector/index.md
         - docs/classes/vector/pycauset.VectorBase.md
         - docs/classes/vector/pycauset.DenseVector.md
-        - docs/classes/vector/pycauset.UnitVector.md
       - Core:
         - docs/classes/core/index.md
         - docs/classes/core/pycauset.PyCausetWarning.md
@@ -336,3 +335,7 @@ not_in_nav: |
 validation:
   nav:
     omitted_files: warn
+  # A link to a heading that does not exist fails --strict too (one stayed in the Quickstart
+  # unnoticed: it was only an INFO line).
+  links:
+    anchors: warn

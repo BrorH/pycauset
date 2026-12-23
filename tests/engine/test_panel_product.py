@@ -13,6 +13,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 native = pc._native
 
 # Past one 64 MB panel: a dense float64 3000 x 3000 is 72 MB (two panels), a packed symmetric
@@ -84,12 +86,13 @@ def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, 
 
     y_ram = np.asarray(product(ram))
     assert np.array_equal(y_ram, np.asarray(product(file)))  # the file stays in memory: one panel
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)  # no room: the file is read by panels, each let go after use
+    # No room on the machine (the available figure's override: a memory limit does not cap the
+    # file's clean pages): the file is read by panels, each let go after use.
+    native._set_available_override(1)
     try:
         y_panels = product(file)
     finally:
-        pc.set_memory_limit(old)
+        native._set_available_override(0)
     assert np.array_equal(y_ram, np.asarray(y_panels))
 
 
@@ -192,11 +195,12 @@ def test_the_block_krylov_basis_is_planned():
     want = np.linalg.eigvalsh(a + a.T)
     want = want[np.argsort(-np.abs(want))][:3]
     old = pc.get_memory_limit()
-    native._debug_kernel_log_start()
-    try:
-        got = pc.eigvalsh(s, k=3)
-    finally:
-        log = list(native._debug_kernel_log_stop())
+    with pinned_room(256 << 20):  # (the basis fits whatever the machine holds: ASan's shards)
+        native._debug_kernel_log_start()
+        try:
+            got = pc.eigvalsh(s, k=3)
+        finally:
+            log = list(native._debug_kernel_log_stop())
     assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
     pc.set_memory_limit(1)  # no room: the basis is a file
@@ -380,3 +384,13 @@ def _route_any(product) -> str:
     finally:
         log = list(native._debug_kernel_log_stop())
     return next(k for k in log if k.startswith("cpu.matmul."))
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "int64"])
+@pytest.mark.parametrize("shape", [(0, 5), (0, 1)])
+def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
+    # The stored panels of A.T @ x with no stored row: no panel at all (PR 401 read past an empty
+    # list of panel starts and crashed; NumPy gives zeros).
+    A = pc.matrix(np.zeros(shape, dtype=dt))
+    y = np.asarray(A.T @ pc.vector(np.zeros(0)))
+    np.testing.assert_array_equal(y, np.zeros(shape[1]))

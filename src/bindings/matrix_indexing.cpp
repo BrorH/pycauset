@@ -323,7 +323,7 @@ inline std::pair<uint64_t, uint64_t> slice_shape(const SliceInfo& r, const Slice
 // the storage pins): nothing in it reads an engine object another thread could change.
 inline void release_gil_if_large(uint64_t work, void (*loop)(const void*), const void* ctx) {
     if (work >= (uint64_t{1} << 18)) {
-        released_and_watched(static_cast<double>(work), [&] { loop(ctx); });
+        without_gil(static_cast<double>(work), [&] { loop(ctx); });
     } else {
         loop(ctx);
     }
@@ -974,14 +974,6 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     // of A[i, j] (0.4 us).
     PyObject* k = key.ptr();
     if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return std::nullopt;
-    // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0].
-    if (is_vector_object(key)) {
-        const auto& kv = key.cast<const VectorBase&>();
-        if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
-            std::shared_ptr<MatrixBase> row(pycauset::as_row_matrix(kv).release());
-            return mask_key(py::cast(row), rows, cols);
-        }
-    }
     const auto shape_error = [&](uint64_t r, uint64_t c) {
         return py::index_error("boolean index of shape (" + std::to_string(r) + ", " + std::to_string(c) +
                                ") does not match the matrix's (" + std::to_string(rows) + ", " + std::to_string(cols) + ")");
@@ -1010,24 +1002,8 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
 // large mask (Ctrl-C through the tool's parallel loops).
 pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form) {
     if (m.matrix) return without_gil({m.matrix.get()}, [&] { return pycauset::index_positions(*m.matrix, form); });
-    return released_and_watched(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
+    return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
                                 [&] { return pycauset::index_positions(m.bytes, form); });
-}
-
-inline py::array_t<int64_t> positions_array(pycauset::Positions p) {
-    py::array_t<int64_t> out(static_cast<py::ssize_t>(p.size()));
-    if (!p.empty()) std::memcpy(out.mutable_data(), p.data(), p.size() * sizeof(int64_t));
-    return out;
-}
-
-// A 2-D boolean mask selects its True positions in row-major order, as NumPy's A[mask]: for the
-// vector bindings (a transposed vector's (1, n) key) it becomes the pair of index arrays of those
-// positions. Any other key is returned as is.
-py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
-    auto m = mask_key(key, rows, cols);
-    if (!m) return key;
-    const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
-    return py::make_tuple(positions_array(pos.row_positions()), positions_array(pos.col_positions()));
 }
 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise
@@ -1143,32 +1119,33 @@ inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, con
 // a sixteenth of each row or more (B[idx], B[:, idx], B[i], B[i, 2:9]); otherwise only the
 // selected elements (a row of a causal matrix is O(n), a window O(window)), in chunks. (Rows were
 // read for every grid of 4096 elements or more: B[:, [5, 7]] of a 4000 matrix read all 16M
-// elements for 8000.) The row reader works on the engine objects: the GIL stays held.
+// elements for 8000.) Engine work on the engine objects only: it runs without the GIL (catalog
+// 628: C[idx], C[:, idx] and the copies of packed windows held it).
 inline py::object gather(const MatrixBase& mat, const Selection& sel) {
     const DataType dt = mat.get_data_type();
     const uint64_t n = sel.count();
     const bool by_rows = !sel.paired && !sel.rows.empty() && !sel.cols.empty() && (!sel.one_d || sel.rows.size() == 1) &&
                          mat.cols() <= 16 * sel.cols.size();
-    if (by_rows) {
-        if (sel.one_d) {
-            if (auto v = pycauset::gather_rows_flat(mat, sel.rows, sel.cols)) return py::cast(std::shared_ptr<VectorBase>(v.release()));
-        } else {
-            if (auto m = pycauset::gather_rows(mat, sel.rows, sel.cols)) return py::cast(std::shared_ptr<MatrixBase>(m.release()));
-        }
-    }
     std::shared_ptr<MatrixBase> out_m;
     std::shared_ptr<VectorBase> out_v;
-    if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
-    else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
-    constexpr uint64_t kChunk = uint64_t{1} << 16;
-    ValueChunk chunk;
-    for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {
-        const uint64_t k1 = std::min(n, k0 + kChunk);
-        read_chunk(mat, sel, k0, k1, chunk);
-        pycauset::visit_dtype(dt, [&](auto tag) {
-            write_chunk<typename decltype(tag)::type>(out_m.get(), out_v.get(), sel.cols.size(), chunk, k0, k1);
-        });
-    }
+    without_gil(static_cast<double>(n), {&mat}, [&] {  // (sized by the selection, not the matrix)
+        if (by_rows) {
+            if (sel.one_d) out_v = pycauset::gather_rows_flat(mat, sel.rows, sel.cols);
+            else out_m = pycauset::gather_rows(mat, sel.rows, sel.cols);
+            if (out_v || out_m) return;
+        }
+        if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
+        else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
+        constexpr uint64_t kChunk = uint64_t{1} << 16;
+        ValueChunk chunk;
+        for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {
+            const uint64_t k1 = std::min(n, k0 + kChunk);
+            read_chunk(mat, sel, k0, k1, chunk);
+            pycauset::visit_dtype(dt, [&](auto tag) {
+                write_chunk<typename decltype(tag)::type>(out_m.get(), out_v.get(), sel.cols.size(), chunk, k0, k1);
+            });
+        }
+    });
     return out_v ? py::cast(out_v) : py::cast(out_m);
 }
 
@@ -1225,20 +1202,21 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
         for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
         // A small window of a pending integer product from its operands' rows and columns (the
         // product stays pending: (C @ C)[10:13, 10:13] at n = 6000 computed all of it, 775 ms).
-        if (auto w = pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
-            auto packed = pycauset::pack_as(*w, st, has_diagonal);
-            return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
-        }
-        // Packed storage: its stored rows' first values, in its class (571).
-        if (auto w = pycauset::packed_principal_window(mat, static_cast<uint64_t>(r.start), r.length))
-            return py::cast(std::shared_ptr<MatrixBase>(w.release()));
-        if (auto w = pycauset::window_copy(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
-            auto packed = pycauset::pack_as(*w, st, has_diagonal);
-            return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
-        }
+        auto window = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat},
+                                  [&]() -> std::unique_ptr<MatrixBase> {
+            if (auto w = pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length))
+                return pycauset::pack_as(*w, st, has_diagonal);
+            // Packed storage: its stored rows' first values, in its class (571).
+            if (auto w = pycauset::packed_principal_window(mat, static_cast<uint64_t>(r.start), r.length)) return w;
+            if (auto w = pycauset::window_copy(mat, rows, static_cast<uint64_t>(c.start), c.length))
+                return pycauset::pack_as(*w, st, has_diagonal);
+            return nullptr;
+        });
+        if (window) return py::cast(std::shared_ptr<MatrixBase>(window.release()));
     }
     const py::object dense = gather(mat, select(p));
-    auto packed = pycauset::pack_as(dense.cast<const MatrixBase&>(), st, has_diagonal);
+    const MatrixBase& d = dense.cast<const MatrixBase&>();
+    auto packed = without_gil({&d}, [&] { return pycauset::pack_as(d, st, has_diagonal); });
     return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
 }
 
@@ -1319,7 +1297,8 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
         const auto pr = pos.row_positions();
         for (uint64_t k = 0; k < pos.count; ++k) touched += k == 0 || pr[k] != pr[k - 1];
         if (pos.count * 64 >= touched * mat.cols()) {
-            auto v = ::without_gil({&mat}, [&] { return pycauset::gather_rows_points(mat, pr, pos.col_positions()); });
+            auto v = ::without_gil(static_cast<double>(touched) * static_cast<double>(mat.cols()), {&mat},
+                                   [&] { return pycauset::gather_rows_points(mat, pr, pos.col_positions()); });
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
         }
         return gather(mat, select(mask_parsed(pos)));
@@ -1362,12 +1341,16 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
             // 50:3000] of a causal matrix took 74 ms.
             bool consecutive = !sel.one_d && !sel.cols.empty();
             for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
-            if (consecutive && !sel.rows.empty() && !parsed.rows.is_scalar)
-                if (auto w = pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size()))
-                    return py::cast(std::shared_ptr<MatrixBase>(w.release()));
-            if (consecutive && !sel.rows.empty())
-                if (auto w = pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size()))
-                    return py::cast(std::shared_ptr<MatrixBase>(w.release()));
+            if (consecutive && !sel.rows.empty()) {
+                const bool pending_ok = !parsed.rows.is_scalar;
+                auto window = without_gil(static_cast<double>(sel.rows.size()) * static_cast<double>(sel.cols.size()), {&mat},
+                                          [&]() -> std::unique_ptr<MatrixBase> {
+                    if (pending_ok)
+                        if (auto w = pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size())) return w;
+                    return pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size());
+                });
+                if (window) return py::cast(std::shared_ptr<MatrixBase>(window.release()));
+            }
             return gather(mat, sel);  // a copy (structured storage has no window view)
         }
     });
@@ -1411,32 +1394,6 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
             setitem_elementwise(mat, parsed, value);
         }
     });
-}
-
-// The other operand of `a & other` (and | ^), as NumPy 2 reads it: a pycauset matrix or vector
-// (a row), an ndarray, a NumPy scalar or 0-d array (strong: its own dtype), or a Python bool / int
-// (weak: it takes the dtype of an integer `a`, and must fit; a Python int with a bool `a` is
-// int64). Other values: nullptr (NotImplemented). Float operands reach `bitwise`, which raises
-// TypeError as NumPy does (scalars, ndarrays and reflected forms).
-std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other) {
-    PyObject* p = other.ptr();
-    // A float or complex `a` with a Python int: NumPy's TypeError comes from `bitwise`, for any
-    // int (one past int64 included, which the int64 operand would reject with OverflowError first).
-    if (PyLong_Check(p) && !PyBool_Check(p) &&
-        (pycauset::is_real_float_dtype(a.get_data_type()) || pycauset::is_complex_dtype(a.get_data_type())))
-        return compare_operand(py::float_(other));
-    if (PyBool_Check(p) || PyLong_Check(p)) {
-        const DataType adt = a.get_data_type();
-        const DataType dt = PyBool_Check(p) ? (adt == DataType::BIT || !pycauset::is_int_dtype(adt) ? DataType::BIT : adt)
-                                            : (pycauset::is_int_dtype(adt) ? adt : DataType::INT64);
-        std::shared_ptr<MatrixBase> m = pycauset::ObjectFactory::create_matrix(1, 1, dt, pycauset::Structure::DENSE);
-        element_set(*m, 0, 0, other);  // OverflowError when the value does not fit, as NumPy 2
-        return m;
-    }
-    if (py::isinstance<py::array>(other) && py::array::ensure(other).ndim() == 0) {
-        return matrix_from_numpy(py::array::ensure(other).attr("reshape")(1, 1));
-    }
-    return compare_operand(other);  // matrices, vectors, ndarrays, NumPy scalars, floats
 }
 
 }  // namespace pycauset_bindings::indexing

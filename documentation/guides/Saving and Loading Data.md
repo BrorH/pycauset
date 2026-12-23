@@ -89,10 +89,13 @@ it was sprinkled into and its seed, so it comes back with the coordinates of its
 array([[0.02547155, 0.00926721]])
 ```
 
-The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.
+A sprinkled set's file holds its points (n x d float64), its spacetime and its seed: 8 KB for
+these 200 elements, half of it the file's 4 KB header. `pc.save(c, path, keep_matrix=True)` also
+writes the causal matrix, about n(n-1)/16 bytes, so that a load does not rebuild it.
 
-A set whose causal matrix you edited by hand is no longer the sprinkle its seed describes, so
-it is saved, and comes back, without a seed or coordinates.
+A sprinkled set whose points you moved (`c.coordinates()` is writable) is no longer the sprinkle
+its seed describes, so it is saved, and comes back, with its points and spacetime but without a
+seed.
 
 ## Computed results come back
 
@@ -116,7 +119,9 @@ loaded matrix discards them, as it does for any matrix.
 ## Opening files larger than RAM
 
 [`pc.load`](../docs/functions/pycauset.load.md) does not read the data up front, so opening a very large file is fast and only the
-parts you use are read from disk.
+parts you use are read from disk, unless the file carries results computed before the save (a determinant, a sum, eigenvalues):
+those are trusted only after one read of the values against their checksum, so such a load reads
+the whole file once.
 
 By default the values are not checked at load. [`pc.load(path, verify=True)`](../docs/functions/pycauset.load.md) reads them all once
 and compares them with the checksum that [`pc.save`](../docs/functions/pycauset.save.md) wrote, and raises `ValueError` if the file was

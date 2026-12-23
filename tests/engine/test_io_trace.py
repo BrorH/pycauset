@@ -67,7 +67,7 @@ def test_trace_kernels_are_the_engines_log():
     # The trace's own log nests inside the outer one and leaves it intact (DebugTrace.cpp).
     # (The plan's entry is the record's `plan`, not a kernel.)
     assert pc.last_io_trace("determinant")["kernels"] == [k for k in outer if not k.startswith("plan: ")]
-    assert pc.last_io_trace("determinant")["plan"]["route"] == "ram.lapack"
+    assert pc.last_io_trace("determinant")["plan"]["route"] == "ram.slab_lu"  # lu_factor's
 
 
 def test_traces_are_kept_per_op():
@@ -169,7 +169,7 @@ def test_the_trace_records_the_plan_made_at_the_entry():
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)  # no room
     try:
-        with pytest.raises(MemoryError, match="refused rather than swap the machine"):
+        with pytest.raises(MemoryError, match=r"set_memory_limit\(.*\) less the .* PyCauset holds bounds it"):
             pc.solve(A, b)
         # Below 1 MiB of working memory nothing is refused, as a small object is placed in RAM
         # whatever the room: a 16 x 16 solve, det, eigvalsh and the export of its result.
@@ -179,3 +179,37 @@ def test_the_trace_records_the_plan_made_at_the_entry():
         assert pc.det(s) != 0 and np.asarray(pc.eigvalsh(s + s.T)).shape == (16,)
     finally:
         pc.set_memory_limit(old)
+
+
+def test_a_refusal_for_ram_is_one_text_naming_its_bound():
+    """G4 (EXPLICIT_IO.md): every "does not fit" is the budget's one text: what the call needs,
+    the room, and what bounded it with both figures (the machine's free memory less the reserve,
+    or set_memory_limit less what PyCauset holds); the export guard's too, from Python as from
+    the engine."""
+    import numpy as np
+
+    a = pc.matrix(np.random.default_rng(0).standard_normal((600, 600)))
+    b = pc.vector(np.ones(600))
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
+    try:
+        with pytest.raises(MemoryError) as info:
+            pc.solve(a, b)
+        text = str(info.value)
+        assert text.startswith("linear solve: needs about ") and "set_memory_limit(1 bytes) less the" in text
+        assert "the machine's free memory (" in text and "nothing was allocated" in text
+    finally:
+        pc.set_memory_limit(old)
+    pc._native._set_available_override(1)  # the machine has no room; no limit
+    try:
+        with pytest.raises(MemoryError) as info:
+            pc.solve(a, b)
+        text = str(info.value)
+        assert "the machine's free memory (" in text and "bounds it" in text
+        assert "refused rather than swap the machine" in text and "set_memory_limit" not in text
+        for export in (np.asarray, lambda m: pc.to_numpy(m, dtype="float32")):
+            with pytest.raises(MemoryError, match=r"^Export to NumPy: needs about \d+ MB of RAM \(the new array\)"):
+                export(a)
+        assert np.asarray(pc.to_numpy(a, allow_huge=True)).shape == (600, 600)
+    finally:
+        pc._native._set_available_override(0)

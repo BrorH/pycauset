@@ -3,7 +3,7 @@
 // prefix kept, in NumPy's order. One loop per axis for every scan; the scan is the step `F`, a
 // template argument of those loops only. The family reads the operand through the value reader
 // (Values.hpp) in the zip family's pieces (values, bits, a constant), writes its result through the
-// families' sink (map::OutRows, core/RangeWriter.hpp) and picks the result's class.
+// families' sink (io::Stored::rows, core/RangeWriter.hpp) and picks the result's class.
 //
 // A step is a struct with
 //     template <typename R> static constexpr bool accepts;   // the running types it has a loop for
@@ -192,7 +192,8 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
     if (rows == 0 || n == 0) return out;
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
-    map::OutRows<Out> dst(*out, created);
+    io::Stored result_io(*out, created);
+    auto dst = result_io.rows<Out>();
     if (flat) {
         // One line through every row, in order: each band read once, in parallel (read_band), then
         // scanned from the buffer on one thread (the running value is sequential: NumPy's order
@@ -212,7 +213,7 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
                 }
             core::long_run_check_interrupt();
         }
-        dst.finish();
+        result_io.finish();
         debug_trace::set_last("scan.flat");
         return out;
     }
@@ -244,7 +245,7 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
     ParallelBlocks(tiles, tile * n, [&](size_t b0, size_t b1) {
         for (size_t t = b0; t < b1; ++t) one_tile(t);
     });
-    dst.finish();
+    result_io.finish();
     debug_trace::set_last("scan.rows");
     return out;
 }
@@ -260,7 +261,8 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
     if (rows == 0 || n == 0) return out;
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
-    map::OutRows<Out> dst(*out, created);
+    io::Stored result_io(*out, created);
+    auto dst = result_io.rows<Out>();
     const uint64_t band = band_of(S, rows, n, 256);
     const core::PoolScratch<R> buf(band * n), lanes(n);
     R* z = lanes.get();
@@ -289,7 +291,7 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
         });
         core::long_run_check_interrupt();
     }
-    dst.finish();
+    result_io.finish();
     debug_trace::set_last("scan.columns");
     return out;
 }

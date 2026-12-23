@@ -316,7 +316,7 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
         const auto ra = diag_row(a), rb = diag_row(b);
         if (ra && rb) {
             auto r = checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range);
-            return diagonal_from_vector(*as_vector(std::move(r), false));
+            return diagonal_from_vector(*as_vector(std::move(r)));
         }
     }
     return rule_structure(op, a, b, checked_int64_elementwise(op, a, b, to_signed, zip::broadcast_shape(a, b, name), range));
@@ -408,7 +408,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
                 if (r && r->rows() == 1 &&
                     structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type()).structure ==
                         Structure::DIAGONAL)
-                    return diagonal_from_vector(*as_vector(std::move(r), false));
+                    return diagonal_from_vector(*as_vector(std::move(r)));
             }
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name)) return r;
@@ -435,8 +435,8 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     {
         const bool ra = view_rounds_values(a) && type_a != res_dtype, rb = view_rounds_values(b) && type_b != res_dtype;
         if (ra || rb) {
-            const std::unique_ptr<MatrixBase> wa = ra ? convert(a, type_a, Keep::Structure) : nullptr;
-            const std::unique_ptr<MatrixBase> wb = rb ? convert(b, type_b, Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wa = ra ? convert_operand(a, type_a, Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wb = rb ? convert_operand(b, type_b, Keep::Structure) : nullptr;
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, bounded);
         }
     }
@@ -621,7 +621,7 @@ void rows_op(EwOp op, const T* x, const T* y, T* out, uint64_t len) {
             if constexpr (rules::Rules<T>::is_real) for (uint64_t k = 0; k < len; ++k) out[k] = std::fabs(x[k]);
             else throw std::logic_error("make_rows: abs of this dtype");
             break;
-        case EwOp::Cast: std::copy(x, x + len, out); break;  // (make_rows reads it converted into out)
+        case EwOp::Cast: throw std::logic_error("make_rows: a cast is read converted, never combined");
     }
 }
 
@@ -763,7 +763,7 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                     rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
                 }, 1 << 14);
             }
-            // The used bytes let go past what stays resident (ooc::for_each_panel's rule).
+            // The used bytes let go past what stays resident (io::StoredRows' rule).
             for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
                 if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
                 const char* base = static_cast<const char*>(t->require_mapper()->get_data());

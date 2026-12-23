@@ -1,13 +1,14 @@
 // Element-wise functions of two operands (BinaryFunctions.hpp): one entry for every function of the
 // table below (protocol: Adding Operations).
 //
-//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a, s), a 1 x 1 matrix
+//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a's dtype, s), a 1 x 1 matrix
 //   result:     NumPy's promotion (promotion::resolve); an integer result widened by value bounds
 //               where its exact values need it (INT_MIN // -1, 1 << 40, 3 ** 50), never wrapping
 //   class:      the function's algebra (StructureResolver.hpp), which for the divisions depends on
 //               the result's kind (0 // 0 is 0 for integers, nan for floats)
 //   kernels:    the zip family (ZipDivision.cpp, ZipShiftPower.cpp, ZipExtremum.cpp,
 //               ZipFloatFunctions.cpp); the logical functions as & | ^ of x != 0 (Bitwise.hpp)
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
 
 #include <algorithm>
@@ -194,7 +195,11 @@ std::unique_ptr<MatrixBase> as_bits(const MatrixBase& a, const MatrixBase& b, Bi
         return compare(m, *ObjectFactory::create_matrix(1, 1, m.get_data_type(), Structure::DENSE, std::string()),
                        CompareOp::Ne);
     };
-    const auto ta = truth(a), tb = truth(b);
+    std::unique_ptr<MatrixBase> ta, tb;
+    {
+        const core::Destination::Aside not_the_destination;  // (operands' truth values: not the result)
+        ta = truth(a), tb = truth(b);
+    }
     return bitwise(ta ? *ta : a, tb ? *tb : b, op);
 }
 
@@ -257,8 +262,11 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     });
 }
 
-std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s) {
-    const DataType ad = a.get_data_type();
+std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::optional<BinaryFn> f) {
+    // (A Python int of ldexp's: an integer whatever the other operand, NumPy's loop for it.)
+    const bool integer = f && info(*f).rule == Rule::Ldexp && (s.kind == ScalarArg::Kind::Int || s.beyond_64_bits) &&
+                         !is_complex_dtype(a);  // (complex: NumPy's TypeError, no loop, first)
+    const DataType ad = integer ? DataType::INT64 : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
     DataType d = promotion::scalar_dtype(ad, s);

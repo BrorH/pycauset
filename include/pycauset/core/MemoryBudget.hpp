@@ -10,9 +10,12 @@
 //
 // A claim counts in full while it lives, also once its memory is allocated (and so already gone
 // from the OS's figure): that errs on the safe side, by at most the claims of running calls.
+// Held memory already in memory (the write-behind's resident parts, Windows) is outside the OS's
+// figure and is not taken off it again; the cap counts it.
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>
+#include <string>
 
 namespace pycauset::core::budget {
 
@@ -47,6 +50,16 @@ uint64_t room_for_files();
 // 0 froze the machine as any other allocation).
 enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
+
+// The one refusal of a fit (MemoryError in Python; every "does not fit" is this text): `what`
+// needs about `need` bytes of RAM, more than its room (room(), or with Margin::half an export's;
+// `extra`: a caller's claim a nested plan may draw from). The text names what bounded the room,
+// the machine's free memory less the reserve or set_memory_limit less what PyCauset holds, with
+// both figures, says nothing was allocated, and ends with `hint` (what to do instead).
+[[noreturn]] void refuse(const std::string& what, uint64_t need, const char* why = "", const char* hint = "",
+                         Margin margin = Margin::reserve, uint64_t extra = 0);
+// Bytes as a person reads them in a message ("3.2 GB", "512 MB").
+std::string human(double bytes);
 
 // Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
 // memory a plan or a claim never refuses, an export the guard never refuses (fits with
@@ -85,29 +98,41 @@ bool place_in_ram(uint64_t bytes, bool claimed = false);
 uint64_t derived_share();
 
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
-// the bytes from its start that can stay in memory between passes, with `in_flight` more of it
-// in memory while a pass runs (the panel computed on and the next one asked for): the room plus
+// the bytes from its start that can stay in memory between passes (all of them, `bytes`, when
+// the range fits whole), with `in_flight` more of it in memory while a pass runs when it is kept
+// in part (the panel computed on and the next one asked for): the room plus
 // what of the range is in memory now (the room counts it as used) and the write-behind's resident
 // part of it (held for it in the ledger, so not a claim against it), at most the machine's or
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
-// Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
+// Pages past it are let go first after their use (io::StoredRows), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a
-// 1.02 GB file in 1 GiB read 130 GB in 155 passes). An estimate: it moves reads, never values.
+// 1.02 GB file in 1 GiB read 130 GB in 155 passes). A claim made for the range's own pages (a
+// plan's RAM route whose working memory is the operand's file: Claim's `pages`) is left out of
+// the claims, as the write-behind's resident part is (counted against it, a 128 MB file in a
+// 346 MB container was let go at every pass: 117 ms against 19). An estimate: it moves reads,
+// never values.
 uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
 // `min` the claim throws pycauset::storage_error naming `what` before anything is allocated.
+// `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
+struct Pages {
+    const void* p = nullptr;
+    uint64_t bytes = 0;
+};
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, const char* what);
+    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {});
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
     uint64_t bytes() const { return bytes_; }
+    Pages pages() const { return pages_; }
 
 private:
     uint64_t bytes_;
+    Pages pages_;
 };
 
 }  // namespace pycauset::core::budget

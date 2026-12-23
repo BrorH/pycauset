@@ -1,3 +1,12 @@
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <thread>
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <gtest/gtest.h>
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -173,4 +182,74 @@ TEST(MemoryBudget, PlacementSeesTheClaims) {
     ASSERT_TRUE(b::place_in_ram(probe));
     const b::Claim c(room - probe / 2, room - probe / 2, "test");  // leaves less than probe
     EXPECT_FALSE(b::place_in_ram(probe));
+}
+
+// keep_resident leaves out a claim made for the range's own pages (a plan's RAM route over a
+// file: matvec_cost), and counts any other claim against them (a 128 MB file in a 346 MB
+// container was let go at every pass while its own route's claim was counted).
+TEST(MemoryBudget, AClaimForTheRangeIsNotCountedAgainstKeepingIt) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, want = 64 * mb, bytes = 128 * mb;
+    if (b::room() < 4 * want) GTEST_SKIP() << "too little free memory";
+    const std::unique_ptr<char[]> range(new char[bytes]);  // (untouched: none of it resident)
+    g.set_available_override(g.get_safety_margin() + want + 32 * mb);  // room for part of the range
+    uint64_t other = 0, own = 0;
+    {
+        const b::Claim c(want, want, "test");
+        other = b::keep_resident(range.get(), bytes, 0);
+    }
+    {
+        const b::Claim c(want, want, "test", b::Pages{range.get(), bytes});
+        own = b::keep_resident(range.get(), bytes, 0);
+    }
+    g.set_available_override(0);
+    EXPECT_LT(own, bytes);
+    EXPECT_GE(own, other + want - mb);
+}
+
+#ifndef _WIN32
+// Another file's held pages already in memory (the write-behind's resident part, Windows) are
+// outside the available figure: they are not counted against keeping a range again. Counted
+// twice, a range read after a large file was written was kept in a part smaller by that file's
+// hold, as room() refused every call past the memory after it (bug catalog 638).
+TEST(MemoryBudget, AnotherFilesHeldPagesInMemoryAreNotCountedAgainstKeepingARange) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, bytes = 128 * mb, held = 64 * mb;
+    if (b::room() < 4 * bytes) GTEST_SKIP() << "too little free memory";
+    FILE* f = std::tmpfile();
+    ASSERT_NE(f, nullptr);
+    ASSERT_EQ(ftruncate(fileno(f), static_cast<off_t>(held)), 0);
+    void* x = mmap(nullptr, held, PROT_READ | PROT_WRITE, MAP_SHARED, fileno(f), 0);
+    ASSERT_NE(x, MAP_FAILED);
+    std::memset(x, 1, held);  // the held file's pages, in memory
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // (past the kept reading's 50 ms)
+    const std::unique_ptr<char[]> range(new char[bytes]);  // (untouched: none of it resident)
+    g.set_available_override(g.get_safety_margin() + b::claimed() + 96 * mb);  // room for part of it
+    const uint64_t before = b::held(b::Held::resident);
+    b::hold(b::Held::resident, 0);
+    const uint64_t without = b::keep_resident(range.get(), bytes, 0);
+    b::hold(b::Held::resident, held);
+    const uint64_t with = b::keep_resident(range.get(), bytes, 0);
+    b::hold(b::Held::resident, before);
+    g.set_available_override(0);
+    munmap(x, held);
+    std::fclose(f);
+    EXPECT_LT(without, bytes);
+    EXPECT_GE(with + 8 * mb, without);  // (the old rule: 64 MB less)
+}
+#endif
+
+// A range that fits whole is kept whole: the pages in flight are its own.
+TEST(MemoryBudget, ARangeThatFitsIsKeptWhole) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, bytes = 64 * mb;
+    if (b::room() < 4 * bytes) GTEST_SKIP() << "too little free memory";
+    const std::unique_ptr<char[]> range(new char[bytes]);
+    g.set_available_override(g.get_safety_margin() + b::claimed() + bytes + 16 * mb);
+    const uint64_t keep = b::keep_resident(range.get(), bytes, 128 * mb);
+    g.set_available_override(0);
+    EXPECT_EQ(keep, bytes);
 }

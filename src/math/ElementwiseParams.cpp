@@ -203,8 +203,8 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<Scalar
         }
     if (r == DataType::BIT) {  // bools: | and & of the bound (the larger of two bools is a bool)
         std::unique_ptr<MatrixBase> x = convert(a, d, Keep::Structure);
-        if (lo) x = binary_function(*x, *scalar_operand(*x, *lo), BinaryFn::Maximum);
-        if (hi) x = binary_function(*x, *scalar_operand(*x, *hi), BinaryFn::Minimum);
+        if (lo) x = binary_function(*x, *scalar_operand(x->get_data_type(), *lo), BinaryFn::Maximum);
+        if (hi) x = binary_function(*x, *scalar_operand(x->get_data_type(), *hi), BinaryFn::Minimum);
         return x;
     }
     const Bound bl = bound_of(lo), bh = bound_of(hi);

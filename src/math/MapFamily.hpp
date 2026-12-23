@@ -32,11 +32,11 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/Access.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/ViewRead.hpp"
 
 namespace pycauset::map {
@@ -73,76 +73,6 @@ inline uint64_t* out_bits(MatrixBase& m, uint64_t i) {
     }
     return reinterpret_cast<uint64_t*>(packed_row(m, i));
 }
-
-// A result's stored values written through the call's sink (core/RangeWriter.hpp): every family
-// writes its result's values this way, whatever the route. `whole`: the family created the result
-// in this call and writes each stored value once, all through this object (the explicit route
-// is then allowed for a result past the memory); else the mapping's bytes, reported to the
-// write-behind. get() says where to write, put() that the piece is written; finish() after the
-// loop, on the calling thread.
-template <typename Out>
-class OutRows {
-public:
-    OutRows(MatrixBase& out, bool whole)
-        : out_(out), base_(static_cast<char*>(out.require_mapper()->get_data())), sink_(*out.require_mapper(), whole),
-          packed_(out.get_structure() == Structure::DENSE || out.get_structure() == Structure::DIAGONAL
-                      ? nullptr : static_cast<const TriangularMatrixBase&>(out).layout().get()),
-          st_(out.get_structure()) {}
-    // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
-    // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
-    Out* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        const uint64_t a = at(i, j0, c0);
-        return reinterpret_cast<Out*>(sink_.get(a, end(i, j1, c0) - a)) - j0;
-    }
-    void put(Out* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        if (j0 <= i && i < j1) structural_diagonal(p[i]);
-        const uint64_t a = at(i, j0, c0), e = at(i, j1, c0), pe = end(i, j1, c0);
-        if (pe > e) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(pe - e));  // the padding's zeros
-        sink_.put(reinterpret_cast<char*>(p + j0), a, pe - a);
-    }
-    // `len` values from row i's first stored one, the storage being contiguous from there (whole
-    // rows of a dense or packed result, a diagonal's values).
-    Out* span(uint64_t i, uint64_t len) { return reinterpret_cast<Out*>(sink_.get(at(i, 0, 0), len * sizeof(Out))); }
-    void put_span(Out* p, uint64_t i, uint64_t len) { sink_.put(reinterpret_cast<char*>(p), at(i, 0, 0), len * sizeof(Out)); }
-    // `len` values from value q of a contiguous storage (dense rows, a vector).
-    Out* flat(uint64_t q, uint64_t len) { return reinterpret_cast<Out*>(sink_.get(q * sizeof(Out), len * sizeof(Out))); }
-    void put_flat(Out* p, uint64_t q, uint64_t len) { sink_.put(reinterpret_cast<char*>(p), q * sizeof(Out), len * sizeof(Out)); }
-    void finish() { sink_.finish(); }
-
-private:
-    // The result class's structural part of its diagonal, set as the piece holding it is put: an
-    // antisymmetric diagonal is 0, a Hermitian one real, a skew-Hermitian one imaginary, whatever
-    // the operation gives there (x / 2 of -inf + 0i is -inf + nan i in complex arithmetic; x * inf
-    // of a stored 0 is nan). Set in a pass of its own after the loop, it touched a page of every
-    // row of a result the write-behind had paged out: `A + A.H` of a 2 GB complex64 file read
-    // 5.9 GB, not 2.0 (catalog 578).
-    void structural_diagonal(Out& d) const {
-        if (st_ == Structure::ANTISYMMETRIC) d = Out(0);
-        else if (st_ == Structure::HERMITIAN || st_ == Structure::SKEW_HERMITIAN)
-            d = rules::Rules<Out>::hermitian_diagonal(d, st_ == Structure::SKEW_HERMITIAN);
-    }
-    uint64_t at(uint64_t i, uint64_t j, uint64_t c0) const {
-        return static_cast<uint64_t>(reinterpret_cast<char*>(out_row<Out>(out_, i) + (j - c0)) - base_);
-    }
-    // The byte after a piece of row i ending at column j1, the row's padding included where the
-    // piece ends the row's values: packed rows are padded to 8 bytes (TriangularMatrix.cpp's
-    // layout), and a stripe of the explicit sink is written once every byte of it is put. Left
-    // out, the padding kept every stripe open: `T + T` of a 4.2 GB float32 triangle held the whole
-    // result in memory until finish() (an OOM kill past the memory; catalog 595).
-    uint64_t end(uint64_t i, uint64_t j1, uint64_t c0) const {
-        const uint64_t e = at(i, j1, c0);
-        if (!packed_) return e;
-        const auto& offsets = packed_->row_offsets;
-        const uint64_t values = offsets[i] + (packed_->first > i ? packed_->first - i : 0) * sizeof(Out);
-        if (e != values) return e;
-        return i + 1 < offsets.size() ? offsets[i + 1] : packed_->size_in_bytes;
-    }
-    MatrixBase& out_;
-    char* base_;
-    core::RangeWriter sink_;
-    const TriangularLayout* packed_;  // a packed result's row layout (null: dense, diagonal)
-    Structure st_;
-};
 
 // The identity: a conversion is the map of x -> x into the result dtype. Where the result is
 // stored in the compute type, the reader writes a dense result's rows itself (one pass, no buffer).
@@ -331,7 +261,8 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     const bool scattered = !packed && diagonal && (constant || reader.reads_diagonal());
     // The result's values go through one sink (a bool result's words, written word by word, and a
     // dense diagonal pattern, filled then written on its diagonal, through the mapping).
-    OutRows<Out> dst(*out, created && !zeroed && !packed && !scattered);
+    io::Stored result_io(*out, created && !zeroed && !packed && !scattered);
+    auto dst = result_io.rows<Out>();
     // Row i's stored columns within [j0, j1), written by body(o) (o[j] is (i, j)) into the sink.
     const auto through = [&](uint64_t i, uint64_t j0, uint64_t j1, const auto& body) {
         const auto c = pattern::stored_columns(st, opts.has_diagonal, i, n);
@@ -384,7 +315,8 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // stored page is read about once per band (A.T.copy() past the memory: 494; the
         // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
-        const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
+        const access::Bands bands = access::bands(reader.layout(), sizeof(Out));  // (held for the loops)
+        const uint64_t h = bands.rows;
         const auto region = [&](uint64_t i0) {
             return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
         };
@@ -487,7 +419,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             }
         });
     }
-    dst.finish();
+    result_io.finish();
     return out;
 }
 

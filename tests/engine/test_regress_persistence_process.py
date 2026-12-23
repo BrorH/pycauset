@@ -310,7 +310,6 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
         pc.IdentityMatrix(2, 3),
         pc.vector([1.0, 2.0]),
         pc.vector([1, 2]).T,
-        pc.UnitVector(4, 2, dtype="float64") * 3.0,
         pc.matrix(np.eye(2)).T,
     ]
     for o in objs:
@@ -1159,11 +1158,6 @@ def test_a_closed_matrix_or_vector_refuses_element_reads_at_its_structural_zeros
         for read in (lambda: m[1, 0], lambda: m[0, 0]):
             with pytest.raises(ValueError, match="closed"):
                 read()
-    u = pc.UnitVector(3, 1)
-    u.close()
-    for read in (lambda: u[0], lambda: u[1]):
-        with pytest.raises(ValueError, match="closed"):
-            read()
 
 
 def test_a_bool_matrix_pickles_as_bits():
@@ -1347,8 +1341,7 @@ def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory
 def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vector(tmp_path):
     """Load compared the payload with the storage size in 64-bit arithmetic, so a
     1 x 6 float64 file with cols = 2**61 + 6 (metadata CRC recomputed) loaded and read past its
-    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError. catalog 402:
-    ndarray @ v.T dropped the transpose (the inner product, or a matrix-vector product)."""
+    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError."""
     import struct
     import zlib
 
@@ -1366,13 +1359,6 @@ def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vecto
         bad.write_bytes(bytes(b))
         with pytest.raises(ValueError, match="invalid file"):
             pc.load(str(bad))
-    v = pc.vector([1.0, 2.0, 3.0, 4.0])
-    w = np.array([1.0, 0, 0, 0])
-    assert np.asarray(w @ v.T).tolist() == np.asarray(pc.vector(w) @ v.T).tolist()
-    assert np.asarray(w @ v.T).shape == (4, 4)
-    with pytest.raises(ValueError):
-        np.arange(16.0).reshape(4, 4) @ v.T
-    assert np.asarray(np.ones((4, 1)) @ v.T).tolist() == [[1.0, 2.0, 3.0, 4.0]] * 4
 
 
 def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
@@ -1393,11 +1379,11 @@ def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
         copy.deepcopy(c).C[0, 49] = True  # copies are sets too: read-only
 
 
-def test_a_loaded_identity_or_unit_vector_saves_again(tmp_path):
-    """Saving an identity or unit vector that was loaded from a file copied the
+def test_a_loaded_identity_saves_again(tmp_path):
+    """Saving an identity that was loaded from a file copied the
     source file's bytes past its header (its metadata block) in as a payload; since load refuses
     a payload under these classes (435), the second file did not load."""
-    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"), pc.UnitVector(5, 2))):
+    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"))):
         a, b = tmp_path / f"a{k}.pycauset", tmp_path / f"b{k}.pycauset"
         pc.save(o, a)
         pc.save(pc.load(a), b)
@@ -1481,6 +1467,46 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
     finally:
         native._set_progress_after(5.0)
         native._set_watch_from_elements(262144.0)
+
+
+def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(monkeypatch):
+    """catalog 634: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
+    progress line was written was raised inside the write, and PySys_WriteStderr dropped it: the
+    call ran on to its end ("DID NOT RAISE" in the two tests above, under load). Here the write
+    itself presses Ctrl-C, which lands inside it every time."""
+    import _thread
+
+    class Stderr:
+        def __init__(self):
+            self.lines, self.pressed = [], False
+
+        def write(self, text):
+            if not self.pressed:
+                self.pressed = True
+                _thread.interrupt_main()
+                for _ in range(100):  # bytecode: the pending Ctrl-C is raised here, inside the write
+                    pass
+            self.lines.append(text)
+            return len(text)
+
+        def flush(self):
+            pass
+
+    native = pc._native
+    a = pc.matrix(np.random.default_rng(9).standard_normal((3000, 3000)))
+    err = Stderr()
+    monkeypatch.setattr(sys, "stderr", err)
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            for _ in range(5):
+                pc.det(a)
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+    # (The KeyboardInterrupt comes from the call's next check, or from the loop if it had ended.)
+    assert err.pressed
 
 
 @requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)

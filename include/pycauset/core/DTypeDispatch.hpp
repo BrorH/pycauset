@@ -30,7 +30,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset {
 
@@ -48,7 +47,6 @@ inline const char* structure_name(Structure s) {
         case Structure::SYMMETRIC: return "symmetric";
         case Structure::ANTISYMMETRIC: return "antisymmetric";
         case Structure::VECTOR: return "vector";
-        case Structure::UNIT_VECTOR: return "unit_vector";
         case Structure::HERMITIAN: return "hermitian";
         case Structure::SKEW_HERMITIAN: return "skew_hermitian";
         case Structure::BLOCK: return "block";
@@ -64,7 +62,6 @@ inline Structure parse_structure(const std::string& s) {
     if (s == "symmetric") return Structure::SYMMETRIC;
     if (s == "antisymmetric") return Structure::ANTISYMMETRIC;
     if (s == "vector") return Structure::VECTOR;
-    if (s == "unit_vector") return Structure::UNIT_VECTOR;
     if (s == "hermitian") return Structure::HERMITIAN;
     if (s == "skew_hermitian") return Structure::SKEW_HERMITIAN;
     if (s == "block") return Structure::BLOCK;
@@ -202,7 +199,7 @@ decltype(auto) visit_structure(Structure s, F&& f) {
 
 // Is the (structure, dtype) pair offered (runtime form of `offered`)?
 inline bool is_offered(Structure s, DataType dt) {
-    if (s == Structure::VECTOR || s == Structure::UNIT_VECTOR || s == Structure::UNKNOWN) return false;
+    if (s == Structure::VECTOR || s == Structure::UNKNOWN) return false;
     return visit_structure(s, [&](auto st) {
         return visit_dtype(dt, [&](auto tag) { return offered<decltype(st)::value, typename decltype(tag)::type>(); });
     });
@@ -362,12 +359,6 @@ decltype(auto) visit_dense_vector(V& v, F&& f) {
     });
 }
 
-// Calls f(concrete&) for a vector.
-template <typename V, typename F>
-decltype(auto) visit_vector(V& v, F&& f) {
-    if (v.get_structure() == Structure::UNIT_VECTOR) return detail::call_as<UnitVector>(v, f);
-    return visit_dense_vector(v, f);
-}
 
 // f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK
 // type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
@@ -425,7 +416,7 @@ inline bool class_tags_agree(const MatrixBase& m) {
 }
 
 inline bool class_tags_agree(const VectorBase& v) {
-    bool ok = detail::tag_agrees<UnitVector>(v) && detail::tag_agrees<DenseVectorBase>(v);
+    bool ok = detail::tag_agrees<DenseVectorBase>(v);
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
                         DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,

@@ -132,19 +132,3 @@ def test_bit_triangular_with_diagonal(tmp_path):
     np.testing.assert_array_equal(to_np(m.T @ m), counts.T @ counts)
 
 
-@pytest.mark.parametrize("dtype", DTYPES)
-def test_unit_vector_every_dtype(dtype, tmp_path):
-    u = pc.UnitVector(5, 2, dtype=dtype)
-    assert u.dtype == dtype and u.active_index == 2
-    want = np.zeros(5)
-    want[2] = 1
-    np.testing.assert_array_equal(to_np(u).astype(np.complex128), want)
-    if dtype in COMPLEX:
-        np.testing.assert_allclose(to_np(u.conj() * 2j), np.conj(want) * 2j)
-    path = tmp_path / "u.pycauset"
-    pc.save(u, path)
-    back = pc.load(path)
-    try:
-        assert back.dtype == dtype and back.active_index == 2
-    finally:
-        back.close()

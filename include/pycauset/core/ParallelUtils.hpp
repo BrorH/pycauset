@@ -177,6 +177,7 @@ void ParallelForFew(size_t count, const Func& func) {
 inline void ParallelCopySegment(void* dst, const void* src, size_t bytes);
 inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
     constexpr size_t kCopySegment = size_t{64} << 20;
+    if (bytes >= (size_t{4} << 20)) core::gil_audit_point("copy");
     if (bytes <= kCopySegment || ThreadPool::on_worker_thread()) {
         ParallelCopySegment(dst, src, bytes);
         return;

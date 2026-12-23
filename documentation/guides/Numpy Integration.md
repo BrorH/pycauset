@@ -119,7 +119,7 @@ limit of your own. Here it is 1,000 bytes, and a 3,200-byte export is refused un
 >>> np.asarray(Z)
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling; ...
+MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.to_numpy(Z, allow_huge=True).shape
 (20, 20)
 >>> pc.set_export_max_bytes(None)
@@ -148,7 +148,7 @@ functions). The math ones work on a PyCauset matrix or vector and compute in PyC
 NumPy's values and result dtypes: no copy goes through RAM, and a triangle or diagonal keeps its
 class when the function keeps 0 at 0 (`np.sin`, `np.sqrt`, `abs`). The same functions are
 `pc.sin`, `pc.exp`, ... (the list: [[guides/Element-wise Math.md|Element-wise Math]]). Other
-ufuncs (`np.hypot`, `np.spacing`, ...) are refused with a `TypeError` instead of exporting the
+ufuncs (`np.spacing`, ...) are refused with a `TypeError` instead of exporting the
 matrix silently:
 
 ```pycon

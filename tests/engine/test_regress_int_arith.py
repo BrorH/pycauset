@@ -277,7 +277,7 @@ def test_phase_4_1_engine_paths_the_cpp_coverage_run_found_unexecuted():
     v = pc.vector([1.0, 2.0])
     v[0] = 5.0
     np.testing.assert_array_equal(to_np(v), [5.0, 2.0])
-    np.testing.assert_array_equal(to_np(v.transpose()), [[5.0, 2.0]])
+    np.testing.assert_array_equal(to_np(v.transpose()), [5.0, 2.0])
     d = pc.DiagonalMatrix(3)
     d[1, 1] = 7.0
     assert d[1, 1] == 7.0 and d[-1, -1] == 0.0

@@ -1,7 +1,7 @@
 #pragma once
 
 // The write half of the explicit I/O (documentation/internals/Out of Core.md, "Explicit writes";
-// the mirror of core/RangeReader.hpp): one sink every kernel writes a result through.
+// the mirror of core/ReadRoute.hpp): one sink every kernel writes a result through.
 //
 // A result written through its memory mapping past the memory ran at about half the disk's speed
 // on Windows, with up to one extra pass of reading (40 GB into a mapped file: 0.53-0.73 GB/s and
@@ -24,7 +24,8 @@
 //   order): NTFS fills a gap below a write past the file's valid data with zeros first, and the
 //   out-of-order stripes of `A + 1` wrote 44.6 GB to the disk for a 23.3 GB result (PC, PR 266).
 //   POSIX files have no such fill: a complete stripe is queued at once, so the sink holds its open
-//   stripes and the queue only (kWriters + kQueue stripes past the open ones). Whole
+//   stripes and the queue only (kWriters + kQueue stripes past the open ones, claimed from the
+//   memory budget: fewer queued when it has less room). Whole
 //   4 KiB units only: the data's partial first and last units go through the mapping, so no page
 //   is ever written both ways (a page dirty in the mapping would be written over the direct
 //   bytes later). Workers wait only while the writers are a queue's worth behind.
@@ -46,10 +47,13 @@
 class MemoryMapper;
 
 namespace pycauset::core {
+namespace budget {
+class Claim;
+}
 
 // Off: always the mapped route. Auto: explicit for fresh results past the memory. Always:
 // explicit for every fresh result with a write handle (tests). Files of at least
-// explicit_read_min_bytes() get a write handle (RangeReader.hpp).
+// explicit_read_min_bytes() get a write handle (ReadRoute.hpp).
 enum class ExplicitWrites { Off = 0, Auto = 1, Always = 2 };
 void set_explicit_writes(ExplicitWrites mode);
 ExplicitWrites explicit_writes_mode();
@@ -114,6 +118,11 @@ private:
     std::condition_variable cv_, room_;
     std::deque<Stripe*> queue_;   // the next stripes for the writers (in file order on Windows)
     size_t queued_ = 0;
+    // The queue's and the writers' stripes in the memory budget (a claim of up to kQueue + kWriters
+    // stripes: 288 MB on Linux, beside the open stripes their caller claims, access::bands); the
+    // queue holds what was granted (at least 2 stripes).
+    std::unique_ptr<budget::Claim> claim_;
+    size_t queue_cap_ = 0;
     std::vector<Stripe*> ready_;  // complete stripes waiting for an earlier one
     uint64_t next_ = 0;           // the next stripe to queue
     void queue_ready();           // (m_ held) ready stripes from next_ on, in order
