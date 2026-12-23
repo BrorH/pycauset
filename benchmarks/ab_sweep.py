@@ -84,6 +84,11 @@ def cases(size: str, rng):
             (g, f"A.T copy {dt}", lambda A=A: M(A.T + 0)),
             (g, f"to_numpy {dt}", lambda A=A: np.asarray(A)),
         ]
+        if dt != "complex128":
+            out.append((g, f"A[A>0] {dt}", lambda A=A: M(A[A > 0])))
+        if dt == "float64":  # NumPy's time on the same machine, the bound test_fancy_indexing holds us to
+            a64 = np.asarray(A)
+            out.append((g, "NumPy a[a>0] float64", lambda a64=a64: a64[a64 > 0]))
         if dt in ("float64", "float32", "complex128") and size != "past":
             S = M(A + A.T.conj()) if dt == "complex128" else M(A + A.T)
             Sh = pc.hermitian(S) if dt == "complex128" else pc.symmetric(S)
