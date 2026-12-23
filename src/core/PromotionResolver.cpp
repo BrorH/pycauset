@@ -177,12 +177,14 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
 // complex of its precision (complex128 for integers; complex64 for float16, as NumPy has no
 // complex32: catalog 305), as in NumPy. A Python int with a bool
 // matrix is int8 (int32 before): the value bounds widen the
-// result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
-DataType scalar_dtype(DataType a, const ScalarArg& s) {
+// result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping. Where no value
+// bounds follow (`bounded` false: a float function, np.hypot(B, 2)) it is NumPy's int64, whose
+// float is float64 (int8's is float16).
+DataType scalar_dtype(DataType a, const ScalarArg& s, bool bounded) {
     if (s.strong) return s.strong_dtype;
     switch (s.kind) {
         case ScalarArg::Kind::Int:
-            return a == DataType::BIT ? DataType::INT8 : a;
+            return a == DataType::BIT ? (bounded ? DataType::INT8 : DataType::INT64) : a;
         case ScalarArg::Kind::Float:
             return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), false) : a;
         case ScalarArg::Kind::Complex:

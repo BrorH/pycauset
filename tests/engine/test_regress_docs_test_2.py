@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 @pytest.mark.parametrize("array", [
@@ -43,6 +43,19 @@ def test_a_block_whose_mirrored_pairs_disagree_is_refused_and_writes_nothing(cls
     np.testing.assert_array_equal(np.asarray(M), before)
     with pytest.raises(ValueError, match="mirrors"):
         M[[0, 1], [1, 0]] = [block[0][1], block[1][0]]
+
+
+@pytest.mark.parametrize("dtype", ["float16", "complex_float16"])
+def test_a_half_type_block_whose_mirrored_pairs_disagree_is_refused(dtype):
+    """Catalog 674, half types: they took the general element loop, which checks each alone."""
+    S = pc.SymmetricMatrix(2, dtype=dtype)
+    with pytest.raises(ValueError, match="mirrors"):
+        S[:, :] = [[1, 2], [3, 4]]
+    with pytest.raises(ValueError, match="mirrors"):
+        S[:, :] = np.array([[1, 2], [3, 4]], dtype="float16")
+    assert np.asarray(S).tolist() == [[0, 0], [0, 0]]
+    S[:, :] = np.array([[1, 2], [2, 4]], dtype="float16")
+    assert np.asarray(S).tolist() == [[1, 2], [2, 4]]
 
 
 def test_blocks_of_the_class_and_disjoint_blocks_are_written():

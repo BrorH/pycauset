@@ -300,6 +300,8 @@ private:
                 return a == b || (a != a && b != b);
             }
         };
+        // One value for all (S[:, :] = 0.5): every pair compares it with itself.
+        if (step == 0 && same(mirror(values[0]), values[0])) return;
         const auto clash = [&](uint64_t i, uint64_t j, size_t kij, size_t kji) {
             const T a = values[kij * step], b = values[kji * step];
             if (same(mirror(a), b)) return;
@@ -317,21 +319,33 @@ private:
             }
             return;
         }
-        // A grid: positions both among its rows and its columns, each at its last place.
-        std::unordered_map<uint64_t, size_t> in_rows, in_cols;
-        for (size_t a = 0; a < t.rows.size(); ++a) in_rows[t.rows[a]] = a;
-        for (size_t b = 0; b < t.cols.size(); ++b)
-            if (in_rows.count(t.cols[b])) in_cols[t.cols[b]] = b;
-        if (in_cols.size() < 2) return;
+        // A grid: positions both among its rows and its columns, each at its last place (sorted
+        // (index, place) lists, merged: no hash lookups in the pair loop).
+        const auto last_places = [](const auto& idx) {
+            std::vector<std::pair<uint64_t, size_t>> v(idx.size());
+            for (size_t a = 0; a < idx.size(); ++a) v[a] = {idx[a], a};
+            std::stable_sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            size_t w = 0;  // the last place of each index
+            for (size_t a = 0; a < v.size(); ++a)
+                if (a + 1 == v.size() || v[a + 1].first != v[a].first) v[w++] = v[a];
+            v.resize(w);
+            return v;
+        };
+        const auto rs = last_places(t.rows), cs = last_places(t.cols);
         std::vector<uint64_t> both;
-        for (const auto& [x, b] : in_cols) both.push_back(x);
-        std::sort(both.begin(), both.end());
-        const size_t w = t.cols.size();
-        for (size_t p = 0; p < both.size(); ++p)
-            for (size_t q = p + 1; q < both.size(); ++q) {
-                const uint64_t i = both[p], j = both[q];
-                clash(i, j, in_rows[i] * w + in_cols[j], in_rows[j] * w + in_cols[i]);
-            }
+        std::vector<size_t> ra, cb;  // each index's row place and column place
+        for (size_t p = 0, q = 0; p < rs.size() && q < cs.size();) {
+            if (rs[p].first < cs[q].first) ++p;
+            else if (cs[q].first < rs[p].first) ++q;
+            else both.push_back(rs[p].first), ra.push_back(rs[p].second), cb.push_back(cs[q].second), ++p, ++q;
+        }
+        // In 64 x 64 tiles: the (q, p) reads go down a column, which a tile keeps in the cache.
+        const size_t w = t.cols.size(), m = both.size(), tile = 64;
+        for (size_t p0 = 0; p0 < m; p0 += tile)
+            for (size_t q0 = p0; q0 < m; q0 += tile)
+                for (size_t p = p0; p < std::min(p0 + tile, m); ++p)
+                    for (size_t q = std::max(q0, p + 1); q < std::min(q0 + tile, m); ++q)
+                        clash(both[p], both[q], ra[p] * w + cb[q], ra[q] * w + cb[p]);
     }
     std::string kind_name() const {
         switch (kind_) {
