@@ -866,15 +866,6 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
     return has_exact_structure(a, Structure::ANTISYMMETRIC);
 }
 
-// The iterative eigen entries take real input only: their kernels read stored values as
-// double (complex input lost its imaginary part or failed inside).
-static void require_real(const MatrixBase& a, const char* op) {
-    if (is_complex_dtype(a.get_data_type())) {
-        throw dtype_error(std::string(op) + ": real matrices only (bool, integer, float); got " +
-                                dtype_name(a.get_data_type()));
-    }
-}
-
 // Exact skew-symmetry test (A == -A^T, element by element: a guess may not decide which
 // algorithm's answer is returned). The skew kernels read one triangle, so a symmetric input
 // gave imaginary eigenvalues for a real spectrum.
@@ -928,15 +919,36 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
     return std::make_unique<BitClosure<double>>(c->bits(), c->sign(), unit, 0.0);
 }
 
-// i w as a complex128 vector (the eigenvalues of iD = i B from B's).
-static std::unique_ptr<VectorBase> times_i(const VectorBase& w) {
+// factor w as a complex128 vector (the eigenvalues of a = factor B from B's: real_form).
+static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<double> factor) {
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
     auto out = ObjectFactory::create_vector(k, DataType::COMPLEX128, Structure::VECTOR);
     auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
-    for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
+    for (uint64_t i = 0; i < k; ++i) d.data()[i] = factor * x[i];
     return out;
+}
+
+static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor);
+
+// The iterative and skew solvers work in real arithmetic (their kernels read stored values as
+// double). A complex `a` as a real B with a = factor B (factor 1 or i), each eigenpair B's with the
+// value times factor: a closure iD (imaginary_closure_as_real), else one whose every value is
+// real or every value imaginary (complex_as_real: the Pauli-Jordan iD stored dense, 1j * K). Null
+// for real input; a complex matrix with both (or an inf or nan) is refused.
+static std::unique_ptr<MatrixBase> real_form(const MatrixBase& a, std::complex<double>& factor, const std::string& op,
+                                             const char* otherwise = "") {
+    factor = std::complex<double>(1.0, 0.0);
+    if (!is_complex_dtype(a.get_data_type())) return nullptr;
+    if (auto b = imaginary_closure_as_real(a)) {
+        factor = std::complex<double>(0.0, 1.0);
+        return b;
+    }
+    if (auto b = complex_as_real(a, factor)) return b;
+    throw dtype_error(op + ": real matrices, or complex ones whose values are all real or all imaginary (the "
+                      "Pauli-Jordan iD = i times a real antisymmetric matrix): the solver works in real arithmetic; "
+                      "this " + dtype_name(a.get_data_type()) + " matrix has both (or an inf or nan)" + otherwise);
 }
 
 // The k eigenvalues of largest magnitude, through matrix-vector products only (cpu::
@@ -959,8 +971,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
-    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol));
-    require_real(a, "eigvals_arnoldi");
+    std::complex<double> factor;
+    if (const auto b = real_form(a, factor, "eigvals_arnoldi")) return scaled(*eigvals_arnoldi(*b, k, m, tol), factor);
 
     // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
     // antisymmetric input (Pauli-Jordan's D) take the block Krylov-Schur solver, everything else
@@ -1036,17 +1048,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
 
     // iD = i B: B's eigenpairs, the values times i. Hermitian needs B antisymmetric. A complex
     // matrix held as values (not a closure) is i B or B when all its values are imaginary or real.
-    std::complex<double> factor(1.0, 0.0);
-    std::unique_ptr<MatrixBase> b = imaginary_closure_as_real(a);
-    if (b) factor = std::complex<double>(0.0, 1.0);
-    else if (is_complex_dtype(a.get_data_type())) {
-        b = complex_as_real(a, factor);
-        if (!b)
-            throw dtype_error(std::string(op) + " with k: real matrices, or complex ones whose values are all real or "
-                              "all imaginary (the Pauli-Jordan iD = i times a real antisymmetric matrix): the solver "
-                              "works in real arithmetic; this " + dtype_name(a.get_data_type()) +
-                              " matrix has both (or an inf or nan). Without k: all the eigenpairs");
-    }
+    std::complex<double> factor;
+    const std::unique_ptr<MatrixBase> b = real_form(a, factor, std::string(op) + " with k", ". Without k: all the eigenpairs");
     const bool times_i = factor.imag() != 0.0;
     const MatrixBase& src = b ? *b : a;
     // (Decided separately: the zero matrix is both, and iD = 0, the Pauli-Jordan matrix of a set
@@ -1090,11 +1093,11 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_
                                                                                     bool vectors, const char* op) {
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive");
     if (a.rows() != a.cols()) throw std::invalid_argument(std::string(op) + ": matrix must be square");
-    if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
+    std::complex<double> factor;
+    if (const auto b = real_form(a, factor, op)) {
         auto wv = skew_topk(*b, k, vectors, op);
-        return std::make_pair(times_i(*wv.first), std::move(wv.second));
+        return std::make_pair(scaled(*wv.first, factor), std::move(wv.second));
     }
-    require_real(a, op);
     require_skew(a, op);
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));

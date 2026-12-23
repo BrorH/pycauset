@@ -60,8 +60,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 
 MIB = 1 << 20
-DTYPES = ["float64", "float32", "int32", "int64", "int16", "bool", "complex_float64"]
-NP = {"bool": np.bool_, "complex_float64": np.complex128, "complex_float32": np.complex64}
+DTYPES = ["float64", "float32", "int32", "int64", "int16", "bool", "complex128"]
+NP = {"bool": np.bool_, "complex128": np.complex128, "complex64": np.complex64}
 STRUCTURES = ["dense", "dense", "dense", "symmetric", "triangular", "diagonal", "causal"]
 MAX_SLOTS = 8
 
@@ -267,7 +267,7 @@ def to_np(x):
 
 
 def tolerance(dtype: str, scale: float) -> float:
-    if dtype in ("float32", "complex_float32"):
+    if dtype in ("float32", "complex64"):
         return 2e-4 * scale
     if dtype in ("float16", "complex_float16"):
         return 5e-2 * scale
