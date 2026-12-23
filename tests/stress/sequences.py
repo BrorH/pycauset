@@ -7,7 +7,8 @@
 
 SEEDS is `S` or `A:B`. tests/fuzz/stateful.py checks value semantics on atlas-sized operands
 (n = 16) past a forced-disk budget; this drives the same kind of sequence at a size where the
-operands really are past the limit (n of 600 to 2000, the budget `--limit` of headroom over the process after its imports, below one operand),
+operands really are past the limit (n of 600 to 4000; `--limit` is the headroom over the process
+after its imports, below one operand),
 with the state (files, temporaries, cached derived values, the memory pool) carried from one
 operation to the next for hundreds of steps. Up to eight objects stay alive; each step draws a new
 operand (dense, symmetric, triangular, diagonal or a causal bit matrix; in RAM, past the limit or
@@ -47,7 +48,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -236,7 +236,10 @@ def _check(got, ref, what: str, scale: float = 1.0, dtype: str | None = None):
         return
     exact = r.dtype.kind in "biu" and str(getattr(got, "dtype", "")).split("_")[0] in (
         "bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
-    rows = max(1, CHUNK // max(1, r[0].nbytes if r.ndim > 1 else r.nbytes)) if r.ndim > 1 else r.shape[0] if r.ndim else 1
+    if r.ndim > 1:
+        rows = max(1, CHUNK // max(1, r[0].nbytes))
+    else:
+        rows = r.shape[0] if r.ndim else 1
     mag = 1.0
     if not exact:
         with np.errstate(all="ignore"):
@@ -294,7 +297,7 @@ def mirror_upper(a):
     n = a.shape[0]
     for i in range(0, n, BLOCK):
         d = a[i:i + BLOCK, i:i + BLOCK]
-        d[...] = np.triu(d) + (np.triu(d, 1).T if d.dtype != bool else 0) if d.dtype != bool else np.triu(d) | np.triu(d, 1).T
+        d[...] = np.triu(d) | np.triu(d, 1).T if d.dtype == bool else np.triu(d) + np.triu(d, 1).T
         for j in range(i + BLOCK, n, BLOCK):
             a[j:j + BLOCK, i:i + BLOCK] = a[i:i + BLOCK, j:j + BLOCK].T
 
@@ -722,7 +725,7 @@ class Sequence:
             raise Skip("NumPy refuses")
         before = a.obj
         o = a.obj
-        o = eval(f"_f(o, r)", {"_f": _inplace_fn(op), "o": o, "r": rhs_o})
+        o = eval("_f(o, r)", {"_f": _inplace_fn(op), "o": o, "r": rhs_o})
         self.emit(k, f"{x} {op} {rhs_c}")
         a.obj = o
         a.ref = new
@@ -1116,8 +1119,12 @@ def summarize(seed, res, args) -> list[str]:
         last = begun[-1] if begun else None
         stack = open(os.path.join(args.out, f"{seed}.stack")).read()[-800:] if os.path.exists(
             os.path.join(args.out, f"{seed}.stack")) else ""
-        why = (f"OOM kill (cgroup a second before, MiB: {res['last_stat']})" if res["oom"] else "freeze" if (res["frozen"] or "Timeout" in stack)
-               else f"crash (return code {res['returncode']})")
+        if res["oom"]:
+            why = f"OOM kill (cgroup a second before, MiB: {res['last_stat']})"
+        elif res["frozen"] or "Timeout" in stack:
+            why = "freeze"
+        else:
+            why = f"crash (return code {res['returncode']})"
         out.append(f"| {seed} | {last} | {why} | step began, never ended | "
                    f"{stack.strip().splitlines()[-1] if stack.strip() else ''} |")
     else:
@@ -1189,7 +1196,8 @@ def repro(args):
     print(f"# seed {args.seed}, step {args.step}, n = {args.n}, limit = {args.limit}; inputs in F")
     print("import pycauset as pc\nimport numpy as np")
     print(f"F = {files!r}")
-    print("ANON_AT_START = int(next(l for l in open('/proc/self/status') if l.startswith('RssAnon')).split()[1]) * 1024")
+    print("ANON_AT_START = int(next(l for l in open('/proc/self/status')\n"
+          "                         if l.startswith('RssAnon')).split()[1]) * 1024")
     if args.limit:
         print(f"pc.set_memory_limit(ANON_AT_START + {args.limit})  # RssAnon of the process after the imports")
     print("\n".join(body))
