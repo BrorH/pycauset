@@ -316,6 +316,12 @@ MemoryMapper::~MemoryMapper() {
     }
 }
 
+void MemoryMapper::bump_version_whole() {
+    const bool fresh = fresh_.load(std::memory_order_acquire);
+    bump_version();
+    if (fresh && !pycauset::core::any_resident(get_data(), get_data_size())) fresh_.store(true, std::memory_order_release);
+}
+
 void* MemoryMapper::get_data() {
     ensure();
     return mapped_ptr_;
@@ -1293,7 +1299,9 @@ void MemoryMapper::open_file(bool create_new) {
     // A new file is about to be written: pre-fault it, if its plan writes it through the mapping
     // (it fits in RAM). A file larger than RAM would be faulted in whole and push the operands out
     // before the first tile is computed.
-    if (create_new && written_mapped_) {
+    // (Not with every fresh file written explicitly, the tests' mode: its pages are in memory
+    // then, and a fresh storage is one with none: bump_version_whole.)
+    if (create_new && written_mapped_ && pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Always) {
         map_flags |= MAP_POPULATE;
     }
 #endif
