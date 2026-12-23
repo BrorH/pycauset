@@ -74,6 +74,15 @@ void pread_one(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
                                  " bytes at file offset " + std::to_string(at) + " (file changed or damaged?)");
 }
 
+// The file cache's pages of [at, at + len) outside the kept file offsets [lo, hi), let go after
+// their read (posix_fadvise drops whole pages inside the range only; a hint: a failure only means
+// plain LRU).
+void let_go_read(int fd, uint64_t at, uint64_t len, uint64_t lo, uint64_t hi) {
+    const uint64_t end = at + len;
+    if (at < std::min(lo, end)) posix_fadvise(fd, static_cast<off_t>(at), static_cast<off_t>(std::min(lo, end) - at), POSIX_FADV_DONTNEED);
+    if (std::max(hi, at) < end) posix_fadvise(fd, static_cast<off_t>(std::max(hi, at)), static_cast<off_t>(end - std::max(hi, at)), POSIX_FADV_DONTNEED);
+}
+
 // pread_one of a piece as up to kLanes contiguous slices of at least kSlice bytes, read side by
 // side: one pread stream of 64 MB got ~1 GB/s from a cloud disk that gives many 2 GB/s (C @ v of
 // the 18.4 GB file: 24 s explicit, 17 mapped), and lanes taking interleaved 4 MB steps of one
@@ -181,6 +190,7 @@ struct StoredRows::Cursor::Op {
     std::future<void> job;  // a prefetch: its pread on a thread of its own (finish waits for it)
 #endif
     uint64_t at = 0, want = 0, need = 0;
+    uint64_t kept_lo = 0, kept_hi = UINT64_MAX;  // (POSIX: the file offsets kept in the file cache, [lo, hi))
     bool active = false;
 };
 
@@ -205,7 +215,19 @@ StoredRows::Cursor::Cursor(const StoredRows& rows, const ReadRoute& route) : s_(
     if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
         throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
-    if (r_.explicit_route()) ops_ = new Op();
+    if (r_.explicit_route()) {
+        ops_ = new Op();
+        // The reads pass through the file cache: their pages are let go past the walk's kept part,
+        // as the mapped route's are (let_go): a forward walk's is the route's resident part (read
+        // through the mapping: StoredRows), a backward one's its last rows (keep_from). Not let go,
+        // the streamed part pushed the kept part out of the cache at every pass.
+        if (rows.pieces_.backward) {
+            const uint64_t k = rows.keep_from();
+            if (k != UINT64_MAX) ops_->kept_lo = r_.file_offset + k;
+        } else {
+            ops_->kept_hi = r_.file_offset + r_.resident;
+        }
+    }
 #else
     if (r_.explicit_route()) {
         ops_ = new Op();
@@ -243,8 +265,11 @@ StoredRows::Cursor::~Cursor() {
 }
 
 void StoredRows::Cursor::ahead(uint64_t pos) {
-    if (!r_.file_backed || pos < ahead_to_ || pos >= r_.size) return;
-    const uint64_t bytes = std::min(kAhead, r_.size - pos);
+    // (On the explicit route only its resident part: the rest is read past the mapping, and pages
+    // asked for there stayed in the cache beside the kept part.)
+    const uint64_t end = r_.explicit_route() ? std::min(r_.resident, r_.size) : r_.size;
+    if (!r_.file_backed || pos < ahead_to_ || pos >= end) return;
+    const uint64_t bytes = std::min(kAhead, end - pos);
     read_ahead(r_.data + pos, static_cast<size_t>(bytes));
     ahead_to_ = pos + bytes / 2;  // the next request when half of these are read
 }
@@ -298,8 +323,10 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     // the buffer (the 18.4 GB file's sum: a hint and a pread in get read it at 2.2 GB/s, the disk
     // gives 2.7); get's own reads are synchronous.
     if (ahead)
-        op.job = std::async(std::launch::async, [fd = fd_of(r_), p = b.p, at = op.at, want = op.want, need = op.need] {
+        op.job = std::async(std::launch::async, [fd = fd_of(r_), p = b.p, at = op.at, want = op.want, need = op.need,
+                                                 lo = op.kept_lo, hi = op.kept_hi] {
             pread_all(fd, p, at, want, need);
+            let_go_read(fd, at, want, lo, hi);
         });
 #endif
 }
@@ -326,6 +353,7 @@ void StoredRows::Cursor::finish(Buffer& b) {
     op.active = false;
     if (op.job.valid()) return op.job.get();  // (its error is rethrown here)
     pread_all(fd_of(r_), b.p, op.at, op.want, op.need);
+    let_go_read(fd_of(r_), op.at, op.want, op.kept_lo, op.kept_hi);
 #endif
 }
 

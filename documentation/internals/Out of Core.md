@@ -198,6 +198,16 @@ computes, and the prefetch hint cannot help them). The mapping's own limit on Li
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
 file (cloud VM, 4 threads, `benchmarks/disk_read_probe.py`-style reads of 4 MB).
 
+A walk made again (an iterative solver's products: `io::Passes::again`) keeps its first rows in
+memory on the explicit route as on the mapped one (`keep_from`, the plan's `keep`): they are the
+route's resident part, read through the mapping, so the budget counts their pages as the process's.
+On Linux every `pread` past them lets its pages go after the read (`posix_fadvise(DONTNEED)`, as the
+mapped route's `let_go` does); kept, the streamed part pushed the kept part out of the page cache at
+every pass and each pass read the whole file (`eigvalsh(S, k=4)` of the 8.5 GB packed n = 46,000 on
+15 GB with a 10 GiB balloon: 1,027 GB read in 638 s, now 833 GB in 507 s). A walk's buffers are
+claimed from the room; its own pages in memory (the kept part, clean, given up first) make up a
+short claim when no memory limit is set, so the kept part never sends a later walk to the mapping.
+
 Measured at n = 10^6 (the 62.5 GB causal matrix, 15.8 GB resident; 2026-12-06): a Pauli-Jordan
 product (one pass of `eigvals_arnoldi`) 27.3 s mapped -> 14.6 s explicit, row sums 26.8 -> 14.5 s;
 the disk at 2.8-3.0 GB/s for the whole pass, the CPU below half. Longest chain and layers
