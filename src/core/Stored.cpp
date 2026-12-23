@@ -2,7 +2,6 @@
 
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -36,7 +35,7 @@ access::Layout stored_rows_of(const MatrixBase& m) {
 access::Layout stored_values_of(const VectorBase& v) {
     const uint64_t elem = visit_dtype(v.get_data_type(), [](auto tag) -> uint64_t {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, bool>) throw std::logic_error("io::Stored: a bit vector (its words keep the mapping)");
+        if constexpr (rules::Rules<T>::is_bool) throw std::logic_error("io::Stored: a bit vector (its words keep the mapping)");
         else return sizeof(T);
     });
     const MemoryMapper* mp = v.require_mapper();
