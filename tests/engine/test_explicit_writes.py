@@ -160,3 +160,28 @@ def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_
             pc.set_memory_limit(before)
         assert log == {"io.write.explicit"}
         np.testing.assert_array_equal(np.asarray(C), a + 1.0)
+
+
+def test_a_calls_mapped_files_together_stay_within_its_plans_room():
+    """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
+    F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
+    the first is Mapped and the second, past what is left, Explicit."""
+    n = 1500
+    a = np.random.default_rng(0).standard_normal((n, n))
+    margin = native._get_ram_safety_margin()
+    with _Explicit():
+        native._set_explicit_writes(1)
+        A = pc.matrix(a)
+        ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
+        native._set_ram_safety_margin(16 << 20)
+        native._set_available_override((16 + 30) << 20)
+        try:
+            native._debug_kernel_log_start()
+            P, L, U = pc.lu(A)
+            log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
+        finally:
+            native._set_available_override(0)
+            native._set_ram_safety_margin(margin)
+        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], log
+        for x, e in zip((P, L, U), ref, strict=True):
+            np.testing.assert_array_equal(np.asarray(x), e)

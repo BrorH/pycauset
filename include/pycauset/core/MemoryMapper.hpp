@@ -271,6 +271,7 @@ private:
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
     bool written_mapped_ = false;     // written_mapped()
+    std::shared_ptr<void> mapped_share_;  // its bytes drawn from its call's plan while Mapped (Plan::writes)
     int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
     // hit the 1,024 limit): only write_fd_ and the read handle, each for files past the memory.

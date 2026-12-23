@@ -71,7 +71,7 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
       section_(section && !create_new && filename != ":memory:") {
     // How it is written, once, before it is mapped (pre-faulted, or a write handle kept).
     written_mapped_ = (create_new || section_) && filename_ != ":memory:" &&
-                      pycauset::core::Plan::writes(data_size_) == pycauset::core::Writes::Mapped;
+                      pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
     if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
@@ -402,6 +402,7 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(read_why_, src.read_why_);
     std::swap(write_fd_, src.write_fd_);
     std::swap(written_mapped_, src.written_mapped_);
+    std::swap(mapped_share_, src.mapped_share_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
