@@ -1,9 +1,9 @@
 [
  {
-  "name": "gather-587-e56f",
-  "new": "e56f1cbed973b283a6b7bee4a810e0a925b85c4d",
+  "name": "matmul-720",
+  "new": "4c157bca0f1e68f4d82bea5b769789259ef9ee0e",
   "old": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/gather587.sh\" 2"
+  "timeout": 345,
+  "run": "bash \"$WC/tools/wincheck/jobs/matmul720.sh\""
  }
 ]
