@@ -106,10 +106,6 @@ int64_t thread_request();
 // memory is not).
 bool place_in_ram(uint64_t bytes, bool claimed = false);
 
-// Storage built only to make the passes that follow faster (bits built from points, from a
-// closure's pairs) takes at most this: half the room, the rest left to the work itself.
-uint64_t derived_share();
-
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
 // the bytes from its start that can stay in memory between passes (all of them, `bytes`, when
 // the range fits whole), with `in_flight` more of it in memory while a pass runs when it is kept

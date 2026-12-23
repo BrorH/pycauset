@@ -164,8 +164,6 @@ bool place_in_ram(uint64_t bytes, bool claimed) {
     }
 }
 
-uint64_t derived_share() { return room() / 2; }
-
 namespace {
 // The claims for pages of [p, p + bytes): each counted up to its overlap with the range.
 uint64_t claimed_for(const void* p, uint64_t bytes) {
