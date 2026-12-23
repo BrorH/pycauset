@@ -36,7 +36,7 @@ struct storage_error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// A file read or write that failed or came back short (explicit reads, core/RangeReader.hpp): the
+// A file read or write that failed or came back short (explicit reads, core/ReadRoute.hpp): the
 // bindings raise OSError.
 struct io_error : std::runtime_error {
     using std::runtime_error::runtime_error;

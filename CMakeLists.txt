@@ -206,7 +206,7 @@ set(PYCAUSET_SOURCES
     src/core/MemoryPlan.cpp
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
-    src/core/RangeReader.cpp
+    src/core/ReadRoute.cpp
     src/core/StoredRows.cpp
     src/core/RangeWriter.cpp
     src/core/Stored.cpp
@@ -269,6 +269,7 @@ set(PYCAUSET_SOURCES
     src/math/Elementwise.cpp
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
+    src/math/Kron.cpp
     src/math/Decompositions.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
