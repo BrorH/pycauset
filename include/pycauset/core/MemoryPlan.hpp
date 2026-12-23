@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <memory>
 
@@ -33,6 +34,10 @@ struct Route {
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;
     uint64_t pages_bytes = 0;
+    // The passes at a given working memory, for a route whose reads depend on what it holds (the
+    // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
+    // the budget nothing. None: `passes` at any work.
+    std::function<double(uint64_t work)> passes_at;
 };
 
 struct Cost {

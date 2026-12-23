@@ -1031,7 +1031,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const uint64_t step = static_cast<uint64_t>(grid.rows);
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
-    auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
+    auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     core::Cost cost;
     cost.op = "matmul";
     // (A packed result: its upper triangle.)
@@ -1043,10 +1043,13 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0;
     if (e && want && step < m && k >= 2 && !thin) {
-        const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
-                                                                      grid.rows, grid.cols, core::budget::room(), true).held);
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,
-                                     passes((m + held - 1) / held), false};
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps, 1.0, false};
+        // (B is read once per held strip of the work the plan grants.)
+        cost.routes[1].passes_at = [=](uint64_t work) {
+            const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                          grid.rows, grid.cols, work, true).held);
+            return passes((m + held - 1) / held);
+        };
         cost.n_routes = 2;
     }
     return cost;

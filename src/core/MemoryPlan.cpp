@@ -67,12 +67,18 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // passes among the routes whose minimum fits (the result then goes where the room puts it, a
     // file past it); none: refused with the numbers. A route whose minimum is below
     // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
+    // (A route's passes at the work it would be granted: its want, or what is there past its minimum.)
+    double passes[4];
+    for (int i = 0; i < cost.n_routes; ++i) {
+        const Route& r = cost.routes[i];
+        passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
+    }
     int pick = -1;
     if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
     if (pick < 0) {
         for (int i = 0; i < cost.n_routes; ++i)
             if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                (pick < 0 || passes[i] < passes[pick]))
                 pick = i;
     }
     if (pick < 0) {
@@ -81,6 +87,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
+    s.route.passes = passes[pick];
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
     // they fit (the result's storage is then drawn from it: placed in RAM).
