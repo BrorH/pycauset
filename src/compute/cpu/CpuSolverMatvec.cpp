@@ -271,8 +271,12 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // x with BLAS ?gemv. The general path wrote the whole n x n matrix out first (2-4 ms at
     // n = 1024; an int8 matrix as float64 on every product of an eigensolver).
     // The rows are read in T, the result's W or (real storage, a real factor, a finite complex x:
-    // parts_gemv) W's real part type. A non-finite x keeps the complex read: NumPy's complex
-    // product has 0 * inf = nan from each real value's imaginary zero.
+    // parts_gemv) W's real part type. A non-finite x, or a non-finite sum (inf in the rows), is
+    // the complex read's: NumPy's complex product has 0 * inf = nan from each real value's
+    // imaginary zero.
+    auto all_finite = [](const auto* z, uint64_t k) {
+        return std::all_of(z, z + k, [](const auto& c) { return std::isfinite(c.real()) && std::isfinite(c.imag()); });
+    };
     auto blocked = [&](auto zero, auto wzero) -> bool {
         using T = decltype(zero);
         using W = decltype(wzero);
@@ -287,7 +291,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
         else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if constexpr (kParts)
-            if (!std::all_of(x.begin(), x.end(), [](const auto& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }))
+            if (!all_finite(x.data(), cols))
                 return false;
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
             // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
@@ -318,6 +322,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
                 parts_gemv(CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), panel, static_cast<int>(rows),
                            x.data() + p0, p0 != 0, y);
             });
+            if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
+                if (!all_finite(y, rows))
+                    return false;
             out->set_scalar(1.0);
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
@@ -361,6 +368,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         } else {
             blocks(0, starts.size() - 1, nullptr);
         }
+        if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
+            if (!all_finite(y, rows))
+                return false;
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
                               : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"
