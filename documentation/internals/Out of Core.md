@@ -68,7 +68,9 @@ routines they replaced are deleted): left-looking by column **slabs** of the fac
 each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
-copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
+and turned into the slab's columns in memory; another class or a transposed view as rows of its
+transposed view), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -183,7 +185,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
@@ -196,6 +200,17 @@ what the call writes; the loop is the same on every route.
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
+- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
+  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
+  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
+  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
+  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
+  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
+  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
+  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
+  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
+  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+  `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
