@@ -113,6 +113,8 @@ public:
      * reading). The write-behind thread reads it every 200-500 ms; others may use `pressure()`.
      */
     PressureReading read_pressure() const;
+    /** @brief The next read_pressure() reads the OS again (memory was just given back: budget::give_back). */
+    void forget_reading() const;
     /** @brief The level of the last reading (no OS query). */
     MemoryPressure pressure() const { return static_cast<MemoryPressure>(last_level_.load(std::memory_order_relaxed)); }
     /**
