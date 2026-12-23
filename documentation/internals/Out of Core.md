@@ -183,7 +183,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
@@ -196,6 +198,17 @@ what the call writes; the loop is the same on every route.
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
+- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
+  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
+  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
+  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
+  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
+  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
+  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
+  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
+  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
+  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+  `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
@@ -239,7 +252,12 @@ its writers reported, the resident parts). A background thread reads it every 20
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
   tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
-  it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
+  it holds writable files), and only while the pause can give something back: unwritten data (its
+  writers' reported bytes, or the machine's growing) or a resident part. Private memory growing with
+  nothing unwritten and nothing kept does not pause: past the memory a scan keeps the Linux level
+  high by itself (PSI counts the page cache it streams through being reclaimed), and each band of a
+  call writing through the explicit sink stood still for a second (A + A.T of a 16 GB file under a
+  10 GiB balloon: 31.0 s, 17.3 s without). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another
   program's, and PyCauset goes on at the minimal budget, pausing again when it grows. No time
   limit otherwise (the earlier five-second cap let a run with an 8 GiB reserve write until the

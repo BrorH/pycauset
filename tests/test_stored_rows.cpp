@@ -108,6 +108,28 @@ TEST(StoredRows, AWindowEndsAtItsLastRowsRun) {
     EXPECT_EQ(s.end_of(4, 4), s.begin_of(4));  // an empty piece ends where it begins
 }
 
+TEST(StoredRows, ARoutineThatOwnsItsLoopSaysWhereItIs) {
+    // reached(p): asks only (no piece is handed over): any piece, any order, a part of each row,
+    // past the last piece, in RAM and as a file; a part of rows of a packed layout is the caller's bug.
+    const std::vector<char> buf(1000 * 64);
+    for (const bool file : {false, true}) {
+        const access::Layout L = dense(buf, 1000, 8, 8, 64, file);
+        for (const bool backward : {false, true}) {
+            const io::StoredRows s(L, io::Pieces{{0, 100, 600, 1000}, 0, backward}, io::Passes::once);
+            for (size_t p : {0, 1, 2, 3, 2, 0}) {
+                EXPECT_NO_THROW(s.reached(p));
+                EXPECT_NO_THROW(s.reached(p, 16, 40));
+            }
+        }
+    }
+    std::vector<uint64_t> offsets{0, 32, 56, 72};
+    access::Layout P;
+    P.base = buf.data(), P.elem = 8, P.rows = P.cols = 4, P.offsets = offsets.data(), P.bytes = 80, P.file = true;
+    const io::StoredRows packed(P, io::Pieces{{0, 2, 4}}, io::Passes::once);
+    EXPECT_NO_THROW(packed.reached(0));
+    EXPECT_THROW(packed.reached(0, 0, 8), std::logic_error);
+}
+
 TEST(StoredRows, PitchedRowsAreADenseLayout) {
     // A BLAS operand's rows (no class's storage): rows `pitch` bytes apart, the end at rows * pitch.
     const std::vector<char> buf(7 * 24);
