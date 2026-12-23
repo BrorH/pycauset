@@ -142,6 +142,13 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     } else if (scattered) {
         r.reason = "mapped: scattered pieces";
         r.random = r.tracked;
+#ifdef _WIN32
+        if (r.tracked)  // (written back out of file order: as a file written in part, above)
+            if (void* h = m.take_write_handle()) {
+                mark_sparse(h, "io.write.mapped: the file marked sparse (scattered pieces)");
+                m.release_write_handle(h);
+            }
+#endif
     } else if (void* h = m.take_write_handle()) {
         r.mapper = &m;
         r.handle = h;
