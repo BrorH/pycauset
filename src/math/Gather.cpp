@@ -637,14 +637,11 @@ void put_bits(const BitSink& out, uint64_t r, const uint64_t* c, const uint64_t*
 
 // The rows of a band of a bool `a` gathered as bits (points_pieces): the planner's bands of its
 // tiles (piece_band_rows), or of its bit storage, a bit row's bytes as its columns (a band's run
-// of each stored bit row 32 KB: access::bands), the band's result and its runs of the stored rows
-// held (2 bytes a column: the same size; a band of only its result's let a file's band be paged
-// out under its runs, C.T.flatten() of a 2.8 GB file under a 2 GB cgroup writing the result 1.5
-// times and reading it back, 52-71 s, now 11-14 s).
+// of each stored bit row 32 KB: access::bands).
 uint64_t bit_band_rows(const MatrixBase& a, access::Bands& held) {
     if (reads_by_tiles<int64_t>(a)) return piece_band_rows<int64_t>(a, 1, held);
     // (elem 0: bits; a bit row's bytes as its columns)
-    held = access::bands(access::strided_layout(a, 0, (a.cols() + 7) / 8, 0, nullptr, false), 2);
+    held = access::bands(access::strided_layout(a, 0, (a.cols() + 7) / 8, 0, nullptr, false), 1);
     return held.rows;
 }
 
