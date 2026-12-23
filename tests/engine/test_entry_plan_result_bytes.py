@@ -40,3 +40,17 @@ def test_the_plan_counts_the_result_classs_storage(dt, n, kind):
     got = planned[-1]
     # A strict triangle's result keeps no diagonal: the plan counts it with one (a row more at most).
     assert stored <= got <= stored + (n * 16 + 64 if kind == "strict" else 0)
+
+
+
+@pytest.mark.parametrize("band", ["rows", "columns"])
+def test_a_band_of_a_wide_causal_matrix_is_planned_as_its_shape(band):
+    """A gather's plan is its result's shape, not its count as one column (Gather.cpp, gathered):
+    N bits as N rows of one, each padded to 64 bytes, were planned 512 times their size, so a band
+    of rows of a 33,000 causal matrix was refused at 68 GB of files (a regression of PR 639)."""
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(33000, seed=5).C
+    B = C[1000:9000] if band == "rows" else C[:, 1000:9000]
+    out, planned = _planned_result(lambda: B)
+    stored = len(nat._storage_buffer(out))
+    assert out.shape == ((8000, 33000) if band == "rows" else (33000, 8000))
+    assert all(p <= 2 * stored for p in planned), (planned, stored)
