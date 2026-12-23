@@ -31,8 +31,12 @@ struct Piece {
 };
 
 // Writes `size` bytes in `pieces` (each once) from `workers` threads through a fresh file's sink
-// under a bound of `bound` bytes; checks the file and the sink's held peak.
-void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4) {
+// under a bound of `bound` bytes; checks the file (bytes no piece covers are zeros), the sink's
+// held peak and that every whole 4 KiB unit of the data went through the write handle, once (a
+// spilled stripe and one no piece reached too: no hole for a write through the mapping on a sparse
+// file, RangeWriter.hpp).
+void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4,
+                     bool spills = true) {
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     set_explicit_write_bound(bound);
@@ -40,6 +44,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
     {
         MemoryMapper m(file, size, 0, true);
         const uint64_t spilled = explicit_write_spilled_stripes();
+        const uint64_t written = explicit_write_bytes();
         explicit_write_held_peak();
         RangeWriter w(m, true);
         ASSERT_TRUE(w.explicit_route()) << w.route().reason;
@@ -58,14 +63,19 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         w.finish();
         // At most the bound, and one stripe per worker past it (RangeWriter.hpp: the overshoot).
         EXPECT_LE(explicit_write_held_peak(), bound + workers * RangeWriter::kStripe);
-        EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
+        if (spills) EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
+        const uint64_t a = m.get_offset(), units = (a + size) / 4096 * 4096 - (a + 4095) / 4096 * 4096;
+        EXPECT_EQ(explicit_write_bytes() - written, units);
         std::ifstream in(file, std::ios::binary);
         in.seekg(static_cast<std::streamoff>(m.get_offset()));
         std::vector<char> got(size);
         in.read(got.data(), static_cast<std::streamsize>(size));
         ASSERT_EQ(static_cast<uint64_t>(in.gcount()), size);
+        std::vector<char> want(size, 0);
+        for (const Piece& q : pieces)
+            for (uint64_t b = 0; b < q.len; ++b) want[q.pos + b] = value(q.pos + b);
         uint64_t wrong = 0;
-        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != value(pos);
+        for (uint64_t pos = 0; pos < size; ++pos) wrong += got[pos] != want[pos];
         EXPECT_EQ(wrong, 0u);
     }
     set_explicit_write_bound(0);
@@ -119,4 +129,17 @@ TEST(RangeWriterBound, ReviewStressSpillsRacePins) {
         std::shuffle(pieces.begin(), pieces.end(), rng);
         write_and_check(size, pieces, RangeWriter::kStripe);
     }
+}
+
+// Pieces that leave two whole stripes and some of a third untouched (a producer that skips zeros):
+// finish() writes them all, so the file has no hole (RangeWriter.hpp), and they read as zeros.
+TEST(RangeWriterBound, StripesNoPieceReachedAreWritten) {
+    const uint64_t size = 40 * kMiB + 777, len = 64 * 1024;
+    std::vector<Piece> pieces;
+    for (uint64_t pos = 0; pos < size; pos += len) {
+        const uint64_t s = pos / RangeWriter::kStripe;
+        if (s == 1 || s == 3 || (s == 2 && pos % (2 * len) == 0)) continue;
+        pieces.push_back({pos, std::min(len, size - pos)});
+    }
+    write_and_check(size, pieces, 64 * RangeWriter::kStripe, 4, false);
 }

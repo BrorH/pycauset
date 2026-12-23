@@ -18,28 +18,32 @@
 //   pieces go into stripes of the file (kStripe bytes, aligned in the file), each a buffer of its
 //   own; a stripe whose bytes have all been put is written by the sink's writer threads in one
 //   request (Windows: a direct, write-through WriteFile; POSIX: pwrite, on Linux written through
-//   to the disk and dropped from the cache), its buffer freed. A
-//   complete stripe is queued at once, in any order, on every system: a new backing file is sparse
-//   on Windows (MemoryMapper's open_file), so NTFS fills no gap below a write past the file's
-//   valid data with zeros (non-sparse, the out-of-order stripes of `A + 1` wrote 44.6 GB to the
-//   disk for a 23.3 GB result: PC, PR 266), as POSIX files have none. The sink holds its open
+//   to the disk and dropped from the cache), its buffer freed. A complete stripe is queued at
+//   once, in any order, on every system: on Windows the file is marked sparse when the route is
+//   picked (MemoryMapper::take_write_handle), so NTFS fills no gap below a write past the file's
+//   valid data with zeros (a plain file: the out-of-order stripes of `A + 1` wrote 44.6 GB to the
+//   disk for a 23.3 GB result, PC, PR 266), as POSIX files have none. The sink holds its open
 //   stripes and the queue only (kWriters + kQueue stripes past the open ones, claimed from the
-//   memory budget: fewer queued when it has less room). Whole
-//   4 KiB units only: the data's partial first and last units go through the mapping, so no page
-//   is ever written both ways (a page dirty in the mapping would be written over the direct
-//   bytes later). Workers wait only while the writers are a queue's worth behind.
+//   memory budget: fewer queued when it has less room). Whole 4 KiB units only: the data's
+//   partial first and last units go through the mapping (take_write_handle allocated them), so
+//   no page is ever written both ways (a page dirty in the mapping would be written over the
+//   direct bytes later). Workers wait only while the writers are a queue's worth behind.
 // Any order of pieces is correct and bounded (week-plan/shared-writer.md, rule 1): the bytes of
-// the open stripes the sink holds are counted against a bound, a floor of 256 MiB grown by claims from the memory budget (the
-// floor claimed too, with the overshoot allowed: at most one stripe per worker past the bound, the
-// stripe a worker opens while every other open stripe has a piece being written into it; the
-// floor is held even when the claim is granted less, as the queue's least two stripes are). At the
-// bound the sink makes room: the
-// open stripes not being written are spilled, in file order: their bytes go into the mapping, and every
-// later piece of a spilled stripe is the mapping's own bytes, reported to the write-behind. So a
-// producer's order changes its speed only, never its bytes or whether it succeeds.
+// the open stripes the sink holds are counted against a bound, a floor of 256 MiB grown by claims
+// from the memory budget (the floor claimed too, with the overshoot allowed: at most one stripe
+// per worker past the bound, the stripe a worker opens while every other open stripe has a piece
+// being written into it; the floor is held even when the claim is granted less, as the queue's
+// least two stripes are). At the bound the sink makes room: the open stripes not being written are
+// spilled, in file order: written at once, as they are, and every later piece of a spilled stripe
+// is the mapping's own bytes over them, reported to the write-behind. So a producer's order
+// changes its speed only, never its bytes or whether it succeeds.
+// No byte goes through the mapping over a unit the sink did not write (or allocate) first: on a
+// sparse file a write through the mapping into a hole on a full disk ends the process, where a
+// failed write is an error (take_write_handle).
 // A piece is written once: get() on a stripe already written is a logic_error (a kernel bug,
-// never a silent rewrite). finish() writes the stripes not complete (their unwritten bytes are
-// the fresh file's zeros) and rethrows a failed write as pycauset::io_error (OSError).
+// never a silent rewrite). finish() writes every stripe not written yet, one no piece reached
+// too (its unwritten bytes are the fresh file's zeros), and rethrows a failed write as
+// pycauset::io_error (OSError).
 
 #include <atomic>
 #include <condition_variable>
@@ -74,7 +78,8 @@ uint64_t explicit_write_buffered_bytes();
 // tests): a kernel that puts every byte of its result has at most its last stripe there; a stripe
 // short of a byte stays in memory until finish().
 uint64_t explicit_write_unfilled_stripes();
-// Stripes spilled into the mapping at the bound, so far in the process (diagnostics and tests).
+// Stripes spilled at the bound (written early, their later pieces through the mapping), so far in
+// the process (diagnostics and tests).
 uint64_t explicit_write_spilled_stripes();
 // The most bytes one sink held in stripes since the last call (which resets it; tests).
 uint64_t explicit_write_held_peak();
@@ -125,7 +130,7 @@ private:
     Stripe* pin(uint64_t s);  // the open stripe s, opened if need be, held from spilling (null: spilled)
     void fill(Stripe* st, uint64_t s, uint64_t bytes);  // bytes of pinned stripe s put: queued when complete
     void make_room(uint64_t bytes);  // the held bytes kept under the bound with `bytes` more
-    bool spill(uint64_t s);          // open stripe s into the mapping, if no piece is being written to it
+    bool spill(uint64_t s);          // open stripe s written early, if no piece is being written to it
     void to_mapping(const char* src, uint64_t pos, uint64_t len);  // data bytes through the mapping
     void write(Stripe& st);                 // the stripe to its file range (a writer thread)
     void writer();
@@ -139,7 +144,7 @@ private:
     std::mutex opening_[kOpening];  // opening stripe k: opening_[k % kOpening]
     std::mutex m_;                // the queue
     std::condition_variable cv_, room_;
-    std::deque<Stripe*> queue_;   // the next stripes for the writers 
+    std::deque<Stripe*> queue_;   // the next stripes for the writers
     size_t queued_ = 0;
     // The queue's and the writers' stripes in the memory budget (a claim of up to kQueue + kWriters
     // stripes: 288 MB on Linux, beside the open stripes their caller claims, access::bands); the

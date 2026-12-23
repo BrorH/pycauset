@@ -202,8 +202,9 @@ order, not a list of things left out. The freeze stands unless the maintainer li
 - **Short runs** (mirror pieces, windows): an explicit read per run may lose to the mapping. The source may gather a
   band's runs in one vectored read, or keep the mapped route for that piece kind if the measurement says so; the route
   is chosen in the source, never in a kernel.
-- **Windows writes in any order, as POSIX** (since 2026-12-23): new backing files are sparse, so NTFS fills no gap
-  with zeros; the sink has four writers on both systems.
+- **Windows writes in any order, as POSIX** (since 2026-12-23): the explicit route marks its file sparse when it is
+  picked, so NTFS fills no gap with zeros; the sink has four writers on both systems, and no byte of a sparse file
+  goes through the mapping over a unit it did not write first (Out of Core.md, "sparse from the explicit pick on").
 - **About thirty measured fixes sit in the loops being merged**: step 1 changes no constant and no boundary, and its
   gate is "nothing moved".
 
