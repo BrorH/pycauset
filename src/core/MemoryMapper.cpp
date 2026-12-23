@@ -788,6 +788,7 @@ bool drain_closing_temporaries() {
 
 bool pycauset::core::budget::give_back() {
     const bool closed = drain_closing_temporaries();
+    const bool resident = write_behind_release_resident();
     const size_t pooled = pool_held();
     if (pooled) {
         const size_t limit = pool_limit();
@@ -797,8 +798,8 @@ bool pycauset::core::budget::give_back() {
         malloc_trim(0);  // (glibc keeps freed heap blocks in the process: given back to the system)
 #endif
     }
-    if (closed || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
-    return closed || pooled;
+    if (closed || resident || pooled) MemoryGovernor::instance().forget_reading();  // (the room is read afresh)
+    return closed || resident || pooled;
 }
 
 #ifdef _WIN32
