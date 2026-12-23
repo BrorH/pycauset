@@ -25,6 +25,12 @@ class MemoryMapper;
 
 namespace pycauset::core {
 
+// How a new file is written (E4 step 2: a result's write route is its call's plan's).
+enum class Writes : uint8_t {
+    Mapped,    // it fits in memory: written through the mapping, its pages written back once by the system
+    Explicit,  // past the memory: written by the sink (RangeWriter's explicit route), nothing faulted
+};
+
 // Where a storage the call reads is for the call (E4, "the plan decides resident or streamed"):
 // its pages may stay in memory (Resident), or it is read past the memory and only a part of it
 // kept (Streamed). Decided once a call per storage, by the plan, from one reading of the room.
@@ -82,6 +88,17 @@ public:
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
     static bool place(uint64_t bytes);
+    // How a new file of `bytes` is written, decided once, when it is mapped (MemoryMapper keeps the
+    // answer: it pre-faults a Mapped file, keeps a write handle for an Explicit one, and RangeWriter
+    // writes it by the same answer). Under the governing plan: Mapped while it fits in what is left
+    // of the room the plan read, less its claim; its bytes are then drawn from that remainder, held
+    // by `share` and given back when `share` goes (the file unmapped), so a call's Mapped files
+    // together stay within one reading (two results of 0.6 of it each, QR's Q and R, both went
+    // Mapped). Explicit past it. The map and the write each read the budget before, a moment
+    // apart, and disagreed: a result mapped as fitting and written as not went through the mapping
+    // on Linux and explicitly on Windows. With no plan, the budget's room now (the same rule) and
+    // nothing drawn. Any thread may ask (no placement).
+    static Writes writes(uint64_t bytes, std::shared_ptr<void>& share);
     // Where `storage` is for the call (Residency): the governing plan's record, made when the plan
     // was (its declared operands, against the room it read less its claim, each Resident one
     // drawing that room down), or on the first ask for a storage it did not declare (a result

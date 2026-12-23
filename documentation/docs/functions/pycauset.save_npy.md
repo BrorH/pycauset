@@ -23,7 +23,7 @@ mapping of the old file.
 
 * **obj** (*matrix or vector*): The object.
 * **path** (*str or Path*): The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
-* **dtype** (*NumPy dtype or None*): The array's dtype in the file. NumPy has no `complex_float16`: such an object is written as complex64 (and `load_npy` reads it back as `complex_float32`).
+* **dtype** (*NumPy dtype or None*): The array's dtype in the file.
 
 ## Returns
 

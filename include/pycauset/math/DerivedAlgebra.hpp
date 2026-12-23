@@ -193,7 +193,7 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
     // answer would make det(2.5 * D) of a float16 D depend on what had been computed before.
     if (rel.r != std::complex<double>(1.0, 0.0) && rel.r != std::complex<double>(-1.0, 0.0)) {
         const DataType d = b.dt;
-        if (d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
+        if (d == DataType::FLOAT16 || d == DataType::FLOAT32 ||
             d == DataType::COMPLEX_FLOAT32)
             return std::nullopt;
     }

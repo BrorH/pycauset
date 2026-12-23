@@ -148,7 +148,7 @@ share of the output blocks through every panel in order, so the workers go down 
 together and each panel's pages are read once (a round of the pool per panel, a barrier each, cost
 1.4-2x the time in RAM; 16 MB panels walked by each block read RAM storage 16 times through the
 gate's window):
-- float16 / complex32 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 256 KB panels read in
+- float16 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 256 KB panels read in
   place; a copied panel (a file's, a rounded view's values) stays 16 MB, copied across the pool.
   Read gate 16 -> 1.0; RAM 2.5-4x faster from n = 2,896 (0.37 vs 1.46 ms; n = 8,192 2.5 vs
   7.5 ms), the same at n = 1,024.
