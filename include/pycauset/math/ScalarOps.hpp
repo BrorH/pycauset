@@ -77,7 +77,11 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
 // question that picks a solver (eigh with k: symmetric or antisymmetric), where a guess may not
 // decide. Read in tiles (each element once, page by page out of core); a grid tile pair by tile
 // pair (math/BlockOps.hpp's mirrored_tiles).
-bool has_exact_structure(const MatrixBase& a, Structure s);
+// `by_class`: a matrix or grid tile whose class holds s by construction (cls::holds_structure) is
+// answered by its class, unread: the top-k solvers' question, which picks a route. Without it every
+// value is read, so an antisymmetric matrix holding nan is not exactly antisymmetric (the skew
+// solvers then name the nan).
+bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class = false);
 
 // For pc.causal_matrix(data): (some value is neither 0 nor 1, some non-zero value is on or below
 // the diagonal), read a block of rows at a time.

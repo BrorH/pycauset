@@ -145,7 +145,10 @@ make that layer unnecessary:
 - **Products are the operator abstraction** (R2.md §2, `matrix_block_multiply`): `B @ X` is a
   sum over block rows of leaf products, each through the leaf's own route (bits, BLAS, the
   order layer's families). The eigensolvers and the block Krylov solver take a grid like any
-  other operator.
+  other operator: a complex grid reaches the top-k solvers' real arithmetic leaf by leaf (each in
+  its class, a Pauli-Jordan leaf still a closure over its bits, an all-zero leaf the zero matrix
+  with no storage), and the exact symmetry question answers a tile its class decides without
+  reading it (Decompositions.cpp `complex_as_real`, StructureChecks.cpp `mirrored`, ClassQuestions.hpp `holds_structure`).
 - **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
   result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar
   directory), cached in the derived-value cache.

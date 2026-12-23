@@ -3,6 +3,7 @@
 // operations are in LinearAlgebra.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Access.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -786,24 +787,21 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
 }
 
 // Exact symmetry test for real matrices (no tolerance: a "nearly symmetric" matrix is
-// treated as general, which is always correct, just slower): the class, else every element
-// (has_exact_structure: in tiles, a grid from its tiles).
+// treated as general, which is always correct, just slower): has_exact_structure (the class,
+// else every element in tiles, a grid from its tiles).
 static bool is_exactly_symmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    const Structure st = a.get_structure();
-    if (st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL) return true;
-    return has_exact_structure(a, Structure::SYMMETRIC);
+    return has_exact_structure(a, Structure::SYMMETRIC, /*by_class=*/true);
 }
 
-// Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): the class
-// (AntiSymmetricMatrix, a lazy C - C^T), or every element of a dense matrix, a grid or a
-// window (has_exact_structure). No tolerance.
+// Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): has_exact_structure
+// (the class: AntiSymmetricMatrix, a lazy C - C^T; or every element of a dense matrix, a grid or
+// a window). Another class without a window is not antisymmetric. No tolerance.
 static bool is_exactly_antisymmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
     const Structure st = a.get_structure();
-    if (st == Structure::ANTISYMMETRIC && !a.is_subview()) return true;
-    if (st != Structure::DENSE && st != Structure::BLOCK && !a.is_subview()) return false;
-    return has_exact_structure(a, Structure::ANTISYMMETRIC);
+    if (st != Structure::DENSE && st != Structure::BLOCK && st != Structure::ANTISYMMETRIC && !a.is_subview()) return false;
+    return has_exact_structure(a, Structure::ANTISYMMETRIC, /*by_class=*/true);
 }
 
 // The iterative eigen entries take real input only: their kernels read stored values as
@@ -913,16 +911,33 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     return out;
 }
 
-// A complex matrix whose every value is real (`factor` 1) or i times a real one (`factor` i), not a
-// closure: its real or imaginary parts as a new real matrix, read once (a dense iD built from
-// values, 1j * K); null when it has both (or a non-finite part). The top-k solvers work in real
-// arithmetic.
-static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
+// A complex matrix whose every value is real (`factor` 1) or i times a real one (`factor` i) as
+// that real matrix, for the top-k solvers, which work in real arithmetic; null when it has both
+// (or a non-finite part). A closure or a stored antisymmetric matrix of imaginary values as
+// imaginary_closure_as_real; a grid leaf by leaf (block::tilewise: a joined set keeps its blocks and
+// each block its class, where one dense copy of the whole grid was 7.2 GB at 30,000 and its
+// iterations 20x the parts'), one factor for all the leaves; any other matrix as dense values,
+// read once. `real` / `imag`: whether every value read so far is real / imaginary.
+namespace {
+struct MixedParts {};
+}  // namespace
+
+static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, bool& imag) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& t) {
+            auto r = real_parts(t, real, imag);
+            if (!r) throw MixedParts{};
+            return r;
+        }))
+        return g;
+    if (auto b = imaginary_closure_as_real(a)) {
+        real = false;  // (all-zero imaginary values too: a grid's other leaves then must be imaginary)
+        return imag ? std::move(b) : nullptr;
+    }
     const uint64_t n = a.rows(), m = a.cols();
     auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
     auto& d = cls::expect<DenseMatrix<double>>(*out);
     std::vector<std::complex<double>> row(m);
-    bool real = true, imag = true;
+    bool zero = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
         read_rows(a, i, i + 1, row.data());
         double* r = d.data() + i * m;
@@ -931,19 +946,36 @@ static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::com
             if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return nullptr;
             real = real && z.imag() == 0.0;
             imag = imag && z.real() == 0.0;
-            // (Values stored while both were possible are 0 either way.)
-            r[j] = real ? z.real() : z.imag();
+            // (Values stored while both were possible are 0 either way.) The new storage is zero:
+            // a +0 is not written, so a block of zeros leaves its pages untouched (no RAM, a hole
+            // in a file) and its products read no memory.
+            const double v = real ? z.real() : z.imag();
+            if (v != 0.0 || std::signbit(v)) {
+                r[j] = v;
+                zero = false;
+            }
         }
     }
-    if (real) {
-        factor = std::complex<double>(1.0, 0.0);
-        return out;
+    if (!(real || imag)) return nullptr;
+    if (!zero) return out;
+    // Every value +0 (a pc.zeros block of a joined set): the zero matrix, held as an identity
+    // scaled by 0 (no storage), so the solver's products and symmetry questions read nothing.
+    auto z = std::make_unique<IdentityMatrix<double>>(n, m, std::string());
+    z->set_scalar(0.0);
+    return z;
+}
+
+static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
+    bool real = true, imag = true;
+    std::unique_ptr<MatrixBase> out;
+    try {
+        out = real_parts(a, real, imag);
+    } catch (const MixedParts&) {
+        return nullptr;
     }
-    if (imag) {
-        factor = std::complex<double>(0.0, 1.0);
-        return out;
-    }
-    return nullptr;
+    if (!out || !(real || imag)) return nullptr;
+    factor = real ? std::complex<double>(1.0, 0.0) : std::complex<double>(0.0, 1.0);
+    return out;
 }
 
 // The k eigenpairs of largest magnitude through matrix-vector products only: eigh / eigvalsh
@@ -976,9 +1008,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     // iD = i B: B's eigenpairs, the values times i. Hermitian needs B antisymmetric. A complex
     // matrix held as values (not a closure) is i B or B when all its values are imaginary or real.
     std::complex<double> factor(1.0, 0.0);
-    std::unique_ptr<MatrixBase> b = imaginary_closure_as_real(a);
-    if (b) factor = std::complex<double>(0.0, 1.0);
-    else if (is_complex_dtype(a.get_data_type())) {
+    std::unique_ptr<MatrixBase> b;
+    if (is_complex_dtype(a.get_data_type())) {
         b = complex_as_real(a, factor);
         if (!b)
             throw dtype_error(std::string(op) + " with k: real matrices, or complex ones whose values are all real or "

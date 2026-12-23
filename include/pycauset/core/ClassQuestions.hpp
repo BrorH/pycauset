@@ -286,5 +286,25 @@ inline bool plain_bits(const MatrixBase& m) {
            (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DENSE);
 }
 
+// Whether m's class holds structure s by construction, exactly, with no value read: a real
+// symmetric, identity or diagonal matrix (any view) is symmetric; a real antisymmetric matrix (no
+// window) is antisymmetric. False means only "not by its class". The top-k solvers' first question,
+// and a grid's diagonal tiles' in has_exact_structure.
+inline bool holds_structure(const MatrixBase& m, Structure s) {
+    if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return false;
+    const Structure st = m.get_structure();
+    if (s == Structure::SYMMETRIC) return st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL;
+    return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
+}
+
+// Whether x and y are both real identity matrices, square or rectangular, under any scale (each
+// one value, its (0, 0), on its diagonal): a mirrored pair of them is decided by those values.
+inline bool real_identities(const MatrixBase& x, const MatrixBase& y) {
+    auto one = [](const MatrixBase& m) {
+        return m.get_structure() == Structure::IDENTITY && !is_complex_dtype(m.get_data_type());
+    };
+    return one(x) && one(y);
+}
+
 }  // namespace pycauset::cls
 
