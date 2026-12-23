@@ -1,7 +1,6 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
 
-#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
@@ -30,7 +29,7 @@ std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* f
 }
 
 std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
-    if (!cls::as<DenseMatrixBase>(m) || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
+    if (m.get_structure() != Structure::DENSE || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
         !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
         return std::nullopt;
     const MemoryMapper& mp = *m.shared_mapper();
