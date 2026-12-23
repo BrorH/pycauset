@@ -35,6 +35,13 @@ uint64_t claimed();
 enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
+// The memory PyCauset holds only by choice, given back before a refusal: the temporaries still
+// being closed waited for (Held::closing), the pool's freed blocks returned to the system
+// (BufferPool.hpp). True when there was any. A plan or a claim that would refuse asks it once
+// and reads the room again: a call straight after `del` of a large result, or after the pool
+// kept a freed one, was refused ("about 0 MB are free") with the room back 30-500 ms later.
+// Defined beside the Closer (MemoryMapper.cpp).
+bool give_back();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();
