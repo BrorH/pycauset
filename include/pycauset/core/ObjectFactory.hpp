@@ -24,6 +24,12 @@ public:
         const MatrixOptions& opts = {}
     );
 
+    // The bytes create_matrix's new storage has: the class's own size rule (its storage_bytes,
+    // which its constructors use), its rows' padding included (a bit row's 64 bytes, a packed
+    // row's 64 bits), for a plan made before the matrix is (math/EntryPlan.hpp).
+    static uint64_t storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
+                                  const MatrixOptions& opts = {});
+
     // Clones a matrix (Lazy Copy / CoW) sharing the same storage
     static std::unique_ptr<MatrixBase> clone_matrix(
         std::shared_ptr<MemoryMapper> mapper,
