@@ -192,7 +192,7 @@ fraction:
 The statistical error shrinks like $1/\sqrt{n}$. When the fraction corresponds to no dimension
 between `dmin` and `dmax`, 1 and 8 by default, as for an antichain, the method raises
 `ValueError` instead of returning a bound (a chain's fraction is exactly that of dimension 1,
-so a chain gives 1.0). For an order that came from no spacetime, the
+so a chain gives 1, to rounding: 1.0000000000000004). For an order that came from no spacetime, the
 number only restates the fraction and is not a geometry.
 
 ## Checking that it is an order

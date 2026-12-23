@@ -91,8 +91,11 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
 
 ## Known limits
 - A process that modifies the payload file without PyCauset (another program mapping it)
-  is detected at load: the file carries a 64-bit checksum of the payload beside its derived
-  values, and load drops them on a mismatch (review 3.9 C-3). An edit to the file *after* it
+  is detected: the file carries a 64-bit checksum of the payload beside its derived values,
+  and the first lookup (or save) of a loaded value reads the payload once against it and drops
+  them on a mismatch, with a warning (review 3.9 C-3). Load itself reads none of the payload
+  (E6e: a 2 GB file loaded in 1.2 s for that read alone): the entries wait on a
+  `MemoryMapper::CacheCheck`, run once, outside the cache's lock. Sections wait on their own. An edit to the file *after* it
   was loaded (the mapping is copy-on-write) is not seen; that is an edit to a file under a
   running reader, outside PyCauset's contract.
 - Derived view answers are one multiply away from recomputation (floating rounding);

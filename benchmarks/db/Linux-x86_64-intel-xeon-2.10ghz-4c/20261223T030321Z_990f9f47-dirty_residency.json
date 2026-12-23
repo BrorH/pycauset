@@ -1,0 +1,268 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "990f9f47edf4d64c87a8d30f5344d24d17186214",
+  "time": "2026-12-23T01:38:08+00:00",
+  "author_time": "2026-12-23T01:38:08+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "wip-492",
+  "subject": "Merge branch 'claude/project-thread-f2qtyp' of https://github.com/BrorH/pycauset into claude/project-thread-59assm"
+ },
+ "benchmarks": [
+  {
+   "group": "write_beside_view",
+   "name": "beside A[:2,:2]",
+   "fullname": "residency::write_beside_view::beside A[:2,:2]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1152196608,
+    "peak_bytes": 2346840064,
+    "written_bytes": 0,
+    "read_bytes": 12288,
+    "device_written_bytes": 0,
+    "device_read_bytes": 12288,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11085343200011266,
+    "max": 0.11085343200011266,
+    "mean": 0.11085343200011266,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11085343200011266,
+    "iqr": 0.0,
+    "q1": 0.11085343200011266,
+    "q3": 0.11085343200011266,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11085343200011266,
+    "hd15iqr": 0.11085343200011266,
+    "ops": 9.0209205250315,
+    "total": 0.11085343200011266,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "write_beside_view",
+   "name": "beside A.T",
+   "fullname": "residency::write_beside_view::beside A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1152270336,
+    "peak_bytes": 2346582016,
+    "written_bytes": 0,
+    "read_bytes": 176128,
+    "device_written_bytes": 0,
+    "device_read_bytes": 176128,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12016986500020721,
+    "max": 0.12016986500020721,
+    "mean": 0.12016986500020721,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12016986500020721,
+    "iqr": 0.0,
+    "q1": 0.12016986500020721,
+    "q3": 0.12016986500020721,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12016986500020721,
+    "hd15iqr": 0.12016986500020721,
+    "ops": 8.32155382714523,
+    "total": 0.12016986500020721,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "write_beside_view",
+   "name": "beside 2*A",
+   "fullname": "residency::write_beside_view::beside 2*A",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1152253952,
+    "peak_bytes": 2346754048,
+    "written_bytes": 0,
+    "read_bytes": 65536,
+    "device_written_bytes": 0,
+    "device_read_bytes": 65536,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11152158599998074,
+    "max": 0.11152158599998074,
+    "mean": 0.11152158599998074,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11152158599998074,
+    "iqr": 0.0,
+    "q1": 0.11152158599998074,
+    "q3": 0.11152158599998074,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11152158599998074,
+    "hd15iqr": 0.11152158599998074,
+    "ops": 8.966873910851417,
+    "total": 0.11152158599998074,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "write_beside_view",
+   "name": "beside A[:2,:2],loaded",
+   "fullname": "residency::write_beside_view::beside A[:2,:2],loaded",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2303934464,
+    "peak_bytes": 2347098112,
+    "written_bytes": 0,
+    "read_bytes": 12288,
+    "device_written_bytes": 0,
+    "device_read_bytes": 12288,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1376265010003408,
+    "max": 0.1376265010003408,
+    "mean": 0.1376265010003408,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1376265010003408,
+    "iqr": 0.0,
+    "q1": 0.1376265010003408,
+    "q3": 0.1376265010003408,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1376265010003408,
+    "hd15iqr": 0.1376265010003408,
+    "ops": 7.266042460801382,
+    "total": 0.1376265010003408,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "write_beside_view",
+   "name": "loop,n=4000",
+   "fullname": "residency::write_beside_view::loop,n=4000",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 128622592,
+    "peak_bytes": 299036672,
+    "written_bytes": 0,
+    "read_bytes": 512000,
+    "device_written_bytes": 0,
+    "device_read_bytes": 512000,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.7526481229997444,
+    "max": 1.7526481229997444,
+    "mean": 1.7526481229997444,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.7526481229997444,
+    "iqr": 0.0,
+    "q1": 1.7526481229997444,
+    "q3": 1.7526481229997444,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.7526481229997444,
+    "hd15iqr": 1.7526481229997444,
+    "ops": 0.5705651846923216,
+    "total": 1.7526481229997444,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T03:03:21.587846+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "write_beside_view"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD_PID": "18192"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 7.903
+}
