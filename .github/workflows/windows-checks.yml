@@ -9,7 +9,7 @@ name: Windows checks
 
 on:
   push:
-    branches: ["claude/project-thread-5f70qu", "wincheck/**"]
+    branches: ["claude/project-thread-5f70qu", "claude/project-thread-r2dd12", "wincheck/**"]
     paths: ["tools/wincheck/jobs.json"]
   workflow_dispatch:
     inputs:
