@@ -94,6 +94,7 @@ inline void vector_fold_value_view(VectorBase& v) {
         v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
+    v.ensure_unique();  // first: a refused copy half way through the loop left half the values scaled
     pycauset::visit_dense_vector(v, [&](auto& typed) {
         using E = vec_element_t<std::decay_t<decltype(typed)>>;
         if constexpr (pycauset::rules::Rules<E>::is_bool) {
@@ -517,7 +518,7 @@ void bind_vector_classes(py::module_& m) {
         .def_property_readonly(
             "dtype",
             [](const VectorBase& v) { return std::string(pycauset::dtype_name(v.get_data_type())); },
-            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
+            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.")
         .def("__getitem__", &vector_getitem, py::arg("key"))
         .def("__setitem__", &vector_setitem, py::arg("key"), py::arg("value"))
         .def("fill", [](VectorBase& v, const py::object& value) {

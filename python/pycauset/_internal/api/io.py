@@ -88,7 +88,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
     Returns
     -------
     numpy.ndarray
-        The values (a complex_float16 object exports as complex64; NumPy has no complex32).
+        The values.
 
     Raises
     ------
@@ -323,9 +323,8 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
 
 # The NumPy dtypes whose elements PyCauset stores byte for byte as NumPy does (bool is packed
 # bits), by the engine's name: a .npy of one of them is mapped, not copied.
-_MAPPABLE_NPY = {**{n: n for n in ("float16", "float32", "float64", "int8", "int16", "int32", "int64",
-                                   "uint8", "uint16", "uint32", "uint64")},
-                 "complex64": "complex_float32", "complex128": "complex_float64"}
+_MAPPABLE_NPY = frozenset(("float16", "float32", "float64", "int8", "int16", "int32", "int64",
+                           "uint8", "uint16", "uint32", "uint64", "complex64", "complex128"))
 
 # A stream's panel: the rows of about this many bytes are read or written at a time.
 _PANEL_BYTES = 64 << 20
@@ -354,11 +353,14 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
     # elements; UBSan: a misaligned double).
     aligned = f.tell() % dtype.alignment == 0
     if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0 and aligned:
-        out = _native._open_storage("vector" if vec else "dense", _MAPPABLE_NPY[dtype.name], srows, scols,
+        out = _native._open_storage("vector" if vec else "dense", dtype.name, srows, scols,
                                     str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
     native = dtype.newbyteorder("=")
-    store = zeros((srows,) if vec else (srows, scols), dtype=_dtypes.normalize_dtype(native, np_module=_np))
+    target = _dtypes.normalize_dtype(native, np_module=_np)
+    if target is None:  # (pc.matrix's refusal: longdouble, clongdouble, strings, records were read as float64)
+        raise TypeError(f"Unsupported NumPy dtype {dtype} for a pycauset object")
+    store = zeros((srows,) if vec else (srows, scols), dtype=target)
     step = _panel_rows(scols * dtype.itemsize)
     for i in range(0, srows, step):
         k = min(step, srows - i)
@@ -397,7 +399,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     head = _io.BytesIO()
     _np.lib.format.write_array_header_1_0(head, header)
     f.write(head.getvalue())
-    if (f is staging and _MAPPABLE_NPY.get(item.name) == str(src.dtype) and getattr(src, "scalar", 1.0) == 1
+    if (f is staging and item.name in _MAPPABLE_NPY and item.name == str(src.dtype) and getattr(src, "scalar", 1.0) == 1
             and not src.is_conjugated() and _native._structure_of(src) in ("dense", "vector")
             and _native._storage_bytes(src) == nbytes):
         f.flush()
@@ -405,7 +407,7 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         return
     # Any other matrix in its own dtype: written out dense straight into the payload, each value
     # written once (a panel was a new storage first: past the memory a file of its own, 600).
-    if (f is staging and not is_vector and _MAPPABLE_NPY.get(item.name) == str(src.dtype)):
+    if (f is staging and not is_vector and item.name in _MAPPABLE_NPY and item.name == str(src.dtype)):
         f.flush()
         try:
             if _native._write_dense_section(src, str(staging.part), f.tell()):
@@ -552,8 +554,7 @@ def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
     path : str or Path
         The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
     dtype : NumPy dtype or None
-        The array's dtype in the file. NumPy has no `complex_float16`: such an object is
-        written as complex64 (and `load_npy` reads it back as `complex_float32`).
+        The array's dtype in the file.
 
     Returns
     -------

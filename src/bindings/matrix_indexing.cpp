@@ -386,15 +386,13 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
 
 template <typename T>
 inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
-    constexpr bool kComplexHalf = !NumpyWire<T>::exists;  // no NumPy dtype: always a cast
     const py::dtype target_dtype = NumpyWire<T>::dtype();
-    if (!kComplexHalf && src_dtype.equal(target_dtype)) {
+    if (src_dtype.equal(target_dtype)) {
         return;
     }
 
     const auto src_name = py::str(static_cast<py::object>(src_dtype)).cast<std::string>();
-    const auto tgt_name = kComplexHalf ? std::string("complex_float16")
-                                       : py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
+    const auto tgt_name = py::str(static_cast<py::object>(target_dtype)).cast<std::string>();
     std::string msg = "pycauset assignment: casting RHS from ";
     msg += src_name;
     msg += " to ";
@@ -767,6 +765,10 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
                     }
                 }
             }
+            // The storage made the view's own first (a copy, or a loaded file's private pages
+            // charged): a refused copy (no disk room) raised from the loop's first set, after the
+            // factor was cleared, and the view read its storage's old values (stress seed 302).
+            mat.ensure_unique();
             // In place, one pass: get / set read and write stored values, `stored` visits each
             // storage cell once, and the factor is the captured `s`, so each cell is read before
             // it is rewritten. (All values were collected first in a vector of tuples: 4x the
@@ -817,21 +819,21 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 }
 
 // Slice / fancy-index assignment for structures without a bulk path (triangular, symmetric,
-// diagonal, complex16): element by element with NumPy semantics. Two index arrays pair up
+// diagonal): element by element with NumPy semantics. Two index arrays pair up
 // (A[[0, 1], [2, 3]] = v sets (0,2) and (1,3)); otherwise rows x cols. The value is a scalar
 // or has one entry per target element.
 
 // The typed form of the write below, for a value of one element per target (or one for all) in
-// the class's own element type: a Python scalar (the element rules, once), or an array already
-// cast to the class's dtype (read through its bytes). (Passing each element through a Python
+// the class's own element type: a Python scalar (the element rules, once), an array already
+// cast to the class's dtype (read through its bytes), or a list (and a half-type array) each
+// element by the element rules. (Passing each element through a Python
 // object twice, element_get for the old value and element_set, made `S[0:500, 1000:2000] = 0.5`
 // take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
-// False (nothing written) for the cases the general loop keeps: Python lists, half types.
+// False (nothing written) for a class with no typed set: the general loop then.
 inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
-    if (python_value && values.ndim() != 0) return false;
     bool done = false;
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
@@ -839,15 +841,27 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
         using E = element_of_t<M>;
         constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
                                 std::is_same_v<E, std::complex<double>>;
-        if constexpr (kPlain && requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
+        if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); element_from_py<M>(values); }) {
             py::array src;
             E one{};
+            std::unique_ptr<E[]> listed;  // (not a vector: vector<bool> has no data())
             const E* vals = &one;
             size_t step = 0;
-            if (python_value) {
+            if (python_value && values.ndim() == 0) {
                 one = element_from_py<M>(values.attr("item")());
+            } else if (python_value || !kPlain || values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) {
+                // A list or tuple, or an array whose bytes are not the class's (a half type): each
+                // element by the element rules, all before anything is written, in the
+                // selection's order after NumPy's broadcast.
+                py::module_ np = py::module_::import("numpy");
+                py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
+                if (py::len(flat) != targets.size()) return;
+                listed = std::make_unique<E[]>(targets.size());
+                size_t q = 0;
+                for (const auto& item : flat) listed[q++] = element_from_py<M>(py::reinterpret_borrow<py::object>(item));
+                vals = listed.get();
+                step = 1;
             } else {
-                if (values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) return;
                 py::module_ np = py::module_::import("numpy");
                 src = np.attr("ascontiguousarray")(np.attr("broadcast_to")(values, shape));
                 if (static_cast<size_t>(src.size()) != targets.size()) return;
@@ -920,10 +934,8 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     if (!python_value) {
         pycauset::visit_matrix(mat, [&](auto& typed) {
             using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if (NumpyWire<E>::exists) {
-                maybe_warn_assignment_cast<E>(values.dtype());
-                values = values.attr("astype")(NumpyWire<E>::dtype());
-            }
+            maybe_warn_assignment_cast<E>(values.dtype());
+            values = values.attr("astype")(NumpyWire<E>::dtype());
         });
     }
     if (!targets.empty() && setitem_elementwise_typed(mat, targets, shape, values, python_value)) return;
@@ -1118,7 +1130,7 @@ inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, con
 }
 
 // The elements `sel` picks, in a new dense matrix or vector of the source dtype, view folded
-// in. For every class without a view-returning slice (structured, closures, complex_float16):
+// in. For every class without a view-returning slice (structured, closures):
 // whole rows through the typed row reader (math/Gather.hpp gather_rows) when the selection takes
 // a sixteenth of each row or more (B[idx], B[:, idx], B[i], B[i, 2:9]); otherwise only the
 // selected elements (a row of a causal matrix is O(n), a window O(window)), in chunks. (Rows were

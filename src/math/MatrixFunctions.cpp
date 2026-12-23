@@ -12,6 +12,7 @@
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -33,7 +34,7 @@ enum class Fn { Exp, Sqrt, Log };
 MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn::Sqrt : MathFn::Log; }
 
 DataType complex_of(DataType d) {
-    return d == DataType::FLOAT32 ? DataType::COMPLEX_FLOAT32 : d == DataType::FLOAT64 ? DataType::COMPLEX_FLOAT64 : d;
+    return d == DataType::FLOAT32 ? DataType::COMPLEX64 : d == DataType::FLOAT64 ? DataType::COMPLEX128 : d;
 }
 
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
@@ -41,7 +42,7 @@ DataType complex_of(DataType d) {
 DataType compute_dtype(Fn f, DataType in) {
     const DataType d = lapack_dtype(in, in);
     if (f != Fn::Log) return d;
-    return is_complex_dtype(d) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+    return is_complex_dtype(d) ? DataType::COMPLEX128 : DataType::FLOAT64;
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative
@@ -140,6 +141,10 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         res.value = make_matrix(Structure::DENSE, cd, 0, 0);
         return res;
     }
+    // scipy's sqrtm and logm refuse a matrix holding inf or nan (check_finite), of every class:
+    // the symmetric family's eigh returned nan for it (and LAPACK printed a DLASCL complaint).
+    if (f != Fn::Exp && (contains(*unary_math(a, MathFn::Isnan), false) || contains(*unary_math(a, MathFn::Isinf), false)))
+        throw std::invalid_argument("array must not contain infs or NaNs");
     const Structure st = a.get_structure();
     if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
         res.value = diagonal_fn(a, f);

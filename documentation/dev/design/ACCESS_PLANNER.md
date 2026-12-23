@@ -41,7 +41,7 @@ back, so a failing cell finishes at RAM speed.
 
 `tests/atlas/reads.py` runs it over every O(n^2) operation x structure x view (plain, T,
 scaled_float, conj) of the atlas, for one dtype per element size and route (bool, int8, float16,
-int32, float32, int64, float64, complex_float64), on operands of 2-16 MB (n = 4,096 for bits and
+int32, float32, int64, float64, complex128), on operands of 2-16 MB (n = 4,096 for bits and
 bytes ... 1,024 for 16 bytes) with a window of 1/8 of their pages (at least 256). The window is
 smaller than one line across the stored order (a page or more of each of 1,024-4,096 stored rows),
 so such a walk fails; a mirror tile band (512-element runs of every stored row, 1-2 pages each)
@@ -148,7 +148,7 @@ share of the output blocks through every panel in order, so the workers go down 
 together and each panel's pages are read once (a round of the pool per panel, a barrier each, cost
 1.4-2x the time in RAM; 16 MB panels walked by each block read RAM storage 16 times through the
 gate's window):
-- float16 / complex32 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 256 KB panels read in
+- float16 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 256 KB panels read in
   place; a copied panel (a file's, a rounded view's values) stays 16 MB, copied across the pool.
   Read gate 16 -> 1.0; RAM 2.5-4x faster from n = 2,896 (0.37 vs 1.46 ms; n = 8,192 2.5 vs
   7.5 ms), the same at n = 1,024.
@@ -432,8 +432,8 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   26.7 ms at n = 4,133, 98.7 vs 110.3 at 8,192, 232.6 vs 220.0 at 12,000; the same build's
   unchanged `DTcopy` moved by as much (28.3 / 26.7, 100.2 / 114.3), so within the machine's noise.
 - **The gate's budgets** (tests/atlas/reads.py RULES): 1-byte values read across their stored
-  order (a `T` view or the symmetric family) outside line reductions, up to 3.5 reads in RAM, the
-  bands above. The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
+  order (a `T` view or the symmetric family) outside line reductions, in RAM: the count of the
+  bands above at the cell's side, + 0.5 (2-3 bands into float64, 4-5 into complex128). The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
 - **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
   (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
   and reads again at an odd one fails.

@@ -619,7 +619,7 @@ class CausalSet:
         spacetime's dimension, `density` to this set's."""
         from ._internal.api.construct import _pauli_jordan_of
 
-        d = self._spacetime.dimension() if d is None else int(d)
+        d = self._spacetime.dimension() if d is None else d  # (checked by _pauli_jordan_of)
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
         own = self.density if (self._points is not None and d == 4) else None
@@ -657,7 +657,9 @@ class CausalSet:
         number of links). An int64 NumPy array of ``kmax + 1`` counts (``kmax`` at most ``n - 2``,
         the most an interval can hold; all of them by default).
 
-        A small `kmax` is faster: a pair stops counting once it holds more. Computed once per set
+        A small `kmax` is faster on a dense order (2D, 3D): each row's future is walked counting
+        only the elements that hold at most `kmax`, and a pair stops counting once it holds more
+        (2D n = 80,000: 1.3 s for `kmax=0`, 10 s for all of them). Computed once per set
         (kept with the causal matrix's derived values); rows and columns of the bits are read, so a
         set of points builds its bits first when they fit in memory.
         """
