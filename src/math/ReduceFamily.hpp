@@ -962,7 +962,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // (argmax(A, axis=0) of float32 at n = 4000, benchmarks/packed_lines.py argF0).
     uint64_t gp = 1;  // panels a part
     if (a.is_file_backed()) {
-        const uint64_t bytes = S.bits ? pw / 8 : pw * sizeof(C);  // a panel's of a row
+        const uint64_t bytes = S.bits ? (pw + 7) / 8 : pw * sizeof(C);  // a panel's of a row (a part byte: 1)
         const uint64_t lo = (8192 + bytes - 1) / bytes, hi = (access::kRunBytes + bytes - 1) / bytes;
         gp = std::clamp<uint64_t>(std::clamp<uint64_t>(np * nb / 32, lo, hi), 1, np);
         debug_trace::log_only("reduce.columns: a file's runs");

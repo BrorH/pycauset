@@ -479,3 +479,61 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
     # (Two readings a few ms apart: 64 MB of slack for the rest of the machine.)
     assert r["available"] + r["process_file_resident"] <= mem_available + 64 * MIB
     assert r["commit_room"] == r["available"]  # (the commit room differs on Windows only)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
+@pytest.mark.parametrize("case", ["closing", "pool"])
+def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
+    # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
+    # refused ("about 0 MB are free") while the slab LU's scratch file was still being closed
+    # (its pages counted as held, and counted again off the available figure); and freed storage
+    # kept by the memory pool counted against the limit and was never given back to a plan. Each
+    # in a fresh process: the room is set from its own resident size.
+    import subprocess
+
+    code = r"""
+import re, sys, time
+import numpy as np, pycauset as pc
+case = sys.argv[1]
+n = 6000
+a = np.random.default_rng(0).standard_normal((n, n))
+s = (a + a.T) / 2 if case == "pool" else None
+rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
+pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+A = pc.matrix(a)  # 274 MB: a file
+time.sleep(1.5)
+if case == "pool":
+    S = pc.symmetric(s)  # leaves freed blocks in the pool
+    time.sleep(1.5)
+    pc.det(A)
+else:
+    for _ in range(5):
+        pc.det(A)
+        pc.slogdet(A)  # straight after: the scratch file still closing
+print("ok")
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, case], env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
+
+
+def test_a_saved_causal_set_loads_under_a_limit_the_session_is_past(tmp_path):
+    # Catalog 658: the load read its points through the user export's guard, whose room under a
+    # limit the process is past (NumPy work it holds) is 0: a 1.6 MB read was refused.
+    import subprocess
+
+    code = r"""
+import os, sys
+os.environ["PYCAUSET_MEMORY_LIMIT"] = "100M"
+import numpy as np, pycauset as pc
+from pycauset.spacetime import MinkowskiDiamond
+p = os.path.join(sys.argv[1], "c.pycauset")
+c = MinkowskiDiamond(4).sprinkle(50_000, seed=12)
+ballast = np.ones(150_000_000 // 8)  # what a session holds (NumPy work)
+c.save(p)
+print(pc.load(p).n)
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env, capture_output=True, text=True,
+                       timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("50000"), r.stderr[-2000:]

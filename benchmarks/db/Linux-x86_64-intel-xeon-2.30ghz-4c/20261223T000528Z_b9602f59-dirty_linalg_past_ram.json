@@ -1,0 +1,177 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b9602f599a39103c5b2db182f263262d42e76392",
+  "time": "2026-12-22T23:58:44+00:00",
+  "author_time": "2026-12-22T23:58:44+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-cb55sm",
+  "subject": "LAPACK kernels: eigh / eig vectors, QR, SVD and lstsq write their factors through io::Stored in row bands (W6)"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "svd[n=9000]",
+   "fullname": "linalg_past_ram::dense::svd[n=9000]",
+   "params": {
+    "n": 9000
+   },
+   "param": "9000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 20480,
+    "files_bytes": 0,
+    "read_bytes": 1490944,
+    "written_bytes": 0,
+    "passes": 0.002,
+    "result": "MemoryError (singular value decomp.: needs about 2.6 GB of RAM (LAPACK wo...)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038921029999983148,
+    "max": 0.0038921029999983148,
+    "mean": 0.0038921029999983148,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0038921029999983148,
+    "iqr": 0.0,
+    "q1": 0.0038921029999983148,
+    "q3": 0.0038921029999983148,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0038921029999983148,
+    "hd15iqr": 0.0038921029999983148,
+    "ops": 256.93050774874996,
+    "total": 0.0038921029999983148,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "eigh[n=9000]",
+   "fullname": "linalg_past_ram::dense::eigh[n=9000]",
+   "params": {
+    "n": 9000
+   },
+   "param": "9000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "files_bytes": 0,
+    "read_bytes": 12288,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError (eigenvalues and vectors: needs about 1.9 GB of RAM (LAPACK w...)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00021461999995153747,
+    "max": 0.00021461999995153747,
+    "mean": 0.00021461999995153747,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00021461999995153747,
+    "iqr": 0.0,
+    "q1": 0.00021461999995153747,
+    "q3": 0.00021461999995153747,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00021461999995153747,
+    "hd15iqr": 0.00021461999995153747,
+    "ops": 4659.398006829774,
+    "total": 0.00021461999995153747,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T00:05:28.818193+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "9000",
+  "--ops",
+  "eigh",
+  "svd",
+  "--mem-limit",
+  "3G",
+  "--dir",
+  "/tmp/lin",
+  "--profile",
+  "w6-new"
+ ],
+ "profile": {
+  "name": "w6-new",
+  "timer": "time.perf_counter",
+  "n": 9000,
+  "nrhs": 1,
+  "memory_limit_bytes": 3221225472,
+  "ram_bytes": 16868519936,
+  "slab_bytes": "default",
+  "engine_limit": null,
+  "backing_dir_free_bytes": 62977245184,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "20805",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a2a019-a3dd-75d0-9496-fd9d796e1b59/claude-code-bash/pycauset-memtest-20803/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "3221225472"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "b9602f599a39-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 2.254
+}
