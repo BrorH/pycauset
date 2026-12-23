@@ -90,16 +90,17 @@ bool build_planned(const MatrixBase& m);
 // The planner's rule for a family that makes `passes` passes over m's relation (an eigensolver's
 // block products): when the relation is pending and makes its rows on demand with no dominance
 // chart (points in 3D, 4D: each pass costs 2-5 passes over stored bits, and building the bits
-// costs about one), build the bits now, as a planned build, when they take at most `budget_bytes`
-// (the caller's memory rule). True when it built them.
-bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes);
+// costs about one), build the bits now, as a planned build, when they fit the plan's rule for derived
+// storage (core::Plan::derived_fits). True when it built them.
+bool build_for_passes(const MatrixBase& m, uint64_t passes);
 
 // The planner's rule for a family that asks for rows on demand (reduction, intervals: each row
 // many times, the rows of the links or the related pairs): a row made from points costs n pair
 // tests each time it is asked for (the dominance chart does not help a single row), so the bits
 // are built first, as planned, when the relation is pending, makes its rows from points and the
-// bits take at most `budget_bytes`. Edges expand a row from their lists: never built for.
-bool build_for_rows_on_demand(const MatrixBase& m, uint64_t budget_bytes);
+// bits fit the plan's rule for derived storage (core::Plan::derived_fits). Edges expand a row from
+// their lists: never built for.
+bool build_for_rows_on_demand(const MatrixBase& m);
 
 // Whether writing `related` at (i, j) keeps the causal matrix c (a strict upper bool triangle in
 // natural labelling, a strict partial order) a strict partial order in natural labelling: empty

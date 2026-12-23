@@ -488,7 +488,7 @@ bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
 // consecutive rows as one tile, their selected columns into dst (row r0 first).
 template <typename T>
 void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
     const bool contiguous = is_run(cols);
@@ -516,7 +516,7 @@ void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0,
 // cols.size(), row-major), in any order.
 template <typename T>
 void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size();
     const uint64_t* cp = cols.data();
     // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
@@ -565,7 +565,7 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
 // result: through its mapping.
 template <typename T, typename Out>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, uint64_t width) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out.data());
     const uint64_t nc = cols.size();
     io::write_rows<T>(out, a.cols(), [&](uint64_t i0, uint64_t i1, T* dst) {
@@ -595,7 +595,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
 // pieces do not apply. (One position of rows or cols: the same for every point.)
 template <typename T>
 std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if constexpr (rules::Rules<T>::is_bool) {
         return nullptr;
     } else {
@@ -1042,7 +1042,7 @@ uint64_t mask_row_count(const uint64_t* w, uint64_t cols) {
 // The values of read_rows for dtype T: T, or double / complex128 for half precision (no compute
 // type holds it; every non-zero half stays non-zero).
 template <typename T>
-using read_t = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
+using read_t = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
 
 // Logical rows [i0, i1) of a non-bool `a` as the bits of `!= 0` (nan is non-zero, -0.0 zero, a
 // complex value with a non-zero part non-zero), into `words` (`stride` words a row, every word

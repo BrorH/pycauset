@@ -62,7 +62,7 @@ namespace pycauset {
 // float32, complex stays complex (complex64 only when nothing needs double precision).
 DataType lapack_dtype(DataType a, DataType b) {
     auto single = [](DataType d) {
-        return d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
+        return d == DataType::FLOAT16 || d == DataType::FLOAT32 ||
                d == DataType::COMPLEX_FLOAT32;
     };
     const bool sp = single(a) && single(b);
@@ -488,7 +488,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
         }
     }
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
-    // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
+    // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
     const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
@@ -524,7 +524,8 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
 // storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
-// read through the value reader; b null: the identity's n columns (the inverse).
+// read through the value reader; b null: the identity's n columns (the inverse). No interchanges
+// (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
                                                    const MatrixBase* b, DataType dt, int trans, bool singular_raises) {
     const uint64_t n = lu.rows(), nrhs = b ? b->cols() : n;
@@ -535,7 +536,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     debug_trace::set_last(F.is_file_backed() ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), F.is_file_backed(), n, piv.data(), b, nrhs,
+        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), F.is_file_backed(), n, piv.empty() ? nullptr : piv.data(), b, nrhs,
                               cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises);
     });
     return x;
@@ -589,6 +590,18 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
     if (c.cols() != n) throw std::invalid_argument("cho_solve: the Cholesky factor must be square");
     if (b.rows() != n) throw std::invalid_argument("cho_solve: 'b' must have the same number of rows as the factor");
     const DataType dt = lapack_dtype(c.get_data_type(), b.get_data_type());
+    if (ooc::slabbed(n, n, lapack_elem(dt))) {
+        // A factor past one slab (cholesky's of a matrix past one slab): by its chunks, as the LU's
+        // solves (no interchanges), from L's columns: L's transpose is c^T (lower) or conj(c)
+        // (upper: L = U^H), written out dense in dt (only L's triangle is read).
+        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt));
+        std::unique_ptr<MatrixBase> l = c.view_clone();
+        if (!lower) {
+            l = c.transpose();
+            l->set_conjugated(!l->is_conjugated());
+        }
+        return slab_solve_with(*l, {}, &b, dt, 0, false);
+    }
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
     const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
     auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
@@ -1073,8 +1086,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
-        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32 ||
-                            ddt == DataType::COMPLEX_FLOAT16;
+        const bool single = ddt == DataType::FLOAT32 || ddt == DataType::FLOAT16 || ddt == DataType::COMPLEX_FLOAT32;
         std::vector<double> s(d.size());
         for (size_t i = 0; i < d.size(); ++i) s[i] = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
         if (std::all_of(s.begin(), s.end(), [](double x) { return std::isfinite(x); })) {
