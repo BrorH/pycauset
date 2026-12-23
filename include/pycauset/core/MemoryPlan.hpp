@@ -96,8 +96,7 @@ public:
     // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
     // step (never governing). `min` is granted past the room if need be, within half of
-    // budget::room_for_files() or of PyCauset's file pages in memory (what the machine has, other
-    // claims not taken off: an overdraft the
+    // budget::room_giving_back_files() (what the machine has, other claims not taken off: an overdraft the
     // claim records as its min: claimed() and the Resident records see it; below it the step
     // would read its operand several times over: catalog 487); more than `min` only when more
     // than `useful` fits. claimed() 0 when neither is granted.

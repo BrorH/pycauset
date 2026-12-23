@@ -70,6 +70,10 @@ uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin(
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
+uint64_t room_giving_back_files() {
+    return std::max(room_for_files(), MemoryGovernor::instance().read_pressure().process_file_resident);
+}
+
 uint64_t room_for_held() {
     // (The closing temporaries are not the write-behind's to give back.)
     return free_less(MemoryGovernor::instance().get_safety_margin() + g_claimed.load(std::memory_order_relaxed) +

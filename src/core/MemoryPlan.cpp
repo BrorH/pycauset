@@ -8,7 +8,6 @@
 #include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
-#include "pycauset/core/MemoryGovernor.hpp"  // a step floor's bound: PyCauset's file pages
 #include <cassert>
 #include <atomic>
 #include <cstdio>
@@ -212,11 +211,9 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
 Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     Plan p;
     // The floor is granted past the room (other claims), never past the machine: at most half of
-    // what files' pages may still fill or of PyCauset's own file pages in memory (past the memory
-    // those are all the cache there is: 8 MB available beside 3.4 GB of them, a 6.4 GB file's copy;
-    // with 120 MB available an 786 MB floor took 972 MB: m523).
-    const uint64_t own = MemoryGovernor::instance().read_pressure().process_file_resident;
-    min = std::min({min, want, std::max(budget::room_for_files(), own) / 2});
+    // what giving back PyCauset's own file pages leaves (with 120 MB available an 786 MB floor took
+    // 972 MB: m523; past the memory 8 MB is available beside 3.4 GB of those pages).
+    min = std::min({min, want, budget::room_giving_back_files() / 2});
     if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
