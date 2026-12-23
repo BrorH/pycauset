@@ -26,13 +26,14 @@ faster and exact in structure. The result is kept with the matrix (a derived val
 **Top-k (`k`).** `pc.eig(a, k=10)` returns only the 10 eigenpairs of largest magnitude,
 through matrix-vector products only: `a` is never copied, so it can be larger than RAM (a
 file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
-input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
-matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
+input (decided exactly), the Pauli-Jordan iD and any other real matrix take one block
+Krylov solver (a block of vectors a pass: past the memory, one read of the file each).
+Order: descending magnitude, ties by the larger real
 part, then the larger imaginary part; values and vectors complex128. For a non-normal
 matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
 its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
 where many eigenvalues share nearly one modulus (the edge of a random matrix's spectrum)
-Arnoldi can return a slightly smaller one in place of a larger. A real antisymmetric D
+it can return a slightly smaller one in place of a larger. A real antisymmetric D
 (the Pauli-Jordan D) gives each pair +i l before -i l; D's eigenvector for +i l is iD's for
 -l, so within each pair the columns come in the other order than `eigh(1j * D, k=k)`'s.
 
@@ -43,8 +44,9 @@ matrix (and of iD) starts from blocks of 4, and when a converged value shows
 k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
 -266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
 values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again. A
-general matrix takes Arnoldi, from one start vector: a repeated eigenvalue can come back
-once there, with no error; use the full decomposition (no `k`) for such a matrix.
+general matrix takes the same solver and the same probes; a defective eigenvalue (fewer
+eigenvectors than copies) shows as many copies as it has eigenvectors: use the full
+decomposition (no `k`) for such a matrix.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 

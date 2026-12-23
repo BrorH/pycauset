@@ -1,6 +1,6 @@
 # Eigenvalues and eigenvectors past RAM (design and baseline, 2026-12-23)
 
-Status: **design only, draft.** Nothing here is built. The numbers are from runs of the benchmark below that were stopped before they were recorded (the session was paused, 2026-12-23 00:10 UTC): they are to be re-run, recorded in `benchmarks/db` and the GENERAL_* / FULL_TIME / RAM_SCALE placeholders filled before this note leaves draft. R2.md §0 group F lists
+Status: **baseline recorded; route a (§3) built** (the general kind on the block solver, PR from `claude/general-block-krylov`: not merged while its in-RAM cost on crowded spectra is open, §3a). R2.md §0 group F lists
 "the full spectrum beyond RAM (§1a, to decide)"; Bror asked (2026-12-22) for eigenvalues and
 eigenvectors past RAM to be on the list, starting from a design note and a measured baseline.
 SKEW_SPECTRA.md §3 already decides the Pauli-Jordan side (top-k, ChFSI, the spectral density);
@@ -20,12 +20,21 @@ top-k solve converges as on a matrix with a gap; pure noise, with no gap, is the
 
 | call | route | time | read | passes | answer |
 |---|---|---|---|---|---|
-| `eigvalsh(S, k=4)` dense | block Krylov-Schur, 4 vectors a pass | 74.5 s | 76.9 GB | 10.7 | values to 1.2e-3 of c (the noise's own shift) |
-| `eigh(S, k=4)` dense | the same, with vectors | 89.4 s | 98.5 GB | 13.7 | residuals 2.1e-12 |
-| `eigvalsh(P, k=4)` packed | the same over stored rows | 35.9 s | 36.0 GB | 10.0 | as dense |
-| `eigh(P, k=4)` packed | the same, with vectors | 46.0 s | 46.9 GB | 13.0 | residuals 2.1e-12 |
-| `eigvals(A, k=4)` general | Spectra's restarted Arnoldi, 1 vector a pass | GENERAL_TIME | GENERAL_READ | GENERAL_PASSES | GENERAL_ANSWER |
-| `eigvalsh(S)`, `eigh(S)`, `eigvals(A)`, `eig(A)`, `svdvals(A)`, `svd(A)` | LAPACK, the whole matrix in RAM | FULL_TIME | 0 | 0 | MemoryError before anything is written |
+| `eigvalsh(S, k=4)` dense | block Krylov-Schur, 4 vectors a pass | 77.4 s | 79.8 GB | 11.1 | values to 1.2e-3 of c (the noise's own shift) |
+| `eigh(S, k=4)` dense | the same, with vectors | 79.2 s | 84.5 GB | 11.7 | residuals 1.6e-9 |
+| `eigvalsh(P, k=4)` packed | the same over stored rows | 34.2 s | 36.0 GB | 10.0 | as dense |
+| `eigh(P, k=4)` packed | the same, with vectors | 36.5 s | 39.6 GB | 11.0 | residuals 1.6e-9 |
+| `eigvals(A, k=4)` general | Spectra's restarted Arnoldi, 1 vector a pass (m = 60, every value checked: PR 535) | 440.6 s | 495.4 GB | 68.8 | values to 1.5e-4 of c |
+| `eig(A, k=4)` general | the same, with vectors | 437.2 s | 495.3 GB | 68.8 | residuals 1.7e-15 |
+| `eigvalsh(S)`, `eigh(S)`, `eigvals(A)`, `eig(A)`, `svdvals(A)`, `svd(A)` | LAPACK, the whole matrix in RAM | 0.0 s | 0 | 0 | MemoryError before anything is written |
+| `eigvalsh(S, k=3479)` (a basis past the room) | block Krylov-Schur, basis planned | 8.6 s | 9.4 GB | 1.3 | MemoryError: the basis needs 3.2 GB |
+| **after route a:** `eigvals(A, k=4)` | block Krylov-Schur, general projection | **62.8 s** | 71.9 GB | **10.0** | values to 1.5e-4 of c (the same) |
+| **after route a:** `eig(A, k=4)` | the same, with vectors | **71.2 s** | 79.1 GB | **11.0** | residuals 1.7e-9 |
+
+Runs `20261223T034133Z_4c91679b_eigen_past_ram.json` (before: PR 535's head) and
+`20261223T040955Z_c587487e-dirty_eigen_past_ram.json` (after) in
+`benchmarks/db/Linux-x86_64-intel-xeon-2.10ghz-4c/`: 7.0x and 6.1x, 69 passes to 10-11. The
+hour-long `eigh_k64` row is left out of both (symmetric; its route did not change).
 
 What this says:
 
@@ -53,7 +62,9 @@ What this says:
 ## 2. The scale of the full spectrum
 
 Full eigensolvers are O(n^3) flops on a matrix they must touch O(n) times. In RAM on this VM
-(the `dense_in_ram` rows of the same benchmark): RAM_SCALE. At about 4/3 n^3 flops for the
+(the `--ram-sizes` rows of the same benchmark, run 20261223T041333Z): eigvalsh 0.34 / 2.05 / 14.1 s
+at n = 2,000 / 4,000 / 8,000, eigh 0.62 / 3.93 / 26.3 s, eigvals 2.0 / 9.6 / 67.4 s, svdvals
+1.2 / 7.6 / 64.6 s (about n^2.8 for values). At about 4/3 n^3 flops for the
 tridiagonal reduction (values only) and roughly 3x that with vectors, n = 60,000 (28.8 GB, past
 this machine's RAM and in the PC's) is about 2.9e14 flops for values: some 30-60 minutes on 4 cores
 at full DGEMM speed, several hours with vectors. n = 2*10^5 is about 10 h for values on a
@@ -68,11 +79,20 @@ density make sense at any speed.
 block width rule (`matrix_block_width`: 4, 16 from 8 GB stored), the same start vectors, the same
 checked pairs and the same memory plan as `block_krylov_schur`. The projected problem is a small
 dense Hessenberg (block upper Hessenberg) solved by LAPACK `?hseqr` / `?trevc` in RAM. Expected:
-passes divided by about the block width, so GENERAL_PASSES passes become roughly 15-25, at disk
-speed (the symmetric rows above). It replaces Spectra's `GenEigsSolver` path in CpuIterative.cpp
+passes divided by about the block width, so 69 passes become roughly 15-25, at disk
+speed (built: 10, above) (the symmetric rows above). It replaces Spectra's `GenEigsSolver` path in CpuIterative.cpp
 (and with it the second Krylov implementation: one solver for every kind, the R2 rule). Group F
 already names "block Arnoldi". Risk: non-normal matrices converge more slowly than symmetric ones
 under block methods; the checked pairs and the "no convergence" error stay as they are.
+*Measured (in RAM, n = 1,500 / 4,000, k = 4 / 10 / 30, same values against NumPy):* where the
+top is separated (the planted A, causal-set-like C - 0.5 C^T + I) the block solver needs 6x
+fewer passes (planted, k = 4: 9 against about 60 products). Where it is crowded (a random
+matrix's disc, whose largest moduli lie within 0.1%), a block of 4 with a basis of 64 has a
+Krylov depth of 16 against Arnoldi's 60 and needs more passes, not fewer: random n = 4,000,
+k = 4, 1,358 passes of 4 against about 780 single products (m = 128: 609; m = 256: 423), so in
+RAM, where a 4-wide ?gemm costs 2.7 ?gemv, it is 5-12x slower (13-17 s against 1.4-1.6 s).
+The restart is not the cause: an ordered real Schur restart gave the same pass counts. Open:
+a basis that grows with the width for the general kind, and fewer projected solves per pass.
 
 **b. Many pairs (k in the hundreds to thousands) past RAM: Chebyshev-filtered subspace
 iteration (M).** As SKEW_SPECTRA.md §3 decides for D, on symmetric stored matrices too: a block

@@ -14,14 +14,15 @@ The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 `a` is read only through matrix-vector products, so it is never copied (a pending product
 `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
 lazy closures such as `C - C.T` read C's bits.
-Symmetric and antisymmetric input (both detected exactly: the class, else every element)
-take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
-MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
+Every input takes one block Krylov-Schur solver (symmetric and antisymmetric input, both
+detected exactly: the class, else every element, with a symmetric or antisymmetric
+projection; any other real matrix with a general one, its complex values from the real
+Schur form, in conjugate pairs). Deterministic: the starting vectors come from a fixed seed (the same on every
 platform), and for the lazy causal closures and the packed classes (symmetric, antisymmetric,
 triangular) the values do not depend on the thread count; a dense matrix's products go
 through BLAS, whose sums can change in the last digit with the thread count. Where the Krylov
-basis would span the whole space (n below the subspace size m, or k about n / 2 or more for
-symmetric and antisymmetric input) a dense solver gives the values, exactly, from less
+basis would span the whole space (n below the subspace size m, or k about n / 2 or more;
+n / 4 for non-symmetric input) a dense solver gives the values, exactly, from less
 memory. A triangular (the causal matrix, `C.T`), diagonal or identity matrix's eigenvalues are its
 diagonal entries, read exactly without iterating; the zero matrix's are zeros.
 
@@ -31,8 +32,11 @@ more are multiplied by 4 vectors in one pass over C's bits (each product bit for
 single one; out of core such a pass costs about one single product): the 10 largest
 eigenvalues of a 4D Pauli-Jordan matrix take 15-17 passes and a final check of about three
 passes' time (the Arnoldi solver this replaced took 31; n = 10^6, a 62.5 GB file: 5.7 minutes
-against 10.4 on a 10-core machine with an NVMe drive). Other matrices take one product per
-pass: about 30 for k = 10.
+against 10.4 on a 10-core machine with an NVMe drive). A stored matrix (dense or packed) is
+read once a pass for a block of 4 vectors (16 from 8 GB stored): past the memory, the 4
+largest eigenvalues of a 7.2 GB float64 file take 10-11 passes when it is symmetric, and
+10-11 when it is not (the Arnoldi solver this replaced multiplied one vector a pass:
+61 passes; EIGEN_PAST_RAM.md). Other operators take their block's products one after another.
 
 Accuracy: a value is returned when its residual passes `tol` (see `tol`), which makes it an
 exact eigenvalue of a matrix within that residual of `a` (2-norm). For a normal `a`
@@ -42,31 +46,31 @@ perturbations at rounding level. A causal matrix stored dense (nilpotent: every 
 0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
 within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
 exact zeros there) or keep the triangular class. Every returned value is checked once more
-with a fresh product of its Ritz vector (Arnoldi's too: on a non-normal tridiagonal Toeplitz
-it converged to values of modulus 28-30 for a matrix of norm 3.7); a value that fails raises
-RuntimeError.
+with a fresh product of its Ritz vector; a value that fails raises RuntimeError.
 
-Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
-the largest the method converged to, not certainly the k largest. Where many eigenvalues
-share nearly one modulus (the edge of a random matrix's spectrum: 53.59, 53.15, 53.08) it
-can return a slightly smaller one in place of a larger (n = 1025, k <= 10: about 1 value in
-7; SciPy's ARPACK `eigs` 1 in 3). No residual test detects a value that was never found; a
-larger m makes it rarer, and `eigvals` finds every eigenvalue where n allows.
+Non-symmetric `a`: every returned value is an eigenvalue to `tol`, but the set is the
+largest the method converged to, not certainly the k largest. Where many eigenvalues share
+nearly one modulus (the edge of a random matrix's spectrum) it can return a slightly smaller
+one in place of a larger; the default basis of at least 4k + 20 makes that rare (a random
+matrix of n = 400-900, k = 20-50: the k largest, tests/engine/test_eigensolvers.py). No
+residual test detects a value that was never found; a larger m makes it rarer still, and
+`eigvals` finds every eigenvalue where n allows.
 
 Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it has start
 vectors (one start vector spans one direction of each eigenspace). The symmetric and
 antisymmetric solver starts from blocks of 4, and when a converged value shows as many
 copies as its start vectors it adds 4 fresh random directions and goes on, so every copy
 among the k largest comes back (5 to 12 copies of one value; ten within 1e-9 of 1 among 390
-values in [-0.5, 0.5], k = 10: ten 1s). Arnoldi (general `a`) starts from one vector and
-can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n allows.
+values in [-0.5, 0.5], k = 10: ten 1s). A non-symmetric `a` starts from the same blocks;
+within a defective (non-diagonalizable) eigenvalue there are fewer eigenvectors than copies,
+and `eigvals` finds every eigenvalue where n allows.
 
 ## Parameters
 
 * **a** (*matrix*): Square, real.
 * **k** (*int*): How many eigenvalues (1 <= k <= n).
-* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16) for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256, 2k + 64); one vector would find one copy of a repeated eigenvalue), max(4k + 20, 60) for Arnoldi (non-symmetric input: on a crowded spectrum, such as a random matrix's disc, 2k + 1 took 1-9x the restarts at random across tol and seeds, and more often returned a value just below the k-th largest). A given m, and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
-* **tol** (*float or None*): (None: 1e-6, as for every values-only call.) The relative residual each eigenvalue w must reach for its unit Ritz vector x: symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1 the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely); other `a` (Arnoldi), `||a x - w x|| <= tol * max(|w|, 3.7e-11)`, an absolute floor (a matrix of norm below about 1e-5 is better scaled up first). In (0, 1). For symmetric and other normal `a`, the relative accuracy of each eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are rescaled by powers of two, exactly); below that the products themselves lose digits (subnormal numbers), and the solver raises rather than return them.
+* **m** (*int, optional*): The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16) (blocks of 4 vectors, 16 from 8 GB stored: max(256, 2k + 64); one vector would find one copy of a repeated eigenvalue), and at least 4k + 20 for non-symmetric `a` (its values crowd at the edge of the spectrum). A given m, and the default, is raised to at least 2k + 2b with blocks of b and lowered to at most n.
+* **tol** (*float or None*): (None: 1e-6, as for every values-only call.) The relative residual each eigenvalue w must reach for its unit Ritz vector x: `||a x - w x|| <= tol * max(|w|, 3.7e-11 s)`, or `<= 64 eps sqrt(n) s`, the rounding level of a product, which a value near 0 (k above the rank) cannot get below (such a value is then accurate to that, absolutely). s is the largest |w| found, and for a non-symmetric `a` also the largest ||a q|| of a unit basis vector q (a lower bound of ||a||: a non-normal matrix's products round at its norm, which its eigenvalues can be far below). In (0, 1). For symmetric and other normal `a`, the relative accuracy of each eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are rescaled by powers of two, exactly); below that the products themselves lose digits (subnormal numbers), and the solver raises rather than return them.
 * **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input raises TypeError, as it would drop the imaginary parts) solves in double precision, reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own gives none.
 
 ## Returns

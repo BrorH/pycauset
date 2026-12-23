@@ -234,7 +234,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     against 10.4 on a 10-core machine with an NVMe drive). A stored matrix (dense or packed) is
     read once a pass for a block of 4 vectors (16 from 8 GB stored): past the memory, the 4
     largest eigenvalues of a 7.2 GB float64 file take 10-11 passes when it is symmetric, and
-    PASSES_GENERAL when it is not (the Arnoldi solver this replaced multiplied one vector a pass:
+    10-11 when it is not (the Arnoldi solver this replaced multiplied one vector a pass:
     61 passes; EIGEN_PAST_RAM.md). Other operators take their block's products one after another.
 
     Accuracy: a value is returned when its residual passes `tol` (see `tol`), which makes it an
