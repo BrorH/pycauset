@@ -1396,6 +1396,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # Planner D2 leftovers (#216 A42, A46) on the packed int8 and bool symmetric files (4.2 GB,
+    # n = 92,000) at --balloon 11.5: the dense writes of a mirrored class (save_npy: each element
+    # once, 8.5 GB), strided slices, and the mirrored bool results.
+    out["planner_d2"] = ({
+        "save_npy(I8)": (i8b, "pc.save_npy(S, 'tmp_out.npy')", None),
+        "I8[::3]": (i8b, "C = S[::3]; C[0, 0]", None),
+        "I8[:,::3]": (i8b, "C = S[:, ::3]; C[0, 0]", None),
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+    }, 1)
     # Catalog 538: one element written beside a live view copies the whole storage first (1.15 GB).
     a12 = "N = 12000\nA = pc.matrix(rng.random((N, N)))\n"
     loaded = a12 + "pc.save(A, 'wbv.pycauset'); del A\nA = pc.load('wbv.pycauset'); A[0, 0]\n"
@@ -1488,7 +1498,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace",
+    optional = ("file_bands", "pc_queue", "disk_raw", "inram_trace", "planner_d2",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
