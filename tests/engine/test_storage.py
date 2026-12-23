@@ -240,70 +240,38 @@ def test_F121_two_processes_one_directory(backing_dir):
     assert not stale.exists()
 
 
-@pytest.mark.skipif(__import__("sys").platform != "win32", reason="the name is removed at creation on Windows")
-def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
-    """A temporary file's name was removed once it was mapped: it stayed while the file was sized
-    and mapped (5 ms for a 200 MB result, 0.45 s with the disk busy), and a process killed then
-    left the file behind (`C + C` in a loop). Now it goes right after creation: a poll
-    of the directory sees a name once at most, never for several polls in a row."""
-    import os
-    import threading
-    import time
-
-    threshold = pc._native._set_thread_placement(0)
-    try:
-        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).C.copy()  # stored bits, in a file
-        runs, current, stop = {}, {}, [False]
-
-        def watch():
-            while not stop[0]:
-                names = {f for f in os.listdir(backing_dir) if f.startswith("triangular_int8")}
-                for f in names:
-                    current[f] = current.get(f, 0) + 1
-                    runs[f] = max(runs.get(f, 0), current[f])
-                for f in list(current):
-                    if f not in names:
-                        current[f] = 0
-                time.sleep(0.0005)
-
-        th = threading.Thread(target=watch)
-        th.start()
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                for _ in range(20):
-                    pc.materialize(C + C)  # made and freed
-        finally:
-            stop[0] = True
-            th.join()
-        assert max(runs.values(), default=0) < 3, runs
-    finally:
-        pc._native._set_thread_placement(threshold)
-
-
 @pytest.mark.timed
-@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows writes a deleted file's pages on close")
-def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
-    """Closing a written temporary's mapping writes its modified pages to the deleted file on
-    Windows, synchronously: `del` of a 12.8 GB result took 7-12 s. Large temporaries
-    close on a thread of their own: `del` returns at once and the space comes back when the
-    write is done."""
+def test_del_of_a_large_written_temporary_returns_at_once_and_its_space_with_it(backing_dir):
+    """Closing the mapping of a written temporary deleted with POSIX semantics wrote every
+    modified page to the deleted file first on Windows (a 6 GiB file: 24 s to close on
+    windows-latest; `del` of a 12.8 GB result 7-12 s, the space back only after it). The
+    temporaries are deleted with the classic disposition now, whose close drops those pages
+    (0.36 s), and a large one is closed on a thread of its own: `del` returns at once and the
+    space is back within seconds, with no write of the file's pages to the disk."""
     import shutil
+    import sys
     import time
 
+    psutil = pytest.importorskip("psutil")
     threshold = pc._native._set_thread_placement(0)
     try:
         n = 16000  # 1.9 GiB
         Z = pc.zeros((n, n))
         Z.fill(1.5)
         free0 = shutil.disk_usage(backing_dir).free
+        written0 = psutil.disk_io_counters().write_bytes
         t0 = time.perf_counter()
         del Z
         assert time.perf_counter() - t0 < 0.5
         t0 = time.perf_counter()
         while shutil.disk_usage(backing_dir).free < free0 + 0.9 * n * n * 8 and time.perf_counter() - t0 < 60:
-            time.sleep(0.1)
+            time.sleep(0.05)
+        back = time.perf_counter() - t0
+        written = psutil.disk_io_counters().write_bytes - written0
         assert shutil.disk_usage(backing_dir).free >= free0 + 0.9 * n * n * 8
+        assert back < 5, back
+        if sys.platform == "win32":  # (Linux writes back what the kernel chose to write meanwhile)
+            assert written < 0.5 * n * n * 8, written
     finally:
         pc._native._set_thread_placement(threshold)
 
@@ -555,3 +523,19 @@ def test_560_an_exported_view_owns_its_written_out_values(budget, backing_dir):
         assert p.flags.owndata
     finally:
         pc.set_memory_limit(old)
+
+
+@pytest.mark.parametrize("call", ["I + 1", "abs(I + 1)", "flip(I + 1)", "cumsum(I)", "(I + 1)[rows]"])
+def test_entry_point_result_past_the_disk_refused_before_its_file(backing_dir, call):
+    # An element-wise, map, gather or scan result past the memory whose file the backing
+    # directory's disk cannot hold is refused by the entry's plan, before any file, with the plan's
+    # one message (E6d): it failed at the file's sizing, each entry with its own text.
+    N = 10_000_000  # a dense float64 result of 800 TB
+    I = pc.identity(N)
+    rows = [0, 1, 2] * 100_000
+    env = {"I": I, "abs": abs, "flip": lambda a, k: pc.flip(a, k), "cumsum": lambda a: pc.cumsum(a, axis=1),
+           "rows": rows}
+    expr = call.replace("flip(I + 1)", "flip(I + 1, 0)")
+    with pytest.raises(MemoryError, match="would write about .* into the backing directory"):
+        pc.materialize(eval(expr, env))
+    assert not list(backing_dir.rglob("*.pycauset-tmp"))

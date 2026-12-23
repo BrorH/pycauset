@@ -71,8 +71,9 @@ Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
 `lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv` of a dense result)
 and `cholesky` have one code path at every size (`src/compute/ooc/SlabLu.cpp`; the LAPACK-copy
-routines they replaced are deleted): left-looking by column **slabs** of the factor, about 1 GiB
-each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
+routines they replaced are deleted): left-looking by column **slabs** of the factor, at most about
+256 MiB each, of equal width (`ooc::slab_columns`; 1 GiB slabs until 2026-12-23 made every factor
+past the memory refuse below about 1.6 GB of room, stress finding S1). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
 copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
@@ -82,10 +83,16 @@ solve with K's diagonal block, the product with K's L columns below it: `?trsm`,
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
 interchanges of later slabs reach it in one pass at the end. The Cholesky is the same without
-pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
+pivots (each update `?syrk` / `?herk` on the slab's diagonal block and `?gemm` below it, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+the identity's columns without writing the identity. `solve` past one slab folds its forward pass
+into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
+L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
+(`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
+final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). At n = 30,000
+under 4 GB this took solve from 121 to 110 s and its reads from 29.7 to 20.7 GB. Past one slab
+nothing reuses the factor: the derived-value cache keeps no factor that large. `cho_solve` with a slabbed Cholesky factor
 goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
 L's columns, which it writes out dense first: only the factor's triangle is read).
 
@@ -97,7 +104,7 @@ calls on the same shapes, so the values do not depend on where F lives. A matrix
 the LU kernel's whole call, with no chunk buffers. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
 `ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
-the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
+the reader's block (a sixteenth of a slab: about 400 MB in all for 256 MiB slabs) and refuse below that.
 Past the memory the slabs go a **group** at a time, as many as the plan's claim holds
 (`ooc::slab_group`; the route's want is every slab): the group's slabs are read from A, each
 earlier group's chunks are read once and applied to every slab of the group, and the group's own
@@ -108,7 +115,7 @@ only, never a value (tests/engine/test_slab_linalg.py's same-bits test at groups
 Reads of the earlier slabs: about P / (2 G) passes over F for P slabs in groups of G (P = the
 factor's size over a slab); a slab at a time (G = 1) that was P / 2, 24 passes at n = 80,000 with
 1 GiB slabs (1.2 TB of the 1.5 TB a Windows solve read in 47 min). The flops per byte read are
-about a slab's width over 4, so the factorization stays compute-bound on an NVMe drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
+about a group's width over 4, so the factorization stays compute-bound on an NVMe drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
 (one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /

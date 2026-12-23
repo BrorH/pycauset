@@ -1,8 +1,5 @@
 {
-  "fit_questions": {
-    "include/pycauset/math/Access.hpp": 3,
-    "src/math/LinearAlgebra.cpp": 1
-  },
+  "fit_questions": {},
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
     "include/pycauset/math/RawRows.hpp": 1,
@@ -10,7 +7,7 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
-    "src/math/Decompositions.cpp": 10,
+    "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
