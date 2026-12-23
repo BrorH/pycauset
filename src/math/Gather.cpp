@@ -177,8 +177,9 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
                 }
             });
         });
-    } else if (run_step(rows) == 0) {
-        // Rows in no order of the storage's columns (A.T[p], p a permutation): taken by position, so
+    } else if (!std::is_sorted(rows.data(), rows.data() + nr) && !std::is_sorted(rows.data(), rows.data() + nr, std::greater<>())) {
+        // Rows out of order (A.T[p], p a permutation; ascending or descending ones, A.T[::2] or
+        // A.T[::-3], stay on the band writer below, by position already): taken by position, so
         // a band's 32 rows are 32 neighbouring stored columns, read as one run of each stored row
         // (in selection order a band read a value of every stored row's page a row: each value
         // its own page walk, A.T[p] at n = 40,000 920 s on one thread, 150 s on 20). Its rows go
@@ -189,17 +190,25 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             io::Stored s(*out, /*whole=*/true, /*scattered=*/true);
             io::Rows<T> w = s.rows<T>();
             const uint64_t bands = (nr + kTile - 1) / kTile;
+            // A band's rows are built in scratch, then each copied to its place at once: filled in
+            // place over the band's whole walk, a row's pages were written back part done and
+            // dirtied again (25.3 GB written for a 12.8 GB result, PC).
             ParallelBlocks(bands, kTile * nc, [&](size_t b0, size_t b1) {
-                T* d[kTile];
+                core::PoolScratch<T> buf(kTile * nc);
+                T* const t = buf.get();
                 uint64_t at[kTile];
                 for (size_t b = b0; b < b1; ++b) {
-                    const uint64_t q0 = b * kTile, q1 = std::min(nr, q0 + kTile);
-                    for (uint64_t q = q0; q < q1; ++q) d[q - q0] = w.span(o[q], nc), at[q - q0] = rp[o[q]];
+                    const uint64_t q0 = b * kTile, q1 = std::min(nr, q0 + kTile), h = q1 - q0;
+                    for (uint64_t q = q0; q < q1; ++q) at[q - q0] = rp[o[q]];
                     for (uint64_t c = 0; c < nc; ++c) {
                         const T* __restrict src = base + cp[c] * bc;
-                        for (uint64_t q = 0; q < q1 - q0; ++q) d[q][c] = src[at[q]];
+                        for (uint64_t q = 0; q < h; ++q) t[q * nc + c] = src[at[q]];
                     }
-                    for (uint64_t q = q0; q < q1; ++q) w.put_span(d[q - q0], o[q], nc);
+                    for (uint64_t q = q0; q < q1; ++q) {
+                        T* const d = w.span(o[q], nc);
+                        std::memcpy(static_cast<void*>(d), t + (q - q0) * nc, nc * sizeof(T));
+                        w.put_span(d, o[q], nc);
+                    }
                 }
             });
             s.finish();
