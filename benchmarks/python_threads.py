@@ -35,7 +35,7 @@ OPS = {
     "svd": pc.svd,
     "eigvals": pc.eigvals,
     "eig": pc.eig,
-    "matmul": lambda a: a @ a,
+    "matmul": lambda a: pc.materialize(a @ a),
 }
 CASES = [("det", 200), ("det", 600), ("det", 1500), ("inv", 300), ("inv", 800), ("solve", 600),
          ("svd", 150), ("svd", 300), ("eigvals", 150), ("eig", 300), ("matmul", 150), ("matmul", 600)]
@@ -100,7 +100,8 @@ def main():
     for op, n in CASES:
         f = OPS[op]
         mats = [pc.matrix(rng.standard_normal((n, n))) for _ in range(a.threads)]
-        f(mats[0])  # warm
+        for m in mats:  # warm
+            f(m)
         params = {"n": n, "threads": a.threads}
         r = [row(f, mats, a.repeat) for _ in range(a.samples)]
         p = [at_once(f, mats, a.repeat) for _ in range(a.samples)]
