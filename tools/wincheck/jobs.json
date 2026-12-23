@@ -1,0 +1,33 @@
+[
+ {
+  "name": "past-memory-1of4",
+  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "timeout": 350,
+  "run": "python \"$WC/tools/wincheck/pm_part.py\" 0 4 4 --bits --stop-minutes 290"
+ },
+ {
+  "name": "past-memory-2of4",
+  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "timeout": 350,
+  "run": "python \"$WC/tools/wincheck/pm_part.py\" 1 4 4 --bits --stop-minutes 290"
+ },
+ {
+  "name": "past-memory-3of4",
+  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "timeout": 350,
+  "run": "python \"$WC/tools/wincheck/pm_part.py\" 2 4 4 --bits --stop-minutes 290"
+ },
+ {
+  "name": "past-memory-4of4",
+  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "timeout": 350,
+  "run": "python \"$WC/tools/wincheck/pm_part.py\" 3 4 4 --bits --stop-minutes 290"
+ },
+ {
+  "name": "cpp-unit-tests",
+  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "tests": true,
+  "timeout": 180,
+  "run": "bash \"$WC/tools/wincheck/jobs/cpp.sh\""
+ }
+]
