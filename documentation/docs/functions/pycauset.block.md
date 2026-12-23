@@ -16,7 +16,9 @@ joined along the rows. Block rows whose column boundaries all agree make one fla
 a grid of the rows, each its own grid. A single list joins along the last axis (vectors end to
 end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block;
 `None` a zero block of the height its block row and the width its block column give, which holds
-no storage (an identity scaled by 0): `block([ [D1, None], [None, D2] ])` joins two matrices.
+no storage (an identity scaled by 0; a bool one is stored bits): `block([ [D1, None], [None, D2] ])`
+joins two matrices. A zero block is a structural zero: products with it are 0 there, `inf` and
+`nan` included (Differences from NumPy).
 
 ## Parameters
 
