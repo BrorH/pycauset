@@ -71,6 +71,7 @@ public:
 
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
+    uint64_t floor() const;    // of it, granted past the room (a step's min: step())
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
@@ -94,7 +95,9 @@ public:
     // named `op`: the write-behind, the derived cache and placements see it) and taken off the
     // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
-    // step (never governing). `min` is always granted, past the room if need be (an overdraft the
+    // step (never governing). `min` is granted past the room if need be, within half of
+    // budget::room_for_files() or of PyCauset's file pages in memory (what the machine has, other
+    // claims not taken off: an overdraft the
     // claim records as its min: claimed() and the Resident records see it; below it the step
     // would read its operand several times over: catalog 487); more than `min` only when more
     // than `useful` fits. claimed() 0 when neither is granted.

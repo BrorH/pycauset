@@ -8,6 +8,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
+#include "pycauset/core/MemoryGovernor.hpp"  // a step floor's bound: PyCauset's file pages
 #include <cassert>
 #include <atomic>
 #include <cstdio>
@@ -163,6 +164,7 @@ const Route& Plan::route() const {
 }
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
+uint64_t Plan::floor() const { return s_ && s_->claim ? s_->claim->min() : 0; }
 
 namespace {
 thread_local bool t_serves = false;  // a thread that runs no operation (serve_only)
@@ -209,7 +211,13 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
 
 Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     Plan p;
-    min = std::min(min, want);
+    // The floor is granted past the room (other claims), never past the machine: at most half of
+    // what files' pages may still fill or of PyCauset's own file pages in memory (past the memory
+    // those are all the cache there is: 8 MB available beside 3.4 GB of them, a 6.4 GB file's copy;
+    // with 120 MB available an 786 MB floor took 972 MB: m523).
+    const uint64_t own = MemoryGovernor::instance().read_pressure().process_file_resident;
+    min = std::min({min, want, std::max(budget::room_for_files(), own) / 2});
+    if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
     if (more <= useful && !min) return p;
     auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, op, budget::Pages{},

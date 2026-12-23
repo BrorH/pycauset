@@ -241,7 +241,7 @@ inline Bands bands(const Layout& L, uint64_t out_bytes, Floor with = Floor::page
         if (out.claim.claimed()) {
             held = out.claim.claimed();
             if (debug_trace::logging())
-                debug_trace::log_only(("access.bands: a file's, floor " + std::to_string(floor)).c_str());
+                debug_trace::log_only(("access.bands: a file's, floor " + std::to_string(out.claim.floor())).c_str());
         }
     }
     out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));

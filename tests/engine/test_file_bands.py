@@ -85,16 +85,40 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
 
 
 def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
-    # Past the memory the room is near zero and the bands fell to the kTile floor of 512 rows: a
-    # 6.4 GB int8 file's transposed copy read a 512-byte run of each stored row per band, 65 GB
-    # (catalog 487). The bands' claim has a floor, granted past the room and counted: two pages of
-    # each stored row (8192 int8 rows: 197 MB of int16 at n = 12,000, a band past 64 MB with no room
-    # at all), whatever of the file is in memory. RAM keeps its 64 MB bands.
+    # Past the memory the room is near zero (what the machine has is the files' pages, held or
+    # claimed) and the bands fell to the kTile floor of 512 rows: a 6.4 GB int8 file's transposed
+    # copy read a 512-byte run of each stored row per band, 65 GB (catalog 487; here 1 GB held, as
+    # the write-behind holds its dirty pages, and no room). The bands' claim
+    # has a floor, granted past the room and counted: two pages of each stored row (8192 int8 rows:
+    # 197 MB of int16 at n = 12,000, a band past 64 MB). Never past the machine: with 120 MB
+    # available, at most half of that or of PyCauset's file pages in memory (an 786 MB floor took
+    # 972 MB there). RAM keeps its 64 MB bands.
     n = 12000
     b = np.random.default_rng(6).integers(-50, 50, (n, n)).astype(np.int8)
     file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
-    for m, tall in ((file, True), (ram, False)):
+    floor = f"access.bands: a file's, floor {8192 * n * 2}"
+    for m, machine, tall in ((file, None, True), (file, 120 << 20, False), (ram, None, False)):
+        held = nat._set_held_resident(0 if machine else 1 << 30)
         with pinned_room(0):
-            got, log = _logged(lambda: pc.materialize(m.T.astype(pc.int16)))
-        assert (f"access.bands: a file's, floor {8192 * n * 2}" in log) == tall, log
-        assert np.array_equal(got, b.T.astype(np.int16))
+            if machine:
+                margin = nat._get_ram_safety_margin()
+                nat._set_ram_safety_margin(16 << 20)
+                nat._set_available_override(machine)
+            try:
+                nat._set_derived_cache(False)
+                nat._debug_kernel_log_start()
+                try:
+                    r = pc.materialize(m.T.astype(pc.int16))
+                finally:
+                    log = nat._debug_kernel_log_stop()
+                    nat._set_derived_cache(True)
+            finally:
+                if machine:
+                    nat._set_ram_safety_margin(margin)
+                nat._set_held_resident(held)
+        floors = [int(e.rsplit(" ", 1)[1]) for e in log if e.startswith("access.bands: a file's, floor ")]
+        if machine:
+            assert all(f < 8192 * n * 2 for f in floors), (machine, log)  # (bounded: half its files' pages)
+        else:
+            assert (floor in log) == tall, log
+        assert np.array_equal(pc.to_numpy(r, allow_huge=True), b.T.astype(np.int16))
