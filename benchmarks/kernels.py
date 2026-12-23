@@ -9,6 +9,8 @@ Groups (``--only``):
 * ``popcount``: bit-count kernels: interval abundances (4D n = 40,000 bounded at 10; 2D n = 20,000
   all), a bit dot product (n = 10^8), bit x bit products (n = 4096), the bit count of a causal
   matrix (n = 40,000).
+* ``products``: kron and outer of every kind of dtype, and the vector norms (``norm(axis=)``, the
+  matrix 1-norm, a vector 3-norm), each beside NumPy's.
 * ``sweep``: the dominance sweeps of 2D points (n = 10^5, 10^6): a 4-wide block-product pass,
   ``C @ x`` and the top-10 Pauli-Jordan eigenvalues.
 * ``panels``: the routines that read an operand by panels (core/StoredRows.hpp), in RAM
@@ -80,6 +82,37 @@ def sweep_rows() -> None:
         row("sweep", "C @ x", lambda: C @ x, d=2, n=n)
         iD = 0.5j * (C - C.T)
         row("sweep", "eigvalsh(iD, k=10)", lambda: pc.eigvalsh(iD, k=10), repeat=1, d=2, n=n)
+
+
+def products_rows() -> None:
+    # kron and outer (outer is kron of a column and a row) against NumPy's, every kind of dtype.
+    for dt in ("bool", "uint8", "int16", "int64", "float32", "float64", "complex128"):
+        v = (np.arange(1024) % 3).astype(dt)
+        pv = pc.vector(v)
+        row("products", "outer", lambda pv=pv: pc.outer(pv, pv), dtype=dt, n=1024, impl="pycauset")
+        row("products", "outer", lambda v=v: np.outer(v, v), dtype=dt, n=1024, impl="numpy")
+        if not hasattr(pc, "kron"):  # a build from before kron: its outer alone, for old vs new
+            continue
+        a = (np.random.default_rng(3).random((48, 48)) * 3).astype(dt)
+        pa = pc.matrix(a)
+        row("products", "kron", lambda pa=pa: pc.kron(pa, pa), dtype=dt, n=48, impl="pycauset")
+        row("products", "kron", lambda a=a: np.kron(a, a), dtype=dt, n=48, impl="numpy")
+    if not hasattr(pc, "kron"):
+        return
+    rng = np.random.default_rng(4)
+    a = rng.random((2048, 2048))
+    pa = pc.matrix(a)
+    for ordv in (1, 3):
+        row("products", f"norm(ord={ordv}, axis=0)", lambda o=ordv: pc.norm(pa, o, axis=0), n=2048, impl="pycauset")
+        row("products", f"norm(ord={ordv}, axis=0)", lambda o=ordv: np.linalg.norm(a, o, axis=0), n=2048,
+            impl="numpy")
+    row("products", "norm(ord=1) (matrix)", lambda: pc.norm(pa, 1), n=2048, impl="pycauset")
+    row("products", "norm(ord=1) (matrix)", lambda: np.linalg.norm(a, 1), n=2048, impl="numpy")
+    v = rng.random(10**6)
+    pv = pc.vector(v)
+    row("products", "norm(vector, ord=3)", lambda: pc.norm(pv, 3), n=10**6, impl="pycauset")
+    row("products", "norm(vector, ord=3)", lambda: np.linalg.norm(v, 3), n=10**6, impl="numpy")
+
 
 
 def panels_rows() -> None:
@@ -154,7 +187,7 @@ def panels_rows() -> None:
         del H
 
 
-GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "panels": panels_rows}
+GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "products": products_rows, "panels": panels_rows}
 
 
 def main() -> None:
@@ -162,10 +195,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", default=[], help="groups: " + " ".join(GROUPS))
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--threads", type=int, default=0, help="PyCauset's thread count (0: its default)")
     add_arguments(ap)
     args = ap.parse_args()
     REPEAT = args.repeat
-    REC = Run("kernels", args, settings={"repeat": args.repeat})
+    if args.threads:
+        pc.set_num_threads(args.threads)
+    REC = Run("kernels", args, settings={"repeat": args.repeat, "threads": args.threads or pc.get_num_threads()})
     for name, fn in GROUPS.items():
         if not args.only or name in args.only:
             fn()
