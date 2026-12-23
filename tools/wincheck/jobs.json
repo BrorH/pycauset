@@ -1,23 +1,8 @@
 [
  {
-  "name": "pr626-8d9f",
-  "new": "8d9f0d21ee26625d7ea0cb825493dfa2732a8be2",
-  "old": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
-  "tests": true,
-  "timeout": 310,
-  "run": "VHDX=1 bash \"$WC/tools/wincheck/jobs/rw626.sh\""
- },
- {
-  "name": "stress-disk-630",
-  "new": "10afb2967464caa5581ae8d52d7106d963917d5c",
-  "timeout": 300,
-  "run": "bash \"$WC/tools/wincheck/jobs/stress_disk.sh\""
- },
- {
-  "name": "cpp-unit-tests",
+  "name": "causal-bytes-r2",
   "new": "e34a4d931afe5ed9dec68847f373a9d958dff02c",
-  "tests": true,
   "timeout": 120,
-  "run": "bash \"$WC/tools/wincheck/jobs/cpp.sh\""
+  "run": "bash \"$WC/tools/wincheck/jobs/causal_bytes.sh\""
  }
 ]
