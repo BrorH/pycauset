@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
@@ -149,6 +150,8 @@ struct Identity {
 template <typename C, typename Out, typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const F& f) {
     const uint64_t rows = a.rows(), n = a.cols();
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("map", in, result_bytes_of(rows, n, out_dt, st));
     MatrixOptions opts;
     opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
     values::Reader<C> reader(a);
