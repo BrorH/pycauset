@@ -173,3 +173,19 @@ def test_the_lapack_kernels_write_their_factors_through_the_sink(n):
         np.testing.assert_allclose((u * sv) @ vh, a, atol=1e-10 * n)
         np.testing.assert_allclose((ur * svr) @ vhr, a, atol=1e-10 * n)
         np.testing.assert_allclose(x, np.linalg.lstsq(a, b)[0], rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.parametrize("kind", ["symmetric", "triangular", "strict"])
+def test_a_packed_principal_window_is_written_through_the_sink(kind):
+    """A[a:b, a:b] of a packed matrix (Gather.cpp, packed_principal_window): its rows through
+    io::Stored, the same bits on both routes."""
+    n = 1700
+    a = np.random.default_rng(3).standard_normal((n, n))
+    with _Explicit():
+        M = {"symmetric": lambda: pc.matrix(a) + pc.matrix(a).T, "triangular": lambda: pc.triu(pc.matrix(a)),
+             "strict": lambda: pc.triu(pc.matrix(a), 1)}[kind]()
+        ref = np.asarray(M)
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: np.asarray(M[100:1600, 100:1600]))
+        assert np.array_equal(on, off)
+        np.testing.assert_array_equal(on, ref[100:1600, 100:1600])
+        assert "io.write.explicit" in log_on and bytes_on > 0
