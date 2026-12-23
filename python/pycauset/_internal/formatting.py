@@ -26,7 +26,7 @@ _BOOL_PRINT = {"style": "digits", "one": "\u2588\u2588", "zero": "\u00b7 "}
 BOOL_BLOCKS = ("\u2588\u2588", "\u00b7 ")  # the default cells: a full block, a middle dot
 
 # NumPy dtypes that show PyCauset's half-precision complex values.
-_DISPLAY_DTYPE = {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}
+_DISPLAY_DTYPE = {"complex_float32": "complex64", "complex_float64": "complex128"}
 
 
 def configure(*, np_module: Any | None) -> None:

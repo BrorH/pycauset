@@ -39,7 +39,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, R* out, uint64_t kc) {
     const uint64_t row_cap = std::max<uint64_t>(1, kPanelBytes / sizeof(F) / std::max<uint64_t>(n, 1));
     kc = std::clamp<uint64_t>(std::min(kc, row_cap), 1, k);
     const uint64_t mh = std::clamp<uint64_t>(std::min(row_cap, kPanelBytes / sizeof(F) / kc), 1, m);
-    const bool whole_rows = !ooc::reads_window(a) && kc < k;
+    const bool whole_rows = !cls::typed_window(a) && kc < k;
     const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n), arows(whole_rows ? mh * k : 1);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;

@@ -68,7 +68,7 @@ def _scalar_dtype(matrix_dtype: str, s) -> str:
         if m.startswith("complex")
         else "complex_float64"
         if m in ints
-        else {"float32": "complex_float32", "float64": "complex_float64", "float16": "complex_float16"}[m]
+        else {"float32": "complex_float32", "float64": "complex_float64", "float16": "complex_float32"}[m]
     )
 
 
@@ -113,7 +113,7 @@ def test_scalar_op_matches_numpy(dtype, opname, sname):
         expected = np.asarray(op(wide.astype(np.complex128) if want.startswith("complex") else wide, s))
     got = to_np(op(pc.matrix(a), s))
     assert str(got.dtype) == _NP_NAME.get(want, want), f"dtype {got.dtype}, documented {want}"
-    tol = 2e-3 if want in ("float16", "complex_float16") else 1e-6
+    tol = 2e-3 if want == "float16" else 1e-6
     np.testing.assert_allclose(got.astype(np.complex128), expected.astype(np.complex128), rtol=tol, atol=tol)
 
 
