@@ -418,6 +418,14 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   and a RAM operand does not, the values equal NumPy's; under a memory limit the claim grants
   less and the bands are shorter). Gate cells at n = 4,133 and 12,000 with bands that tall: 3.0
   and 7.1 reads to 1.0.
+- **A file's band never runs under a page** (catalog 487): past the memory the room is near zero
+  (PyCauset's own pages are all the cache there is), no taller band is claimed, and the floor of
+  512 rows made a 1 KB run of each stored row of an int16 operand: a 12.8 GB transposed temporary
+  copied read 4 times (68.3 s, 48.5 GB). A file's band now holds as many whole pages of each
+  stored row as 1/16 of the machine's memory allows, up to the run, unclaimed: about what the page
+  cache would need to keep a shorter band's pages for the next bands, so it costs no memory that
+  reading once does not. Logged as `access.bands: whole pages`. The copy: 29.3 s, 20.1 GB read
+  (a run of k pages shares one with the next band: (k + 1) / k reads).
 - **RAM keeps the 64 MB bands**: the RAM route's code is unchanged (an untimed trial of one band
   in RAM was slower; no committed run measures it). A
   file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs

@@ -30,6 +30,7 @@
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
 #include "pycauset/core/MemoryBudget.hpp"  // Claim: a file's bands
+#include "pycauset/core/MemoryGovernor.hpp"  // the machine's memory: a file's band floor
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -49,6 +50,8 @@ inline constexpr uint64_t kRunBytes = uint64_t{32} << 10;
 // is a piece of the result that many values wide (the write sink takes it in one call).
 inline constexpr uint64_t kStrip = 32;
 inline constexpr uint64_t kWide = 128;
+// The page a file is read by (4 KB on Linux and Windows): bands() keeps a file's runs at least this long.
+inline constexpr uint64_t kPageBytes = 4096;
 
 struct Layout {
     const char* base = nullptr;
@@ -216,12 +219,27 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
 // room: the write-behind, the derived cache and the result's placement see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
-// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads).
+// rows, a run of 2029 bytes at n = 4133 (3 reads of each page).
+//
+// A file's band is never under a page of each stored row (its floor; kTile otherwise): a shorter
+// run leaves the rest of the page to the next bands, and once the memory is short the page is
+// read again from the disk for each. A page-high band holds about what the page cache needs to
+// keep a shorter band's pages until their next use (a page of each stored row), so the floor
+// costs no memory that reading once does not, and it is taken without a claim: as many pages as
+// 1/16 of the machine's memory holds, up to the run (a run of k pages shares about one of them
+// with the next band: (k + 1) / k reads). Past the memory the budget's room is near zero,
+// PyCauset's own pages being all the cache there is: a 12.8 GB transposed int16 temporary was
+// copied in 512-row bands, a 1 KB run of each stored row, and read 4 times, 71 s and 51 GB
+// (catalog 487).
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
     constexpr uint64_t kHeld = uint64_t{64} << 20;
+    uint64_t floor = kTile;
+    if (L.file && L.elem && L.elem < kPageBytes / kTile) {
+        const uint64_t page = kPageBytes / L.elem, pages = core::MemoryGovernor::instance().get_total_system_ram() / 16 / (page * row);
+        if (pages) floor = std::min(run, pages * page);
+    }
     Bands out{0, nullptr};
     uint64_t held = kHeld;
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
@@ -232,7 +250,9 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
             if (held > kHeld) debug_trace::log_only("access.bands: a file's");
         }
     }
-    out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
+    const uint64_t by_held = std::max(kTile, held / row);
+    out.rows = std::max<uint64_t>(1, std::min({run, std::max(floor, held / row), L.rows}));
+    if (out.rows > by_held) debug_trace::log_only("access.bands: whole pages");
     return out;
 }
 

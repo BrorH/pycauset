@@ -1,0 +1,253 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "ac9a479db2e6a54adac34ca54e6ccf7c9a0e658c",
+  "time": "2026-12-22T21:50:48+00:00",
+  "author_time": "2026-12-22T21:50:47+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-f2qtyp",
+  "subject": "Benchmark database: batch run at 509c9dea [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3474616320,
+    "peak_bytes": 3516760064,
+    "written_bytes": 25600090112,
+    "read_bytes": 67243737088,
+    "device_written_bytes": 25601945600,
+    "device_read_bytes": 67243986944,
+    "temp_files_peak": 2,
+    "write_behind_passes": 206,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 92.54456800400021,
+    "max": 92.54456800400021,
+    "mean": 92.54456800400021,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 92.54456800400021,
+    "iqr": 0.0,
+    "q1": 92.54456800400021,
+    "q3": 92.54456800400021,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 92.54456800400021,
+    "hd15iqr": 92.54456800400021,
+    "ops": 0.010805604494871869,
+    "total": 92.54456800400021,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8[:,:N-3].T.copy()[80k]",
+   "fullname": "residency::transposed_copy::I8[:,:N-3].T.copy()[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3467776000,
+    "peak_bytes": 3509956608,
+    "written_bytes": 6400036864,
+    "read_bytes": 6720446464,
+    "device_written_bytes": 6400659456,
+    "device_read_bytes": 6720696320,
+    "temp_files_peak": 1,
+    "write_behind_passes": 87,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 20.133158638999703,
+    "max": 20.133158638999703,
+    "mean": 20.133158638999703,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 20.133158638999703,
+    "iqr": 0.0,
+    "q1": 20.133158638999703,
+    "q3": 20.133158638999703,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 20.133158638999703,
+    "hd15iqr": 20.133158638999703,
+    "ops": 0.04966930514633267,
+    "total": 20.133158638999703,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8.T*2[80k]",
+   "fullname": "residency::transposed_copy::I8.T*2[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3482640384,
+    "peak_bytes": 3524685824,
+    "written_bytes": 12800487424,
+    "read_bytes": 12804575232,
+    "device_written_bytes": 12801523712,
+    "device_read_bytes": 12804681728,
+    "temp_files_peak": 1,
+    "write_behind_passes": 79,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.285824628999762,
+    "max": 19.285824628999762,
+    "mean": 19.285824628999762,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.285824628999762,
+    "iqr": 0.0,
+    "q1": 19.285824628999762,
+    "q3": 19.285824628999762,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.285824628999762,
+    "hd15iqr": 19.285824628999762,
+    "ops": 0.051851555182987466,
+    "total": 19.285824628999762,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "copy(I8.T*2)[80k]",
+   "fullname": "residency::transposed_copy::copy(I8.T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 6852608,
+    "peak_bytes": 3507621888,
+    "written_bytes": 12800593920,
+    "read_bytes": 50876153856,
+    "device_written_bytes": 12801421312,
+    "device_read_bytes": 50876538880,
+    "temp_files_peak": 2,
+    "write_behind_passes": 208,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 68.2504019400003,
+    "max": 68.2504019400003,
+    "mean": 68.2504019400003,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 68.2504019400003,
+    "iqr": 0.0,
+    "q1": 68.2504019400003,
+    "q3": 68.2504019400003,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 68.2504019400003,
+    "hd15iqr": 68.2504019400003,
+    "ops": 0.014651928363427241,
+    "total": 68.2504019400003,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T23:51:30.315733+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--dir",
+  "/tmp/w/res",
+  "--balloon",
+  "10",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8[:,:N-3].T.copy()[80k]",
+  "I8.T*2[80k]",
+  "copy(I8.T*2)[80k]",
+  "--python",
+  "/tmp/oldtree/r2/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/oldtree/r2/python",
+  "measured_commit": "ac9a479db2e6a54adac34ca54e6ccf7c9a0e658c",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 4475781120,
+  "env": {
+   "PYCAUSET_GUARD_PID": "9541"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 232.535
+}

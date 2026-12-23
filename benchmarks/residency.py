@@ -1356,6 +1356,19 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "4:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "4:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
     }, 1)
+    # Catalog 487: a transposed scaled integer copy (`pack_as(A.T * k, "dense")` of a rectangular
+    # int8 matrix) is one read and one write, in RAM (n = 16,000, 256 MB) and past the memory
+    # (a80k_i8, 6.4 GB at --balloon 10); the atlas marked it written out first by the copy's trace name.
+    r8 = "A = pc.asarray(rng.integers(-100, 100, (16000, 16003), dtype=np.int8)); A[0, 0]; N = A.shape[0]\n"
+    out["transposed_copy"] = ({
+        "pack_as(I8[:,:N-3].T*2)[16k,ram]": (r8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False); C[0, 0]", None),
+        "I8[:,:N-3].T.copy()[16k,ram]": (r8, "C = A[:, :N - 3].T.copy(); C[0, 0]", None),
+        "pack_as(I8[:,:N-3].T*2)[80k]": (i8, "C = pc._native._pack_as(A[:, :N - 3].T * 2, 'dense', False); C[0, 0]", None),
+        "I8[:,:N-3].T.copy()[80k]": (i8, "C = A[:, :N - 3].T.copy(); C[0, 0]", None),
+        "I8[:,:N-3].T*2[80k]": (i8, "C = A[:, :N - 3].T * 2; C[0, 0]", None),
+        "I8.T*2[80k]": (i8, "C = A.T * 2; C[0, 0]", None),
+        "copy(I8.T*2)[80k]": (i8 + "B = A.T * 2; B[0, 0]\n", "C = B.copy(); C[0, 0]", None),
+    }, 1)
     # The PC queue (sprint, 2026-12-22): reductions down the stored columns of the big file
     # (max(A, axis=0) read a 51 GB file 2.4-4 times on Windows before planner step 3) and the
     # in-place add of the loaded file (it wrote a second 51 GB file), at --n 80000 on the PC.
@@ -1458,7 +1471,7 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner")
+                "npy_write", "bool_symmetric", "export_view", "planner", "transposed_copy")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

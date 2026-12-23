@@ -1,9 +1,9 @@
 """A file read across its stored order in bands (math/Access.hpp bands): a band's run of each
 stored row is its rows' values, so in a band that holds at most 64 MB of a wide result every band
 read every page of the storage (an int8 operand into a float64 result at n = 4133: 3 reads of each
-page; about 9 at n = 100 000, where the bands keep their floor of 512 rows). A file can page:
-its bands are as tall as the runs ask where the memory budget has room. RAM keeps the 64 MB bands
-(taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
+page). A file can page: its bands are as tall as the runs ask where the memory budget has room,
+and never under a page of each stored row where it has none (past the memory: catalog 487). RAM
+keeps the 64 MB bands (taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
 
 import pycauset as pc
 
@@ -98,3 +98,22 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
     assert "access.bands: a file's" not in log, log
     np.testing.assert_array_equal(np.asarray(r), want)  # (exported outside the pinned room)
     del r
+
+
+def test_a_file_s_bands_keep_whole_pages_with_no_room(operands):
+    # Past the memory the room is near zero and no taller band is claimed: the band still holds a
+    # whole page of each stored row (here every row: 4096 int8 values a page, more than N), where
+    # 64 MB of the float64 result is 2795 rows, a run of 2795 bytes (each page read twice; a 12.8 GB
+    # transposed int16 temporary copied in 512-row bands read 4 times: catalog 487). RAM keeps its
+    # 64 MB bands.
+    b, _, ms = operands
+    want = b.T.astype(np.float64)
+    ram, file = ms["dense"]
+    with pinned_room(0):
+        got, log = _logged(lambda: pc.materialize(file.T.astype(pc.float64)))
+    assert "access.bands: whole pages" in log and "access.bands: a file's" not in log, log
+    np.testing.assert_array_equal(got, want)
+    with pinned_room(0):
+        got, log = _logged(lambda: pc.materialize(ram.T.astype(pc.float64)))
+    assert "access.bands: whole pages" not in log, log
+    np.testing.assert_array_equal(got, want)
