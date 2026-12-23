@@ -15,9 +15,10 @@ Case names: <delete>-<write>-<end>, e.g. posix-map-kill.
   delete: posix (the engine's temporaries: POSIX delete right after the open), named (no delete:
           the name stays and the parent removes it after the child is gone), doc (DELETE_ON_CLOSE),
           disp (the classic delete disposition, FileDispositionInfo, right after the open)
-  write:  map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
+  write:  smap / smapflush / swritefile: the same on a sparse file
+          map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
           writefile (WriteFile in 8 MiB blocks, no mapping)
-  end:    close, exit, kill, trunc (unmap, close the section, SetEndOfFile(0), close),
+  end:    close, exit, kill, full (GIB past the volume's room: the child dies of an in-page error), trunc (unmap, close the section, SetEndOfFile(0), close),
           trunc2 (unmap, SetEndOfFile(0) with the section handle open, close)
 """
 import ctypes
@@ -46,6 +47,8 @@ k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
 k32.FlushViewOfFile.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
 k32.CloseHandle.argtypes = [wintypes.HANDLE]
+k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
 k32.GetDiskFreeSpaceExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_ulonglong),
                                     ctypes.POINTER(ctypes.c_ulonglong), ctypes.POINTER(ctypes.c_ulonglong)]
 
@@ -72,7 +75,7 @@ def check(ok, what):
 
 def child(path, gib, case):
     dele, write, end = case.split("-")
-    size = gib << 30
+    size = int(gib * 2**30)
     flags = 0x80 | (FILE_FLAG_DELETE_ON_CLOSE if dele == "doc" else 0)
     h = k32.CreateFileW(path, GENERIC_RW | (DELETE if dele == "doc" else 0), SHARE_ALL, None, CREATE_ALWAYS, flags, None)
     check(h not in (None, wintypes.HANDLE(-1).value), "CreateFileW")
@@ -86,6 +89,10 @@ def child(path, gib, case):
         info = wintypes.BOOLEAN(1)
         check(k32.SetFileInformationByHandle(d, 4, ctypes.byref(info), 1), "delete disposition")
         k32.CloseHandle(d)
+    if write.startswith("s"):  # sparse first (PR 626's old head, RangeWriter's out-of-order stripes)
+        ret = wintypes.DWORD()
+        check(k32.DeviceIoControl(h, 0x000900C4, None, 0, None, 0, ctypes.byref(ret), None), "FSCTL_SET_SPARSE")
+        write = write[1:]
     check(k32.SetFilePointerEx(h, size, None, 0), "SetFilePointerEx")
     check(k32.SetEndOfFile(h), "SetEndOfFile")
     m = v = None
@@ -103,6 +110,8 @@ def child(path, gib, case):
         page = b"\x01" * 4096
         for off in range(0, size, 4096):
             ctypes.memmove(v + off, page, 1)
+            if end == "full" and off % (256 << 20) == 0:
+                print(f"at {off >> 20} MiB", file=sys.stderr, flush=True)
         if write == "mapflush":
             check(k32.FlushViewOfFile(v, 0), "FlushViewOfFile")
     print("WRITTEN", flush=True)
@@ -136,6 +145,22 @@ def balloon(frac=0.85):
     return p.returncode
 
 
+def ntfs_reserved(d):
+    """fsutil's reserved clusters and free bytes of the volume of d (admin; None where it cannot)."""
+    vol = os.path.splitdrive(os.path.abspath(d))[0]
+    out = {}
+    for args in (["fsinfo", "ntfsinfo", vol], ["volume", "diskfree", vol]):
+        try:
+            t = subprocess.run(["fsutil", *args], capture_output=True, text=True, timeout=30).stdout
+        except Exception:  # noqa: BLE001
+            continue
+        for ln in t.splitlines():
+            k, _, v = ln.partition(":")
+            if "eserv" in k or "free" in k.lower():
+                out[k.strip()] = v.strip()
+    return out or None
+
+
 def run_case(d, gib, case):
     path = os.path.join(d, f"leak_{case}.bin")
     f0 = free(d)
@@ -143,6 +168,8 @@ def run_case(d, gib, case):
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", path, str(gib), case],
                          stdout=subprocess.PIPE, text=True)
     line = p.stdout.readline().strip()
+    if case.endswith("full"):
+        line = line or f"(died writing: rc {p.wait() & 0xFFFFFFFF:#x})"
     t_written = time.perf_counter() - t0
     f_written = free(d)
     visible_during = os.path.exists(path)
@@ -152,9 +179,10 @@ def run_case(d, gib, case):
     p.wait()
     t_gone = time.perf_counter()
     f_gone = free(d)
+    leftover = os.path.getsize(path) if os.path.exists(path) else None
     if case.startswith("named") and os.path.exists(path):
         os.remove(path)
-    gib_b = gib << 30
+    gib_b = int(gib * 2**30)
     series = []
     back = None
     while time.perf_counter() - t_gone < WAIT:
@@ -171,10 +199,11 @@ def run_case(d, gib, case):
         after_balloon = round((f0 - free(d)) / 2**30, 3)
     rec = {"case": case, "gib": gib, "child_said": line, "child_then": rest, "rc": p.returncode, "write_s": round(t_written, 1),
            "visible_while_open": visible_during, "held_gib_written": round((f0 - f_written) / 2**30, 3),
-           "held_gib_at_exit": round((f0 - f_gone) / 2**30, 3),
+           "held_gib_at_exit": round((f0 - f_gone) / 2**30, 3), "leftover_named_bytes": leftover,
+           "reserved_at_exit": ntfs_reserved(d),
            "back_after_s": None if back is None else round(back, 1),
            "held_gib_end": series[-1][1] if series else None, "held_gib_after_balloon": after_balloon,
-           "series": series[:: max(1, len(series) // 15)]}
+           "reserved_end": ntfs_reserved(d), "series": series[:: max(1, len(series) // 15)]}
     print(json.dumps(rec), flush=True)
     # anything still held: wait it out before the next case
     for _ in range(150):
@@ -186,9 +215,9 @@ def run_case(d, gib, case):
 
 def main():
     if sys.argv[1] == "--child":
-        child(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+        child(sys.argv[2], float(sys.argv[3]), sys.argv[4])
         return
-    d, gib, cases = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+    d, gib, cases = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
     os.makedirs(d, exist_ok=True)
     out = []
     for c in cases:
