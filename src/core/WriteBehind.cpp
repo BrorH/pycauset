@@ -194,6 +194,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
         if (release && v.writable) madvise(base + off, len, MADV_DONTNEED);
+#ifdef MADV_PAGEOUT
+        // (Given back for a call's room, budget::give_back: its clean file pages leave too. A
+        // dirty copy-on-write page has no file to go to and stays.)
+        else if (release && drop) madvise(base + off, len, MADV_PAGEOUT);
+#endif
 #ifdef MADV_COLD
         else if (release) madvise(base + off, len, MADV_COLD);
 #endif
@@ -691,6 +696,18 @@ void write_behind_flush_now() {
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
     pass_locked(s);
+}
+
+bool write_behind_give_back() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    if (s.views.empty()) return false;
+    // Every view's pages, its resident part too (regrown a slice at a time when memory is not
+    // short): written, unmapped, and out of the page cache where they are clean.
+    for (View& v : s.views) v.keep = 0;
+    hold_resident(s);
+    pass_locked(s, true, true);
+    return true;
 }
 
 }  // namespace pycauset::core

@@ -112,5 +112,11 @@ uint64_t resident_part(const void* p, size_t bytes);
 uint64_t write_behind_passes();
 // One pass now, whatever the available memory (tests).
 void write_behind_flush_now();
+// PyCauset's own file pages back to the system now (budget::give_back, before a call refuses):
+// every registered view written and released, resident parts included, its clean pages out of
+// the page cache too. They count as used while mapped (the room is honest: in a cgroup the
+// kernel reclaims them only under pressure, possibly by an OOM kill), so a call that needs the
+// room gets it here. True when there was any view.
+bool write_behind_give_back();
 
 }  // namespace pycauset::core
