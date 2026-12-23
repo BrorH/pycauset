@@ -161,7 +161,7 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
 }
 
 // False when a slice could not be written: it is left in place (not released) for the next pass.
-bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
+bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool evict = false) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
     bool all = true;
@@ -195,9 +195,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
 #endif
         if (release && v.writable) madvise(base + off, len, MADV_DONTNEED);
 #ifdef MADV_PAGEOUT
-        // (Given back for a call's room, budget::give_back: its clean file pages leave too. A
-        // dirty copy-on-write page has no file to go to and stays.)
-        else if (release && drop) madvise(base + off, len, MADV_PAGEOUT);
+        // (Given back for a call's room, budget::give_back, only: its clean file pages leave too. A
+        // dirty copy-on-write page has no file to go to and stays. Not in a pass under pressure:
+        // a running call's operand is such a view, and paged out under it every slab came back
+        // from the disk, review part 16: B.T.astype(int8) past RAM 2.1x reads to 38.9x.)
+        else if (release && evict) madvise(base + off, len, MADV_PAGEOUT);
 #endif
 #ifdef MADV_COLD
         else if (release) madvise(base + off, len, MADV_COLD);
@@ -269,13 +271,13 @@ void take_off_pending(State& s, uint64_t bytes) {
     }
 }
 
-void pass_locked(State& s, bool drop = false, bool release = true) {
+void pass_locked(State& s, bool drop = false, bool release = true, bool evict = false) {
     const bool resident = s.resident_on.load();
     uint64_t reported = 0;
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        if (!flush_view(v, resident, drop, release)) continue;  // still unwritten: counted, and the speed left alone
+        if (!flush_view(v, resident, drop, release, evict)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -706,7 +708,7 @@ bool write_behind_give_back() {
     // short): written, unmapped, and out of the page cache where they are clean.
     for (View& v : s.views) v.keep = 0;
     hold_resident(s);
-    pass_locked(s, true, true);
+    pass_locked(s, true, true, true);
     return true;
 }
 

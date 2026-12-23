@@ -732,6 +732,7 @@ bool drain_closing_temporaries() {
 
 bool pycauset::core::budget::give_back(GiveBack what) {
     if (what == GiveBack::files) {
+        if (calls_running()) return false;
         // PyCauset's own mapped file pages (hunt 23: 295 MB of an operand's file left mapped
         // after A.T[p] in a 500 MB cgroup; the next 14 MB export was refused 3 times in 5).
         const bool files = write_behind_give_back();

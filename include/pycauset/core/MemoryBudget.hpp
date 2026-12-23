@@ -45,8 +45,15 @@ uint64_t held(Held kind);
 // did not make the room: a call's own operands are often among them, read again once dropped
 // (sum(A + B.T, axis=0) in a 1.5 GB cgroup, 0.3 s to 2.1 s with both at once).
 // Defined beside the Closer (MemoryMapper.cpp).
+// The file pages only while no call is running (no governing plan, no claim): a running call's
+// operands are among them, and paged out under it every slab came back from the disk (review
+// part 16: B.T.astype(int8) of an 804 MB file in 512 MB, 2.1x reads to 35.6x). So the outermost
+// plan about to refuse, or an export, asks it; a claim inside a call never does.
 enum class GiveBack { held, files };
 bool give_back(GiveBack what = GiveBack::held);
+// A call is running: a governing plan lives (MemoryPlan.cpp counts them) or a claim is held.
+void plan_governs(int delta);
+bool calls_running();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();

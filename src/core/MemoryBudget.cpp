@@ -48,6 +48,16 @@ uint64_t free_less(uint64_t keep, For what = For::allocations) {
 uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
 void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
 
+namespace {
+std::atomic<int> g_governing{0};
+}  // namespace
+
+void plan_governs(int delta) { g_governing.fetch_add(delta, std::memory_order_relaxed); }
+
+bool calls_running() {
+    return g_governing.load(std::memory_order_relaxed) > 0 || g_claimed.load(std::memory_order_relaxed) > 0;
+}
+
 uint64_t claimed() {
     return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
 }
@@ -204,7 +214,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
 Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
     want = std::max(want, min);
     // Past the room, once, what is held by choice is given back first (give_back).
-    if (min >= kSmallBytes && min > room() && !(give_back() && min <= room())) give_back(GiveBack::files);
+    if (min >= kSmallBytes && min > room()) give_back();
     uint64_t r = room();
     switch (MemoryGovernor::instance().pressure()) {
         case MemoryPressure::high: r = 0; break;

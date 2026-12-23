@@ -179,6 +179,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     }
     if (!outer) {
         s.governs = true;
+        budget::plan_governs(1);
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
         s.spill = known && s.route.temp_bytes > 0 && !all_in;
         if (cost.bound_storage)
@@ -209,6 +210,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
 }
 
 Plan::~Plan() {
+    if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
 }
 
