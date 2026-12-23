@@ -13,12 +13,7 @@
 
 namespace pycauset {
 
-void DenseMatrix<bool>::calculate_stride() {
-    // Align rows to 512-bit (64-byte) boundaries for AVX-512 optimization.
-    // Even if AVX-512 is not used, cache line alignment (64 bytes) is beneficial.
-    uint64_t min_bytes = (base_cols() + 7) / 8;
-    stride_bytes_ = (min_bytes + 63) & ~63ULL;
-}
+void DenseMatrix<bool>::calculate_stride() { stride_bytes_ = stride_for(base_cols()); }
 
 DenseMatrix<bool>::DenseMatrix(uint64_t n, const std::string& backing_file)
     : DenseMatrix(n, n, backing_file) {}

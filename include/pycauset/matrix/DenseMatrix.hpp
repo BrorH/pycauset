@@ -33,12 +33,15 @@ class DenseMatrix : public DenseMatrixBase {
 public:
     using MatrixBase::operator=;
 
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t rows, uint64_t cols, bool = false) { return rows * cols * sizeof(T); }
+
     DenseMatrix(uint64_t n, const std::string& backing_file = "")
         : DenseMatrix(n, n, backing_file) {}
 
     DenseMatrix(uint64_t rows, uint64_t cols, const std::string& backing_file = "")
         : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, MatrixTraits<T>::data_type) {
-        const uint64_t size_in_bytes = rows * cols * sizeof(T);
+        const uint64_t size_in_bytes = storage_bytes(rows, cols);
         initialize_storage(size_in_bytes,
                            backing_file,
                            std::string("dense_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
@@ -65,7 +68,7 @@ public:
                 std::complex<double> scalar,
                 bool is_transposed)
         : DenseMatrixBase(rows, cols, pycauset::Structure::DENSE, MatrixTraits<T>::data_type) {
-        const uint64_t size_in_bytes = rows * cols * sizeof(T);
+        const uint64_t size_in_bytes = storage_bytes(rows, cols);
         initialize_storage(size_in_bytes,
                            backing_file,
                            "",

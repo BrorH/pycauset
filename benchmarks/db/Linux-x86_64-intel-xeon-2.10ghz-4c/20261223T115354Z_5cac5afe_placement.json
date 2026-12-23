@@ -1,0 +1,294 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5cac5afe90a082a823c691b1adceee312acbef8b",
+  "time": "2026-12-23T11:53:53+00:00",
+  "author_time": "2026-12-23T11:53:53+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-o988du-placement",
+  "subject": "Scan: the entry plan is made where the result's class is known (a triangle's rows, not a dense result)"
+ },
+ "benchmarks": [
+  {
+   "group": "placement",
+   "name": "not_bool[case=not_bool,n=20000,dtype=bool,limit_mb=470,expr=~A,in_ram=False]",
+   "fullname": "placement::placement::not_bool[case=not_bool,n=20000,dtype=bool,limit_mb=470,expr=~A,in_ram=False]",
+   "params": {
+    "case": "not_bool",
+    "n": 20000,
+    "dtype": "bool",
+    "limit_mb": 470,
+    "expr": "~A",
+    "in_ram": false
+   },
+   "param": "not_bool,20000,bool,470,~A,False",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003610116998970625,
+    "max": 0.01492694500120706,
+    "mean": 0.007946159600032842,
+    "stddev": 0.00476872258458325,
+    "rounds": 5,
+    "median": 0.005932591000600951,
+    "iqr": 0.006192993001604918,
+    "q1": 0.00453407599889033,
+    "q3": 0.010727069000495248,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.003610116998970625,
+    "hd15iqr": 0.01492694500120706,
+    "ops": 125.84695630778255,
+    "total": 0.039730798000164214,
+    "iterations": 1,
+    "data": [
+     0.01492694500120706,
+     0.010727069000495248,
+     0.00453407599889033,
+     0.005932591000600951,
+     0.003610116998970625
+    ]
+   }
+  },
+  {
+   "group": "placement",
+   "name": "or_bool[case=or_bool,n=20000,dtype=bool,limit_mb=470,expr=A | A,in_ram=False]",
+   "fullname": "placement::placement::or_bool[case=or_bool,n=20000,dtype=bool,limit_mb=470,expr=A | A,in_ram=False]",
+   "params": {
+    "case": "or_bool",
+    "n": 20000,
+    "dtype": "bool",
+    "limit_mb": 470,
+    "expr": "A | A",
+    "in_ram": false
+   },
+   "param": "or_bool,20000,bool,470,A | A,False",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0039236209995578974,
+    "max": 0.013936064999143127,
+    "mean": 0.0076920383999095066,
+    "stddev": 0.004611755635715284,
+    "rounds": 5,
+    "median": 0.005306998000378371,
+    "iqr": 0.007237652000185335,
+    "q1": 0.004027928000141401,
+    "q3": 0.011265580000326736,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0039236209995578974,
+    "hd15iqr": 0.013936064999143127,
+    "ops": 130.00455120085783,
+    "total": 0.03846019199954753,
+    "iterations": 1,
+    "data": [
+     0.013936064999143127,
+     0.011265580000326736,
+     0.0039236209995578974,
+     0.005306998000378371,
+     0.004027928000141401
+    ]
+   }
+  },
+  {
+   "group": "placement",
+   "name": "add_tri_int8[case=add_tri_int8,n=10000,dtype=int8,limit_mb=190,expr=T + T,in_ram=False]",
+   "fullname": "placement::placement::add_tri_int8[case=add_tri_int8,n=10000,dtype=int8,limit_mb=190,expr=T + T,in_ram=False]",
+   "params": {
+    "case": "add_tri_int8",
+    "n": 10000,
+    "dtype": "int8",
+    "limit_mb": 190,
+    "expr": "T + T",
+    "in_ram": false
+   },
+   "param": "add_tri_int8,10000,int8,190,T + T,False",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011995912000202225,
+    "max": 0.014691664000565652,
+    "mean": 0.012774665800316143,
+    "stddev": 0.0010880947543710953,
+    "rounds": 5,
+    "median": 0.012423260001014569,
+    "iqr": 0.0002069669990305556,
+    "q1": 0.012277763000383857,
+    "q3": 0.012484729999414412,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.011995912000202225,
+    "hd15iqr": 0.012484729999414412,
+    "ops": 78.27993433497512,
+    "total": 0.06387332900158071,
+    "iterations": 1,
+    "data": [
+     0.014691664000565652,
+     0.011995912000202225,
+     0.012423260001014569,
+     0.012484729999414412,
+     0.012277763000383857
+    ]
+   }
+  },
+  {
+   "group": "placement",
+   "name": "add_tri_int16[case=add_tri_int16,n=10000,dtype=int16,limit_mb=380,expr=T + T,in_ram=False]",
+   "fullname": "placement::placement::add_tri_int16[case=add_tri_int16,n=10000,dtype=int16,limit_mb=380,expr=T + T,in_ram=False]",
+   "params": {
+    "case": "add_tri_int16",
+    "n": 10000,
+    "dtype": "int16",
+    "limit_mb": 380,
+    "expr": "T + T",
+    "in_ram": false
+   },
+   "param": "add_tri_int16,10000,int16,380,T + T,False",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07036826699913945,
+    "max": 0.08994872299990675,
+    "mean": 0.0826462831995741,
+    "stddev": 0.007382612713786754,
+    "rounds": 5,
+    "median": 0.0837538379983016,
+    "iqr": 0.0032339140016119927,
+    "q1": 0.08296333699945535,
+    "q3": 0.08619725100106734,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.08296333699945535,
+    "hd15iqr": 0.08994872299990675,
+    "ops": 12.099757681603199,
+    "total": 0.4132314159978705,
+    "iterations": 1,
+    "data": [
+     0.07036826699913945,
+     0.08296333699945535,
+     0.0837538379983016,
+     0.08619725100106734,
+     0.08994872299990675
+    ]
+   }
+  },
+  {
+   "group": "placement",
+   "name": "cumsum_tri_f64[case=cumsum_tri_f64,n=10000,dtype=float64,limit_mb=1600,expr=pc.cumsum(T, axis=1),in_ram=False]",
+   "fullname": "placement::placement::cumsum_tri_f64[case=cumsum_tri_f64,n=10000,dtype=float64,limit_mb=1600,expr=pc.cumsum(T, axis=1),in_ram=False]",
+   "params": {
+    "case": "cumsum_tri_f64",
+    "n": 10000,
+    "dtype": "float64",
+    "limit_mb": 1600,
+    "expr": "pc.cumsum(T, axis=1)",
+    "in_ram": false
+   },
+   "param": "cumsum_tri_f64,10000,float64,1600,pc.cumsum(T, axis=1),False",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05083064700011164,
+    "max": 0.3128209419992345,
+    "mean": 0.24650928959963495,
+    "stddev": 0.1117671815324579,
+    "rounds": 5,
+    "median": 0.3009249890001229,
+    "iqr": 0.0549605079995672,
+    "q1": 0.25650468099956925,
+    "q3": 0.31146518899913644,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.25650468099956925,
+    "hd15iqr": 0.3128209419992345,
+    "ops": 4.056642253215438,
+    "total": 1.2325464479981747,
+    "iterations": 1,
+    "data": [
+     0.05083064700011164,
+     0.25650468099956925,
+     0.3128209419992345,
+     0.3009249890001229,
+     0.31146518899913644
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T11:53:54.028582+00:00",
+ "version": "5.1.0",
+ "suite": "placement",
+ "argv": [
+  "--profile",
+  "old-binary-r2-acf4d99"
+ ],
+ "profile": {
+  "name": "old-binary-r2-acf4d99",
+  "timer": "time.perf_counter",
+  "repeat": 5,
+  "env": {
+   "PYCAUSET_GUARD_PID": "27470"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 8.669
+}
