@@ -219,15 +219,17 @@ rows goes through the one band writer on top of it, `io::write_rows<T>(out, row_
 (same header): bands of at most 4 MiB, at least 4 per thread, filled in parallel, a matrix's rows or
 a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg.cpp`: eigenvectors,
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
-(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, a transpose's rows in order (`A.T[a:b]`), a dense
-line or point set, any class's selected rows read in order, `ravel` and `reshape`). The gathers whose
-values land in any order (the planner's pieces, a bit result's words, a transpose's rows in no order
-of its stored columns: `A.T[p]`, taken by position so that a band of 32 rows reads one run of each
-stored row) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit, `A[p]` went from 6.0 to
-4.7 s (benchmarks/gather_past_ram.py). `A.T[p]` in selection order read a value of every stored
-row's page a row, each value its own page walk: at n = 40,000 920 s on one thread and 150 s on 20
-(Windows); by position, at n = 28,000 under a 2 GB limit (Linux, 4 threads), 100-266 s of CPU-bound
-time went to 8-10 s.
+(`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
+selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
+planner's pieces, a bit result's words) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit,
+`A[p]` went from 6.0 to 4.7 s (benchmarks/gather_past_ram.py). A transpose's rows out of order
+(`A.T[p]`, p a permutation) go out in file order in tall bands (at least 64 MB, as tall as the
+plan grants: `gather.transposed_bands`), a band's rows taken by position so that 32 of them read
+one run of each stored row. In selection order each value was its own page walk (n = 40,000:
+920 s on one thread, 150 s on 20, PC); through the mapping in position order the write-behind
+flushed the scattered rows while the call waited (33 s, 85% of it blocked there, against r2's
+17 s). In file order at n = 28,000 under a 2 GB limit (Linux): 8.3-10.6 s, 6.27 GB written for
+6.27 GB (r2 14.4 s).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
   written in place, its reads see each write), a call that writes only part of its result or some
