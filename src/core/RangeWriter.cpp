@@ -358,7 +358,7 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
         held_.fetch_sub(st->bytes);
         release_buffer(st->p, st->bytes);
         delete st;
-        throw pycauset::io_error("explicit write failed (see the first error)");
+        std::rethrow_exception(failed_);  // the first error, its errno included
     }
     if (kFileOrder) {
         ready_[k] = st;  // (held until queued)
@@ -372,7 +372,7 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
     // (the worker that completes the earlier one may be the one that would wait).
     room_.wait(lk, [&] { return queued_ < queue_cap_ || failed_; });
-    if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
+    if (failed_) std::rethrow_exception(failed_);  // the first error, its errno included
 }
 
 void RangeWriter::queue_ready() {
