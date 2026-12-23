@@ -43,7 +43,7 @@ print(pc.sum(A, axis=0))  # [4 6]
 print(A.sum(axis=1))  # [3 7]
 C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
 # the number of relations of a causal set
-print(pc.sum(C))  # 248886
+print(pc.sum(C))  # 242603
 ```
 
 ## See also

@@ -77,7 +77,10 @@ void PersistentObject::gate(const std::vector<WriteRun>& runs, bool whole) {
     // releases (POSIX: MAP_NORESERVE, charged a page at a time as written; Windows charges the
     // whole view to the commit limit when it becomes writable): MemoryMapper::admit_private_write. (Charged the whole file at its first
     // write, one element written into a 17 GB file past the memory copied all of it: 559.)
-    if (mapper_.use_count() > 1 || !mapper_->admit_private_write(runs)) copy_storage_now();
+    // A write into a file-backed storage shared across a fork copies it first, as a storage
+    // another object shares does: in the child (the parent's matrix keeps its values) and in
+    // the parent after a fork (the child keeps the values it had), as for a matrix in RAM.
+    if (mapper_.use_count() > 1 || mapper_->shared_with_fork() || !mapper_->admit_private_write(runs)) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change). A whole write
@@ -173,7 +176,15 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     // its claim covers is placed in RAM (MemoryPlan.hpp). A named file is charged, not placed.
     std::string path;
     bool use_ram = false;
-    if (backing_file.empty() || backing_file == ":memory:") {
+    // An opened storage of no bytes (an identity: its values are its shape
+    // and seed) maps nothing of the file. The mapper's "size 0" reads as "to the end of the
+    // file", so a loaded identity held the file's metadata block as its storage: its pickle
+    // and deepcopy were refused ("storage holds 676 bytes, 0 expected"), and on Windows its
+    // mapping kept the file from being replaced by the next save.
+    const bool opens_nothing = !create_new && final_size == 0;
+    if (opens_nothing) {
+        path = ":memory:";  // no bytes: nothing to place, never a file
+    } else if (backing_file.empty() || backing_file == ":memory:") {
         use_ram = place_in_ram(final_size, create_new);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
@@ -183,8 +194,10 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
 
     // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it; or,
     // under SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
-    const bool section = !create_new && pycauset::SectionStorage::active();
-    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new, section);
+    const bool section = !create_new && !opens_nothing && pycauset::SectionStorage::active();
+    mapper_ = opens_nothing ? std::make_shared<MemoryMapper>(path, 0, 0, /*create_new=*/true)
+                            : std::make_shared<MemoryMapper>(path, final_size, offset, create_new,
+                                                             /*private_writes=*/!create_new, section);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);

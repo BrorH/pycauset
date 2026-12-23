@@ -33,7 +33,7 @@ picks between two values per bit.
 ## Raises
 
 * **ValueError**: Only one of `x` and `y` given, or shapes that do not broadcast.
-* **TypeError**: No matrix or vector among the operands.
+* **TypeError**: An operand that is not a matrix, vector, array-like or scalar (with one argument, a scalar `condition` too).
 
 ## Examples
 
