@@ -2,7 +2,7 @@
  {
   "name": "moved-715",
   "new": "f8c0b2fa93f2816b1437b77399d0e72831127bb8",
-  "old": "d577c15a885d584c56b1055f62a30af454e72ba1",
+  "old": "502d3565d516dad30ca4cea70a428e288727cfa2",
   "timeout": 150,
   "run": "bash \"$WC/tools/wincheck/jobs/moved715.sh\""
  }
