@@ -8,10 +8,10 @@ went to a temporary file whenever the room was between one and about two results
 
 import re
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 nat = pc._native
 
