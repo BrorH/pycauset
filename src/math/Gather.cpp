@@ -155,16 +155,20 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             });
         });
     } else {
-        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], in 32 x 32 tiles (the
-        // writes down a tile's columns stay in cache), the tiles in parallel.
-        constexpr uint64_t kTile = 32;
-        const uint64_t tr = (nr + kTile - 1) / kTile, tc = (nc + kTile - 1) / kTile;
+        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], in tiles of 32 output rows
+        // (the writes down a tile's columns stay in cache) by bands of 4 KB of output columns: a band's
+        // tiles go down every output row, so its stored rows are read whole before the next band's
+        // and each output row gets 4 KB a band. The units (a band's 32 output rows) in parallel.
+        // Bands of 32 output rows instead read one value of every stored row each: A.T[p] of a
+        // 3.2 GB file under 2 GB read 330-413 GB in 458-544 s (catalog 677).
+        constexpr uint64_t kTile = 32, kBand = std::max<uint64_t>(kTile, 4096 / sizeof(T)) / kTile * kTile;
+        const uint64_t tr = (nr + kTile - 1) / kTile, bands = (nc + kBand - 1) / kBand;
         run_loop(run, nr * nc, [&] {
-            ParallelBlocks(tr * tc, kTile * kTile, [&](size_t t0, size_t t1) {
-                for (size_t t = t0; t < t1; ++t) {
-                    const uint64_t r0 = (t / tc) * kTile, r1 = std::min(nr, r0 + kTile);
-                    const uint64_t c0 = (t % tc) * kTile, c1 = std::min(nc, c0 + kTile);
-                    for (uint64_t c = c0; c < c1; ++c) {
+            ParallelBlocks(bands * tr, kTile * kBand, [&](size_t u0, size_t u1) {
+                for (size_t u = u0; u < u1; ++u) {
+                    const uint64_t r0 = (u % tr) * kTile, r1 = std::min(nr, r0 + kTile);
+                    const uint64_t b0 = (u / tr) * kBand, b1 = std::min(nc, b0 + kBand);
+                    for (uint64_t c = b0; c < b1; ++c) {
                         const T* __restrict s = base + cp[c] * bc;
                         T* __restrict d = dst + c;
                         for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];

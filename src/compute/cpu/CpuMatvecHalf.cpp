@@ -228,22 +228,31 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             }
             const core::PoolScratch<float16_t> values(copied ? std::min(pr, cols) * rows : 0);
             // (A file's panels by the stored-rows source: the next one asked for ahead of its use,
-            // a used one let go past what stays resident.)
+            // a used one let go past what stays resident; on the explicit route, a file past the
+            // memory, read into the walk's buffer: its values are the panel's, or scaled from it.
+            // The value reader's rounded rows read no stored bytes: no route.)
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; copied && p0 < cols; p0 += pr) starts.push_back(p0);
             starts.push_back(cols);
+            const std::optional<core::ReadRoute> route =
+                copied && (!rounded || real_factor) ? io::explicit_route(&typed, S) : std::nullopt;
             if (copied)
                 io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(float16_t), typed.is_file_backed()), {std::move(starts)},
-                               io::Passes::again).for_each([&](const io::RowPiece& q) {
+                               io::Passes::again, {}, route ? &*route : nullptr).for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
+                const auto* at = reinterpret_cast<const uint16_t*>(q.data);  // (row p0's stored values)
+                if (route && !rounded) {
+                    ParallelFor(0, nb, [&](size_t b) { block(at, p0, p1, b); });
+                    return;
+                }
                 const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
                 ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {
                     const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
                     float16_t* o = values.get() + (r0 - p0) * rows;
                     if (!rounded)
-                        std::memcpy(static_cast<void*>(o), S + r0 * rows, (r1 - r0) * rows * sizeof(float16_t));
+                        std::memcpy(static_cast<void*>(o), at + (r0 - p0) * rows, (r1 - r0) * rows * sizeof(float16_t));
                     else if (real_factor)
-                        scaled_halves(S + r0 * rows, (r1 - r0) * rows, rs, reinterpret_cast<uint16_t*>(o));
+                        scaled_halves(at + (r0 - p0) * rows, (r1 - r0) * rows, rs, reinterpret_cast<uint16_t*>(o));
                     else
                         rounded_rows(*stored, r0, r1, o);
                 });
