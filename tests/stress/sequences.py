@@ -211,7 +211,18 @@ def tolerance(dtype: str, scale: float) -> float:
 CHUNK = 1 << 22  # bytes of one row chunk of a comparison: the oracle holds O(chunk), not O(n^2)
 
 
+ORACLE_SECONDS = [0.0]  # time spent in check() and the NumPy references, per step
+
+
 def check(got, ref, what: str, scale: float = 1.0, dtype: str | None = None):
+    t0 = time.monotonic()
+    try:
+        _check(got, ref, what, scale, dtype)
+    finally:
+        ORACLE_SECONDS[0] += time.monotonic() - t0
+
+
+def _check(got, ref, what: str, scale: float = 1.0, dtype: str | None = None):
     """`got` (a PyCauset object or NumPy value) equals `ref` within the dtype's tolerance.
 
     Compared a chunk of rows at a time (a PyCauset row window exported, against the mirror's
@@ -234,7 +245,9 @@ def check(got, ref, what: str, scale: float = 1.0, dtype: str | None = None):
                 fin = part[np.isfinite(part)]
                 if fin.size:
                     mag = max(mag, float(fin.max()))
-    tol = tolerance(dtype or str(r.dtype), scale) * mag
+    # The less precise of the two: PyCauset keeps the smaller float type where NumPy widens
+    # (Differences from NumPy.md), so a float32 result is held to float32's tolerance.
+    tol = max(tolerance(dtype or str(r.dtype), scale), tolerance(str(getattr(got, "dtype", r.dtype)), scale)) * mag
     total = 0
     first = []
     n0 = r.shape[0] if r.ndim else 1
@@ -439,9 +452,12 @@ class Sequence:
         return f"view {v} {s.hist}"
 
     def numpy_result(self, f, *refs):
+        t0 = time.monotonic()
         with np.errstate(all="ignore"), warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return f(*refs)
+            out = f(*refs)
+        ORACLE_SECONDS[0] += time.monotonic() - t0
+        return out
 
     def keep_result(self, k, obj, ref, hist, code, keep_p, rng):
         if rng.random() < keep_p and getattr(obj, "ndim", 0) == 2 and np.isfinite(
@@ -913,6 +929,7 @@ def child(args):
         write({"step": k, "phase": "begin"})
         faulthandler.dump_traceback_later(args.step_timeout, exit=True, file=stack)
         peak_reset()
+        ORACLE_SECONDS[0] = 0.0
         t = time.monotonic()
         rec = {"step": k, "phase": "end"}
         try:
@@ -935,6 +952,7 @@ def child(args):
             rec["trace"] = traceback.format_exc()[-1500:]
         faulthandler.cancel_dump_traceback_later()
         rec["seconds"] = round(time.monotonic() - t, 3)
+        rec["oracle_seconds"] = round(ORACLE_SECONDS[0], 3)  # the engine's share: seconds less this
         anon, filerss = rss()
         rec["anon_mib"] = round(anon / MIB, 1)
         rec["file_mib"] = round(filerss / MIB, 1)
@@ -1083,8 +1101,10 @@ def summarize(seed, res, args) -> list[str]:
         if r["status"] in ("wrong", "error", "refused"):
             out.append(f"| {seed} | {r['step']} | {r['status']} | {r.get('op', '')} | "
                        f"{r.get('error', '')[:300].replace('|', '/')} |")
-        if r["seconds"] > args.slow:
-            out.append(f"| {seed} | {r['step']} | slow | {r.get('op', '')} | {r['seconds']} s |")
+        engine = r["seconds"] - r.get("oracle_seconds", 0.0)
+        if engine > args.slow:
+            out.append(f"| {seed} | {r['step']} | slow | {r.get('op', '')} | {engine:.1f} s "
+                       f"(of {r['seconds']} s with the oracle) |")
     if final is None:
         last = begun[-1] if begun else None
         stack = open(os.path.join(args.out, f"{seed}.stack")).read()[-800:] if os.path.exists(
