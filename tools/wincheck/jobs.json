@@ -1,9 +1,9 @@
 [
  {
-  "name": "moved-715",
-  "new": "f8c0b2fa93f2816b1437b77399d0e72831127bb8",
-  "old": "502d3565d516dad30ca4cea70a428e288727cfa2",
-  "timeout": 150,
-  "run": "bash \"$WC/tools/wincheck/jobs/moved715.sh\""
+  "name": "slab-713-red",
+  "new": "54826d7fcac234598b7b442a43f651a6fd051709",
+  "old": "ad854a15fe652a9a4c2998646d76a6f83f68a0bd",
+  "timeout": 90,
+  "run": "bash \"$WC/tools/wincheck/jobs/slab713red.sh\""
  }
 ]
