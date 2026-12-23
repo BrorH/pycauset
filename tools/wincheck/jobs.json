@@ -1,14 +1,7 @@
 [
  {
-  "name": "engine-leak-r2",
-  "new": "acf4d99f58678e393eaad1362c50e85ae80e39be",
-  "timeout": 240,
-  "run": "export LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 12000 default; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 26000 default default noreads nohints del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\"; fsutil fsinfo ntfsinfo \"${WORK:0:2}\" | grep -i -E \"reserv|free\""
- },
- {
-  "name": "engine-leak-pr637",
-  "new": "706803e19f92192d07316fdacbed1967226fdb15",
-  "timeout": 240,
-  "run": "export LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 12000 default; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 26000 default default noreads nohints del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\"; fsutil fsinfo ntfsinfo \"${WORK:0:2}\" | grep -i -E \"reserv|free\""
+  "name": "leak-writebehind",
+  "timeout": 120,
+  "run": "export LEAK_WAIT=240; python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 posix-mapwb-close posix-mapwbr-close named-mapwbr-close named-mapwb-close disp-mapwbr-close posix-mapwbr-exit"
  }
 ]

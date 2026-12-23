@@ -18,7 +18,9 @@ Case names: <delete>-<write>-<end>, e.g. posix-map-kill.
           latedisp (the same, once the file is mapped and written)
   write:  smap / smapflush / swritefile: the same on a sparse file
           map (pages dirtied through the view), mapflush (the same, then FlushViewOfFile),
-          writefile (WriteFile in 8 MiB blocks, no mapping)
+          writefile (WriteFile in 8 MiB blocks, no mapping),
+          mapwb (map, with the engine's write-behind: each 256 MiB slice flushed then trimmed),
+          mapwbr (the same, with an unbuffered read handle reading each slice back)
   end:    close, exit, kill, full (GIB past the volume's room: the child dies of an in-page error), trunc (unmap, close the section, SetEndOfFile(0), close),
           trunc2 (unmap, SetEndOfFile(0) with the section handle open, close)
 """
@@ -45,6 +47,8 @@ k32.CreateFileMappingW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DW
 k32.MapViewOfFile.restype = ctypes.c_void_p
 k32.MapViewOfFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_size_t]
 k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+k32.VirtualUnlock.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
 k32.FlushViewOfFile.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
 k32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -123,8 +127,25 @@ def child(path, gib, case):
         v = k32.MapViewOfFile(m, 0xF001F, 0, 0, size)
         check(v, "MapViewOfFile")
         page = b"\x01" * 4096
+        wb = write.startswith("mapwb")  # the engine's write-behind: flush each 256 MiB slice, then trim it
+        rd = None
+        if write.endswith("r"):  # and its explicit-read handle (overlapped, unbuffered), read from meanwhile
+            rd = k32.ReOpenFile(h, 0x80000000, SHARE_ALL, 0x20000000)  # (no overlap: plain reads suffice here)
+            check(rd not in (None, wintypes.HANDLE(-1).value), "ReOpenFile(read, unbuffered)")
+            buf = ctypes.c_void_p(ctypes.windll.kernel32.VirtualAlloc(None, 1 << 20, 0x3000, 4))
+        sl = 256 << 20
         for off in range(0, size, 4096):
             ctypes.memmove(v + off, page, 1)
+            if wb and (off + 4096) % sl == 0:
+                s0 = off + 4096 - sl
+                k32.FlushViewOfFile(v + s0, sl)
+                k32.VirtualUnlock(v + s0, sl)
+                if rd:
+                    n = wintypes.DWORD()
+                    k32.SetFilePointerEx(rd, s0, None, 0)
+                    k32.ReadFile(rd, buf, 1 << 20, ctypes.byref(n), None)
+        if rd:
+            k32.CloseHandle(rd)
             if end == "full" and off % (256 << 20) == 0:
                 print(f"at {off >> 20} MiB", file=sys.stderr, flush=True)
         if write == "mapflush":
@@ -198,7 +219,7 @@ def run_case(d, gib, case):
     f_gone = free(d)
     leftover = os.path.getsize(path) if os.path.exists(path) else None
     if case.startswith("named") and os.path.exists(path):
-        os.remove(path)
+        os.remove(path)  # (DeleteFileW: POSIX semantics by default on current Windows)
     gib_b = int(gib * 2**30)
     series = []
     back = None
