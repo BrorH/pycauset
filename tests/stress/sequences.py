@@ -223,6 +223,7 @@ class Wrong(Exception):
     pass
 
 
+_unlinks: list[str] = []  # dropped mirrors not deleted yet (still mapped somewhere, Windows)
 MIRRORS = None  # the directory of the NumPy mirrors: files, so they do not count as the process's memory
 
 
@@ -259,8 +260,16 @@ class Slot:
         old = getattr(self, "_path", None)
         self._ref = None
         if old:
-            os.unlink(old)
+            _unlinks.append(old)
             self._path = None
+        # Windows refuses to delete a file while a view of it is open (a NumPy array taken from the
+        # old mirror may still be alive): such a file is deleted at a later drop, once it is free.
+        for path in list(_unlinks):
+            try:
+                os.unlink(path)
+            except PermissionError:
+                continue
+            _unlinks.remove(path)
 
     @property
     def dtype(self) -> str:
