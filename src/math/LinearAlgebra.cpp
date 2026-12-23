@@ -1219,22 +1219,30 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const uint64_t step = static_cast<uint64_t>(grid.rows);
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
-    auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
+    auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     core::Cost cost;
     cost.op = "matmul";
     // (A packed result: its upper triangle.)
     cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
-    const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
+    uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
+    if (is_int_dtype(c)) {  // (the dense kernel's digits past one exact dgemm: their bounds, or the dtype's)
+        const auto ra = int_range(a), rb = int_range(b);
+        auto mag = [](const std::optional<IntRange>& x) { return x ? std::max<int128>(x->hi, -x->lo) : int128(1) << 64; };
+        temps += cpu::int_split_storage_bytes(m, k, n, mag(ra), mag(rb));
+    }
     cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
     cost.n_routes = 1;
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0;
     if (e && want && step < m && k >= 2 && !thin) {
-        const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
-                                                                      grid.rows, grid.cols, core::budget::room(), true).held);
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,
-                                     passes((m + held - 1) / held), false};
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps, 1.0, false};
+        // (B is read once per held strip of the work the plan grants.)
+        cost.routes[1].passes_at = [=](uint64_t work) {
+            const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                          grid.rows, grid.cols, work, true).held);
+            return passes((m + held - 1) / held);
+        };
         cost.n_routes = 2;
     }
     return cost;

@@ -648,7 +648,8 @@ inline void add_magnitude(StoredMagnitudes& acc, double x) {
 // values occur, not how often.
 template <typename C>
 struct Magnitudes {
-    static constexpr bool kCounts = false, kNegates = true;
+    // (|re| and |im| of -x, conj(x) and -conj(x) are x's: a packed kind's upper half holds them all.)
+    static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
     using R = rules::Rules<C>;
     StoredMagnitudes m;
     void values(const C* x, uint64_t len, Mirror) {

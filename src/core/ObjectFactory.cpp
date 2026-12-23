@@ -32,6 +32,19 @@ std::unique_ptr<MatrixBase> ObjectFactory::create_zero(uint64_t rows, uint64_t c
     auto z = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
     z->set_scalar(0.0);
     return z;
+
+}
+
+uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
+                                     const MatrixOptions& opts) {
+    return visit_structure(mtype, [&](auto st) -> uint64_t {
+        constexpr Structure S = decltype(st)::value;
+        return visit_dtype(dtype, [&](auto tag) -> uint64_t {
+            using T = typename decltype(tag)::type;
+            if constexpr (!offered<S, T>()) throw_unsupported(S, dtype);
+            else return ClassOf<S, T>::type::storage_bytes(rows, cols, opts.has_diagonal);
+        });
+    });
 }
 
 // --- Vector Creation ---

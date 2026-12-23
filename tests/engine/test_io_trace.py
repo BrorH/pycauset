@@ -187,7 +187,7 @@ def test_every_family_entry_makes_a_plan():
     # whose storages are all below 1 MiB keeps the trivial plan (hence n = 600: 2.9 MB).
     A = pc.matrix(np.random.default_rng(0).standard_normal((600, 600)))
     calls = {"zip": lambda: A + A, "map": lambda: abs(A), "reduce": lambda: pc.sum(A),
-             "scan": lambda: pc.cumsum(A, axis=1)}
+             "scan": lambda: pc.cumsum(A, axis=1), "gather": lambda: pc.flip(A, 0)}
     for name, fn in calls.items():
         native._debug_kernel_log_start()
         try:
