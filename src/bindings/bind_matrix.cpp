@@ -580,7 +580,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly(
             "dtype",
             [](const MatrixBase& mat) { return std::string(pycauset::dtype_name(mat.get_data_type())); },
-            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex_float64'.")
+            "Element type, e.g. 'float64', 'int32', 'bool' (bit), 'complex128'.")
         .def("__getitem__", [](const MatrixBase& mat, const py::object& key) -> py::object {
             return matrixbase_getitem_dispatch(mat, key);
         }, py::arg("key"))
@@ -729,7 +729,7 @@ void bind_matrix_classes(py::module_& m) {
     // Every SymmetricMatrix<T> derives all four C++ markers; Python keeps the classes unrelated
     // (an antisymmetric matrix is not symmetric; a complex symmetric matrix is not Hermitian),
     // hence MatrixBase as the base. The structure picks the class (bindings_common.hpp).
-    // `default_dtype`: float64, and complex_float64 for the Hermitian kinds (there is no real
+    // `default_dtype`: float64, and complex128 for the Hermitian kinds (there is no real
     // Hermitian class, so `HermitianMatrix(n)` with a float64 default raised).
     auto bind_symmetric_kind = [&](auto marker, const char* name, pycauset::Structure kind, const char* doc,
                                    const char* from_doc, const char* default_dtype = "float64") {
@@ -753,12 +753,12 @@ void bind_matrix_classes(py::module_& m) {
                         pycauset::Structure::HERMITIAN,
                         "Hermitian matrix, A == A.conj().T (packed upper triangle, real diagonal; complex dtypes). "
                         "Not the same as a complex SymmetricMatrix (A == A.T).",
-                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).", "complex_float64");
+                        "Hermitian matrix whose upper triangle is `source`'s (its diagonal must be real).", "complex128");
     bind_symmetric_kind(pycauset::type_tag<pycauset::SkewHermitianMatrixBase>{}, "SkewHermitianMatrix",
                         pycauset::Structure::SKEW_HERMITIAN,
                         "Skew-Hermitian matrix, A == -A.conj().T (packed upper triangle, imaginary diagonal; "
                         "complex dtypes).",
-                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
+                        "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex128");
 
     bind_block_matrix(m);
 

@@ -412,7 +412,7 @@ def test_triangle_products_through_gemm_by_block_rows(n):
     # dense product 0.30. Every combination of diagonals, the block edges (b = 128; 192 at
     # n = 1100), real triangles below 128 through the row kernel; factors on both.
     rng = np.random.default_rng(n)
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         np_dt = to_np(pc.vector([0], dtype=dtype)).dtype
         cplx = np_dt.kind == "c"
         def tri(k):
@@ -426,7 +426,7 @@ def test_triangle_products_through_gemm_by_block_rows(n):
             R = X @ Y
             assert type(R).__name__ == "TriangularMatrix", (dtype, n)
             want = x.astype(np.complex128 if cplx else np.float64) @ y.astype(np.complex128 if cplx else np.float64)
-            tol = 1e-5 if dtype in ("float32", "complex_float32") else 1e-12
+            tol = 1e-5 if dtype in ("float32", "complex64") else 1e-12
             np.testing.assert_allclose(to_np(R), want, rtol=tol, atol=tol * max(1.0, np.abs(want).max()),
                                        err_msg=f"{dtype} {n}")
 
@@ -684,7 +684,7 @@ def test_elementwise_ops_of_symmetric_family_views_over_stored_values():
     rng = np.random.default_rng(11)
     kinds = {"symmetric": pc.SymmetricMatrix, "antisymmetric": pc.AntiSymmetricMatrix,
              "hermitian": pc.HermitianMatrix, "skew_hermitian": pc.SkewHermitianMatrix}
-    for dtype in ("float32", "float64", "complex_float32", "complex_float64"):
+    for dtype in ("float32", "float64", "complex64", "complex128"):
         cplx = dtype.startswith("complex")
         mats = {}
         for name, cls in kinds.items():
@@ -716,7 +716,7 @@ def test_elementwise_ops_of_symmetric_family_views_over_stored_values():
                                 assert type(r) is want_cls, (dtype, ka, kb, type(r).__name__)
                             got = to_np(r)
                             want = op(to_np(p), to_np(q))
-                            tol = 1e-6 if dtype in ("float32", "complex_float32") else 1e-14
+                            tol = 1e-6 if dtype in ("float32", "complex64") else 1e-14
                             np.testing.assert_allclose(got, want.astype(got.dtype), rtol=tol, atol=0,
                                                        err_msg=f"{dtype} {ka} {kb} {op.__name__}")
 
@@ -734,7 +734,7 @@ def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
     rng = np.random.default_rng(72)
     kinds = (pc.SymmetricMatrix, pc.AntiSymmetricMatrix, pc.HermitianMatrix, pc.SkewHermitianMatrix)
     ops = (lambda v: v + 1.5, lambda v: 2 - v, lambda v: (1 + 1j) - v, lambda v: v - 0.5j)
-    for dtype in ("complex_float32", "complex_float64"):
+    for dtype in ("complex64", "complex128"):
         for cls in kinds:
             a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
             if cls is pc.HermitianMatrix:
@@ -992,8 +992,8 @@ def test_an_empty_tuple_key_is_the_whole_matrix():
 def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
     # Vector writes went element by element (5-9x slower than now).
     rng = np.random.default_rng(5)
-    for dt in ("float64", "int32", "bool", "complex_float64", "float16"):
-        npdt = {"complex_float64": "complex128"}.get(dt, dt)
+    for dt in ("float64", "int32", "bool", "complex128", "float16"):
+        npdt = dt
         a = rng.integers(0, 9, 37).astype(npdt)
         v = pc.vector(a.copy(), dtype=dt)
         keep, T, s = v.copy(), v.T, 2 * v
@@ -1044,7 +1044,7 @@ def test_structural_zeros_of_identity_and_antisymmetric_stay_zero_against_inf_el
         assert not np.isnan(g[~np.eye(4, dtype=bool)]).any(), dt
         assert np.all(g[~np.eye(4, dtype=bool)] == 0), dt
     u = np.triu(np.arange(1.0, 17.0).reshape(4, 4), 1)
-    for dt in ("float64", "float32", "float16", "complex_float64"):
+    for dt in ("float64", "float32", "float16", "complex128"):
         A = pc.antisymmetric(u - u.T).astype(dt)
         M = pc.matrix(X).astype(dt)
         for r in (A * M, M * A, (2.0 * A) * M):
@@ -1440,7 +1440,7 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
             ("(3 * C) @ v", lambda: (3 * C) @ v, 3 * Cn @ v128),
         ]:
             r = got()
-            assert "complex_float32" in str(r.dtype) or "complex64" in str(r.dtype), name
+            assert "complex64" in str(r.dtype) or "complex64" in str(r.dtype), name
             # The exact sum rounded once: within one complex64 rounding of each part.
             np.testing.assert_allclose(to_np(r), want.astype(np.complex64), rtol=2e-7, atol=1e-6, err_msg=name)
     finally:
@@ -1471,7 +1471,7 @@ def test_floats_past_the_range_cast_to_narrow_integers_as_the_dense_class_does()
     # integer's range went through int64 (2.5e10 -> 47616 in uint16); NumPy (x86) and the dense
     # class give 0.
     a = np.array([[0, 2.5e10], [-2.5e10, 0]])
-    K = pc.SkewHermitianMatrix(2, "complex_float64")
+    K = pc.SkewHermitianMatrix(2, "complex128")
     K[0, 1] = 2.5e10 + 1j
     H = pc.hermitian(np.array([[1, 2.5e10 + 1j], [2.5e10 - 1j, 2]]))
     for M in (pc.antisymmetric(a), K, H):

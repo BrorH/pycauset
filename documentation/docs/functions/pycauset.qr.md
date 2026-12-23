@@ -18,7 +18,7 @@ or `IdentityMatrix` is answered from its diagonal (LAPACK's reflectors of it: Q 
 for real pivots), Q and R in its class.
 Every dtype, structure and view, in NumPy's LAPACK dtype:
 integers and bool in float64,
-float16 (which NumPy's linalg refuses) / float32 in float32, complex_float32
+float16 (which NumPy's linalg refuses) / float32 in float32, complex64
 in complex64, complex128 as is.
 
 ## Parameters

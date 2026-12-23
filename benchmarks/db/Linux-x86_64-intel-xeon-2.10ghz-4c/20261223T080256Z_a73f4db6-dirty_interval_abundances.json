@@ -1,0 +1,272 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "a73f4db650d997364a183e2ecd4c4ecc0e24d069",
+  "time": "2026-12-23T07:53:56+00:00",
+  "author_time": "2026-12-23T07:53:56+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-id98rw",
+  "subject": "Take the work-in-progress interval walk (catalog 640) out of this PR: it was committed by mistake"
+ },
+ "benchmarks": [
+  {
+   "group": "intervals",
+   "name": "links().sum()[n=60000,d=4]",
+   "fullname": "interval_abundances::intervals::links().sum()[n=60000,d=4]",
+   "params": {
+    "n": 60000,
+    "d": 4
+   },
+   "param": "60000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "links": 11820428
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.222135523000361,
+    "max": 2.222135523000361,
+    "mean": 2.222135523000361,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.222135523000361,
+    "iqr": 0.0,
+    "q1": 2.222135523000361,
+    "q3": 2.222135523000361,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.222135523000361,
+    "hd15iqr": 2.222135523000361,
+    "ops": 0.45001755727741793,
+    "total": 2.222135523000361,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "intervals",
+   "name": "interval_abundances(kmax=0)[n=60000,d=4]",
+   "fullname": "interval_abundances::intervals::interval_abundances(kmax=0)[n=60000,d=4]",
+   "params": {
+    "n": 60000,
+    "d": 4
+   },
+   "param": "60000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "total": 11820428
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.2990161159996205,
+    "max": 3.2990161159996205,
+    "mean": 3.2990161159996205,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.2990161159996205,
+    "iqr": 0.0,
+    "q1": 3.2990161159996205,
+    "q3": 3.2990161159996205,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.2990161159996205,
+    "hd15iqr": 3.2990161159996205,
+    "ops": 0.30312067744991733,
+    "total": 3.2990161159996205,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "intervals",
+   "name": "interval_abundances(kmax=1)[n=60000,d=4]",
+   "fullname": "interval_abundances::intervals::interval_abundances(kmax=1)[n=60000,d=4]",
+   "params": {
+    "n": 60000,
+    "d": 4
+   },
+   "param": "60000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "total": 17261055
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.634805083000174,
+    "max": 4.634805083000174,
+    "mean": 4.634805083000174,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.634805083000174,
+    "iqr": 0.0,
+    "q1": 4.634805083000174,
+    "q3": 4.634805083000174,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.634805083000174,
+    "hd15iqr": 4.634805083000174,
+    "ops": 0.2157588036804098,
+    "total": 4.634805083000174,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "intervals",
+   "name": "interval_abundances(kmax=2)[n=60000,d=4]",
+   "fullname": "interval_abundances::intervals::interval_abundances(kmax=2)[n=60000,d=4]",
+   "params": {
+    "n": 60000,
+    "d": 4
+   },
+   "param": "60000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "total": 21159913
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.719115425999917,
+    "max": 5.719115425999917,
+    "mean": 5.719115425999917,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.719115425999917,
+    "iqr": 0.0,
+    "q1": 5.719115425999917,
+    "q3": 5.719115425999917,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.719115425999917,
+    "hd15iqr": 5.719115425999917,
+    "ops": 0.17485221498657938,
+    "total": 5.719115425999917,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "intervals",
+   "name": "interval_abundances(kmax=4)[n=60000,d=4]",
+   "fullname": "interval_abundances::intervals::interval_abundances(kmax=4)[n=60000,d=4]",
+   "params": {
+    "n": 60000,
+    "d": 4
+   },
+   "param": "60000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "total": 26955749
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.334293615999741,
+    "max": 6.334293615999741,
+    "mean": 6.334293615999741,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.334293615999741,
+    "iqr": 0.0,
+    "q1": 6.334293615999741,
+    "q3": 6.334293615999741,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.334293615999741,
+    "hd15iqr": 6.334293615999741,
+    "ops": 0.15787079990641864,
+    "total": 6.334293615999741,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T08:02:56.295046+00:00",
+ "version": "5.1.0",
+ "suite": "interval_abundances",
+ "argv": [
+  "--n",
+  "60000",
+  "--d",
+  "4",
+  "--kmax",
+  "0",
+  "1",
+  "2",
+  "4",
+  "--build",
+  "new"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "new",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "20671"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "review-archive-790-ga73f4db650d9-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 22.628
+}

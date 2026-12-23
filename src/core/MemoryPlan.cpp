@@ -2,6 +2,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -148,6 +149,16 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
         const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
+    }
+    // The result's file past the memory (where it is not claimed) checked against the backing
+    // directory's disk before it is made (E6d). A plan that declares its storage (bound_storage)
+    // and writes no destination (A += x, out=). Not its declared temporaries: they bound what the
+    // route may write (a matvec allows twice its operands), not what it writes, and a bound
+    // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
+    // matvec, on a 26 GB disk).
+    if (!outer && cost.bound_storage && !Destination::open()) {
+        const uint64_t files = result_in ? 0 : cost.result_bytes;
+        if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
     }
     if (!outer) {
         s.governs = true;
