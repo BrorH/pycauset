@@ -437,10 +437,10 @@ def eigvals_skew(a: Any, k: int) -> Any:
 
     A real skew-symmetric matrix (A == -A.T) has purely imaginary eigenvalues
     that come in +/-i*lambda pairs (plus a zero eigenvalue for odd dimension).
-    Engine only (LAPACK on the skew-symmetric tridiagonal form); no NumPy fallback.
+    Engine only (the top-k solver, eig_topk); no NumPy fallback.
     """
 
-    return _ctx.native.eigvals_skew(_linalg_matrix(a), _eigen_count(k))
+    return _ctx.native.eigvals_skew(_skew_operand(a), _eigen_count(k))
 
 
 @_traced("eig_skew")
@@ -454,7 +454,19 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     W = positive part of i*Delta needs.
     """
 
-    return tuple(_ctx.native.eig_skew(_linalg_matrix(a), _eigen_count(k)))
+    return tuple(_ctx.native.eig_skew(_skew_operand(a), _eigen_count(k)))
+
+
+def _skew_operand(a: Any) -> Any:
+    """The skew solvers' operand: a single-precision matrix read in double precision (lazy, as
+    `dtype=` of the other solvers), so their tolerance (1e-10) and complex128 result hold for
+    every dtype, as the dense solve gave them."""
+    from .dtypes import SINGLE_DTYPES
+
+    m = _linalg_matrix(a)
+    if str(m.dtype) in SINGLE_DTYPES:
+        return _linalg_matrix(m, "complex128" if str(m.dtype).startswith("complex") else "float64")
+    return m
 
 
 def solve_triangular(a: Any, b: Any) -> Any:
