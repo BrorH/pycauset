@@ -60,6 +60,7 @@ void row_block(const values::Reader<W>& r, uint64_t i0, uint64_t i1, uint64_t co
 struct Tol {
     double rtol = 0.0, atol = 0.0;
     bool exact = false;
+    bool by_class = false;  // (has_exact_structure's by_class)
 };
 
 // NumPy's isclose(x, y, rtol, atol, equal_nan=True): |x - y| <= atol + rtol * |y| for
@@ -204,7 +205,7 @@ bool mirrored(const MatrixBase& a, Structure s, const Tol& t) {
         return true;
     };
     if (block::mirrored_tiles(a, [&](const MatrixBase& x, const MatrixBase& y, bool diagonal) {
-            if (t.exact && diagonal) return all = has_exact_structure(x, s);
+            if (t.exact && diagonal) return all = has_exact_structure(x, s, t.by_class);
             if (t.exact && !diagonal && s != Structure::HERMITIAN && identity_pair(x, y)) return all;
             all = diagonal ? mirrored<W>(x, s, t) : mirrored_pair<W>(x, y, s, t, false);
             return all;
@@ -259,17 +260,17 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     return r;
 }
 
-bool has_exact_structure(const MatrixBase& a, Structure s) {
+bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
     if (a.rows() != a.cols()) return false;
-    if (cls::holds_structure(a, s)) return true;  // the class holds it by construction (no read)
+    if (by_class && cls::holds_structure(a, s)) return true;  // the class holds it by construction (no read)
     // A pending cast (astype, a solver's dtype=: elementwise_rows) has its operand's structure
     // exactly (each value rounded alone, the same for x and -x): asked of the operand, so the
     // check does not write the cast out (n = 6,000: 289 MB for one probe of a float64 cast).
     if (const auto rows = elementwise_rows(a);
         rows && rows->op == ElementwiseRecipe::Op::Cast && a.get_scalar().imag() == 0.0 && !a.is_conjugated())
-        return has_exact_structure(*rows->a, s);
+        return has_exact_structure(*rows->a, s, by_class);
     // A few pairs first (the first row against the first column, the first superdiagonal): most
     // matrices that are not s show it there, and a pair that differs as doubles differs exactly,
     // so this only ever answers "no", without reading the matrix (an antisymmetric C - C^T asked
@@ -287,7 +288,7 @@ bool has_exact_structure(const MatrixBase& a, Structure s) {
     }
     debug_trace::set_last("has_exact_structure");
     bool r = false;
-    with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true}); });
+    with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true, by_class}); });
     return r;
 }
 

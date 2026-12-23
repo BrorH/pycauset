@@ -791,7 +791,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
 // else every element in tiles, a grid from its tiles).
 static bool is_exactly_symmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    return has_exact_structure(a, Structure::SYMMETRIC);
+    return has_exact_structure(a, Structure::SYMMETRIC, /*by_class=*/true);
 }
 
 // Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): has_exact_structure
@@ -801,7 +801,7 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
     const Structure st = a.get_structure();
     if (st != Structure::DENSE && st != Structure::BLOCK && st != Structure::ANTISYMMETRIC && !a.is_subview()) return false;
-    return has_exact_structure(a, Structure::ANTISYMMETRIC);
+    return has_exact_structure(a, Structure::ANTISYMMETRIC, /*by_class=*/true);
 }
 
 // The iterative eigen entries take real input only: their kernels read stored values as
