@@ -2325,3 +2325,38 @@ def test_arnoldi_values_only_are_checked_like_the_vectors(n):
             assert "residual" in str(e)
         else:
             assert np.abs(w).max() <= norm * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("fn", ["eigvalsh", "eigh", "eigvals", "eig"])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("k", [None, 1])
+def test_real_dtype_for_complex_input_raises(fn, dtype, k):
+    # Catalog 656: dtype="float64" on a complex Hermitian matrix took the real part silently, so
+    # [[2, 1j], [-1j, 3]] gave 2, 3 (NumPy: 1.382, 3.618). A real dtype is refused for complex input.
+    h = pc.matrix(np.array([[2, 1j], [-1j, 3]], dtype=np.complex64))
+    kw = {} if k is None else {"k": k}
+    with pytest.raises(TypeError, match="imaginary"):
+        getattr(pc, fn)(h, dtype=dtype, **kw)
+    if k is not None:  # top-k takes complex input whose values are all real or all imaginary only
+        return
+    w = getattr(pc, fn)(h, dtype="complex128")
+    w = np.asarray(to_np(w[0] if isinstance(w, tuple) else w))
+    want = np.linalg.eigvalsh(np.array([[2, 1j], [-1j, 3]]))
+    assert np.all(np.min(np.abs(w[:, None] - want[None, :]), axis=1) < 1e-9)
+
+
+def test_eigvals_arnoldi_real_dtype_for_complex_input_raises():
+    with pytest.raises(TypeError, match="imaginary"):
+        pc.eigvals_arnoldi(pc.matrix(np.array([[2, 1j], [-1j, 3]])), 1, dtype="float64")
+
+
+def test_astype_complex_to_real_warns_as_numpy():
+    # Catalog 656: NumPy's astype from complex to a real dtype gives ComplexWarning; it was silent.
+    for x in (pc.matrix([[1j, 2]]), pc.vector([1j, 2])):
+        with pytest.warns(np.exceptions.ComplexWarning):
+            out = x.astype("float64")
+        np.testing.assert_array_equal(to_np(out).ravel(), [0.0, 2.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pc.matrix([[1j, 2]]).astype("complex64")
+        pc.matrix([[1j, 0]]).astype("bool")  # NumPy: no warning to bool

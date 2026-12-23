@@ -250,6 +250,13 @@ def _linalg_matrix(a: Any, dtype: Any = None) -> Any:
                 f"dtype={dtype!r}: a solver works in a floating dtype (float32, float64, complex64, complex128)"
             )
         m = _linalg_matrix(a)
+        if str(m.dtype).startswith("complex") and not name.startswith("complex"):
+            # astype would take the real part (with NumPy's ComplexWarning): the eigenvalues of
+            # another matrix ([[2, 1j], [-1j, 3]] gave 2, 3 for 1.38, 3.62; catalog 656).
+            raise TypeError(
+                f"dtype={dtype!r}: a complex matrix is solved in a complex dtype "
+                f"(complex64, complex128); a real dtype would drop the imaginary parts"
+            )
         return m if m.dtype == name else m.astype(name)
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
