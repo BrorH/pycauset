@@ -5,9 +5,9 @@ import os
 import subprocess
 import sys
 
-import pytest
-
 import pycauset
+
+import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform.startswith("win"), reason="fork and setitimer are POSIX")
 
