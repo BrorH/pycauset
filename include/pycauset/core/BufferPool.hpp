@@ -29,7 +29,7 @@ void* pool_acquire(size_t bytes, bool zero);
 void pool_release(void* block, size_t bytes);
 // The same for buffers of direct (unbuffered) I/O: blocks aligned to kIoAlign, kept apart from
 // the others. The write sink's stripes and the explicit reader's pieces (RangeWriter.cpp,
-// RangeReader.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
+// ReadRoute.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
 // its pages in again each time on Windows, whose heap gives a freed large block's pages back.
 constexpr size_t kIoAlign = 4096;
 void* pool_acquire_aligned(size_t bytes, bool zero);
