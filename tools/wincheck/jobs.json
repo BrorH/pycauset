@@ -1,9 +1,14 @@
 [
  {
-  "name": "temp-close-old-new",
+  "name": "engine-leak-r2",
+  "new": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "timeout": 240,
+  "run": "export LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 12000 default; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 26000 default default noreads nohints del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\"; fsutil fsinfo ntfsinfo \"${WORK:0:2}\" | grep -i -E \"reserv|free\""
+ },
+ {
+  "name": "engine-leak-pr637",
   "new": "706803e19f92192d07316fdacbed1967226fdb15",
-  "old": "acf4d99f58678e393eaad1362c50e85ae80e39be",
-  "timeout": 150,
-  "run": "cp \"$NEW/benchmarks/temp_close.py\" \"$OLD/benchmarks/\"; for t in \"$OLD\" \"$NEW\"; do echo \"##### $(cat \"$t/BUILT_FROM\")\"; (cd \"$t\" && PYTHONPATH=python python benchmarks/temp_close.py --gib 1 4 8 --dir \"$WORK/tc\" --repeat 2); done; cd \"$NEW\" && PYTHONPATH=python python -m pytest -q -p no:cacheprovider tests/engine/test_storage.py tests/engine/test_regress_persistence_process.py tests/engine/test_explicit_writes.py tests/engine/test_explicit_reads.py -k \"temporary or killed or sweep or stale or live or explicit\" 2>&1 | tail -n 30"
+  "timeout": 240,
+  "run": "export LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 12000 default; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 26000 default default noreads nohints del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\"; fsutil fsinfo ntfsinfo \"${WORK:0:2}\" | grep -i -E \"reserv|free\""
  }
 ]
