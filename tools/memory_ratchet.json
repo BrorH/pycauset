@@ -1,7 +1,6 @@
 {
   "fit_questions": {
-    "include/pycauset/math/Access.hpp": 3,
-    "src/bindings/bind_persistence.cpp": 2
+    "include/pycauset/math/Access.hpp": 3
   },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,

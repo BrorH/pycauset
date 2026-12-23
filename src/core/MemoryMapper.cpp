@@ -437,7 +437,6 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(written_mapped_, src.written_mapped_);
     std::swap(mapped_share_, src.mapped_share_);
     fresh_.store(src.fresh_.exchange(fresh_.load()));
-    flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
     {
         std::scoped_lock lock(written_pages_mutex_, src.written_pages_mutex_);
@@ -530,13 +529,10 @@ bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
     return true;
 }
 
-void MemoryMapper::flush_for_reads() const {
+bool MemoryMapper::flush_for_reads() const {
     ensure();
-    if (heap_ || private_ || !base_ptr_) return;
-    const uint64_t v = version();  // read before the flush: a write during it bumps past v
-    if (flushed_version_.load(std::memory_order_acquire) == v) return;
-    pycauset::core::flush_view_for_reads(base_ptr_);
-    flushed_version_.store(v, std::memory_order_release);
+    if (heap_ || private_ || !base_ptr_) return true;
+    return pycauset::core::flush_view_for_reads(base_ptr_);
 }
 
 void* MemoryMapper::take_write_handle() {
