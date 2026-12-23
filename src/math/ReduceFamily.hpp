@@ -284,7 +284,11 @@ Acc merge_parts(const std::vector<Acc>& part) {
 template <typename C, typename Acc>
 Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase* stored, const io::MadeRows& made,
                const double* scale = nullptr) {
-    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
+    // Parts of a 256th of the span, at most 4 MB: past 1 GB more parts, so a piece (at most 64 MB)
+    // holds many for the pool and no piece grows with the file (a part of a 256th was 72 MB of the
+    // 18.4 GB file: one part a piece, on one thread, its buffers growing with the file).
+    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C),
+                                              std::min<uint64_t>((total + 255) / 256, (uint64_t{4} << 20) / sizeof(C)));
     std::vector<Acc> part((total + chunk - 1) / chunk, init);
     // (explicit only: a file that does not stay in memory; pieces of whole parts when made or read)
     const std::optional<core::ReadRoute> route = io::explicit_route(stored, flat);

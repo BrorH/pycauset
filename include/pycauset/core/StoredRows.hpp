@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/math/Access.hpp"
 
@@ -281,6 +282,7 @@ private:
     MadeRows made_;
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
     std::optional<core::ReadRoute> route_;
+    std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
 };
 
 }  // namespace pycauset::io
