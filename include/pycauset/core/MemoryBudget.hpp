@@ -43,9 +43,11 @@ uint64_t room_for_held();
 // figure, and counted again a product's own claim made the write-behind release the pages it
 // was writing (521). The write-behind's passes run while the files to come pass it.
 uint64_t room_for_files();
-// The memory a step may take by giving back PyCauset's own file pages in memory (clean pages it
-// reads once: past the memory they are all the cache there is, 3.4 GB beside 8 MB available;
-// they stay outside the available figure, which the write-behind and keep_resident rely on):
+// The memory a step may take by giving back PyCauset's own file pages in memory (past the memory
+// they are all the cache there is, 3.4 GB beside 8 MB available; they stay outside the available
+// figure, which the write-behind and keep_resident rely on). All of them: clean pages, and dirty
+// mapped output pages too, which are free to give back only once written (few with explicit
+// writes; the clean part alone once the governor can tell them apart):
 // at least the larger of room_for_files() and those pages (the safe reading: giving every own page
 // back would leave about their sum; Plan::step's floor, catalog 487).
 uint64_t room_giving_back_files();
