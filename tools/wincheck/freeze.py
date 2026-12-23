@@ -26,13 +26,14 @@ ap.add_argument("--dir", required=True)
 ap.add_argument("--fraction", type=float, default=1.2)
 ap.add_argument("--writer-gb", type=float, default=4.0)
 ap.add_argument("--ops", default="add_t,t_copy")
+ap.add_argument("--n", type=int, help="the side (default: from --fraction)")
 ap.add_argument("--writer", help=argparse.SUPPRESS)  # (internal: be the writer, into this file)
 a = ap.parse_args()
 
 if a.writer:  # the dd beside it: 8 MB blocks, buffered, flushed every 256 MB, forever
     blk = os.urandom(8 << 20)
     while True:
-        with open(a.writer, "wb") as h:
+        with open(a.writer, "wb") as h:  # noqa: SIM117
             for i in range(int(a.writer_gb * 128)):
                 h.write(blk)
                 if i % 32 == 31:
@@ -55,7 +56,7 @@ frac = a.fraction
 need = lambda f: 2 * f * ram + a.writer_gb * 2**30 + 4 * 2**30  # noqa: E731 (A, a result, the writer, slack)
 while need(frac) > free and frac > 0.5:
     frac -= 0.05
-n = int((frac * ram / 8) ** 0.5)
+n = a.n or int((frac * ram / 8) ** 0.5)
 print(f"RAM {ram / 2**30:.1f} GiB, {free / 2**30:.0f} GiB free in {d}: n = {n:,} "
       f"({8 * n * n / 2**30:.1f} GiB, {frac:.2f} x RAM{'' if frac == a.fraction else ', smaller for the disk'})",
       flush=True)

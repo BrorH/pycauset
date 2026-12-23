@@ -34,7 +34,10 @@ counts = {}
 for c in PM.cells(full="--subset" not in flags):
     counts[c.op] = counts.get(c.op, 0) + 1
 part = deal(counts.items(), K)[J]
-shards = deal(part, P)
+shards = [s for s in deal(part, P) if s]  # (an empty list of ops would mean every op)
+if not shards:
+    sys.exit(f"part {J}/{K} has no ops")
+P = len(shards)
 print(f"part {J}/{K}: {sum(k for _, k in part)} of {sum(counts.values())} cells, "
       f"{len(part)} ops, in {P} processes {[sum(k for _, k in s) for s in shards]}", flush=True)
 procs = []

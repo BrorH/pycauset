@@ -47,9 +47,9 @@ if a.child:
             rows, cols = x.shape
             step = max(1, (64 << 20) // max(1, cols * 8))
             for r0 in range(0, rows, step):
-                h.update(np.ascontiguousarray(np.asarray(x[r0:r0 + step, :])).tobytes())
+                h.update(np.ascontiguousarray(pc.to_numpy(x[r0:r0 + step, :], allow_huge=True)).tobytes())
         else:
-            h.update(np.ascontiguousarray(np.asarray(x)).tobytes())
+            h.update(np.ascontiguousarray(pc.to_numpy(x, allow_huge=True) if hasattr(x, "shape") else np.asarray(x)).tobytes())
         return h.hexdigest()[:16]
 
     def run(name, fn):
