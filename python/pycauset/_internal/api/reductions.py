@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import builtins
 import math
-import struct
 from typing import Any
 
 import numpy as _np
@@ -556,30 +555,13 @@ def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
     def whole(m: Any) -> Any:
         lo, hi = _native._extremes(m)
-        return _in_precision(hi - lo, str(m.dtype))
+        r = hi - lo
+        if not isinstance(r, (float, complex)):
+            return r  # (an integer range: exact, a Python int)
+        # The exact difference rounded once to the dtype by the engine's cast, as ptp along an axis.
+        return _keeps_dtype(vector([r]), m, 0)[0]
 
     return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
-
-
-# The struct code of a float dtype narrower than a Python float (complex64: of each part).
-_NARROW = {"float16": "e", "float32": "f", "complex64": "f"}
-
-
-def _in_precision(v: Any, dt: str) -> Any:
-    """v, an exact difference of two values of dtype dt, rounded once to dt's precision, as NumPy's
-    subtraction in dt rounds it (an exact float64 difference rounded to float32 or float16 is
-    the correctly rounded one); past dt's range: inf, as NumPy's overflow."""
-    code = _NARROW.get(dt)
-    if code is None:
-        return v
-
-    def part(x: float) -> float:
-        try:
-            return struct.unpack(code, struct.pack(code, x))[0]
-        except OverflowError:
-            return math.copysign(math.inf, x)
-
-    return complex(part(v.real), part(v.imag)) if isinstance(v, complex) else part(v)
 
 
 def _argextreme(a: Any, axis: Any, keepdims: Any, name: str, high: bool) -> Any:
