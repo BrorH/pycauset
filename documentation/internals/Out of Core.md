@@ -52,7 +52,10 @@ read beside the made piece and `make_rows` takes its bytes from there (`io::held
 (`C + 1`, `C * D`: a dense operand stored as one span into a dense result) walks its stored
 operands together (`map::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
 thin `C @ X`: `ooc::panel_gemm`) gives its walk the operand's route (`io::explicit_route`, the one
-route choice). The explicit route's two buffers stay small beside the storage: a flat span's
+route choice). A routine that reads a file's rows in place when they stay in memory, and by the
+source's pieces otherwise (`v @ H` of float16, `A @ v` of another dtype's dense file, a reduction
+of a file's stored values), asks `io::walk_of` once: none (in place at once), or the walk and its
+route. The explicit route's two buffers stay small beside the storage: a flat span's
 pieces are at most a 32nd of it, and a walk whose widest piece is more than an eighth of its bytes
 reads through the mapping (a 72 MB file past the memory). On Linux a piece is read as 4 MB preads,
 8 in flight (one 64 MB pread stream got ~1 GB/s from a cloud disk that gives many 2 GB/s). On a

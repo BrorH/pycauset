@@ -287,13 +287,13 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // next one asked for while this one is dotted, or on the explicit route (a file past the memory)
     // read into the walk's buffer. They were dotted where the mapping has them, its pages faulted
     // in row by row (catalog 583's other half). The rows' sums do not depend on the pieces. RAM, or
-    // a file that stays in memory: dotted in place at once (read_by_pieces).
+    // a file that stays in memory: dotted in place at once (io::walk_of).
     const bool as_stored = stored_halves && (!rounded || real_factor);
-    const std::optional<core::ReadRoute> route = as_stored ? io::explicit_route(&typed, stored_halves) : std::nullopt;
-    if (route || (as_stored && io::read_by_pieces(typed, stored_halves, rows * cols * sizeof(float16_t)))) {
+    const std::optional<io::Walk> walk = as_stored ? io::walk_of(typed, stored_halves, 0, rows * cols * sizeof(float16_t)) : std::nullopt;
+    if (walk) {
         const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(float16_t), true);
         io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), io::Passes::again, {},
-                       route ? &*route : nullptr).for_each([&](const io::RowPiece& q) {
+                       walk->explicit_route()).for_each([&](const io::RowPiece& q) {
             tiles(reinterpret_cast<const uint16_t*>(q.data), q.r0, q.r1);
         });
     } else {
