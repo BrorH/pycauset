@@ -50,7 +50,8 @@ access::Layout stored_values_of(const VectorBase& v) {
 
 }  // namespace
 
-Stored::Stored(MatrixBase& m, bool whole) : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole) {}
+Stored::Stored(MatrixBase& m, bool whole, bool read_back)
+    : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, read_back) {}
 Stored::Stored(VectorBase& v, bool whole) : m_(v), L_(stored_values_of(v)), sink_(*v.require_mapper(), whole) {}
 
 Stored::~Stored() {
