@@ -643,7 +643,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # --balloon 10) and in RAM (n = 8,000, 512 MB).
     out["producers"] = ({
         "full": (f"N = {big_n}\n", "A = pc.full((N, N), 0.5); A[5, 5]", None),
-        "full[mapped]": (f"N = {big_n}\npc._native._set_explicit_writes(0)\n", "A = pc.full((N, N), 0.5); A[5, 5]", None),
+        "full[mapped]": (f"N = {big_n}\npc._native._set_explicit_writes(0)\n",
+                         "A = pc.full((N, N), 0.5); A[5, 5]", None),
         "ones": (f"N = {big_n}\n", "A = pc.ones((N, N)); A[5, 5]", None),
         "fill": (f"N = {big_n}\nA = pc.zeros((N, N)); A[0, 0]\n", "A.fill(2.0); A[5, 5]", None),
         "full_bool[300k]": ("N = 300000\n", "B = pc.full((N, N), True); B[5, 5]", None),
