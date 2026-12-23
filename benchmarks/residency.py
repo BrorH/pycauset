@@ -273,7 +273,7 @@ def _raw_write(name, size, direct):
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "entry_plans", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width",
              "hunt4_fixes", "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file",
-             "packed_windows", "file_bands", "pc_queue", "disk_raw")
+             "packed_windows", "file_bands", "pc_queue", "disk_raw", "win_sparse", "win_disk_fixes")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -723,6 +723,47 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # result past the RAM together (n = 54,000: 2 x 23 GB on 34 GB). Not in `scorecard`: on the
     # cloud's 4 cores at n = 46,000 it is hours.
     out["scorecard_pc"] = ({"3:A@A": (big, "C = A @ A; C[0, 0]", None)}, 1)
+    # Windows sparse backing files (PR 626, audit finding 1): saves that fit (1 GB, 10 GB), the copy
+    # of a .npy past the free memory (catalog 537; a54k.npy, made by hand with save_npy, and
+    # --balloon), and a tiled product past the RAM followed by a full read of its result (a sparse
+    # file's clusters are allocated in write order: fragmentation would slow the read).
+    full = "N = {n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
+    out["win_sparse"] = ({
+        "save[1GB]": (full.format(n=11180), "pc.save(A, 'tmp_out.pycauset')", None),
+        "save[10GB]": (full.format(n=35355), "pc.save(A, 'tmp_out.pycauset')", None),
+        "load_npy[54k]": ("", "A = pc.load_npy('a54k.npy'); A[5, 5]", None),
+        "A@A+sum(C)": (big, "C = A @ A; C[0, 0]\nimport time as _t; _t0 = _t.perf_counter(); s = pc.sum(C)\n"
+                       "EXTRA = f'sum(C) {_t.perf_counter() - _t0:.1f} s'", None),
+    }, 1)
+    # The reviewer's checks of PRs 625 / 626: a result's extents and a full explicit read of it, and
+    # (625) a read of a file being written back while a second thread makes and frees file-backed
+    # matrices (its longest make + free is the lock's cost).
+    readback = ("\nimport time as _t, subprocess as _sp\n"
+                "_f = C.backing_file\n"
+                "try:\n    _x = _sp.run(['fsutil', 'file', 'queryextents', _f], capture_output=True, text=True,"
+                " timeout=600)\n"
+                "    _ext = len([l for l in _x.stdout.splitlines() if l.strip().startswith('VCN')])"
+                " or _x.stdout[:80] + _x.stderr[:80]\n"
+                "except Exception as _e:\n    _ext = repr(_e)[:80]\n"
+                "pc._native._set_explicit_reads(2, 0)\n"
+                "_t0 = _t.perf_counter(); s = pc.sum(C)\n"
+                "EXTRA = f'extents {_ext}; explicit sum(C) {_t.perf_counter() - _t0:.1f} s'")
+    churn = ("import threading as _th, time as _t\n_worst = [0.0]; _n = [0]; _done = [False]\n"
+             "def _churn():\n    while not _done[0]:\n        _a = _t.perf_counter()\n"
+             "        _m = pc.zeros((2000, 2000), storage='disk'); _m[0, 0] = 1.0; del _m\n"
+             "        _worst[0] = max(_worst[0], _t.perf_counter() - _a); _n[0] += 1; _t.sleep(0.05)\n")
+    out["win_disk_fixes"] = ({
+        "A+1+read": (big, "C = A + 1.0; C[0, 0]" + readback, None),
+        "A+1[mapped]+read": (big + "pc._native._set_explicit_writes(0)\n", "C = A + 1.0; C[0, 0]" + readback, None),
+        "A@A[54k]+read": (big, "C = A @ A; C[0, 0]" + readback, None),
+        "flush:A+1[mapped];sum[explicit]+churn": (
+            big + "pc._native._set_explicit_writes(0)\n" + churn,
+            "B = A + 1.0; B[0, 0]\npc._native._set_explicit_reads(2, 0)\n"
+            "_w = _th.Thread(target=_churn); _w.start(); _t0 = _t.perf_counter(); s = pc.sum(B);"
+            " _ts = _t.perf_counter() - _t0\n"
+            "_done[0] = True; _w.join()\n"
+            "EXTRA = f'sum(B) {_ts:.1f} s; churn {_n[0]} make+free, worst {_worst[0] * 1000:.0f} ms'", None),
+    }, 1)
     # Catalog 551: narrow reads of the 17 GB file (a column, a diagonal, a window of 8 or N/2
     # columns): the read-around of each fault against the runs' own pages.
     out["strided"] = ({
@@ -1542,8 +1583,8 @@ def main(argv=None) -> int:
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
-                "producers", "write_beside_view", "transposed_select", "bool_symmetric_tiles",
-                "hermitian_magnitudes", "triangle_transpose")
+                "write_beside_view", "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes",
+                "triangle_transpose", "win_sparse", "win_disk_fixes", "producers")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
