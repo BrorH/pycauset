@@ -62,7 +62,10 @@ Residency classify(const MemoryMapper& m, uint64_t bytes, uint64_t& room_left) {
 
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
 // Storage not made yet (a pending result, computed into its own place when first read) has no
-// record until it is made: Resident meanwhile (nothing of it to read).
+// record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
+// address for the call: a storage freed during the call and a new one made at the same address
+// inherit its record. That steers a route only (every route reads the same values), and the record
+// dies with the call.
 Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     if (m.is_pending()) return Residency::Resident;
     std::lock_guard<std::mutex> lock(s.records_m);
