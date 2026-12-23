@@ -117,22 +117,27 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
 // `min` the claim throws pycauset::storage_error naming `what` before anything is allocated.
 // `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
+// Min::overdraft: `min` is granted past the room, never refused (Plan::step's floor: the memory
+// below which a step reads its operand several times over; counted in claimed() like any claim).
 struct Pages {
     const void* p = nullptr;
     uint64_t bytes = 0;
 };
+enum class Min { refused, overdraft };
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {});
+    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {}, Min floor = Min::refused);
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
     uint64_t bytes() const { return bytes_; }
+    uint64_t min() const { return min_; }
     Pages pages() const { return pages_; }
 
 private:
     uint64_t bytes_;
     Pages pages_;
+    uint64_t min_;
 };
 
 }  // namespace pycauset::core::budget

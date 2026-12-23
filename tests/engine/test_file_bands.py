@@ -40,6 +40,10 @@ def _in_ram(make):
     return m
 
 
+def _banded(log):
+    return any(e.startswith("access.bands: a file's") for e in log)
+
+
 def _logged(f):
     nat._set_derived_cache(False)
     nat._debug_kernel_log_start()
@@ -73,25 +77,24 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
     ram, file = ms[kind]
     with pinned_room(1 << 30):  # (a band past 64 MB needs a room past twice that)
         got, log = _logged(lambda: op(file))
-    assert "access.bands: a file's" in log, log
+    assert _banded(log), log
     np.testing.assert_array_equal(got, want)
     got, log = _logged(lambda: op(ram))
-    assert "access.bands: a file's" not in log, log
+    assert not _banded(log), log
     np.testing.assert_array_equal(got, want)
 
 
-def test_a_file_s_bands_claim_its_own_pages_with_no_room():
-    # Past the memory the room is near zero, PyCauset's own pages being the cache: the bands' claim
-    # names the file's range, so its pages in memory are room for them (clean pages, each read
-    # once); at the kTile floor of 512 rows a 12.8 GB transposed int16 temporary was read 4 times
-    # (catalog 487). Here a 144 MB int8 file in memory, read transposed into int16: half its pages
-    # (72 MB) is a band past 64 MB with no room at all. RAM keeps its 64 MB bands.
+def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
+    # Past the memory the room is near zero and the bands fell to the kTile floor of 512 rows: a
+    # 6.4 GB int8 file's transposed copy read a 512-byte run of each stored row per band, 65 GB
+    # (catalog 487). The bands' claim has a floor, granted past the room and counted: a page of each
+    # stored row (4096 int8 rows: 98 MB of int16 at n = 12,000, a band past 64 MB with no room at
+    # all), whatever of the file is in memory. RAM keeps its 64 MB bands.
     n = 12000
     b = np.random.default_rng(6).integers(-50, 50, (n, n)).astype(np.int8)
     file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
-    np.asarray(file)  # its pages in memory
     for m, tall in ((file, True), (ram, False)):
         with pinned_room(0):
             got, log = _logged(lambda: pc.materialize(m.T.astype(pc.int16)))
-        assert ("access.bands: a file's" in log) == tall, log
+        assert (f"access.bands: a file's, floor {4096 * n * 2}" in log) == tall, log
         assert np.array_equal(got, b.T.astype(np.int16))

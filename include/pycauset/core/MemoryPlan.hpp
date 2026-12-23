@@ -94,11 +94,11 @@ public:
     // named `op`: the write-behind, the derived cache and placements see it) and taken off the
     // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
-    // step (never governing); claimed() 0 when no more than `useful` is granted. `pages`: the mapped
-    // range the step reads, named on the claim (budget::Claim's `pages`): what of it is in memory
-    // counts as room too (its clean pages, which the step's memory replaces: catalog 487).
-    static Plan step(const char* op, uint64_t useful, uint64_t want, const void* pages = nullptr,
-                     uint64_t pages_bytes = 0);
+    // step (never governing). `min` is always granted, past the room if need be (an overdraft the
+    // claim records as its min: claimed() and the Resident records see it; below it the step
+    // would read its operand several times over: catalog 487); more than `min` only when more
+    // than `useful` fits. claimed() 0 when neither is granted.
+    static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

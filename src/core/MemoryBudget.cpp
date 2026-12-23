@@ -189,7 +189,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
-Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
+Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages, Min floor) : pages_(pages), min_(min) {
     want = std::max(want, min);
     uint64_t r = room();
     switch (MemoryGovernor::instance().pressure()) {
@@ -197,11 +197,7 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages
         case MemoryPressure::rising: r /= 2; break;
         default: break;
     }
-    // A claim for a mapped range's own pages may also take what of them is in memory: they are
-    // clean pages of a file the call reads once, which its working memory replaces (past the memory
-    // the room is near zero, PyCauset's own pages being the cache: catalog 487).
-    if (pages_.bytes) r += resident_bytes(pages_.p, pages_.bytes);
-    if (min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
+    if (floor == Min::refused && min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
     bytes_ = std::clamp(r, min, want);
     g_claimed.fetch_add(bytes_, std::memory_order_relaxed);
     if (pages_.bytes) {

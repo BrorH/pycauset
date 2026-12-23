@@ -217,10 +217,11 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
 // rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads). The claim names the file's range: what of it is in memory counts as room
-// (clean pages the bands replace, each read once). Past the memory the room is near zero, PyCauset's
-// own pages being all the cache there is, and a 12.8 GB transposed int16 temporary was copied in
-// 512-row bands, a 1 KB run of each stored row, read 4 times: 71 s and 51 GB (catalog 487).
+// 512 (about 9 reads). Past the memory the room is near zero (PyCauset's own pages are all the
+// cache there is) and the bands fell to kTile rows: a 6.4 GB int8 file's transposed copy read
+// a 512-byte run of each stored row per band, 65 GB in 104 s (catalog 487). So the claim's floor
+// (always granted, an overdraft the plan counts) is a page of each stored row: a band of
+// 4096 / elem rows reads every page once.
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
@@ -228,10 +229,13 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     Bands out{0, core::Plan()};
     uint64_t held = kHeld;
     if (const uint64_t want = std::min(run, L.rows) * row; L.file && want > kHeld) {
-        out.claim = core::Plan::step("access.bands", kHeld, want, L.base, L.bytes);
+        const uint64_t page = std::min({run, L.rows, std::max<uint64_t>(kTile, 4096 / std::max<uint64_t>(L.elem, 1))}) * row;
+        const uint64_t floor = page > kHeld ? page : 0;
+        out.claim = core::Plan::step("access.bands", floor, kHeld, want);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
-            debug_trace::log_only("access.bands: a file's");
+            if (debug_trace::logging())
+                debug_trace::log_only(("access.bands: a file's, floor " + std::to_string(floor)).c_str());
         }
     }
     out.rows = std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
