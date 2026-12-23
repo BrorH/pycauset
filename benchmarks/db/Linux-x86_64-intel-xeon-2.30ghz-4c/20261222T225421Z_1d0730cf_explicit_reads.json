@@ -1,0 +1,299 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1d0730cf5a49d459363ad595b729625ef8c0cf7b",
+  "time": null,
+  "author_time": null,
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-2xbt9c (PR 442, the old of E2)"
+ },
+ "benchmarks": [
+  {
+   "group": "explicit_reads",
+   "name": "sum[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::sum[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     14.770534297,
+     16.031701023
+    ],
+    "disk_read_bytes": [
+     18433339392,
+     18432122880
+    ],
+    "routes": [],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     3.1653856717816646,
+     2.515865090922766
+    ],
+    "disk_gbps_after": [
+     2.856584669308852,
+     2.996283613294586
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.840088512999955,
+    "max": 10.970748173000175,
+    "mean": 10.905418343000065,
+    "stddev": 0.09239033161368387,
+    "rounds": 2,
+    "median": 10.905418343000065,
+    "iqr": 0.06532983000010972,
+    "q1": 10.87275342800001,
+    "q3": 10.93808325800012,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.840088512999955,
+    "hd15iqr": 10.970748173000175,
+    "ops": 0.09169753681589636,
+    "total": 21.81083668600013,
+    "iterations": 1,
+    "data": [
+     10.840088512999955,
+     10.970748173000175
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "sum[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::sum[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     14.592531316,
+     16.734374376999998
+    ],
+    "disk_read_bytes": [
+     18432122880,
+     18432122880
+    ],
+    "routes": [],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     2.856584669308852,
+     2.996283613294586
+    ],
+    "disk_gbps_after": [
+     2.515865090922766,
+     2.796354735100644
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.631911459000094,
+    "max": 11.063522560000365,
+    "mean": 10.84771700950023,
+    "stddev": 0.3051951363526838,
+    "rounds": 2,
+    "median": 10.84771700950023,
+    "iqr": 0.21580555050013572,
+    "q1": 10.739814234250161,
+    "q3": 10.955619784750297,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.631911459000094,
+    "hd15iqr": 11.063522560000365,
+    "ops": 0.09218529568242041,
+    "total": 21.69543401900046,
+    "iterations": 1,
+    "data": [
+     10.631911459000094,
+     11.063522560000365
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "max[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::max[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     16.158868266,
+     15.481278550999999
+    ],
+    "disk_read_bytes": [
+     18432438272,
+     18431991808
+    ],
+    "routes": [],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     2.5979222271707236,
+     2.6123892990666273
+    ],
+    "disk_gbps_after": [
+     2.284128684311795,
+     3.076684943753239
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.293793603999802,
+    "max": 10.904965460999847,
+    "mean": 10.599379532499825,
+    "stddev": 0.43216376455510663,
+    "rounds": 2,
+    "median": 10.599379532499825,
+    "iqr": 0.3055859285000224,
+    "q1": 10.446586568249813,
+    "q3": 10.752172496749836,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.293793603999802,
+    "hd15iqr": 10.904965460999847,
+    "ops": 0.09434514510342792,
+    "total": 21.19875906499965,
+    "iterations": 1,
+    "data": [
+     10.904965460999847,
+     10.293793603999802
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "max[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::max[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     15.987452765,
+     13.845833026
+    ],
+    "disk_read_bytes": [
+     18431991808,
+     18431991808
+    ],
+    "routes": [],
+    "file_bytes": 18432004747,
+    "disk_gbps_before": [
+     2.284128684311795,
+     3.076684943753239
+    ],
+    "disk_gbps_after": [
+     2.6123892990666273,
+     3.1638648251996058
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.36143892400014,
+    "max": 11.13992072200017,
+    "mean": 10.750679823000155,
+    "stddev": 0.5504697583961172,
+    "rounds": 2,
+    "median": 10.750679823000155,
+    "iqr": 0.3892408990000149,
+    "q1": 10.556059373500148,
+    "q3": 10.945300272500162,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.36143892400014,
+    "hd15iqr": 11.13992072200017,
+    "ops": 0.09301737345582425,
+    "total": 21.50135964600031,
+    "iterations": 1,
+    "data": [
+     11.13992072200017,
+     10.36143892400014
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T22:54:21.667823+00:00",
+ "version": "5.1.0",
+ "suite": "explicit_reads",
+ "argv": [
+  "--file",
+  "/home/user/data/dense_f64_48000.pycauset",
+  "--ops",
+  "sum",
+  "max",
+  "--rounds",
+  "2",
+  "--dir",
+  "/home/user/data"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "ram_bytes": 16868515840,
+  "rounds": 2,
+  "env": {
+   "PYCAUSET_GUARD_PID": "26736"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 100.119
+}
