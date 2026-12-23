@@ -7,7 +7,7 @@ mask B[B] of a bool symmetric matrix (a byte an element, --bool-n; the planner's
 transposed bit matrix (--bits-n; 64 x 64 bit blocks), their bits through the one bit sink.
 
     python benchmarks/gather_past_ram.py --n 20000 --mem-limit 2G --dir /tmp/gather
-    python benchmarks/gather_past_ram.py --ops bool_sym_flatten bool_bits_flip --bool-n 80000 --mem-limit 2G --dir /tmp/g
+    python benchmarks/gather_past_ram.py --ops bool_sym_flatten bool_bits_flip --keep /tmp/k --mem-limit 2G --dir /tmp/g
 
 One row per operation, as benchmarks/massive.py's (its measuring and memory-limit helpers): wall
 time, peak private memory growth, bytes of new files, bytes read and written, passes (read over
@@ -182,7 +182,7 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             op = name.rsplit("_", 1)[1]
             gc.collect()
             with Measure(proc) as m:
-                r = {"flatten": lambda: X.flatten(), "flip": lambda: pc.flip(X), "mask": lambda: X[X]}[op]()
+                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip, "mask": lambda m: m[m]}[op](X)
             if op == "flatten":
                 bad = sum(not np.array_equal(np.asarray(r[int(i) * n:(int(i) + 1) * n]), rows[int(i)]) for i in probe)
             elif op == "flip":

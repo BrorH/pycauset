@@ -76,4 +76,5 @@ def _gated(x, ref, n, name):
             g = nat._debug_read_gate_stop()
         np.testing.assert_array_equal(np.asarray(r), want, err_msg=case)
         # (x[x]: two passes, the mask's positions and then their values)
-        assert g["faults"] / g["stored_pages"] < (2.5 if case == "mask" else 1.5), (name, case, g["faults"] / g["stored_pages"])
+        reads = g["faults"] / g["stored_pages"]
+        assert reads < (2.5 if case == "mask" else 1.5), (name, case, reads)
