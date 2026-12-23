@@ -76,7 +76,8 @@ to safely only.
 
 ### Small dtypes stay small
 
-A list of Python integers makes an `int32` vector, where NumPy makes `int64`. A NumPy array
+A list of Python integers makes an `int32` vector when its values fit in it (else `int64`, or
+`uint64` for values from 2^63), where NumPy makes `int64`. A NumPy array
 keeps its own dtype:
 
 ```pycon
