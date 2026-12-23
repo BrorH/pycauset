@@ -74,30 +74,34 @@ void pread_one(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
                                  " bytes at file offset " + std::to_string(at) + " (file changed or damaged?)");
 }
 
-// pread_one of a piece as steps of kStep bytes, kLanes of them in flight (each lane takes the
-// next step): one pread stream of 64 MB got ~1 GB/s from a cloud disk that gives many 2 GB/s
-// (C @ v of the 18.4 GB file: 24 s explicit, 17 mapped, where the mapping's four threads fault
-// pages in side by side).
-constexpr uint64_t kStep = uint64_t{4} << 20;
-constexpr unsigned kLanes = 8;
+// pread_one of a piece as up to kLanes contiguous slices of at least kSlice bytes, read side by
+// side: one pread stream of 64 MB got ~1 GB/s from a cloud disk that gives many 2 GB/s (C @ v of
+// the 18.4 GB file: 24 s explicit, 17 mapped), and lanes taking interleaved 4 MB steps of one
+// piece got 2.2-2.3 GB/s from a 3.0-3.3 GB/s disk (16 MB steps 2.9-3.0; each lane its own
+// stretch, as the disk check reads, 3.0).
+constexpr uint64_t kSlice = uint64_t{16} << 20;
+constexpr unsigned kLanes = 4;
 void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
-    const uint64_t steps = (want + kStep - 1) / kStep;
-    if (steps <= 1) return pread_one(fd, p, at, want, need);
+    const uint64_t slices = std::clamp<uint64_t>(want / kSlice, 1, kLanes);
+    if (slices <= 1) return pread_one(fd, p, at, want, need);
+    const uint64_t slice = ((want + slices - 1) / slices + 4095) / 4096 * 4096;  // (on a sector: direct reads)
     std::atomic<uint64_t> next{0};
     const auto lane = [&] {
-        for (uint64_t k; (k = next.fetch_add(1, std::memory_order_relaxed)) < steps;) {
-            const uint64_t b0 = k * kStep, len = std::min(kStep, want - b0);
+        for (uint64_t k; (k = next.fetch_add(1, std::memory_order_relaxed)) < slices;) {
+            const uint64_t b0 = k * slice;
+            if (b0 >= want) return;
+            const uint64_t len = std::min(slice, want - b0);
             pread_one(fd, p + b0, at + b0, len, need > b0 ? std::min(len, need - b0) : 0);
         }
     };
     std::vector<std::future<void>> lanes;
-    for (unsigned l = 1; l < std::min<uint64_t>(kLanes, steps); ++l) lanes.push_back(std::async(std::launch::async, lane));
+    for (unsigned l = 1; l < slices; ++l) lanes.push_back(std::async(std::launch::async, lane));
     std::exception_ptr failed;
     try {
         lane();
     } catch (...) {
         failed = std::current_exception();
-        next.store(steps);  // (the other lanes stop after their step)
+        next.store(slices);  // (the other lanes stop after their slice)
     }
     for (auto& f : lanes) {
         try {
