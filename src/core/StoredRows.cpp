@@ -1,6 +1,7 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
@@ -48,7 +49,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // buffers no claim counted).
     if (explicit_walk()) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
-        if (claim_->bytes() < 2 * widest()) claim_.reset(), route_.reset();
+        if (claim_->bytes() < 2 * widest()) {
+            claim_.reset(), route_.reset();
+            debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
+        }
     }
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
