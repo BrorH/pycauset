@@ -187,7 +187,7 @@ std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads
 // complex rows it took twice the bytes and the complex kernel's four products a term).
 template <typename T, typename W>
 void parts_gemv(CBLAS_TRANSPOSE t, int r, int c, const T* a, int ld, const W* x, bool add, W* y) {
-    if constexpr (std::is_same_v<T, W>) {
+    if constexpr (rules::Rules<W>::is_complex == rules::Rules<T>::is_complex) {  // (T is W)
         blas::gemv(CblasRowMajor, t, r, c, W(1), a, ld, x, 1, add ? W(1) : W(0), y, 1);
     } else {
         for (int part = 0; part < 2; ++part)
@@ -276,16 +276,17 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     auto blocked = [&](auto zero, auto wzero) -> bool {
         using T = decltype(zero);
         using W = decltype(wzero);
+        constexpr bool kParts = rules::Rules<W>::is_complex && !rules::Rules<T>::is_complex;  // (else T is W)
         auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
         if (!out) return false;
-        if constexpr (!std::is_same_v<T, W>)
+        if constexpr (kParts)
             if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
         W* y = out->data();
         if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
         else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
-        if constexpr (!std::is_same_v<T, W>)
+        if constexpr (kParts)
             if (!std::all_of(x.begin(), x.end(), [](const auto& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }))
                 return false;
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
