@@ -11,12 +11,11 @@
 #include <bit>
 #include <cstring>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Families.hpp"
@@ -241,14 +240,20 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
     // Waves of consecutive ranges whose buffers fit the claim, at least one range per thread: 1 GiB
     // for one lane (a single wave, by the boundaries above), else up to 4 GiB of the memory budget
     // (each wave ends with the disk idle while its last ranges compute, so out of core fewer waves
-    // are faster: n = 10^6, 4 lanes, 21.8 s in two waves, 19.0 s in one). The claim is held while
-    // the buffers live; a tight budget gives smaller waves (one range per thread), never other values.
+    // are faster: n = 10^6, 4 lanes, 21.8 s in two waves, 19.0 s in one). The buffers are the pass's
+    // working memory, declared to a plan (MemoryPlan.hpp; inside a caller's plan, drawn from its claim)
+    // and held while they live; a tight budget gives smaller waves (one range per thread), never other
+    // values.
     std::vector<uint64_t> wave{0};
-    std::optional<pycauset::core::budget::Claim> claim;
+    core::Plan plan;
     if (S) {
         const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-        claim.emplace(0, w == 1 ? uint64_t{1} << 30 : uint64_t{4} << 30, "the order layer's product");
-        const double budget = double(claim->bytes());
+        core::Cost cost;
+        cost.op = "the order layer's product";
+        cost.routes[0] = core::Route{"order.rows_pass", 0, w == 1 ? uint64_t{1} << 30 : uint64_t{4} << 30};
+        cost.bound_storage = false;  // the buffers only: the call's storage is its caller's to bound
+        plan = core::Plan(cost);
+        const double budget = double(plan.working());
         double bytes = 0.0;
         for (uint64_t p = 0; p < P; ++p) {
             const double sz = double(cols - lo[p]) * double(w) * 8.0;

@@ -132,8 +132,12 @@ matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]
 ## Where a file comes from
 
 Every file records the PyCauset version that wrote it (with its git commit when PyCauset runs
-from a source checkout), the date, the platform, the NumPy and BLAS versions and the revision of
-the sampler that draws sprinkled points. [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
+from a source checkout), when it was saved (local time with its offset from UTC), the platform,
+the NumPy and BLAS versions, the revision of the sampler that draws sprinkled points, the
+machine's cores and RAM, and the settings at the save (the memory limit, lazy mode, the thread
+count): what helps to tell why two files differ. Nothing names you or your machine: no user or
+host name, no paths, no place. A causal set drawn in the causal set builder also records where
+(`pc.info(path)["drawn"]`, [[guides/Drawing Causal Sets|Drawing Causal Sets]]). [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
 keeps your own record beside it, such as the run's parameters, so it cannot drift from the data
 the way a separate notes file can. [`pc.info`](../docs/functions/pycauset.info.md) reads all of it
 from the file's header, without loading the values:
