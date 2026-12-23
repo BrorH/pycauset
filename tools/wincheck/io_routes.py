@@ -28,9 +28,9 @@ d = os.path.abspath(a.dir)
 
 if a.child:
     sys.path.insert(0, os.path.join(os.path.abspath(a.tree), "python"))
-    import numpy as np
-
     import pycauset as pc
+
+    import numpy as np
     reads, writes = (int(x) for x in a.child.split(","))
     nat = pc._native
     nat._set_explicit_reads(reads)

@@ -26,6 +26,7 @@ import hashlib
 import itertools
 import os
 import platform
+import sys
 import tempfile
 import time
 import warnings
@@ -1409,6 +1410,24 @@ def _storage(storage: str):
         yield
     finally:
         pc._native._set_thread_placement(threshold)
+
+
+# Known tolerance notes: cells outside the atlas's 4 ulp of NumPy for a reason a catalog row
+# records, on one system. Still "wrong" (the column and the gate see them); reports name the row
+# instead of calling them wrong. Windows: a complex power past the integer loop is exp(b log a)
+# (src/math/PowerValues.hpp), NumPy's there is the UCRT's cpow: last digits apart, by up to
+# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice).
+KNOWN_TOLERANCE = {
+    "win32": ({"power", "pow_matrix", "np_power", "rpow", "rpow_float", "pow_float", "float_power"},
+              "catalog 760: Windows complex power, last digits against the UCRT's cpow"),
+}
+
+
+def known_tolerance(cell: Cell) -> str | None:
+    """The catalog row that explains a wrong cell on this system, or None (KNOWN_TOLERANCE)."""
+    ops, row = KNOWN_TOLERANCE.get(sys.platform, (set(), ""))
+    complex_operand = any(d.startswith("complex") for d in (cell.dtype, cell.dtype2 or ""))
+    return row if cell.outcome == "wrong" and cell.op in ops and complex_operand else None
 
 
 def run_cell(cell: Cell) -> Cell:

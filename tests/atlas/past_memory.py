@@ -101,7 +101,9 @@ def check(cell: Cell) -> str | None:
         ram = run_cell(dataclasses.replace(cell, storage="ram", outcome="", error="", path=""))
     key = cell.key()
     if ram.outcome == cell.outcome:  # the RAM routes too: the RAM atlas's business, kept as a note
-        NOTES.append(f"{key}: {cell.outcome} in RAM too at n = {SIDE.get(cell.op, N)}: {cell.error}")
+        known = A.known_tolerance(cell)
+        NOTES.append(f"{key}: known tolerance in RAM too ({known})" if known else
+                     f"{key}: {cell.outcome} in RAM too at n = {SIDE.get(cell.op, N)}: {cell.error}")
         return None
     if cell.outcome == "harness":
         return f"{key}: atlas harness error {cell.error}"

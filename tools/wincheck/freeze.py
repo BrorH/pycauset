@@ -41,10 +41,10 @@ if a.writer:  # the dd beside it: 8 MB blocks, buffered, flushed every 256 MB, f
                     os.fsync(h.fileno())
 
 sys.path.insert(0, os.path.join(os.path.abspath(a.tree), "python"))
+import pycauset as pc  # noqa: E402
+
 import numpy as np  # noqa: E402
 import psutil  # noqa: E402
-
-import pycauset as pc  # noqa: E402
 
 nat = pc._native
 d = os.path.abspath(a.dir)

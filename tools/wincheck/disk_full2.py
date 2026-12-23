@@ -34,9 +34,9 @@ def free():
 
 if "--child" in sys.argv:
     sys.path.insert(0, os.path.join(TREE, "python"))
-    import numpy as np
-
     import pycauset as pc
+
+    import numpy as np
     nat = pc._native
     pc.set_backing_dir(VOL)
     A = pc.zeros((n, n), dtype=pc.int8, storage="disk")

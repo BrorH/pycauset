@@ -16,10 +16,10 @@ ap.add_argument("--dir", required=True)
 ap.add_argument("--n", type=int, default=48000)
 a = ap.parse_args()
 sys.path.insert(0, os.path.join(os.path.abspath(a.tree), "python"))
+import pycauset as pc  # noqa: E402
+
 import numpy as np  # noqa: E402
 import psutil  # noqa: E402
-
-import pycauset as pc  # noqa: E402
 
 os.makedirs(a.dir, exist_ok=True)
 pc.set_backing_dir(a.dir)

@@ -21,10 +21,10 @@ ap.add_argument("tree")
 ap.add_argument("--dir", required=True)
 a = ap.parse_args()
 sys.path.insert(0, os.path.join(os.path.abspath(a.tree), "python"))
+import pycauset as pc  # noqa: E402
+
 import numpy as np  # noqa: E402
 import psutil  # noqa: E402
-
-import pycauset as pc  # noqa: E402
 
 nat = pc._native
 GiB = 2**30
@@ -49,7 +49,7 @@ def show(state):
     row = {k: r[k] for k in ("level", "available", "commit_room", "floor", "system_dirty", "process_private",
                             "process_file_resident", "resident", "held_resident", "held_dirty")}
     print(f"\n[{state}]")
-    print(f"  engine: " + ", ".join(f"{k}={v / GiB:.2f}G" if k != "level" else f"level={v}" for k, v in row.items()))
+    print("  engine: " + ", ".join(f"{k}={v / GiB:.2f}G" if k != "level" else f"level={v}" for k, v in row.items()))
     print(f"  psutil: available={vm.available / GiB:.2f}G total={vm.total / GiB:.2f}G private={private / GiB:.2f}G "
           f"rss={mi.rss / GiB:.2f}G")
     return r, vm, private

@@ -34,9 +34,9 @@ def free():
 if "--child" in args:
     role = args[args.index("--child") + 1]
     sys.path.insert(0, os.path.join(TREE, "python"))
-    import numpy as np
-
     import pycauset as pc
+
+    import numpy as np
     nat = pc._native
     if role == "check":
         B = pc.load(os.path.join(SAVE, "saved.pycauset"))
@@ -103,7 +103,7 @@ def fill():
                 h.write(blk)
                 h.flush()
                 k += len(blk)
-    except OSError as e:
+    except OSError:
         pass
     try:  # the last few MB in small pieces
         with open(os.path.join(VOL, "fill2.bin"), "wb") as h:

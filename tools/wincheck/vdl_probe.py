@@ -15,7 +15,11 @@ Zero fill shows as A/B/C taking about SIZE / disk-write-speed seconds and D ~0.
 
 Run:  python vdl_probe.py [size_GiB=4] [directory=.]
 """
-import ctypes, mmap, os, sys, time
+import ctypes
+import mmap
+import os
+import sys
+import time
 from ctypes import wintypes
 
 GiB = 1 << 30

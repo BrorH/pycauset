@@ -7,9 +7,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.abspath(sys.argv[1]), "python"))
-import numpy as np  # noqa: E402
-
 import pycauset as pc  # noqa: E402
+
+import numpy as np  # noqa: E402
 
 rng = np.random.default_rng(1)
 a = (rng.standard_normal((4, 4)) + 1j * rng.standard_normal((4, 4)))
