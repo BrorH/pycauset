@@ -1,0 +1,1714 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868700160,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "518b42fb661591472103c486b8716577023749e1",
+  "time": "2026-12-22T16:06:24+00:00",
+  "author_time": "2026-12-22T16:06:24+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/slot4-repeated-eig",
+  "subject": "Top-k eigensolver: a probe of fresh directions when a value shows as many copies as the block sees"
+ },
+ "benchmarks": [
+  {
+   "group": "pauli-jordan 4D seed 1-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvalsh::eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,1,eigvalsh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 9.267395559235731e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 25.717147179999756,
+    "max": 25.717147179999756,
+    "mean": 25.717147179999756,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 25.717147179999756,
+    "iqr": 0.0,
+    "q1": 25.717147179999756,
+    "q3": 25.717147179999756,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 25.717147179999756,
+    "hd15iqr": 25.717147179999756,
+    "ops": 0.03888456184509068,
+    "total": 25.717147179999756,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvalsh::eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,1,eigvalsh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7334047222340577e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.768698932999996,
+    "max": 27.768698932999996,
+    "mean": 27.768698932999996,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27.768698932999996,
+    "iqr": 0.0,
+    "q1": 27.768698932999996,
+    "q3": 27.768698932999996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.768698932999996,
+    "hd15iqr": 27.768698932999996,
+    "ops": 0.03601177002972983,
+    "total": 27.768698932999996,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvalsh::eigvalsh[matrix=pj4d,seed=1,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,1,eigvalsh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.444503935195048e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.254222894000122,
+    "max": 30.254222894000122,
+    "mean": 30.254222894000122,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.254222894000122,
+    "iqr": 0.0,
+    "q1": 30.254222894000122,
+    "q3": 30.254222894000122,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.254222894000122,
+    "hd15iqr": 30.254222894000122,
+    "ops": 0.0330532370143381,
+    "total": 30.254222894000122,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigh",
+   "name": "eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigh::eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,1,eigh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 9.267395559235731e-15,
+    "vectors_error": 9.984638288410543e-07,
+    "subspace_error": 9.984638288418503e-07,
+    "vectors_bound": 0.0008528130979433856,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.262816196999665,
+    "max": 28.262816196999665,
+    "mean": 28.262816196999665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.262816196999665,
+    "iqr": 0.0,
+    "q1": 28.262816196999665,
+    "q3": 28.262816196999665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.262816196999665,
+    "hd15iqr": 28.262816196999665,
+    "ops": 0.035382178231274715,
+    "total": 28.262816196999665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigh",
+   "name": "eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigh::eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,1,eigh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7334047222340577e-15,
+    "vectors_error": 8.748502137142737e-09,
+    "subspace_error": 8.748502137320379e-09,
+    "vectors_bound": 8.528130979433857e-06,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.659772598000018,
+    "max": 30.659772598000018,
+    "mean": 30.659772598000018,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.659772598000018,
+    "iqr": 0.0,
+    "q1": 30.659772598000018,
+    "q3": 30.659772598000018,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.659772598000018,
+    "hd15iqr": 30.659772598000018,
+    "ops": 0.03261602795009744,
+    "total": 30.659772598000018,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigh",
+   "name": "eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigh::eigh[matrix=pj4d,seed=1,call=eigh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,1,eigh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.444503935195048e-15,
+    "vectors_error": 5.6780517424542014e-11,
+    "subspace_error": 5.6780517590587995e-11,
+    "vectors_bound": 8.528130979433857e-08,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 31.006992986000114,
+    "max": 31.006992986000114,
+    "mean": 31.006992986000114,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 31.006992986000114,
+    "iqr": 0.0,
+    "q1": 31.006992986000114,
+    "q3": 31.006992986000114,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 31.006992986000114,
+    "hd15iqr": 31.006992986000114,
+    "ops": 0.0322507893768192,
+    "total": 31.006992986000114,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvals::eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,1,eigvals,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 9.267395559235731e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.324852818999716,
+    "max": 29.324852818999716,
+    "mean": 29.324852818999716,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.324852818999716,
+    "iqr": 0.0,
+    "q1": 29.324852818999716,
+    "q3": 29.324852818999716,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.324852818999716,
+    "hd15iqr": 29.324852818999716,
+    "ops": 0.03410076791083143,
+    "total": 29.324852818999716,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvals::eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,1,eigvals,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7334047222340577e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.874936145999982,
+    "max": 29.874936145999982,
+    "mean": 29.874936145999982,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.874936145999982,
+    "iqr": 0.0,
+    "q1": 29.874936145999982,
+    "q3": 29.874936145999982,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.874936145999982,
+    "hd15iqr": 29.874936145999982,
+    "ops": 0.033472874891278794,
+    "total": 29.874936145999982,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eigvals::eigvals[matrix=pj4d,seed=1,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,1,eigvals,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.444503935195048e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 31.356821802000013,
+    "max": 31.356821802000013,
+    "mean": 31.356821802000013,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 31.356821802000013,
+    "iqr": 0.0,
+    "q1": 31.356821802000013,
+    "q3": 31.356821802000013,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 31.356821802000013,
+    "hd15iqr": 31.356821802000013,
+    "ops": 0.031890987113248115,
+    "total": 31.356821802000013,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eig",
+   "name": "eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eig::eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,1,eig,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 9.267395559235731e-15,
+    "vectors_error": 9.984638288410543e-07,
+    "subspace_error": 9.984638288418503e-07,
+    "vectors_bound": 0.0008528130979433856,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.25418945199999,
+    "max": 30.25418945199999,
+    "mean": 30.25418945199999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.25418945199999,
+    "iqr": 0.0,
+    "q1": 30.25418945199999,
+    "q3": 30.25418945199999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.25418945199999,
+    "hd15iqr": 30.25418945199999,
+    "ops": 0.033053273550314656,
+    "total": 30.25418945199999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eig",
+   "name": "eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eig::eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,1,eig,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7334047222340577e-15,
+    "vectors_error": 8.748502137142737e-09,
+    "subspace_error": 8.748502137320379e-09,
+    "vectors_bound": 8.528130979433857e-06,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 31.88041836100001,
+    "max": 31.88041836100001,
+    "mean": 31.88041836100001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 31.88041836100001,
+    "iqr": 0.0,
+    "q1": 31.88041836100001,
+    "q3": 31.88041836100001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 31.88041836100001,
+    "hd15iqr": 31.88041836100001,
+    "ops": 0.031367216975525046,
+    "total": 31.88041836100001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 1-eig",
+   "name": "eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 1-eig::eig[matrix=pj4d,seed=1,call=eig,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 1,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,1,eig,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.444503935195048e-15,
+    "vectors_error": 5.6780517424542014e-11,
+    "subspace_error": 5.6780517590587995e-11,
+    "vectors_bound": 8.528130979433857e-08,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 31.104605171999992,
+    "max": 31.104605171999992,
+    "mean": 31.104605171999992,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 31.104605171999992,
+    "iqr": 0.0,
+    "q1": 31.104605171999992,
+    "q3": 31.104605171999992,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 31.104605171999992,
+    "hd15iqr": 31.104605171999992,
+    "ops": 0.032149580246084865,
+    "total": 31.104605171999992,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvalsh::eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,2,eigvalsh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.9481855900306734e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 24.383709913000075,
+    "max": 24.383709913000075,
+    "mean": 24.383709913000075,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24.383709913000075,
+    "iqr": 0.0,
+    "q1": 24.383709913000075,
+    "q3": 24.383709913000075,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24.383709913000075,
+    "hd15iqr": 24.383709913000075,
+    "ops": 0.04101098657948084,
+    "total": 24.383709913000075,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvalsh::eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,2,eigvalsh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.794987491371843e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.113483869999982,
+    "max": 27.113483869999982,
+    "mean": 27.113483869999982,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27.113483869999982,
+    "iqr": 0.0,
+    "q1": 27.113483869999982,
+    "q3": 27.113483869999982,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.113483869999982,
+    "hd15iqr": 27.113483869999982,
+    "ops": 0.03688201799498224,
+    "total": 27.113483869999982,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvalsh::eigvalsh[matrix=pj4d,seed=2,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,2,eigvalsh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.053692889000104,
+    "max": 28.053692889000104,
+    "mean": 28.053692889000104,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.053692889000104,
+    "iqr": 0.0,
+    "q1": 28.053692889000104,
+    "q3": 28.053692889000104,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.053692889000104,
+    "hd15iqr": 28.053692889000104,
+    "ops": 0.03564593096376632,
+    "total": 28.053692889000104,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigh",
+   "name": "eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigh::eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,2,eigh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.9481855900306734e-15,
+    "vectors_error": 7.16587297651859e-07,
+    "subspace_error": 7.16587297652059e-07,
+    "vectors_bound": 0.0012407253385798094,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 23.77014841800019,
+    "max": 23.77014841800019,
+    "mean": 23.77014841800019,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 23.77014841800019,
+    "iqr": 0.0,
+    "q1": 23.77014841800019,
+    "q3": 23.77014841800019,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 23.77014841800019,
+    "hd15iqr": 23.77014841800019,
+    "ops": 0.04206957324855152,
+    "total": 23.77014841800019,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigh",
+   "name": "eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigh::eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,2,eigh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.794987491371843e-15,
+    "vectors_error": 5.3694027316641845e-09,
+    "subspace_error": 5.36940273183657e-09,
+    "vectors_bound": 1.2407253385798095e-05,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.901125180000236,
+    "max": 28.901125180000236,
+    "mean": 28.901125180000236,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.901125180000236,
+    "iqr": 0.0,
+    "q1": 28.901125180000236,
+    "q3": 28.901125180000236,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.901125180000236,
+    "hd15iqr": 28.901125180000236,
+    "ops": 0.03460072899486995,
+    "total": 28.901125180000236,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigh",
+   "name": "eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigh::eigh[matrix=pj4d,seed=2,call=eigh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,2,eigh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": 1.421013173566415e-14,
+    "subspace_error": 1.3989173200162879e-14,
+    "vectors_bound": 1.2407253385798096e-07,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.873777896999854,
+    "max": 29.873777896999854,
+    "mean": 29.873777896999854,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.873777896999854,
+    "iqr": 0.0,
+    "q1": 29.873777896999854,
+    "q3": 29.873777896999854,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.873777896999854,
+    "hd15iqr": 29.873777896999854,
+    "ops": 0.03347417268240544,
+    "total": 29.873777896999854,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvals::eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,2,eigvals,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.9481855900306734e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 24.601521240999773,
+    "max": 24.601521240999773,
+    "mean": 24.601521240999773,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24.601521240999773,
+    "iqr": 0.0,
+    "q1": 24.601521240999773,
+    "q3": 24.601521240999773,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24.601521240999773,
+    "hd15iqr": 24.601521240999773,
+    "ops": 0.04064789287637407,
+    "total": 24.601521240999773,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvals::eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,2,eigvals,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.794987491371843e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.02974881299997,
+    "max": 28.02974881299997,
+    "mean": 28.02974881299997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.02974881299997,
+    "iqr": 0.0,
+    "q1": 28.02974881299997,
+    "q3": 28.02974881299997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.02974881299997,
+    "hd15iqr": 28.02974881299997,
+    "ops": 0.03567638107182067,
+    "total": 28.02974881299997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eigvals::eigvals[matrix=pj4d,seed=2,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,2,eigvals,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.67489536899984,
+    "max": 28.67489536899984,
+    "mean": 28.67489536899984,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.67489536899984,
+    "iqr": 0.0,
+    "q1": 28.67489536899984,
+    "q3": 28.67489536899984,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.67489536899984,
+    "hd15iqr": 28.67489536899984,
+    "ops": 0.03487371050989398,
+    "total": 28.67489536899984,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eig",
+   "name": "eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eig::eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,2,eig,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 5.9481855900306734e-15,
+    "vectors_error": 7.16587297651859e-07,
+    "subspace_error": 7.16587297652059e-07,
+    "vectors_bound": 0.0012407253385798094,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.551784822000172,
+    "max": 26.551784822000172,
+    "mean": 26.551784822000172,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.551784822000172,
+    "iqr": 0.0,
+    "q1": 26.551784822000172,
+    "q3": 26.551784822000172,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.551784822000172,
+    "hd15iqr": 26.551784822000172,
+    "ops": 0.03766225158511469,
+    "total": 26.551784822000172,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eig",
+   "name": "eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eig::eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,2,eig,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.794987491371843e-15,
+    "vectors_error": 5.3694027316641845e-09,
+    "subspace_error": 5.36940273183657e-09,
+    "vectors_bound": 1.2407253385798095e-05,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.227587760000006,
+    "max": 29.227587760000006,
+    "mean": 29.227587760000006,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.227587760000006,
+    "iqr": 0.0,
+    "q1": 29.227587760000006,
+    "q3": 29.227587760000006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.227587760000006,
+    "hd15iqr": 29.227587760000006,
+    "ops": 0.034214250187576886,
+    "total": 29.227587760000006,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 2-eig",
+   "name": "eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 2-eig::eig[matrix=pj4d,seed=2,call=eig,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 2,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,2,eig,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 0.0,
+    "vectors_error": 1.421013173566415e-14,
+    "subspace_error": 1.3989173200162879e-14,
+    "vectors_bound": 1.2407253385798096e-07,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.217443723000088,
+    "max": 29.217443723000088,
+    "mean": 29.217443723000088,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.217443723000088,
+    "iqr": 0.0,
+    "q1": 29.217443723000088,
+    "q3": 29.217443723000088,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.217443723000088,
+    "hd15iqr": 29.217443723000088,
+    "ops": 0.034226129071407985,
+    "total": 29.217443723000088,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvalsh::eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,3,eigvalsh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.290254823764111e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.425530683000034,
+    "max": 26.425530683000034,
+    "mean": 26.425530683000034,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.425530683000034,
+    "iqr": 0.0,
+    "q1": 26.425530683000034,
+    "q3": 26.425530683000034,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.425530683000034,
+    "hd15iqr": 26.425530683000034,
+    "ops": 0.03784219178021337,
+    "total": 26.425530683000034,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvalsh::eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,3,eigvalsh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7953066339443666e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.215180178000082,
+    "max": 30.215180178000082,
+    "mean": 30.215180178000082,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.215180178000082,
+    "iqr": 0.0,
+    "q1": 30.215180178000082,
+    "q3": 30.215180178000082,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.215180178000082,
+    "hd15iqr": 30.215180178000082,
+    "ops": 0.03309594694153464,
+    "total": 30.215180178000082,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvalsh",
+   "name": "eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvalsh::eigvalsh[matrix=pj4d,seed=3,call=eigvalsh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvalsh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,3,eigvalsh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7777055885135394e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 31.639268324999648,
+    "max": 31.639268324999648,
+    "mean": 31.639268324999648,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 31.639268324999648,
+    "iqr": 0.0,
+    "q1": 31.639268324999648,
+    "q3": 31.639268324999648,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 31.639268324999648,
+    "hd15iqr": 31.639268324999648,
+    "ops": 0.03160629347455086,
+    "total": 31.639268324999648,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigh",
+   "name": "eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigh::eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,3,eigh,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.290254823764111e-15,
+    "vectors_error": 5.970001817360616e-07,
+    "subspace_error": 5.970001817358977e-07,
+    "vectors_bound": 0.002188578549879623,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.097157322000385,
+    "max": 26.097157322000385,
+    "mean": 26.097157322000385,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.097157322000385,
+    "iqr": 0.0,
+    "q1": 26.097157322000385,
+    "q3": 26.097157322000385,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.097157322000385,
+    "hd15iqr": 26.097157322000385,
+    "ops": 0.038318349683127424,
+    "total": 26.097157322000385,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigh",
+   "name": "eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigh::eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,3,eigh,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7953066339443666e-15,
+    "vectors_error": 7.466281008229627e-09,
+    "subspace_error": 7.466281007492184e-09,
+    "vectors_bound": 2.188578549879623e-05,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.57984944100008,
+    "max": 30.57984944100008,
+    "mean": 30.57984944100008,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.57984944100008,
+    "iqr": 0.0,
+    "q1": 30.57984944100008,
+    "q3": 30.57984944100008,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.57984944100008,
+    "hd15iqr": 30.57984944100008,
+    "ops": 0.03270127284077616,
+    "total": 30.57984944100008,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigh",
+   "name": "eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigh::eigh[matrix=pj4d,seed=3,call=eigh,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigh",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,3,eigh,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7777055885135394e-15,
+    "vectors_error": 4.907604385322991e-11,
+    "subspace_error": 4.9076043828933295e-11,
+    "vectors_bound": 2.188578549879623e-07,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 33.32467816999997,
+    "max": 33.32467816999997,
+    "mean": 33.32467816999997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 33.32467816999997,
+    "iqr": 0.0,
+    "q1": 33.32467816999997,
+    "q3": 33.32467816999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 33.32467816999997,
+    "hd15iqr": 33.32467816999997,
+    "ops": 0.03000779167014536,
+    "total": 33.32467816999997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvals::eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,3,eigvals,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.290254823764111e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 27.483813828000166,
+    "max": 27.483813828000166,
+    "mean": 27.483813828000166,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27.483813828000166,
+    "iqr": 0.0,
+    "q1": 27.483813828000166,
+    "q3": 27.483813828000166,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27.483813828000166,
+    "hd15iqr": 27.483813828000166,
+    "ops": 0.036385052171369774,
+    "total": 27.483813828000166,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvals::eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,3,eigvals,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7953066339443666e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.767448450999836,
+    "max": 29.767448450999836,
+    "mean": 29.767448450999836,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.767448450999836,
+    "iqr": 0.0,
+    "q1": 29.767448450999836,
+    "q3": 29.767448450999836,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.767448450999836,
+    "hd15iqr": 29.767448450999836,
+    "ops": 0.03359374256231933,
+    "total": 29.767448450999836,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eigvals",
+   "name": "eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eigvals::eigvals[matrix=pj4d,seed=3,call=eigvals,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eigvals",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,3,eigvals,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7777055885135394e-15,
+    "vectors_error": null,
+    "subspace_error": null,
+    "vectors_bound": null,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 34.32467009100037,
+    "max": 34.32467009100037,
+    "mean": 34.32467009100037,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 34.32467009100037,
+    "iqr": 0.0,
+    "q1": 34.32467009100037,
+    "q3": 34.32467009100037,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 34.32467009100037,
+    "hd15iqr": 34.32467009100037,
+    "ops": 0.02913356479024663,
+    "total": 34.32467009100037,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eig",
+   "name": "eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-06]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eig::eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-06]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-06
+   },
+   "param": "pj4d,3,eig,20000,200,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 4.290254823764111e-15,
+    "vectors_error": 5.970001817360616e-07,
+    "subspace_error": 5.970001817358977e-07,
+    "vectors_bound": 0.002188578549879623,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 32.725861302999874,
+    "max": 32.725861302999874,
+    "mean": 32.725861302999874,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32.725861302999874,
+    "iqr": 0.0,
+    "q1": 32.725861302999874,
+    "q3": 32.725861302999874,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32.725861302999874,
+    "hd15iqr": 32.725861302999874,
+    "ops": 0.030556873377335165,
+    "total": 32.725861302999874,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eig",
+   "name": "eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-08]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eig::eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-08]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-08
+   },
+   "param": "pj4d,3,eig,20000,200,1e-08",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7953066339443666e-15,
+    "vectors_error": 7.466281008229627e-09,
+    "subspace_error": 7.466281007492184e-09,
+    "vectors_bound": 2.188578549879623e-05,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 33.63402563299951,
+    "max": 33.63402563299951,
+    "mean": 33.63402563299951,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 33.63402563299951,
+    "iqr": 0.0,
+    "q1": 33.63402563299951,
+    "q3": 33.63402563299951,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 33.63402563299951,
+    "hd15iqr": 33.63402563299951,
+    "ops": 0.02973179633361715,
+    "total": 33.63402563299951,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "pauli-jordan 4D seed 3-eig",
+   "name": "eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-10]",
+   "fullname": "eig_tolerance::pauli-jordan 4D seed 3-eig::eig[matrix=pj4d,seed=3,call=eig,n=20000,k=200,tol=1e-10]",
+   "params": {
+    "matrix": "pj4d",
+    "seed": 3,
+    "call": "eig",
+    "n": 20000,
+    "k": 200,
+    "tol": 1e-10
+   },
+   "param": "pj4d,3,eig,20000,200,1e-10",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "values_error": 1.7777055885135394e-15,
+    "vectors_error": 4.907604385322991e-11,
+    "subspace_error": 4.9076043828933295e-11,
+    "vectors_bound": 2.188578549879623e-07,
+    "route": "cpu.matvec.bit_closure_block"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 32.281373615999655,
+    "max": 32.281373615999655,
+    "mean": 32.281373615999655,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32.281373615999655,
+    "iqr": 0.0,
+    "q1": 32.281373615999655,
+    "q3": 32.281373615999655,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32.281373615999655,
+    "hd15iqr": 32.281373615999655,
+    "ops": 0.030977616129208605,
+    "total": 32.281373615999655,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T16:09:43.116235+00:00",
+ "version": "5.1.0",
+ "suite": "eig_tolerance",
+ "argv": [
+  "--n",
+  "20000",
+  "--k",
+  "200",
+  "--dims",
+  "4",
+  "--random-max",
+  "0"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tols": [
+   1e-06,
+   1e-08,
+   1e-10
+  ],
+  "seeds": [
+   1,
+   2,
+   3
+  ],
+  "full_max": 2000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "10397"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "518b42fb6615"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 1433.301
+}
