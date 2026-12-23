@@ -115,7 +115,8 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
-  minus the working set, the process's own file pages in the inactive cache taken off too), so a
+  minus the working set: the clean file cache, active or inactive, counts as room, the process's
+  own resident file pages do not, as on the host; bug 688), so a
   container or batch job is budgeted by its own limit, not the host's RAM.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,

@@ -137,7 +137,7 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
     if (r0 == 0 && c0 == 0 && r1 == m.rows() && c1 == m.cols()) return shared(m.view_clone());
     const Structure st = m.get_structure();
     const uint64_t rows = r1 - r0, cols = c1 - c0;
-    if (st == Structure::DENSE && m.get_data_type() != DataType::BIT) return shared(m.windowed_clone(r0, rows, c0, cols));
+    if (cls::typed_window(m)) return shared(m.windowed_clone(r0, rows, c0, cols));
     // A principal window of a structured class is one of that class (a diagonal block of a
     // triangle is a triangle; of a causal matrix, a causal matrix).
     const bool principal = r0 == c0 && r1 == c1 && rows > 0;

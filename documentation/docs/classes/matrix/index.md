@@ -5,19 +5,18 @@ PyCauset has one class per **storage structure**. The element type is an attribu
 
 | class | stores | dtypes |
 |---|---|---|
-| [[docs/classes/matrix/pycauset.DenseMatrix.md|DenseMatrix]] | all `rows × cols` elements | all 15 |
-| [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]] | the upper triangle (causal matrices: dtype `bool`) | all 15 |
-| [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]] | the upper triangle, `A == A.T` | all 15 |
+| [[docs/classes/matrix/pycauset.DenseMatrix.md|DenseMatrix]] | all `rows × cols` elements | all 14 |
+| [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]] | the upper triangle (causal matrices: dtype `bool`) | all 14 |
+| [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]] | the upper triangle, `A == A.T` | all 14 |
 | [[docs/classes/matrix/pycauset.AntiSymmetricMatrix.md|AntiSymmetricMatrix]] | the upper triangle (the diagonal stored as zeros), `A == -A.T` | signed: integers, floats, complex |
 | [[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]] | the upper triangle, `A == A.conj().T` | complex dtypes |
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | the upper triangle, `A == -A.conj().T` | complex dtypes |
-| [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | the diagonal | all 15 |
-| [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | nothing (read-only) | all 15 |
+| [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | the diagonal | all 14 |
+| [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | nothing (read-only) | all 14 |
 | [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | a grid of other matrices | the promotion of its blocks |
 
 A complex `SymmetricMatrix` (`A == A.T`) and a `HermitianMatrix` (`A == A.conj().T`) are
-different structures. `complex_float16` stores interleaved float16 pairs (4 bytes per element)
-in every structure.
+different structures.
 A combination that does not exist raises `ValueError` saying why.
 
 All of them share the methods of [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]].
@@ -33,11 +32,10 @@ or the class constructors.
 | `int8`, `int16`, `int32`, `int64` | signed integer | 1, 2, 4, 8 |
 | `uint8`, `uint16`, `uint32`, `uint64` | unsigned integer | 1, 2, 4, 8 |
 | `float16`, `float32`, `float64` | IEEE float | 2, 4, 8 |
-| `complex_float16`, `complex_float32`, `complex_float64` | complex | 4, 8, 16 |
+| `complex64`, `complex128` | complex | 8, 16 |
 
-NumPy has no `complex_float16`; it exports as `complex64`.
 
-The tokens `pc.bool`, `pc.int8`, ..., `pc.complex_float64` (and the aliases `pc.bool_`, `pc.bit`,
+The tokens `pc.bool`, `pc.int8`, ..., `pc.complex128` (and the aliases `pc.bool_`, `pc.bit`,
 `pc.int_`, `pc.complex64`, `pc.complex128`) name these dtypes; a string or a NumPy dtype works
 the same.
 
