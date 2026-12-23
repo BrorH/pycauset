@@ -1,7 +1,26 @@
 [
  {
-  "name": "leak-writebehind",
-  "timeout": 120,
-  "run": "export LEAK_WAIT=240; python \"$WC/tools/wincheck/disk_leak.py\" \"$WORK/leak\" 6 posix-mapwb-close posix-mapwbr-close named-mapwbr-close named-mapwb-close disp-mapwbr-close posix-mapwbr-exit"
+  "name": "engine-leak-r2-a",
+  "new": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "timeout": 240,
+  "run": "export PYTHONPATH=\"$NEW/python\" LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 34000 default default noreads nohints; fsutil volume diskfree \"${WORK:0:2}\""
+ },
+ {
+  "name": "engine-leak-r2-b",
+  "new": "acf4d99f58678e393eaad1362c50e85ae80e39be",
+  "timeout": 240,
+  "run": "export PYTHONPATH=\"$NEW/python\" LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 34000 save del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\""
+ },
+ {
+  "name": "engine-leak-pr637-a",
+  "new": "706803e19f92192d07316fdacbed1967226fdb15",
+  "timeout": 240,
+  "run": "export PYTHONPATH=\"$NEW/python\" LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 34000 default default noreads nohints; fsutil volume diskfree \"${WORK:0:2}\""
+ },
+ {
+  "name": "engine-leak-pr637-b",
+  "new": "706803e19f92192d07316fdacbed1967226fdb15",
+  "timeout": 240,
+  "run": "export PYTHONPATH=\"$NEW/python\" LIMIT=1e9; python \"$WC/tools/wincheck/engine_leak.py\" \"$WORK/el\" 34000 save del kill noreads+nohints; fsutil volume diskfree \"${WORK:0:2}\""
  }
 ]
