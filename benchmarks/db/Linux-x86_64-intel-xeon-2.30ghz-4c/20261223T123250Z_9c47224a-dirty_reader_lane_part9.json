@@ -1,0 +1,690 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "9c47224af49e15a3052bd1c28789456453c31d1d",
+  "time": "2026-12-23T12:32:18+00:00",
+  "author_time": "2026-12-23T12:32:18+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-k3esyh",
+  "subject": "Merge branch 't633' into claude/project-thread-k3esyh"
+ },
+ "datetime": "2026-12-23T12:32:50.038688+00:00",
+ "version": "5.1.0",
+ "suite": "reader_lane_part9",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "rounds": 1,
+  "old": "PR 595 (b2408118; 608 / 633 change neither route)",
+  "new": "PR 633 + the transposed gather by the stored-rows source + real storage x complex x as a real ?gemv per part",
+  "file": "gather: float32 12,000^2 (576 MB) in a 500 MB cgroup, explicit reads forced; matvec: float16 40,000^2 (3.2 GB) in a 1 GB cgroup, caches dropped; in RAM: float64 n x n",
+  "script": "handoff/slot9-kernels-13/gat.py, big.py, chk.py",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "reader_lane_part9",
+   "name": "A.T[p]_cgroup500[build=old]",
+   "fullname": "reader_lane_part9::reader_lane_part9::A.T[p]_cgroup500[build=old]",
+   "params": {
+    "build": "old"
+   },
+   "param": "old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "filemapped_mb_before": [
+     203,
+     264,
+     410
+    ],
+    "filemapped_mb_after": [
+     116,
+     206,
+     205
+    ],
+    "room_mb_after": [
+     298,
+     199,
+     197
+    ],
+    "op": "A.T[p], p 300 of 12,000"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.416,
+    "max": 0.475,
+    "mean": 0.4423333333333333,
+    "stddev": 0.030005555041247498,
+    "rounds": 3,
+    "median": 0.436,
+    "iqr": 0.029500000000000026,
+    "q1": 0.426,
+    "q3": 0.4555,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.416,
+    "hd15iqr": 0.475,
+    "ops": 2.260738507912585,
+    "total": 1.327,
+    "iterations": 1,
+    "data": [
+     0.416,
+     0.436,
+     0.475
+    ]
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "A.T[p]_cgroup500[build=new]",
+   "fullname": "reader_lane_part9::reader_lane_part9::A.T[p]_cgroup500[build=new]",
+   "params": {
+    "build": "new"
+   },
+   "param": "new",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "filemapped_mb_before": [
+     27,
+     27,
+     27
+    ],
+    "filemapped_mb_after": [
+     27,
+     27,
+     27
+    ],
+    "room_mb_after": [
+     288,
+     290,
+     288
+    ],
+    "op": "A.T[p], p 300 of 12,000"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.21,
+    "max": 0.243,
+    "mean": 0.2233333333333333,
+    "stddev": 0.017387735140993302,
+    "rounds": 3,
+    "median": 0.217,
+    "iqr": 0.016499999999999987,
+    "q1": 0.2135,
+    "q3": 0.22999999999999998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.21,
+    "hd15iqr": 0.243,
+    "ops": 4.477611940298508,
+    "total": 0.6699999999999999,
+    "iterations": 1,
+    "data": [
+     0.21,
+     0.217,
+     0.243
+    ]
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=old,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=old,op=A.T@v]",
+   "params": {
+    "build": "old",
+    "op": "A.T@v"
+   },
+   "param": "old,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result": "refused (25.6 GB of storage)",
+    "disk_gb": 0.005
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0085,
+    "max": 0.0085,
+    "mean": 0.0085,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0085,
+    "iqr": 0.0,
+    "q1": 0.0085,
+    "q3": 0.0085,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0085,
+    "hd15iqr": 0.0085,
+    "ops": 117.6470588235294,
+    "total": 0.0085,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=new,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=new,op=A.T@v]",
+   "params": {
+    "build": "new",
+    "op": "A.T@v"
+   },
+   "param": "new,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": 3.2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.788,
+    "max": 1.788,
+    "mean": 1.788,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.788,
+    "iqr": 0.0,
+    "q1": 1.788,
+    "q3": 1.788,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.788,
+    "hd15iqr": 1.788,
+    "ops": 0.5592841163310962,
+    "total": 1.788,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=old,op=v@A]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=old,op=v@A]",
+   "params": {
+    "build": "old",
+    "op": "v@A"
+   },
+   "param": "old,v@A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result": "refused (25.6 GB of storage)",
+    "disk_gb": 0.005
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0065,
+    "max": 0.0065,
+    "mean": 0.0065,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0065,
+    "iqr": 0.0,
+    "q1": 0.0065,
+    "q3": 0.0065,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0065,
+    "hd15iqr": 0.0065,
+    "ops": 153.84615384615384,
+    "total": 0.0065,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=new,op=v@A]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=new,op=v@A]",
+   "params": {
+    "build": "new",
+    "op": "v@A"
+   },
+   "param": "new,v@A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": 3.2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.814,
+    "max": 1.814,
+    "mean": 1.814,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.814,
+    "iqr": 0.0,
+    "q1": 1.814,
+    "q3": 1.814,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.814,
+    "hd15iqr": 1.814,
+    "ops": 0.5512679162072767,
+    "total": 1.814,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=old,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=old,op=A@v]",
+   "params": {
+    "build": "old",
+    "op": "A@v"
+   },
+   "param": "old,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": 3.2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.875,
+    "max": 4.875,
+    "mean": 4.875,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.875,
+    "iqr": 0.0,
+    "q1": 4.875,
+    "q3": 4.875,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.875,
+    "hd15iqr": 4.875,
+    "ops": 0.20512820512820512,
+    "total": 4.875,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f16xc128_past_ram[build=new,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f16xc128_past_ram[build=new,op=A@v]",
+   "params": {
+    "build": "new",
+    "op": "A@v"
+   },
+   "param": "new,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": 3.2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.237,
+    "max": 1.237,
+    "mean": 1.237,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.237,
+    "iqr": 0.0,
+    "q1": 1.237,
+    "q3": 1.237,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.237,
+    "hd15iqr": 1.237,
+    "ops": 0.8084074373484236,
+    "total": 1.237,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=old,n=2000,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=old,n=2000,op=A@v]",
+   "params": {
+    "build": "old",
+    "n": 2000,
+    "op": "A@v"
+   },
+   "param": "old,2000,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00418,
+    "max": 0.00418,
+    "mean": 0.00418,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00418,
+    "iqr": 0.0,
+    "q1": 0.00418,
+    "q3": 0.00418,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00418,
+    "hd15iqr": 0.00418,
+    "ops": 239.23444976076556,
+    "total": 0.00418,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=new,n=2000,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=new,n=2000,op=A@v]",
+   "params": {
+    "build": "new",
+    "n": 2000,
+    "op": "A@v"
+   },
+   "param": "new,2000,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00165,
+    "max": 0.00165,
+    "mean": 0.00165,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00165,
+    "iqr": 0.0,
+    "q1": 0.00165,
+    "q3": 0.00165,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00165,
+    "hd15iqr": 0.00165,
+    "ops": 606.0606060606061,
+    "total": 0.00165,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=old,n=2000,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=old,n=2000,op=A.T@v]",
+   "params": {
+    "build": "old",
+    "n": 2000,
+    "op": "A.T@v"
+   },
+   "param": "old,2000,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01578,
+    "max": 0.01578,
+    "mean": 0.01578,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01578,
+    "iqr": 0.0,
+    "q1": 0.01578,
+    "q3": 0.01578,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01578,
+    "hd15iqr": 0.01578,
+    "ops": 63.37135614702155,
+    "total": 0.01578,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=new,n=2000,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=new,n=2000,op=A.T@v]",
+   "params": {
+    "build": "new",
+    "n": 2000,
+    "op": "A.T@v"
+   },
+   "param": "new,2000,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00198,
+    "max": 0.00198,
+    "mean": 0.00198,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00198,
+    "iqr": 0.0,
+    "q1": 0.00198,
+    "q3": 0.00198,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00198,
+    "hd15iqr": 0.00198,
+    "ops": 505.0505050505051,
+    "total": 0.00198,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=old,n=6000,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=old,n=6000,op=A@v]",
+   "params": {
+    "build": "old",
+    "n": 6000,
+    "op": "A@v"
+   },
+   "param": "old,6000,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03984,
+    "max": 0.03984,
+    "mean": 0.03984,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03984,
+    "iqr": 0.0,
+    "q1": 0.03984,
+    "q3": 0.03984,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03984,
+    "hd15iqr": 0.03984,
+    "ops": 25.100401606425702,
+    "total": 0.03984,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=new,n=6000,op=A@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=new,n=6000,op=A@v]",
+   "params": {
+    "build": "new",
+    "n": 6000,
+    "op": "A@v"
+   },
+   "param": "new,6000,A@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01094,
+    "max": 0.01094,
+    "mean": 0.01094,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01094,
+    "iqr": 0.0,
+    "q1": 0.01094,
+    "q3": 0.01094,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01094,
+    "hd15iqr": 0.01094,
+    "ops": 91.40767824497257,
+    "total": 0.01094,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=old,n=6000,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=old,n=6000,op=A.T@v]",
+   "params": {
+    "build": "old",
+    "n": 6000,
+    "op": "A.T@v"
+   },
+   "param": "old,6000,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08727,
+    "max": 0.08727,
+    "mean": 0.08727,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08727,
+    "iqr": 0.0,
+    "q1": 0.08727,
+    "q3": 0.08727,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08727,
+    "hd15iqr": 0.08727,
+    "ops": 11.458691417440129,
+    "total": 0.08727,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "reader_lane_part9",
+   "name": "f64xc128_ram[build=new,n=6000,op=A.T@v]",
+   "fullname": "reader_lane_part9::reader_lane_part9::f64xc128_ram[build=new,n=6000,op=A.T@v]",
+   "params": {
+    "build": "new",
+    "n": 6000,
+    "op": "A.T@v"
+   },
+   "param": "new,6000,A.T@v",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02167,
+    "max": 0.02167,
+    "mean": 0.02167,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02167,
+    "iqr": 0.0,
+    "q1": 0.02167,
+    "q3": 0.02167,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02167,
+    "hd15iqr": 0.02167,
+    "ops": 46.14674665436087,
+    "total": 0.02167,
+    "iterations": 1
+   }
+  }
+ ]
+}
