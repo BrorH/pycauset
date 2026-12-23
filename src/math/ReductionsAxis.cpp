@@ -97,7 +97,7 @@ bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std
 
 // Whether a float dtype's sums are kept wider than it (float16 / float32 and their complex kinds).
 constexpr bool narrow_float(DataType d) {
-    return (is_real_float_dtype(d) || is_complex_dtype(d)) && d != DataType::FLOAT64 && d != DataType::COMPLEX_FLOAT64;
+    return (is_real_float_dtype(d) || is_complex_dtype(d)) && d != DataType::FLOAT64 && d != DataType::COMPLEX128;
 }
 
 // The norms of vector_norms in compute type C: a's lines (by_rows: its rows), or with axis -1

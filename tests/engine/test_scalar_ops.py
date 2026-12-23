@@ -43,8 +43,6 @@ def _operand(dtype: str) -> np.ndarray:
     return (base % 2).astype(bool) if dtype == "bool" else base.astype(dtype)
 
 
-_PC_NAME = {"complex64": "complex_float32", "complex128": "complex_float64"}
-_NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128"}
 
 
 def _scalar_dtype(matrix_dtype: str, s) -> str:
@@ -56,19 +54,19 @@ def _scalar_dtype(matrix_dtype: str, s) -> str:
     if isinstance(s, (bool, np.bool_)):
         return "bool"
     if isinstance(s, np.generic):
-        return _PC_NAME.get(s.dtype.name, s.dtype.name)
-    m = _PC_NAME.get(matrix_dtype, matrix_dtype)
+        return s.dtype.name
+    m = matrix_dtype
     ints = ("bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
     if isinstance(s, int):
         return "int8" if m == "bool" else m
     if isinstance(s, float):
-        return "float64" if m in ints else {"complex_float32": "float32", "complex_float64": "float64"}.get(m, m)
+        return "float64" if m in ints else {"complex64": "float32", "complex128": "float64"}.get(m, m)
     return (
         m
         if m.startswith("complex")
-        else "complex_float64"
+        else "complex128"
         if m in ints
-        else {"float32": "complex_float32", "float64": "complex_float64", "float16": "complex_float32"}[m]
+        else {"float32": "complex64", "float64": "complex128", "float16": "complex64"}[m]
     )
 
 
@@ -76,7 +74,7 @@ def _expected_dtype(opname: str, matrix_dtype: str, s) -> str | None:
     from tests.engine.test_dtype_rules import _expected
 
     op = {"+": "+", "-": "-", "*": "*", "/": "/"}[opname[1] if opname[0] == "A" else opname[1]]
-    m = _PC_NAME.get(matrix_dtype, matrix_dtype)
+    m = matrix_dtype
     sd = _scalar_dtype(matrix_dtype, s)
     if m == "bool" and sd == "bool" and op == "*":
         return "bool"
@@ -112,7 +110,7 @@ def test_scalar_op_matches_numpy(dtype, opname, sname):
         wide = a.astype(np.int64) if dtype == "bool" and want != "bool" else a  # bit counting
         expected = np.asarray(op(wide.astype(np.complex128) if want.startswith("complex") else wide, s))
     got = to_np(op(pc.matrix(a), s))
-    assert str(got.dtype) == _NP_NAME.get(want, want), f"dtype {got.dtype}, documented {want}"
+    assert str(got.dtype) == want, f"dtype {got.dtype}, documented {want}"
     tol = 2e-3 if want == "float16" else 1e-6
     np.testing.assert_allclose(got.astype(np.complex128), expected.astype(np.complex128), rtol=tol, atol=tol)
 

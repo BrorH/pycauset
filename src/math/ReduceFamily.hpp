@@ -72,7 +72,7 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
-#include "EntryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/DTypeDispatch.hpp"

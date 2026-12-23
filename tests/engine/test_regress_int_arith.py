@@ -29,7 +29,7 @@ def _np_of(v):
 def _astype_sources():
     rng = np.random.default_rng(5)
     a = rng.standard_normal((5, 5)) + 1j * rng.standard_normal((5, 5))
-    t = pc.TriangularMatrix(5, dtype="complex_float64", has_diagonal=True)
+    t = pc.TriangularMatrix(5, dtype="complex128", has_diagonal=True)
     for i in range(5):
         for j in range(i, 5):
             t[i, j] = a[i, j]
@@ -216,8 +216,8 @@ def test_3_8_C19_C20_constructors_and_len_as_numpy():
         np.array([[1], 2])
     assert pc.symmetric([[1, 2], [2, 3]]).dtype == pc.diag([1, 2]).dtype == pc.matrix([[1]]).dtype == "int32"
     assert pc.symmetric(np.zeros((0, 0))).shape == pc.diag([]).shape == (0, 0)
-    assert pc.hermitian(np.eye(2, dtype=np.float32)).dtype == "complex_float32"
-    assert pc.hermitian(np.eye(2)).dtype == "complex_float64"
+    assert pc.hermitian(np.eye(2, dtype=np.float32)).dtype == "complex64"
+    assert pc.hermitian(np.eye(2)).dtype == "complex128"
 
 
 def test_6_5_triangular_integer_overflow_still_raises():
@@ -736,7 +736,7 @@ def test_bool_arguments_are_bools():
 
 
 @pytest.mark.parametrize("target", ["bool", "int8", "int16", "int64", "uint8", "float16", "float32", "float64",
-                                    "complex_float32", "complex_float64"])
+                                    "complex64", "complex128"])
 def test_astype_keeps_the_class_where_the_target_dtype_has_it(target):
     """Astype dropped the class where the target dtype has it (complex triangle /
     diagonal / symmetric to a real dtype, symmetric to bool, a transposed triangle to bool or

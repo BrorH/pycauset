@@ -1,7 +1,6 @@
 {
   "fit_questions": {
     "include/pycauset/math/Access.hpp": 3,
-    "src/bindings/bind_persistence.cpp": 2,
     "src/math/LinearAlgebra.cpp": 1
   },
   "placement_questions": {
@@ -12,7 +11,7 @@
     "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
     "src/math/Decompositions.cpp": 10,
-    "src/math/Elementwise.cpp": 2,
+    "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
     "src/math/MatVec.cpp": 1,
@@ -28,7 +27,6 @@
     "include/pycauset/math/Access.hpp": 4,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
-    "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 2
   },
   "shared_layer": {
