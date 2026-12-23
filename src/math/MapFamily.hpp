@@ -141,7 +141,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     // The destination's storage where there is one (A += x, out=), else new storage.
     const MatrixBase* operand = &a;
     std::unique_ptr<MatrixBase> out = core::Destination::take(rows, n, out_dt, st, opts.has_diagonal, !zeroed, {&operand, 1});
-    const bool created = !out;
     if (!out && zeroed) {
         out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
     } else if (!out) {
@@ -240,8 +239,10 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     const bool diagonal = st == Structure::DIAGONAL || (st == Structure::DENSE && reader.diagonal_pattern());
     const bool scattered = !packed && diagonal && (constant || reader.reads_diagonal());
     // The result's values go through one sink (a bool result's words too: io::Bits; a dense
-    // diagonal pattern, filled then written on its diagonal, through the mapping).
-    io::Stored result_io(*out, created && !zeroed && !scattered);
+    // diagonal pattern, filled then written on its diagonal, through the mapping). A destination
+    // is written whole too (Destination::take: written_whole); one an operand reads is no longer
+    // fresh there, so the sink writes it through the mapping.
+    io::Stored result_io(*out, !zeroed && !scattered);
     auto dst = result_io.rows<Out>();
     io::Bits words = result_io.bits();
     // Row i's bytes x (columns [c, c + len) of its stored part, c a multiple of 64 past its first
