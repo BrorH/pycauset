@@ -1,9 +1,33 @@
 [
  {
-  "name": "slab-713",
-  "new": "54826d7fcac234598b7b442a43f651a6fd051709",
-  "old": "ad854a15fe652a9a4c2998646d76a6f83f68a0bd",
-  "timeout": 200,
-  "run": "bash \"$WC/tools/wincheck/jobs/slab713.sh\""
+  "name": "gather-587",
+  "new": "982046d2a13d5a37570144fde286c499dbb0c349",
+  "old": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "timeout": 300,
+  "run": "bash \"$WC/tools/wincheck/jobs/gather587.sh\""
+ },
+ {
+  "name": "pm-bits-0",
+  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 0"
+ },
+ {
+  "name": "pm-bits-1",
+  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 1"
+ },
+ {
+  "name": "pm-bits-2",
+  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 2"
+ },
+ {
+  "name": "pm-bits-3",
+  "new": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "timeout": 240,
+  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 3"
  }
 ]
