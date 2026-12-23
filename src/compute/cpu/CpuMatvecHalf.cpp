@@ -433,7 +433,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // a file that stays in memory: dotted in place at once (read_by_pieces).
     const bool as_stored = stored_halves && (!rounded || real_factor);
     const std::optional<core::ReadRoute> route = as_stored ? io::explicit_route(&typed, stored_halves) : std::nullopt;
-    if (route || (as_stored && io::read_by_pieces(typed.is_file_backed(), stored_halves, rows * cols * sizeof(In)))) {
+    if (route || (as_stored && io::read_by_pieces(typed, stored_halves, rows * cols * sizeof(In)))) {
         const access::Layout L = io::pitched_rows(stored_halves, rows, cols * sizeof(In), true);
         io::StoredRows(L, io::pieces_by_bytes(L, 0, rows, 1, uint64_t{16} << 20), io::Passes::again, {},
                        route ? &*route : nullptr).for_each([&](const io::RowPiece& q) {

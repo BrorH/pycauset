@@ -475,16 +475,13 @@ Acc run(const MatrixBase& a, const Acc& init) {
     // route into the cursor's buffers), the values from the piece (from_stored). Read in the
     // mapping row by row, its pages came in as each part faulted them (sum of an 18.4 GB float16
     // file: 10.9 s). The parts, so the values, are the same.
-    bool dense_file = !upper && !bulk && !S.bits && spans == 1 && a.get_structure() == Structure::DENSE &&
-                      !a.is_transposed() && !a.is_subview() && a.is_file_backed() && a.shared_mapper() &&
-                      !a.shared_mapper()->is_pending() && S.r.reads_stored();
-    if constexpr (rules::Rules<C>::scaled_reads) dense_file = dense_file && !S.r.scaled_row(0, 0);
-    const char* base = dense_file ? static_cast<const char*>(a.shared_mapper()->get_data()) : nullptr;
-    const uint64_t row_bytes = dense_file ? a.shared_mapper()->get_data_size() / rows : 0;
-    const core::ReadRoute route = dense_file ? core::choose_read_route(*a.shared_mapper()) : core::ReadRoute{};
-    const bool walk = dense_file && route.data == base &&
-                      (route.explicit_route() || io::read_by_pieces(true, base, rows * row_bytes));
-    const access::Layout stored = walk ? io::pitched_rows(base, rows, row_bytes, true) : access::Layout{};
+    bool dense_values = !upper && !bulk && !S.bits && spans == 1 && S.r.reads_stored();
+    if constexpr (rules::Rules<C>::scaled_reads) dense_values = dense_values && !S.r.scaled_row(0, 0);
+    const std::optional<access::Layout> file = dense_values ? io::dense_file_rows(a) : std::nullopt;
+    const core::ReadRoute route = file ? core::choose_read_route(*a.shared_mapper()) : core::ReadRoute{};
+    const bool walk = file && route.data == file->base &&
+                      (route.explicit_route() || io::read_by_pieces(true, file->base, file->bytes));
+    const access::Layout stored = walk ? *file : access::Layout{};
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;

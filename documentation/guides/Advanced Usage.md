@@ -226,7 +226,7 @@ confirms that the product read it from there:
 >>> [op["storage"] for op in trace["operands"]]
 ['temp', 'memory']
 >>> trace["kernels"]
-['cpu.matvec.gemv']
+['io.mapped: fits in memory', 'cpu.matvec.gemv']
 ```
 
 <!--
@@ -237,6 +237,8 @@ del F, y
 ```
 -->
 
+`'io.mapped: fits in memory'` is how the file was read: through its mapping, since it fits in
+memory (a file past the memory is read with explicit reads, `'io.explicit'`).
 `'cpu.matvec.gemv'` is a matrix-vector product on the CPU. A trace of [`pc.matmul(A.dot(B), x)`](../docs/functions/pycauset.matmul.md)
 shows two of them and no matrix product, which is how you can check that a chain was evaluated
 from the right ([[guides/Lazy Evaluation|Lazy Evaluation]]).
