@@ -28,6 +28,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // kRunsAhead
+#include "pycauset/core/MemoryPlan.hpp"   // Plan::of
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -508,12 +509,16 @@ private:
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
-        // A transposed dense bit storage (no window): its logical rows are its stored columns, a bit
-        // of every stored row each, so it is read as the planner's mirror pieces too (piece_bits),
-        // a run of words of each stored row a band (catalog 780: astype / square / round of B.T
-        // read its storage 16+ times through the read gate).
+        // A transposed dense bit storage (no window) past the memory (its call's plan's Residency:
+        // core::Plan::of): its logical rows are its stored columns, a bit of every stored row each,
+        // so it is read as the planner's mirror pieces too (piece_bits), a run of words of each
+        // stored row a band (catalog 780: astype / square / round of B.T read its storage 16+ times
+        // through the read gate; B.T.astype(int8) at n = 60,000 past the memory 422 -> 21 s). In
+        // memory its rows' 64 x 64 bit blocks (raw_rows) are faster: the result goes out in whole
+        // rows, not a band's pieces (B.T.astype(float64) at n = 20,000: 480 against 680 ms).
         if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
-            if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
+            if (a_.is_transposed() && !a_.is_subview() && core::Plan::of(*typed.require_mapper()) == core::Residency::Streamed)
+                layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read

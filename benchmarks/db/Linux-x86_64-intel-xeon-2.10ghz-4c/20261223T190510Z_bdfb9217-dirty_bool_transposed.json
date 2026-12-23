@@ -1,0 +1,160 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "bdfb9217107b466dedec2354127217f276a6d38d",
+  "time": "2026-12-23T17:19:31+00:00",
+  "author_time": "2026-12-23T17:19:31+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8brj77",
+  "subject": "Planner: a transposed bit storage's pieces 64 x 64 bit blocks at a time (in RAM 175 -> 133 ms at n = 20,000); recorded runs"
+ },
+ "benchmarks": [
+  {
+   "group": "maps",
+   "name": "B.T.astype(int8)[n=60000]",
+   "fullname": "bool_transposed::maps::B.T.astype(int8)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 453255168,
+    "reads": 1.0002876094776927
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.3082566250004675,
+    "max": 6.3082566250004675,
+    "mean": 6.3082566250004675,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.3082566250004675,
+    "iqr": 0.0,
+    "q1": 6.3082566250004675,
+    "q3": 6.3082566250004675,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.3082566250004675,
+    "hd15iqr": 6.3082566250004675,
+    "ops": 0.15852240316870841,
+    "total": 6.3082566250004675,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "maps",
+   "name": "square(B.T)[n=60000]",
+   "fullname": "bool_transposed::maps::square(B.T)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 126976,
+    "reads": 0.0002802229924073133
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.50210157499987,
+    "max": 7.50210157499987,
+    "mean": 7.50210157499987,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.50210157499987,
+    "iqr": 0.0,
+    "q1": 7.50210157499987,
+    "q3": 7.50210157499987,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.50210157499987,
+    "hd15iqr": 7.50210157499987,
+    "ops": 0.13329598246608884,
+    "total": 7.50210157499987,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T19:05:10.671013+00:00",
+ "version": "5.1.0",
+ "suite": "bool_transposed",
+ "argv": [
+  "--n",
+  "60000",
+  "--dir",
+  "/home/user/work",
+  "--label",
+  "resident-route-1000000000"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "label": "resident-route-1000000000",
+  "n": 60000,
+  "bits_bytes": 453124845,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "9263"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 999997440,
+   "git": "bdfb9217107b-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 14.795
+}
