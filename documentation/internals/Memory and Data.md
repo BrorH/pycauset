@@ -156,7 +156,7 @@ half of what PyCauset may still take, given back as the room shrinks; under a 30
 system's pages, mapped per block and unmapped when the pool lets one go, never the C heap's:
 glibc's heaps kept freed large blocks once its mmap threshold had grown to the largest block
 freed (an hour-long researcher session: 10 MB live, 280 MB freed but kept in the worker
-threads' heaps, the process creeping by ~135 MB; bug 644). File
+threads' heaps, the process creeping by ~135 MB; bug 670). File
 storage is not pooled. Kernels take their per-tile scratch buffers from the same pool
 (`core::PoolScratch<T>`): one tile of rows read out of a structured operand, allocated,
 written and freed per tile, cost 33-200 us on the Windows heap.

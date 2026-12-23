@@ -619,7 +619,7 @@ def test_tile_buffers_come_from_the_memory_pool():
 
 
 def test_memory_pool_keeps_at_most_the_room():
-    # Bug 644: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
+    # Bug 670: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
     # of a 300 MB set_memory_limit (every new object then went to a file). Above a 128 MiB floor
     # (the I/O stripes and tile buffers of passes past the memory) it keeps at most the room,
     # which already counts what it holds: 20 freed 8 MiB results with no room, then with room.
@@ -651,7 +651,7 @@ def test_memory_pool_keeps_at_most_the_room():
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
 def test_freed_ram_storage_goes_back_to_the_system():
-    # Bug 644: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
+    # Bug 670: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
     # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
     # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
     import gc

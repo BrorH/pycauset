@@ -16,6 +16,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "numpy_import.hpp"
+#include "operand.hpp"
 
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
@@ -89,11 +90,11 @@ void bind_math_ops(py::module_& m) {
         if (py::isinstance<pycauset::MatrixBase>(x)) a = x.cast<std::shared_ptr<pycauset::MatrixBase>>();
         if (py::isinstance<pycauset::MatrixBase>(y)) b = y.cast<std::shared_ptr<pycauset::MatrixBase>>();
         const auto scalar = [&](const py::object& o, const pycauset::MatrixBase& other) {
-            pycauset::ScalarArg s;
-            if (!to_scalar_arg(o, s))
+            const auto s = pycauset_bindings::operand_of(o);  // the one scalar front (operand.hpp)
+            if (!s.is_scalar())
                 throw py::type_error("unsupported operand of type " + std::string(py::str(o.get_type().attr("__name__"))) +
                                      " for " + name);
-            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other, s, *f).release());
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other.get_data_type(), s.number(), *f).release());
         };
         if (!a && !b) throw py::type_error(name + ": needs a matrix or vector operand");
         if (!a) a = scalar(x, *b);
@@ -155,16 +156,13 @@ void bind_math_ops(py::module_& m) {
         for (size_t q = where ? 1 : 0; q < 3; ++q)
             if (m[q]) dtypes.push_back(m[q]->get_data_type());
         if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
-        std::shared_ptr<pycauset::MatrixBase> like;
-        if (!dtypes.empty())
-            like = pycauset::ObjectFactory::create_matrix(1, 1, pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes),
-                                                          pycauset::Structure::DENSE, std::string());
         for (size_t q = 0; q < 3; ++q) {
             if (m[q] || in[q].is_none()) continue;
-            pycauset::ScalarArg s;
-            if (!like || !to_scalar_arg(in[q], s))
+            const auto s = pycauset_bindings::operand_of(in[q]);
+            if (dtypes.empty() || !s.is_scalar())
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*like, s).release());
+            m[q] = std::shared_ptr<pycauset::MatrixBase>(
+                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s.number()).release());
         }
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;
@@ -246,6 +244,15 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("a"), py::arg("e"),
        "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
        "(None when the bound fits: matmul squaring is exact then).");
+
+    m.def("_kron", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
+        // (The work is the n^4 result's elements, the operands pinned.)
+        const PersistentObject* ops[] = {&a, &b};
+        const double work = static_cast<double>(a.rows()) * static_cast<double>(a.cols()) *
+                            static_cast<double>(b.rows()) * static_cast<double>(b.cols());
+        auto out = without_gil_over(work, ops, 2, Release::Watched, [&] { return pycauset::kron(a, b); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("a"), py::arg("b"), "Internal: NumPy's kron of two matrices (pc.kron)");
 
     m.def("outer", watched([](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::outer_product(a, b).release());
