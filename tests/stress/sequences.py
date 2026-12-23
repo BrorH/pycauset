@@ -79,8 +79,17 @@ def parse_bytes(s: str) -> int:
 
 # --- measurement -------------------------------------------------------------------------
 
+LINUX = sys.platform.startswith("linux")
+
+
 def rss() -> tuple[int, int]:
-    """(RssAnon, RssFile) of this process, bytes."""
+    """(RssAnon, RssFile) of this process, bytes. Elsewhere (Windows): (private bytes, 0) by psutil."""
+    if not LINUX:
+        try:
+            import psutil
+            return psutil.Process().memory_info().private, 0
+        except (ImportError, AttributeError):
+            return 0, 0
     anon = file = 0
     with open("/proc/self/status") as f:
         for line in f:
@@ -93,6 +102,8 @@ def rss() -> tuple[int, int]:
 
 def peak_reset():
     """Reset the kernel's peak RSS of this process (Linux 4.0+: write 5 to clear_refs)."""
+    if not LINUX:
+        return
     try:
         with open("/proc/self/clear_refs", "w") as f:
             f.write("5")
@@ -101,6 +112,12 @@ def peak_reset():
 
 
 def peak() -> int:
+    if not LINUX:
+        try:
+            import psutil
+            return psutil.Process().memory_info().peak_wset
+        except (ImportError, AttributeError):
+            return 0
     with open("/proc/self/status") as f:
         for line in f:
             if line.startswith("VmHWM:"):
@@ -121,7 +138,9 @@ def disk_use(d: str) -> tuple[int, int]:
                 st = os.stat(os.path.join(root, name))
             except OSError:
                 continue
-            seen[(st.st_dev, st.st_ino)] = st.st_blocks * 512
+            seen[(st.st_dev, st.st_ino)] = allocated(st)
+    if not LINUX:  # (Windows: a listing shows a file until its last handle goes)
+        return len(seen), sum(seen.values())
     for fd in os.listdir("/proc/self/fd"):
         try:
             target = os.readlink(f"/proc/self/fd/{fd}")
@@ -138,6 +157,53 @@ def disk_use(d: str) -> tuple[int, int]:
                 key = (int(parts[3].split(":")[0], 16), int(parts[4]))
                 seen[key] = max(seen.get(key, 0), hi - lo)
     return len(seen), sum(seen.values())
+
+
+DISK_WORDS = re.compile(r"\bdisk\b|\bspace\b|backing file", re.I)
+
+
+def allocated(st) -> int:
+    return st.st_blocks * 512 if hasattr(st, "st_blocks") else st.st_size
+
+
+def volume_used(d: str) -> int:
+    return shutil.disk_usage(d).used
+
+
+def visible_bytes(d: str) -> int:
+    """The allocated bytes of the files a listing of `d` shows."""
+    b = 0
+    for root, _, files in os.walk(d):
+        for name in files:
+            try:
+                b += allocated(os.lstat(os.path.join(root, name)))
+            except OSError:
+                pass
+    return b
+
+
+def unlinked_held(d: str) -> int:
+    """Allocated bytes of unlinked files under `d` this process still holds open or mapped."""
+    if not LINUX:
+        return 0
+    seen: dict[tuple[int, int], int] = {}
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            target = os.readlink(f"/proc/self/fd/{fd}")
+            if target.startswith(d) and target.endswith(" (deleted)"):
+                st = os.stat(f"/proc/self/fd/{fd}")
+                seen[(st.st_dev, st.st_ino)] = st.st_blocks * 512
+        except OSError:
+            continue
+    with open("/proc/self/maps") as f:
+        for line in f:
+            parts = line.split(None, 5)
+            if len(parts) == 6 and parts[5].startswith(d) and parts[5].rstrip().endswith("(deleted)"):
+                key = (int(parts[3].split(":")[0], 16), int(parts[4]))
+                if key not in seen:  # mapped only: its size from the mapping (allocated <= it)
+                    lo, hi = (int(x, 16) for x in parts[0].split("-"))
+                    seen[key] = max(seen.get(key, 0), hi - lo)
+    return sum(seen.values())
 
 
 # --- the sequence ------------------------------------------------------------------------
@@ -358,6 +424,7 @@ class Sequence:
         self.slots: list[Slot] = []
         self.record = record  # list of (step, code) for the repro script, or None
         self.counts: dict[str, int] = {}
+        self.saves = files  # where save / load writes (the volume under test with --volume)
 
     def emit(self, step: int, code: str):
         if self.record is not None:
@@ -690,12 +757,12 @@ class Sequence:
         x = self.name(a)
         how = rng.choice(["pyc", "pyc", "npy"])
         if how == "pyc":
-            path = os.path.join(self.files, f"f{k}.pyc")
+            path = os.path.join(self.saves, f"f{k}.pyc")
             pc.save(a.obj, path)
             obj = pc.load(path)
             code = f"(pc.save({x}, F + '/f{k}.pyc'), pc.load(F + '/f{k}.pyc'))[1]"
         else:
-            path = os.path.join(self.files, f"f{k}.npy")
+            path = os.path.join(self.saves, f"f{k}.npy")
             pc.save_npy(a.obj, path)
             obj = pc.load_npy(path)
             code = f"(pc.save_npy({x}, F + '/f{k}.npy'), pc.load_npy(F + '/f{k}.npy'))[1]"
@@ -725,7 +792,12 @@ class Sequence:
             raise Skip("NumPy refuses")
         before = a.obj
         o = a.obj
-        o = eval("_f(o, r)", {"_f": _inplace_fn(op), "o": o, "r": rhs_o})
+        try:
+            o = eval("_f(o, r)", {"_f": _inplace_fn(op), "o": o, "r": rhs_o})
+        except TypeError as e:
+            if "no casting" in str(e):  # PyCauset keeps the smaller float type; A op= x takes no casting
+                raise Skip("in place into another dtype")
+            raise
         self.emit(k, f"{x} {op} {rhs_c}")
         a.obj = o
         a.ref = new
@@ -913,9 +985,11 @@ def _inplace_fn(op):
 
 def child(args):
     out = args.out
-    backing = os.path.join(out, f"backing{args.seed}")
+    vol = args.volume or out
+    backing = os.path.join(vol, f"backing{args.seed}")
     files = os.path.join(out, f"files{args.seed}")
-    for d in (backing, files):
+    saves = os.path.join(vol, f"saves{args.seed}")
+    for d in (backing, files, saves):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
     warnings.simplefilter("ignore")
@@ -930,7 +1004,9 @@ def child(args):
     log = open(os.path.join(out, f"{args.seed}.jsonl"), "w", buffering=1)
     stack = open(os.path.join(out, f"{args.seed}.stack"), "w")
     seq = Sequence(args.seed, args.n, files)
+    seq.saves = saves
     base_anon = None
+    vol_base = volume_used(vol) if args.volume else 0
 
     def write(rec):
         log.write(json.dumps(rec) + "\n")
@@ -954,7 +1030,7 @@ def child(args):
             rec["status"] = "wrong"
             rec["error"] = str(e)
         except MemoryError as e:
-            rec["status"] = "refused"
+            rec["status"] = "disk refused" if DISK_WORDS.search(str(e)) else "refused"
             rec["error"] = f"MemoryError: {e}"
         except Exception as e:
             rec["status"] = "error"
@@ -970,6 +1046,14 @@ def child(args):
         rec["tmp_files"], b = disk_use(backing)
         rec["tmp_mib"] = round(b / MIB, 1)
         rec["live"] = len(seq.slots)
+        if args.volume:
+            used = volume_used(vol) - vol_base
+            visible = visible_bytes(vol)
+            held = unlinked_held(vol)
+            rec["vol_used_mib"] = round(used / MIB, 1)
+            rec["vol_visible_mib"] = round(visible / MIB, 1)
+            rec["vol_unlinked_mib"] = round(held / MIB, 1)
+            rec["vol_unexplained_mib"] = round((used - visible - held) / MIB, 1)
         if k == 10:
             base_anon = anon
         write(rec)
@@ -1058,25 +1142,41 @@ def run_seed(seed, args) -> dict:
            "--verify-every", str(args.verify_every), "--out", args.out]
     if args.stop_on_wrong:
         cmd.append("--stop-on-wrong")
+    if args.volume:
+        cmd += ["--volume", args.volume]
+        vol_before = volume_used(args.volume)
+    # --kill-after A:B: SIGKILL the seed at a time drawn in [A, B] s (the same for a seed), to
+    # see what a killed process leaves on the volume (files, space).
+    kill_at = None
+    if args.kill_after:
+        lo, _, hi = args.kill_after.partition(":")
+        kill_at = random.Random(seed).uniform(float(lo), float(hi or lo))
+    started = time.monotonic()
+    killed = False
     cg = Cgroup(f"pycauset-stress-{os.getpid()}-{seed}", args.cgroup) if args.cgroup else None
     # The child joins the cgroup before it imports anything: a pipe holds it until then.
-    rfd, wfd = os.pipe()
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, ["python", os.environ.get("PYTHONPATH")])))
-    proc = subprocess.Popen([sys.executable, "-c",
-                             f"import os,sys; os.read({rfd},1); os.execv(sys.executable, {cmd!r})"],
-                            pass_fds=(rfd,), env=env, stdout=subprocess.DEVNULL,
-                            stderr=open(os.path.join(args.out, f"{seed}.stderr"), "w"))
-    os.close(rfd)
+    err = open(os.path.join(args.out, f"{seed}.stderr"), "w")
     if cg:
+        rfd, wfd = os.pipe()
+        proc = subprocess.Popen([sys.executable, "-c",
+                                 f"import os,sys; os.read({rfd},1); os.execv(sys.executable, {cmd!r})"],
+                                pass_fds=(rfd,), env=env, stdout=subprocess.DEVNULL, stderr=err)
+        os.close(rfd)
         cg.add(proc.pid)
-    os.write(wfd, b"x")
-    os.close(wfd)
+        os.write(wfd, b"x")
+        os.close(wfd)
+    else:
+        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=err)
     logp = os.path.join(args.out, f"{seed}.jsonl")
     last_size, last_change = -1, time.monotonic()
     killed_for_freeze = False
     last_stat = {}
     while proc.poll() is None:
-        time.sleep(1)
+        time.sleep(0.2 if kill_at else 1)
+        if kill_at is not None and not killed and time.monotonic() - started > kill_at:
+            proc.kill()
+            killed = True
         if cg:
             st = cg.stat()
             if st["anon"] or st["cache"]:
@@ -1094,9 +1194,26 @@ def run_seed(seed, args) -> dict:
             killed_for_freeze = True
     res = {"seed": seed, "returncode": proc.returncode, "oom": cg.oom_kills() if cg else 0,
            "cgroup_peak_mib": round(cg.peak() / MIB, 1) if cg else None, "frozen": killed_for_freeze,
-           "last_stat": last_stat}
+           "last_stat": last_stat, "killed": killed}
     if cg:
         cg.remove()
+    if args.volume:
+        # After the exit: what the volume still holds past its level before the seed, against the
+        # files a listing shows (the seed's backing directory and saves; they are removed next).
+        time.sleep(1)
+        names = []
+        for d in (f"backing{seed}", f"saves{seed}"):
+            for root, _, files in os.walk(os.path.join(args.volume, d)):
+                names += [os.path.relpath(os.path.join(root, f), args.volume) for f in files]
+        visible = visible_bytes(args.volume)
+        used = volume_used(args.volume) - vol_before
+        res["vol_after_exit_mib"] = round(used / MIB, 1)
+        res["vol_unexplained_after_exit_mib"] = round((used - visible) / MIB, 1)
+        res["left_in_backing"] = [n for n in names if n.startswith("backing")][:20]
+        for d in (f"backing{seed}", f"saves{seed}"):
+            shutil.rmtree(os.path.join(args.volume, d), ignore_errors=True)
+        time.sleep(0.5)
+        res["vol_after_cleanup_mib"] = round((volume_used(args.volume) - vol_before) / MIB, 1)
     return res
 
 
@@ -1111,10 +1228,26 @@ def summarize(seed, res, args) -> list[str]:
         if r["status"] in ("wrong", "error", "refused"):
             out.append(f"| {seed} | {r['step']} | {r['status']} | {r.get('op', '')} | "
                        f"{r.get('error', '')[:300].replace('|', '/')} |")
+        if r.get("vol_unexplained_mib", 0) > args.vol_slack / MIB:
+            out.append(f"| {seed} | {r['step']} | disk space unexplained | {r.get('op', '')} | "
+                       f"used {r['vol_used_mib']} MiB, visible {r['vol_visible_mib']}, held unlinked "
+                       f"{r['vol_unlinked_mib']} |")
         engine = r["seconds"] - r.get("oracle_seconds", 0.0)
         if engine > args.slow:
             out.append(f"| {seed} | {r['step']} | slow | {r.get('op', '')} | {engine:.1f} s "
                        f"(of {r['seconds']} s with the oracle) |")
+    if args.volume:
+        if res.get("vol_unexplained_after_exit_mib", 0) > args.vol_slack / MIB or \
+                res.get("vol_after_cleanup_mib", 0) > args.vol_slack / MIB:
+            out.append(f"| {seed} | exit | disk space kept after exit | killed={res['killed']} | "
+                       f"{res['vol_after_exit_mib']} MiB used past the start, "
+                       f"{res['vol_unexplained_after_exit_mib']} MiB of it in no visible file; "
+                       f"{res['vol_after_cleanup_mib']} MiB after removing the seed's files |")
+        if res.get("left_in_backing"):
+            out.append(f"| {seed} | exit | files left in the backing directory | killed={res['killed']} | "
+                       f"{res['left_in_backing'][:6]} |")
+    if final is None and res.get("killed"):
+        return out  # killed on purpose: the exit checks above are the test
     if final is None:
         last = begun[-1] if begun else None
         stack = open(os.path.join(args.out, f"{seed}.stack")).read()[-800:] if os.path.exists(
@@ -1220,6 +1353,10 @@ def main(argv=None):
         q.add_argument("--slow", type=float, default=30.0)
         q.add_argument("--creep", type=parse_bytes, default=64 * MIB)
         q.add_argument("--stop-on-wrong", action="store_true")
+        q.add_argument("--volume", default="", help="put the backing directory and saves on this volume "
+                       "(a small one that fills), and account for its used space after every step and exit")
+        q.add_argument("--kill-after", default="", help="A:B: SIGKILL each seed after a time drawn in [A, B] s")
+        q.add_argument("--vol-slack", type=parse_bytes, default=8 * MIB)
         q.add_argument("--refusals-ok", action="store_true", help="list MemoryError refusals, do not fail on them")
         q.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "pycauset-stress"))
     args = p.parse_args(argv)
