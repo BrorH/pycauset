@@ -1007,6 +1007,10 @@ void MemoryMapper::close_file() {
     }
     if (base_ptr_) {
         pycauset::core::write_behind_unregister(base_ptr_);
+        // A section being saved is synced next (os.fsync: FlushFileBuffers), which flushes the
+        // file's cached data but is documented to need the view's dirty pages flushed first
+        // (FlushViewOfFile): a save's mapped bytes reach the disk before the file is renamed.
+        if (section_) FlushViewOfFile(base_ptr_, 0);
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
