@@ -279,8 +279,8 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
 // In: the half storage type (float16_t), as raw_rows takes it.
 template <typename In>
 bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = result.get_data_type() == DataType::FLOAT64 ? &cls::expect<DenseVector<double>>(result) : nullptr;
-    if (!out || m.is_subview() || m.get_data_type() != DataType::FLOAT16) return false;
+    auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr;
+    if (!out || m.is_subview() || m.get_data_type() != MatrixTraits<In>::data_type) return false;
     // The rows are dotted in float: right for a half-precision result (a vector of bool, 8-bit
     // integers or half precision). A wider vector (float64, 32 / 64-bit integers) makes the result
     // float64, and its values float would round (2^24 + 1 became 2^24): the blocked reader below
