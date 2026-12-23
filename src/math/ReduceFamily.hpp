@@ -469,12 +469,43 @@ Acc run(const MatrixBase& a, const Acc& init) {
             if (!acc.covers(vals[q])) return false;
         return true;
     };
+    // A dense file past the memory whose values are not its bytes as stored (half precision, a
+    // complex factor: the rest is the flat span above): each part's rows through a cursor of the
+    // stored-rows source (scan pieces, the next one read while this one is reduced; on the explicit
+    // route into the cursor's buffers), the values from the piece (from_stored). Read in the
+    // mapping row by row, its pages came in as each part faulted them (sum of an 18.4 GB float16
+    // file: 10.9 s). The parts, so the values, are the same.
+    bool dense_file = !upper && !bulk && !S.bits && spans == 1 && a.get_structure() == Structure::DENSE &&
+                      !a.is_transposed() && !a.is_subview() && a.is_file_backed() && a.shared_mapper() &&
+                      !a.shared_mapper()->is_pending() && S.r.reads_stored();
+    if constexpr (rules::Rules<C>::scaled_reads) dense_file = dense_file && !S.r.scaled_row(0, 0);
+    const char* base = dense_file ? static_cast<const char*>(a.shared_mapper()->get_data()) : nullptr;
+    const uint64_t row_bytes = dense_file ? a.shared_mapper()->get_data_size() / rows : 0;
+    const core::ReadRoute route = dense_file ? core::choose_read_route(*a.shared_mapper()) : core::ReadRoute{};
+    const bool walk = dense_file && route.data == base &&
+                      (route.explicit_route() || io::read_by_pieces(true, base, rows * row_bytes));
+    const access::Layout stored = walk ? io::pitched_rows(base, rows, row_bytes, true) : access::Layout{};
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, 1);
+        if (walk) {
+            const io::StoredRows rs(stored, io::pieces_by_bytes(stored, i0, i1, 1, io::kScanPieceBytes), io::Passes::once);
+            io::StoredRows::Cursor cur(rs, route);
+            Acc acc = init;
+            for (size_t p = 0; p < rs.pieces() && !finished(acc) && !stop.load(std::memory_order_relaxed); ++p) {
+                const io::RowPiece q = cur.get(p);
+                if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
+                const core::PoolScratch<C> buf((q.r1 - q.r0) * n);
+                const C* x = S.r.from_stored(q.r0, q.r1, q.data, buf.get());
+                for (uint64_t i = q.r0; i < q.r1 && !finished(acc); ++i) reduce_row(S, i, jb, je, acc, sc, x + (i - q.r0) * n, m, i * n);
+            }
+            if (!positions_v<Acc> && finished(acc)) stop.store(true, std::memory_order_relaxed);
+            part[t] = acc;
+            return;
+        }
         const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0), mir(positions_v<Acc> && m != Mirror::None ? je - jb : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         Acc acc = init;
