@@ -118,6 +118,28 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
     return r;
 }
 
+void copy_into(MemoryMapper& m, const void* src, size_t bytes) {
+    if (bytes == 0) return;
+    RangeWriter w(m, bytes == m.get_data_size());
+    const char* from = static_cast<const char*>(src);
+    if (!w.explicit_route()) {
+        char* to = w.get(0, bytes);
+        ParallelCopy(to, from, bytes);
+        return w.put(to, 0, bytes);
+    }
+    // A piece per stripe of the file (none across two: no buffer of its own), on the pool's threads.
+    const uint64_t a = w.route().file_offset, k0 = a / RangeWriter::kStripe;
+    const uint64_t count = (a + bytes - 1) / RangeWriter::kStripe - k0 + 1;
+    ParallelFor(0, static_cast<size_t>(count), [&](size_t k) {
+        const uint64_t lo = std::max(a, (k0 + k) * RangeWriter::kStripe) - a;
+        const uint64_t hi = std::min<uint64_t>(a + bytes, (k0 + k + 1) * RangeWriter::kStripe) - a;
+        char* p = w.get(lo, hi - lo);
+        std::memcpy(p, from + lo, static_cast<size_t>(hi - lo));
+        w.put(p, lo, hi - lo);
+    });
+    w.finish();
+}
+
 struct RangeWriter::Stripe {
     char* p = nullptr;          // file bytes [s * kStripe, ...) of the stripe
     size_t bytes = 0;           // p's size

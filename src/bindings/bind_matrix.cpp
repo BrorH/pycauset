@@ -38,6 +38,7 @@
 
 #include "numpy_export_guard.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 
 #include <cstdint>
@@ -852,9 +853,8 @@ void bind_matrix_classes(py::module_& m) {
                                       " bytes, " + std::to_string(want) + " expected");
             }
             if (mp && want) {
-                void* dst = mp->get_data();
                 const void* src = info.ptr;
-                without_gil(static_cast<double>(want) / 8.0, [&] { pycauset::ParallelCopy(dst, src, want); });
+                without_gil(static_cast<double>(want) / 8.0, [&] { pycauset::core::copy_into(*mp, src, want); });
             }
             if (is_conjugated) {
                 if (is_vector_object(out)) out.cast<VectorBase&>().set_conjugated(true);

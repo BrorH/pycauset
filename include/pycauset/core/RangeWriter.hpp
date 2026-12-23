@@ -105,6 +105,16 @@ struct WriteRoute {
 // part of a fresh file, or writes some bytes twice, or some outside the sink).
 WriteRoute choose_write_route(MemoryMapper& m, bool whole);
 
+// `bytes` from `src` into `m`'s data (from its first byte), through one sink: written whole (all of
+// `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, as
+// ParallelCopy, its bytes reported to the write-behind. A copy into a new storage (a copy of the
+// same class, an unpickled payload) comes here: through the mapping, a fresh Windows file's first
+// writes cost the zero fill below them (up to 2x its size written: catalog 537). Not the
+// copy-on-write split (PersistentObject::copy_storage_now): the write that split it goes on into
+// its pages at once, and written explicitly they were read back (review of PR 646 on Linux: +13%
+// to disk, 0.95 GiB read back), so it stays a ParallelCopy through the mapping.
+void copy_into(MemoryMapper& m, const void* src, size_t bytes);
+
 class RangeWriter {
 public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;
