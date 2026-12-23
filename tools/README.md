@@ -9,6 +9,7 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 |---|---|---|
 | `build.ps1` | thin wrapper around the pip build | by hand (Windows) |
 | `build.sh` | build every changed source, copy `_pycauset*.so` into `python/pycauset` | by hand; CLAUDE.md |
+| `catalog.py` | the bug catalog: `new` (next free number's file), `render` (BUG_CATALOG.md from `documentation/dev/catalog/`), `check`, `adopt` (a branch from before the split) | by hand; `pr-rules.yml` (`check --base`), `catalog.yml` (`render` on r2) |
 | `release.ps1` | creates and pushes the next version tag | by hand (`documentation/project/protocols/Release Process.md`) |
 | `check_pypi_release.py` | PyPI storage and tag guards before and after a release | `publish.yml` |
 | `repair_windows_wheel.py` | Windows wheel repair (copies the BLAS in) | `wheels.yml` |

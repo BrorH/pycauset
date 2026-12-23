@@ -176,7 +176,7 @@ def test_3_10_C5_nested_and_flat_grids_snapshot_their_leaves_alike():
 
 
 def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
-    """Views of nested grids and of thunks, ndarray leaves and complex_float16 views could not be
+    """Views of nested grids and of thunks and ndarray leaves could not be
     saved (np.empty with dtype 'mixed' / 'thunk'; 'not a PyCauset matrix')."""
     a, b = pc.matrix(np.arange(16.0).reshape(4, 4)), pc.matrix(np.eye(4))
     grids = [
@@ -188,9 +188,6 @@ def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
         BlockMatrix(
             [[pc.diag([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]
         ).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 2, 4, 6, 8]),
-        BlockMatrix([[pc.matrix(np.array([[1 + 1j, 2], [3, 4j]]), dtype="complex_float16")]]).refine_partitions(
-            row_partitions=[0, 1, 2], col_partitions=[0, 2]
-        ),
     ]
     for k, g in enumerate(grids):
         p = tmp_path / f"g{k}.pycauset"
@@ -221,7 +218,7 @@ def test_3_10_C8_comparisons_are_element_wise():
         bool(left)
 
 
-@pytest.mark.parametrize("dt", ["bool", "int8", "uint64", "float16", "float64", "complex_float16", "complex128"])
+@pytest.mark.parametrize("dt", ["bool", "int8", "uint64", "float16", "float64", "complex128"])
 def test_grid_selections_read_rows_in_bulk(dt):
     # A grid selection (slices with steps, or a slice with an index array) was read
     # element by element through the accessor (C[::2, ::2] of a 4000 causal matrix: 60 ms); now

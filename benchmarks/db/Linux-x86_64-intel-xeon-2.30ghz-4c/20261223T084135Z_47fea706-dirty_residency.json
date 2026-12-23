@@ -1,0 +1,111 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "47fea706a72b2e1344d98bff200ccceb49f29388",
+  "time": "2026-12-23T07:06:47+00:00",
+  "author_time": "2026-12-23T08:06:47+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/bool-symmetric-blocks",
+  "subject": "Lazy Evaluation: an element or window of a product that is one BLAS call computes it (docs test, r2 cf6a860) (#600)"
+ },
+ "benchmarks": [
+  {
+   "group": "bool_symmetric_tiles",
+   "name": "where(B,B,B)",
+   "fullname": "residency::bool_symmetric_tiles::where(B,B,B)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1870909440,
+    "peak_bytes": 1915351040,
+    "written_bytes": 1060794368,
+    "read_bytes": 7096090624,
+    "device_written_bytes": 1036218368,
+    "device_read_bytes": 7096094720,
+    "temp_files_peak": 1,
+    "write_behind_passes": 35,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.368876167000053,
+    "max": 12.368876167000053,
+    "mean": 12.368876167000053,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.368876167000053,
+    "iqr": 0.0,
+    "q1": 12.368876167000053,
+    "q3": 12.368876167000053,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.368876167000053,
+    "hd15iqr": 12.368876167000053,
+    "ops": 0.08084808890463166,
+    "total": 12.368876167000053,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T08:41:35.760023+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "bool_symmetric_tiles",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--timeout",
+  "600"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3987845120,
+  "env": {
+   "PYCAUSET_GUARD_PID": "11415"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 13.157
+}

@@ -12,7 +12,7 @@ pycauset.eigvals(a, *, k=None, m=None, tol=None, dtype=None)
 The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
 Every dtype, structure and view, computed with integers and bool in
-float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float32 in
 complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
 eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
 when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a
