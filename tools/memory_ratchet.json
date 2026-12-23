@@ -1,7 +1,6 @@
 {
   "fit_questions": {
-    "include/pycauset/math/Access.hpp": 3,
-    "src/math/LinearAlgebra.cpp": 1
+    "include/pycauset/math/Access.hpp": 3
   },
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
