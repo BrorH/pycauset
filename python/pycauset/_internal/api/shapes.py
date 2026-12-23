@@ -18,7 +18,7 @@ from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
 from ..context import native as _native
-from .construct import _allocate_like, _placement, asarray, identity, ones, vector
+from .construct import _allocate_like, _placement, asarray, identity, ones, vector, zeros
 from .ufuncs import floor as _floor
 
 IdentityMatrix = _native.IdentityMatrix
@@ -774,7 +774,9 @@ def zero_blocks(rows: list[list[Any]], is_zero: Any) -> list[list[Any]]:
     """A grid's zero blocks (each place where `is_zero(x)`) made matrices: the zero matrix of the
     height its block row and the width its block column give, held as an identity scaled by 0 (no
     storage; every operation reads it as that class). Its dtype is a neighbour's in its row, else
-    in its column. A block row or column of zero blocks only has no size: ValueError."""
+    in its column. A bool one is stored bits (m * n / 8 bytes): an identity's factor would make it
+    int8 (bool * 0), and a bool identity holds no factor. A block row or column of zero blocks only
+    has no size: ValueError."""
     if not any(is_zero(x) for row in rows for x in row):
         return rows
     def known(xs: list[Any]) -> Any:
@@ -791,7 +793,8 @@ def zero_blocks(rows: list[list[Any]], is_zero: Any) -> list[list[Any]]:
                 if h is None or w is None:
                     raise ValueError(f"block ({i}, {j}): a zero block takes its size from the other blocks of its "
                                      f"{'row' if h is None else 'column'}, and they are all zero blocks")
-                x = identity((h.shape[0], w.shape[1]), dtype=(h if h is not None else w).dtype) * 0
+                shape, dt = (h.shape[0], w.shape[1]), h.dtype
+                x = zeros(shape, dtype=dt) if dt == "bool" else identity(shape, dtype=dt) * 0
             new.append(x)
         out.append(new)
     return out
@@ -996,7 +999,9 @@ def block(arrays: Any) -> Any:
     a grid of the rows, each its own grid. A single list joins along the last axis (vectors end to
     end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block;
     `None` a zero block of the height its block row and the width its block column give, which holds
-    no storage (an identity scaled by 0): `block([ [D1, None], [None, D2] ])` joins two matrices.
+    no storage (an identity scaled by 0; a bool one is stored bits): `block([ [D1, None], [None, D2] ])`
+    joins two matrices. A zero block is a structural zero: products with it are 0 there, `inf` and
+    `nan` included (Differences from NumPy).
 
     Parameters
     ----------

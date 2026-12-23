@@ -148,7 +148,8 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     2-D data gives a `DenseMatrix`; bool data is stored as bits. A 2-D grid whose elements are
     all matrices gives a `BlockMatrix` (block rows share a height, block columns a width); in it
     `None` or `0` is a zero block of the size its block row and column give, which holds no storage
-    (an identity scaled by 0, of a neighbouring block's dtype). Any other grid mixing matrices and
+    (an identity scaled by 0, of a neighbouring block's dtype; a bool one is stored bits), a
+    structural zero as in `block`. Any other grid mixing matrices and
     numbers raises. 1-D data raises `TypeError`: a matrix has two
     dimensions (`vector` makes a vector, `array` follows the data's dimension as `np.array`
     does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
@@ -344,7 +345,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             # A zero block among matrices: None, or the number 0 (not False), sized by its block row
             # and column (shapes.zero_blocks: the zero matrix, no storage).
             def _is_zero_block(x: Any) -> bool:
-                return x is None or (type(x) in (int, float, complex) and x == 0)
+                if x is None:
+                    return True
+                if isinstance(x, (bool, _np.bool_)) or not isinstance(x, (int, float, complex, _np.number)):
+                    return False
+                return bool(x == 0)
 
             any_matrix = False
             all_matrix = True

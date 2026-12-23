@@ -492,9 +492,44 @@ std::unique_ptr<MatrixBase> unary_as_read(const MatrixBase& a, pattern::Algebra 
 // The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the
 // algebra keeps. f(A^T) = f(A)^T: a transposed dense or triangular operand (a lower triangle) is
 // mapped as stored (rows of its storage, not strided columns), the result a transposed view.
+// An identity of any shape (I * v, a zero block I * 0) under an f with f(0) = 0: the identity of
+// the result dtype with f(v) as its value, O(1) (the class rule makes a square one a diagonal and a
+// rectangle dense: Z.real of a complex zero block wrote m x n zeros). Float and complex results,
+// f(v) rounded to the result dtype; null where f(v) is not a real value of a real result.
+template <typename F>
+std::unique_ptr<MatrixBase> identity_value(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
+                                           const F& f, const char* trace) {
+    const auto v = alg.zero ? cls::identity_value(a) : std::nullopt;
+    if (!v) return nullptr;
+    std::optional<std::complex<double>> y;
+    visit_dtype(compute, [&](auto ct) {
+        using C = typename decltype(ct)::type;
+        if constexpr (values::is_compute_v<C> && F::template accepts<C> && rules::Rules<C>::is_float)
+            if (rules::Rules<C>::is_complex || v->imag() == 0.0) y = rules::Rules<decltype(f(values::rule_value_as<C>(*v)))>::to_complex(f(values::rule_value_as<C>(*v)));
+    });
+    std::optional<std::complex<double>> r;
+    if (y) visit_dtype(result, [&](auto rt) {
+        using R = typename decltype(rt)::type;
+        if constexpr (rules::Rules<R>::is_float && !rules::Rules<R>::is_half)
+            if (rules::Rules<R>::is_complex || y->imag() == 0.0) r = rules::Rules<R>::to_complex(values::rule_value_as<R>(*y));
+    });
+    if (!r) return nullptr;
+    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), result, Structure::IDENTITY, "");
+    out->set_scalar(*r);
+    debug_trace::set_last(trace);
+    return out;
+}
+// A conversion (map::Identity) writes the values out: its callers ask for that (a factor that does
+// not fold), and an identity again would ask again.
+inline std::unique_ptr<MatrixBase> identity_value(const MatrixBase&, pattern::Algebra, DataType, DataType, const Identity&,
+                                                  const char*) {
+    return nullptr;
+}
+
 template <typename F>
 std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                   const F& f, const char* trace) {
+    if (auto r = identity_value(a, alg, compute, result, f, trace)) return r;
     if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
         return unary_as_read(*a.transpose(), alg, compute, result, f, trace)->transpose();
     return unary_as_read(a, alg, compute, result, f, trace);

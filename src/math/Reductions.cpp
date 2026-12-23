@@ -796,6 +796,9 @@ bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& magnitudes) 
     // real factor has one: NumPy multiplies by k + 0j, so (inf + 1j) * 2 is inf + nan j (issue #100).
     if (s->nonfinite && (re == 0.0 || im != 0.0 || is_complex_dtype(m.get_data_type()))) return true;
     if (s->hi == 0.0) return false;                      // all zeros
+    // A zero factor over finite values reads exact zeros: 0 under every later factor, as NumPy's
+    // steps give (identity((m, n)) * 0, a zero block, stays one under 2 * Z; it was written out).
+    if (re == 0.0 && im == 0.0) return false;
     const double k = re + im, least = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
     // The range of the view's own dtype: a float32 / float16 view's values are rounded to it on
     // every read, as NumPy's every step is ((2 * M) / 4 of 3e38 in float32 would fold to 1.5e38

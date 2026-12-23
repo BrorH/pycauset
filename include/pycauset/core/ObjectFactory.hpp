@@ -24,6 +24,10 @@ public:
         const MatrixOptions& opts = {}
     );
 
+    // The rows x cols zero matrix of `dtype` with no storage: an identity scaled by 0 (a zero block;
+    // cls::zero_identity). Float, complex and integer dtypes: a bool identity holds no factor.
+    static std::unique_ptr<MatrixBase> create_zero(uint64_t rows, uint64_t cols, DataType dtype);
+
     // Clones a matrix (Lazy Copy / CoW) sharing the same storage
     static std::unique_ptr<MatrixBase> clone_matrix(
         std::shared_ptr<MemoryMapper> mapper,

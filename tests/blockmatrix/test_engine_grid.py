@@ -365,3 +365,48 @@ def test_none_and_zero_are_zero_blocks_that_hold_no_storage():
         pc.block([[None, None], [pc.matrix(A), pc.matrix(np.ones((2, 4)))]])
     # In pc.block a scalar 0 stays NumPy's 1 x 1 block.
     assert pc.block([[pc.matrix([[1.0]]), 0]]).shape == (1, 2)
+
+
+def test_a_zero_block_keeps_its_dtype_class_and_structural_zeros():
+    """Review of the zero blocks (PR 565): a None block beside bool blocks (two causal matrices)
+    was int8 (identity * 0 promotes bool); 2 * U, U / 2, U.copy(), U.real and U.imag wrote every
+    zero block out dense (4.7 GB at 20,000 + 10,000); and against inf / nan the zero block read its
+    hidden identity diagonal (U @ x gave nan on some rows, not others). A zero block is a
+    structural zero: 0 times anything is 0 there, as for a triangle's empty part."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    C1 = MinkowskiDiamond(2).sprinkle(50, seed=1).causal_matrix
+    C2 = MinkowskiDiamond(2).sprinkle(30, seed=2).causal_matrix
+    J = pc.block([[C1, None], [None, C2]])
+    assert J.dtype == "bool"
+    np.testing.assert_array_equal(pc.to_numpy(J), np.block([[pc.to_numpy(C1), np.zeros((50, 30), bool)],
+                                                           [np.zeros((30, 50), bool), pc.to_numpy(C2)]]))
+    assert pc.matrix([[C1, np.float64(0)], [None, C2]]).dtype == "bool"
+
+    A = pc.identity((40, 40), dtype="complex128") * (1 + 2j)
+    B = pc.identity((20, 20), dtype="complex128") * 3
+    U = pc.block([[A, None], [None, B]])
+    full = pc.to_numpy(U)
+    for name, f, ref in [("2*U", lambda: 2 * U, 2 * full), ("U/2", lambda: U / 2, full / 2), ("copy", U.copy, full),
+                         ("real", lambda: U.real, full.real), ("imag", lambda: U.imag, full.imag)]:
+        R = f()
+        assert type(R.get_block(0, 1)).__name__ == "IdentityMatrix", name
+        np.testing.assert_array_equal(pc.to_numpy(R), ref)
+
+    # 0 against inf / nan in a zero block, wherever its (hidden) diagonal falls.
+    a, b = np.random.default_rng(1).random((4, 4)), np.random.default_rng(2).random((3, 3))
+    V = pc.block([[pc.matrix(a), None], [None, pc.matrix(b)]])
+    x = np.ones(7)
+    x[5] = np.inf
+    np.testing.assert_array_equal(pc.to_numpy(V @ pc.vector(x)), np.r_[a @ x[:4], b @ x[4:]])
+    np.testing.assert_array_equal(pc.to_numpy(pc.vector(x) @ V), np.r_[x[:4] @ a, x[4:] @ b])
+    M = np.ones((7, 2))
+    M[5, 0] = np.nan
+    np.testing.assert_array_equal(pc.to_numpy(V @ pc.matrix(M)), np.r_[a @ M[:4], b @ M[4:]])
+    W = pc.to_numpy(V * np.inf)
+    assert np.all(W[:4, 4:] == 0) and np.all(W[4:, :4] == 0)
+    for sh in [(3, 3), (4, 3), (3, 4)]:
+        Z = pc.identity(sh) * 0
+        E = np.full(sh, np.inf)
+        assert np.all(pc.to_numpy(Z @ pc.matrix(E.T)) == 0) and np.all(pc.to_numpy(pc.vector(E[:, 0]) @ Z) == 0)
+        assert np.all(pc.to_numpy(Z * pc.matrix(E)) == 0) and np.all(pc.to_numpy(Z * np.nan) == 0)

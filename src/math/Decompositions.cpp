@@ -982,9 +982,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     if (!zero) return out;
     // Every value +0 (a pc.zeros block of a joined set): the zero matrix, held as an identity
     // scaled by 0 (no storage), so the solver's products and symmetry questions read nothing.
-    auto z = std::make_unique<IdentityMatrix<double>>(n, m, std::string());
-    z->set_scalar(0.0);
-    return z;
+    return ObjectFactory::create_zero(n, m, DataType::FLOAT64);
 }
 
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {

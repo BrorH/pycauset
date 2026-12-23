@@ -340,6 +340,17 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return scalar_op(x, op, s); })) return g;  // a grid: per leaf (BlockOps.hpp)
     if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
+    // A zero identity (a zero block) times inf or nan: 0 (the structural-zero rule), in the dtype
+    // the scalar gives: the product with a zero of the scalar's kind.
+    if (op == ScalarOpKind::Mul && s.kind != ScalarArg::Kind::Int && cls::zero_identity(a)) {
+        const std::complex<double> c = s.as_complex();
+        if (!std::isfinite(c.real()) || !std::isfinite(c.imag())) {
+            ScalarArg zero = s;
+            zero.f = 0.0;
+            zero.c = 0.0;
+            return scalar_op(a, op, zero);
+        }
+    }
     // A bool diagonal or identity times a scalar (a product keeps the diagonal): its n values as a
     // 1 x n row, the product there, a diagonal again. The generic route wrote n x n bits and
     // packed them (D * True at n = 10^5: 12.5 s and 3.7 GB).

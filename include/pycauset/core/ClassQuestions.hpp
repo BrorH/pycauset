@@ -306,5 +306,15 @@ inline std::optional<std::complex<double>> identity_value(const MatrixBase& m) {
     return m.rows() > 0 && m.cols() > 0 ? m.get_element_as_complex(0, 0) : std::complex<double>(1.0, 0.0);
 }
 
+// The zero matrix held as an identity scaled by 0 (a zero block: ObjectFactory::create_zero): every
+// element of it is a structural zero, so 0 times anything (inf and nan too) is 0 there.
+inline bool zero_identity(const MatrixBase& m) {
+    const auto v = identity_value(m);
+    return v && *v == std::complex<double>(0.0, 0.0);
+}
+// Whether either operand of a product is one (its result is then 0: dispatch_matmul, the
+// element-wise product).
+inline bool zero_identity(const MatrixBase& a, const MatrixBase& b) { return zero_identity(a) || zero_identity(b); }
+
 }  // namespace pycauset::cls
 

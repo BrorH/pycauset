@@ -967,12 +967,18 @@ std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const Ve
 // triangular, diagonal, dense; integer overflow raises) applies. Structure rule: a lazy
 // closure C +- C^T over causal bits keeps its two-pass bit kernel (no materialisation) when
 // the result is float64.
+// A zero identity (a zero block) with a float or complex vector: matmul's structural-zero rule
+// (dispatch_matmul), 0 against inf / nan; an integer product is 0 on the usual route.
+static bool zero_product(const MatrixBase& m, const VectorBase& v) {
+    return cls::zero_identity(m) && (!is_integer_or_bit(m.get_data_type()) || !is_integer_or_bit(v.get_data_type()));
+}
+
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
-    if (block::grid_of(m)) {  // a grid: its product with v as an n x 1 matrix (BlockOps.hpp), gathered
+    if (block::grid_of(m) || zero_product(m, v)) {  // a grid: its product with v as an n x 1 matrix (BlockOps.hpp), gathered; a zero identity: matmul's rule
         auto col = as_row_matrix(v);
         col->set_transposed(true);
-        const auto p = block::matmul(m, *col);
+        const auto p = block::grid_of(m) ? block::matmul(m, *col) : dispatch_matmul(m, *col);
         return as_vector(convert(*p, p->get_data_type()));
     }
     const core::Plan plan(matvec_cost(m, v, false));
@@ -1349,8 +1355,8 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
 }
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
-    if (block::grid_of(m) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered
-        const auto p = block::matmul(*as_row_matrix(v), m);
+    if ((block::grid_of(m) || zero_product(m, v)) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered; a zero identity: matmul's rule
+        const auto p = block::grid_of(m) ? block::matmul(*as_row_matrix(v), m) : dispatch_matmul(*as_row_matrix(v), m);
         return as_vector(convert(*p, p->get_data_type()));
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
