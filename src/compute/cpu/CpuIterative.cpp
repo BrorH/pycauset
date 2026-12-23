@@ -8,6 +8,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <algorithm>
@@ -372,14 +373,24 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
     const bool dense_faster = n <= 8192 && static_cast<double>(k) >= dense_from;
-    // General input: Spectra's Arnoldi (one vector a product) below 1 GB stored, the block solver
-    // from there. In memory Arnoldi is 5-12x faster on crowded spectra (a random n = 4,000, k = 4:
-    // 1.35 s against 13.3; block passes of 4 vectors cost 2.7 single products there); past RAM a pass
-    // is a read of the file, and the block solver needs 7x fewer (n = 30,000, 7.2 GB at 2.1x the
-    // free memory: 69 passes, 441 s, against 10, 63 s; EIGEN_PAST_RAM.md). A fact of the matrix
-    // (its stored bytes), never of the machine, as matrix_block_width's (eigen_general_block_bytes).
+    // General input: Spectra's Arnoldi (one vector a product) while a pass over the operand stays
+    // in memory, the block solver once the plan reads it past the memory (core::Plan::of, of the
+    // bytes the products read: a view's window, not its parent's file). In memory Arnoldi is
+    // 3-12x faster on crowded spectra (a random n = 12,000, 1.15 GB, k = 4: 37 s against 121;
+    // block passes of 4 vectors cost 2.7 single products there); past the memory a pass is a read
+    // of the file, and the block solver needs 7x fewer (n = 30,000, 7.2 GB at 2.1x the free
+    // memory: 69 passes, 441 s, against 10, 63 s; EIGEN_PAST_RAM.md). The route depends on the
+    // room, as every past-RAM route; both return the top k to tol.
     const auto mp = a.shared_mapper();
-    const bool block = symmetric || skew || (mp && mp->get_data_size() >= eigen_general_block_bytes());
+    const auto streamed = [&] {
+        if (!mp || mp->is_pending()) return false;
+        uint64_t bytes = mp->get_data_size();
+        if (a.is_subview())
+            bytes = std::min(bytes, a.rows() * a.cols() *
+                                        std::max<uint64_t>(static_cast<uint64_t>(rules::element_bits(a.get_data_type())) / 8, 1));
+        return core::Plan::of(*mp, bytes) == core::Residency::Streamed;
+    };
+    const bool block = symmetric || skew || streamed();
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         (block && block_krylov_subspace(a, k, m, kind) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.

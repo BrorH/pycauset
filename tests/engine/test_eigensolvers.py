@@ -503,13 +503,14 @@ def test_float32_top_k_residual_floor_is_float32s(rng):
 # A general (not exactly symmetric or antisymmetric) matrix takes the block Krylov-Schur solver
 # too (EIGEN_PAST_RAM.md §3a): blocks of vectors a pass, real Ritz values and conjugate pairs from
 # the projection's real Schur form, every returned pair checked by a fresh product. It does so
-# from 1 GB stored (below, Arnoldi is faster in memory); these tests lower that to reach it at
-# small n.
+# where the plan reads the matrix past the memory (below, Arnoldi is faster in memory); these
+# tests hold the matrix in a file under a memory limit of one byte to reach it at small n.
 @pytest.fixture
-def general_block():
-    old = pc._native._set_eigen_general_block_bytes(0)
+def general_block(force_disk):
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
     yield
-    pc._native._set_eigen_general_block_bytes(old)
+    pc.set_memory_limit(old)
 
 
 @pytest.mark.parametrize("n,k", [(400, 20), (400, 50), (900, 30)])
@@ -561,16 +562,19 @@ def test_general_topk_file_backed_and_deterministic(force_disk, rng, general_blo
     _assert_same_spectrum(first, _top_k(np.linalg.eigvals(a), 6), rtol=1e-8)
 
 
-def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(rng):
-    # The route is a fact of the stored bytes (1 GB); both routes return the same top-k.
+def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(force_disk, rng):
+    # The route is the plan's: Arnoldi while the file stays in memory, the block solver past it;
+    # both return the same top-k. A window of the file is planned by its own bytes.
     a = rng.standard_normal((300, 300)) + np.diag(np.linspace(20, 30, 300))
     m = pc.matrix(a)
+    assert m.backing_file != ":memory:"
     arnoldi = to_np(pc.eigvals(m, k=6, tol=1e-10))
-    old = pc._native._set_eigen_general_block_bytes(0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
     try:
         block = to_np(pc.eigvals(m, k=6, tol=1e-10))
     finally:
-        pc._native._set_eigen_general_block_bytes(old)
+        pc.set_memory_limit(old)
     # (Moduli: the 6th value may be either member of a conjugate pair.)
     want = np.sort(np.abs(_top_k(np.linalg.eigvals(a), 6)))
     np.testing.assert_allclose(np.sort(np.abs(arnoldi)), want, rtol=1e-8)

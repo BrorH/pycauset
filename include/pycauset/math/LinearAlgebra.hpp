@@ -242,11 +242,6 @@ uint64_t set_block_width(uint64_t w);
 // Process-wide; returns the previous setting.
 double set_eigen_check_offset(double offset);
 double eigen_check_offset();
-// The stored bytes from which general (not symmetric or antisymmetric) input takes the block
-// Krylov-Schur solver instead of Arnoldi: 1 GB (CpuIterative.cpp). Tests set it lower to reach
-// the block route at small n. Process-wide; returns the previous setting.
-uint64_t set_eigen_general_block_bytes(uint64_t bytes);
-uint64_t eigen_general_block_bytes();
 
 }
 
