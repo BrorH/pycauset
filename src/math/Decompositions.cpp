@@ -589,6 +589,27 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
     if (c.cols() != n) throw std::invalid_argument("cho_solve: the Cholesky factor must be square");
     if (b.rows() != n) throw std::invalid_argument("cho_solve: 'b' must have the same number of rows as the factor");
     const DataType dt = lapack_dtype(c.get_data_type(), b.get_data_type());
+    if (ooc::slabbed(n, n, lapack_elem(dt))) {
+        // A factor past one slab (cholesky's of a matrix past one slab): by its chunks
+        // (ooc/SlabLu.hpp), from L's columns: the rows of L^T (c^T, lower) or of conj(U) (upper:
+        // L = U^H), written out dense in dt (only L's triangle is read), b through the value reader.
+        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt));
+        std::unique_ptr<MatrixBase> lt = c.transposed_clone();
+        if (!lower) {
+            lt = c.view_clone();
+            lt->set_conjugated(!c.is_conjugated());
+        }
+        const auto pl = ready_input(*lt, dt);
+        const MatrixBase& L = pl ? *pl : *lt;
+        auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
+        debug_trace::set_last(L.is_file_backed() ? "ooc.slab_cho_solve" : "ram.slab_cho_solve");
+        visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            ooc::slab_cho_solve<T>(cls::expect<DenseMatrix<T>>(L).data(), L.is_file_backed(), n, b,
+                                   cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed());
+        });
+        return x;
+    }
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
     const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
     auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);

@@ -323,17 +323,17 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
     for (uint64_t i = 0; i < k; ++i) piv[i] = static_cast<int32_t>(ipiv[i] - 1);
 }
 
+namespace {
+// The solves by the factor's chunks: slab_lu_solve's (piv: the LU's interchanges) and
+// slab_cho_solve's (piv null: f is the Cholesky factor L, A = L L^H).
 template <typename T>
-void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises) {
-    if (singular_raises)
-        for (uint64_t j = 0; j < n; ++j)
-            if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
+                     bool x_file, int trans) {
     if (n == 0 || nrhs == 0) return;
     constexpr bool cplx = rules::Rules<T>::is_complex;
     const uint64_t w = slab_columns(n, n, sizeof(T)), cb = slab_columns(n, nrhs, sizeof(T));
-    std::vector<lapack_int> ipiv(n);
-    for (uint64_t i = 0; i < n; ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
+    std::vector<lapack_int> ipiv(piv ? n : 0);
+    for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
     const uint64_t u = chunk_columns(w);
     const core::PoolScratch<T> xbuf(cb * n), b0(f_file ? u * n : 1), b1(f_file ? u * n : 1);
@@ -392,7 +392,26 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
                 for (uint64_t i = 0; i < n; ++i) xb[c * n + i] = rules::Rules<T>::conj(xb[c * n + i]);
             });
         };
-        if (trans == 0) {
+        if (!piv) {
+            // L L^H X = B: L forwards (each chunk's diagonal block, then the rows below it), L^H
+            // backwards (a chunk's L columns against the rows below it, its diagonal block).
+            pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+                const uint64_t k1 = k0 + kc;
+                blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
+                           l + k0, N, xb + k0, N);
+                if (n > k1)
+                    blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(n - k1), W, static_cast<blas_int>(kc),
+                               T(-1), l + k1, N, xb + k0, N, T(1), xb + k1, N);
+            });
+            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+                const uint64_t k1 = k0 + kc;
+                if (n > k1)
+                    blas::gemm(CblasColMajor, CblasConjTrans, CblasNoTrans, static_cast<blas_int>(kc), W,
+                               static_cast<blas_int>(n - k1), T(-1), l + k1, N, xb + k1, N, T(1), xb + k0, N);
+                blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasConjTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
+                           l + k0, N, xb + k0, N);
+            });
+        } else if (trans == 0) {
             // P L U X = B: the interchanges, L forwards (each slab's L below its diagonal block),
             // U backwards (each slab's U above it).
             swap_rows(xb, static_cast<int64_t>(n), static_cast<int64_t>(wc), ipiv.data(), 0, static_cast<int64_t>(n));
@@ -447,6 +466,22 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
         }
     }
     if (reported) core::long_run_finish(started);
+}
+
+}  // namespace
+
+template <typename T>
+void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
+                   bool x_file, int trans, bool singular_raises) {
+    if (singular_raises)
+        for (uint64_t j = 0; j < n; ++j)
+            if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+    solve_by_chunks(f, f_file, n, piv, b, nrhs, x, x_file, trans);
+}
+
+template <typename T>
+void slab_cho_solve(const T* l, bool l_file, uint64_t n, const MatrixBase& b, T* x, bool x_file) {
+    solve_by_chunks<T>(l, l_file, n, nullptr, &b, b.cols(), x, x_file, 0);
 }
 
 template <typename T>
@@ -567,6 +602,7 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
     template void slab_lu_factor<T>(const MatrixBase&, T*, bool, uint64_t, uint64_t, int32_t*);                  \
     template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
                                    int, bool);                                                         \
+    template void slab_cho_solve<T>(const T*, bool, uint64_t, const MatrixBase&, T*, bool);              \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, uint64_t);      \
     template void slab_lu_unpack<T>(const T*, bool, uint64_t, uint64_t, const int32_t*, int64_t*, T*, bool, T*, bool);
 PYCAUSET_SLAB_LU(float)
