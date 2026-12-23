@@ -1304,7 +1304,8 @@ def test_structural_zeros_are_plus_zero_under_every_view(name, view, tmp_path):
             assert np.all(to_np(1.0 / V)[mask] == np.inf)  # 284 / 179: 1 / +0.0
 
 
-_BIT_BASES = {"C + C.T": lambda C: C + C.T, "C - C.T": lambda C: C - C.T, "C * 2": lambda C: C * 2, "C.T * 1": lambda C: C.T * 1}
+_BIT_BASES = {"C + C.T": lambda C: C + C.T, "C - C.T": lambda C: C - C.T, "C * 2": lambda C: C * 2,
+              "C.T * 1": lambda C: C.T * 1}
 _PAIR_VIEWS = {"T": lambda S: S.T, "H": lambda S: S.H, "conj": lambda S: S.conj()}
 _PAIR_USES = {"S @ V": operator.matmul, "V @ S": lambda s, v: v @ s, "S + V": operator.add, "S - V": operator.sub,
               "S * V": operator.mul}
