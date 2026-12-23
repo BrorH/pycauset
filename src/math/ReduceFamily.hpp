@@ -158,7 +158,7 @@ inline constexpr bool lanes_first_v = requires { Acc::kLanesFrom; };
 // mirrored span is read as it is stored.
 template <typename Acc>
 inline constexpr bool mirror_blind_v = requires { requires Acc::kMirrorBlind; };
-// Whether Acc's value is the same however its spans are grouped (kExact: integer sums and
+// Whether Acc's value is the same however its spans are grouped (kExact: integer sums, counts and
 // products in int128). A float accumulator is not, whatever the operand's dtype: an integer
 // operand's squared deviations are double sums.
 template <typename Acc>
@@ -797,10 +797,11 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // gate's 16 reads there are its budget, tests/atlas/reads.py).
     // A file (placed there by its size or the memory limit: it can page) takes the stored rows at
     // every size, and so does a float accumulator that counts (a product, a sum of squares, squared
-    // deviations): its last bits depend on how its sums are grouped, and the route must not
-    // depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1) differed between RAM
-    // and a file below kMirroredRows).
-    constexpr bool kGrouped = Acc::kCounts && !exact_v<Acc> && !mirror_blind_v<Acc>;
+    // deviations, a p-norm's |x|^p): its last bits depend on how its sums are grouped, and the
+    // route must not depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1)
+    // differed between RAM and a file below kMirroredRows, and norm(S, 3, axis=1) by 1 ulp: being
+    // mirror-blind says nothing of the grouping).
+    constexpr bool kGrouped = Acc::kCounts && !exact_v<Acc>;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (kGrouped || n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
