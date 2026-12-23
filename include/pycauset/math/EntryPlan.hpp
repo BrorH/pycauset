@@ -12,9 +12,9 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/Types.hpp"
 
-class MatrixBase;
-
 namespace pycauset {
+
+class MatrixBase;
 
 // The bytes of a new result's storage (a triangle's or the symmetric family's packed rows, a
 // diagonal's values, bit-packed bool dense and triangular storage, nothing for an identity).
