@@ -673,7 +673,9 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
     std::vector<std::vector<Acc>> cols(nb);  // block b's column parts, for columns past its first row
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / n, 8, 256), kS = th + 64 / sizeof(C);
-    ParallelFor(0, nb, [&](size_t b) {
+    // (On the pool below 32 blocks too, n < 1,024: ParallelFor ran those inline, one thread, and a
+    // general p-norm of a packed n = 1,000, which takes this route at every size, was 3.7x slower.)
+    ParallelForFew(nb, [&](size_t b) {
         const uint64_t i0 = first[b], i1 = first[b + 1];
         if (i0 >= i1) return;
         cols[b].reserve(n - i0);
