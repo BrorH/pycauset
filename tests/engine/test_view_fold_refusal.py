@@ -4,10 +4,10 @@ made the view's own (the copy refused: no disk, no room), the view keeps its val
 the file's old values)."""
 import os
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 @pytest.fixture
