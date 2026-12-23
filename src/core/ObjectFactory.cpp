@@ -28,6 +28,13 @@ std::unique_ptr<MatrixBase> ObjectFactory::create_matrix(
     return make_matrix(mtype, dtype, rows, cols, backing_file, opts);
 }
 
+std::unique_ptr<MatrixBase> ObjectFactory::create_zero(uint64_t rows, uint64_t cols, DataType dtype) {
+    auto z = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
+    z->set_scalar(0.0);
+    return z;
+
+}
+
 uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
                                      const MatrixOptions& opts) {
     return visit_structure(mtype, [&](auto st) -> uint64_t {

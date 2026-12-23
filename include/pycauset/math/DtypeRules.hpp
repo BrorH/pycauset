@@ -217,6 +217,10 @@ constexpr int element_bits(DataType d) {
     return int_bits(d) + float_part_bits(d) * (is_complex_dtype(d) ? 2 : 1);
 }
 
+// Whether a view factor scales the dtype's values (a scaled identity, a zero block): every dtype
+// but bool, whose identity is I (bool * 0 is int8, NumPy's rule).
+constexpr bool holds_factor(DataType d) { return d != DataType::BIT; }
+
 // The integer dtype of a sign and a width (8, 16, 32, 64); UNKNOWN for another width.
 constexpr DataType int_dtype(bool is_signed, int bits) {
     if (bits == 8) return is_signed ? DataType::INT8 : DataType::UINT8;

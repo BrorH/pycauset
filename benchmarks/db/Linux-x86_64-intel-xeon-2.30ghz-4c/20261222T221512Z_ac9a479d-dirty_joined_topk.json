@@ -1,0 +1,196 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "ac9a479db2e6a54adac34ca54e6ccf7c9a0e658c",
+  "time": "2026-12-22T21:50:48+00:00",
+  "author_time": "2026-12-22T21:50:47+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8ideob",
+  "subject": "Benchmark database: batch run at 509c9dea [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "joined",
+   "name": "union matvec[n=30000,limit=2000000000]",
+   "fullname": "joined_topk::joined::union matvec[n=30000,limit=2000000000]",
+   "params": {
+    "n": 30000,
+    "limit": 2000000000
+   },
+   "param": "30000,2000000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.193477608999956,
+    "max": 4.268535406000183,
+    "mean": 3.133392704333422,
+    "stddev": 1.05121433538971,
+    "rounds": 3,
+    "median": 2.938165098000127,
+    "iqr": 1.0375288985001134,
+    "q1": 2.5658213535000414,
+    "q3": 3.603350252000155,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 2.193477608999956,
+    "hd15iqr": 4.268535406000183,
+    "ops": 0.31914288898963067,
+    "total": 9.400178113000266,
+    "iterations": 1,
+    "data": [
+     2.938165098000127,
+     2.193477608999956,
+     4.268535406000183
+    ]
+   }
+  },
+  {
+   "group": "joined",
+   "name": "eigvalsh union[n=30000,limit=2000000000]",
+   "fullname": "joined_topk::joined::eigvalsh union[n=30000,limit=2000000000]",
+   "params": {
+    "n": 30000,
+    "limit": 2000000000
+   },
+   "param": "30000,2000000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "agree": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 146.7815245439997,
+    "max": 146.7815245439997,
+    "mean": 146.7815245439997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 146.7815245439997,
+    "iqr": 0.0,
+    "q1": 146.7815245439997,
+    "q3": 146.7815245439997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 146.7815245439997,
+    "hd15iqr": 146.7815245439997,
+    "ops": 0.006812846528925626,
+    "total": 146.7815245439997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "joined",
+   "name": "eigvalsh part[n=30000,limit=2000000000]",
+   "fullname": "joined_topk::joined::eigvalsh part[n=30000,limit=2000000000]",
+   "params": {
+    "n": 30000,
+    "limit": 2000000000
+   },
+   "param": "30000,2000000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.9899581570002738,
+    "max": 1.9899581570002738,
+    "mean": 1.9899581570002738,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.9899581570002738,
+    "iqr": 0.0,
+    "q1": 1.9899581570002738,
+    "q3": 1.9899581570002738,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.9899581570002738,
+    "hd15iqr": 1.9899581570002738,
+    "ops": 0.502523129183496,
+    "total": 1.9899581570002738,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T22:15:12.526456+00:00",
+ "version": "5.1.0",
+ "suite": "joined_topk",
+ "argv": [
+  "--n",
+  "30000",
+  "--limit",
+  "2000000000",
+  "--label",
+  "old"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "limit": 2000000000,
+  "label": "old",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "14913"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 158.702
+}
