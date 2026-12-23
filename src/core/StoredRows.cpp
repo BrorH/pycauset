@@ -46,10 +46,11 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
     // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
     // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
-    // buffers no claim counted).
+    // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
+    // route's tests and probes).
     if (explicit_walk()) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
-        if (claim_->bytes() < 2 * widest()) {
+        if (claim_->bytes() < 2 * widest() && core::explicit_reads_mode() != core::ExplicitReads::Always) {
             claim_.reset(), route_.reset();
             debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
         }
