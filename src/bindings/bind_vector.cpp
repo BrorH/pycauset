@@ -24,6 +24,7 @@
 
 #include "numpy_export_guard.hpp"
 #include "matrix_indexing.hpp"
+#include "operand.hpp"
 #include "fast_subscript.hpp"
 
 #include <cstdint>
@@ -293,98 +294,75 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
     return std::shared_ptr<VectorBase>(out.release());
 }
 
-// Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
-// (an array, a block matrix).
-inline bool operand_is_2d(const py::object& other) {
-    if (is_matrix_object(other)) return true;
-    if (is_vector_object(other)) return false;
-    if (py::hasattr(other, "ndim")) {
-        const py::object nd = other.attr("ndim");
-        return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
+
+using pycauset_bindings::Operand;
+using pycauset_bindings::operand_of;
+
+inline py::object not_implemented() { return py::reinterpret_borrow<py::object>(Py_NotImplemented); }
+
+// v @ other (other @ v when reflected) for any operand (operand.hpp): two vectors give the dot
+// (NumPy's v @ w; pc.outer for the outer product), a matrix the vector-matrix product. Reflected
+// (a list or an array on the left: a PyCauset object's own @ came first), the operand imported and
+// the product taken as with a PyCauset operand on the left. A scalar or anything else: NotImplemented.
+inline py::object vector_matmul(const py::object& self, const py::object& other, bool reflected) {
+    const VectorBase& a = self.cast<const VectorBase&>();
+    const Operand o = operand_of(other);
+    if (o.kind == Operand::Kind::None || o.is_scalar()) return not_implemented();
+    if (reflected) {
+        const py::object lhs = o.kind == Operand::Kind::Vector ? py::cast(o.vector) : py::cast(o.matrix);
+        return PYCAUSET_PY_ONCE(py::module_::import("operator").attr("matmul"))(lhs, self);
     }
-    return false;
+    if (o.kind == Operand::Kind::Matrix) return py::cast(vecmat(a, *o.matrix));
+    return vector_dot(a, *o.vector);
 }
 
-// NumPy's broadcast check for a vector against another operand, with NumPy's message: the
-// operands' own shapes, (n,) for a vector, not the 1 x n row the engine computes on. No-op when they broadcast or `other` has
-// no shape (a scalar).
-inline void check_vector_broadcast(const VectorBase& a, const py::object& other, bool reflected) {
-    if (!py::hasattr(other, "shape")) return;
-    std::vector<uint64_t> sb;
-    try {
-        for (const auto& d : py::tuple(other.attr("shape"))) sb.push_back(d.cast<uint64_t>());
-    } catch (const std::exception&) {  // not a shape tuple of sizes: the operation's own checks
-        return;
-    }
-    const std::vector<uint64_t> sa{a.size()};
-    if (sb.empty()) return;  // a 0-d array: a scalar
-    bool ok = true;
-    for (size_t k = 1; k <= std::min(sa.size(), sb.size()); ++k) {
-        const uint64_t x = sa[sa.size() - k], y = sb[sb.size() - k];
-        if (x != y && x != 1 && y != 1) ok = false;
-    }
-    if (ok) return;
-    auto text = [](const std::vector<uint64_t>& v) {
-        std::string t = "(";
-        for (size_t k = 0; k < v.size(); ++k) t += (k ? "," : "") + std::to_string(v[k]);
-        return t + (v.size() == 1 ? ",)" : ")");
-    };
-    const std::string l = text(reflected ? sb : sa), r = text(reflected ? sa : sb);
-    throw py::value_error("operands could not be broadcast together with shapes " + l + " " + r);
+// A vector's result `out` (a 1 x n row) against operand `o`: a matrix where broadcasting made more
+// than one row or the operand is two-dimensional (NumPy's (n,) with (1, n) gives (1, n)); else a
+// vector.
+inline py::object vector_result(const Operand& o, std::unique_ptr<MatrixBase> out) {
+    if (out->rows() != 1 || o.kind == Operand::Kind::Matrix) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+    return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out)).release()));
 }
 
-// v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
-// unless broadcasting against a matrix makes more than one row (as comparisons). `invert` marks
-// the inversion; None as `other` is NotImplemented.
-inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op,
-                                 bool invert = false) {
+// v & other (| ^): as a row against the operand (operand.hpp's bitwise_operand). None is no
+// operand (NotImplemented).
+inline py::object vector_bitwise(const VectorBase& a, const py::object& other, pycauset::BitwiseOp op) {
+    pycauset::core::OperationName name("bitwise operation");
+    const Operand o = operand_of(other);
+    if (!o) return not_implemented();
+    pycauset_bindings::check_vector_broadcast(a, o, false);
+    auto ra = pycauset::as_row_matrix(a);
+    const auto b = pycauset_bindings::bitwise_operand(*ra, o);
+    auto out = without_gil({ra.get(), b.get()}, [&] { return pycauset::bitwise(*ra, *b, op); });
+    return vector_result(o, std::move(out));
+}
+
+// ~v: a vector of a's orientation.
+inline py::object vector_invert(const VectorBase& a) {
     pycauset::core::OperationName name("bitwise operation");
     auto ra = pycauset::as_row_matrix(a);
-    std::unique_ptr<MatrixBase> out;
-    if (invert) {
-        out = without_gil({ra.get()}, [&] { return pycauset::bitwise_not(*ra); });
-    } else if (other.is_none()) {
-        return py::reinterpret_borrow<py::object>(Py_NotImplemented);
-    } else {
-        check_vector_broadcast(a, other, false);
-        const auto b = pycauset_bindings::indexing::bitwise_operand(*ra, other);
-        if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
-        out = without_gil({ra.get(), b.get()}, [&] { return pycauset::bitwise(*ra, *b, op); });
-    }  // pycauset::dtype_error is a TypeError (translated globally)
-    // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n),
-    // as the comparisons).
-    if (out->rows() != 1 || (!invert && operand_is_2d(other))) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
-    return py::cast(std::shared_ptr<VectorBase>(
-        pycauset::as_vector(std::move(out)).release()));
+    auto out = without_gil({ra.get()}, [&] { return pycauset::bitwise_not(*ra); });
+    return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out)).release()));
 }
 
-// Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
-// NumPy array or a scalar. Everything runs through the matrix machinery (math/VectorOps.hpp),
-// so result dtypes follow NumPy and integers are exact. Anything else: NotImplemented.
-inline py::object vector_arith(const VectorBase& a, const py::object& other_in, Arith op, bool reflected) {
+// Vector arithmetic: `a op other` (or `other op a` when reflected) for any operand (operand.hpp).
+// Everything runs through the matrix machinery (math/VectorOps.hpp), so result dtypes follow NumPy
+// and integers are exact. Anything else: NotImplemented.
+inline py::object vector_arith(const VectorBase& a, const py::object& other, Arith op, bool reflected) {
     pycauset::core::OperationName name("element-wise arithmetic");
-    // A 0-d array is a scalar of its dtype, as in NumPy and matrix_arith.
-    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
-                                 ? other_in[py::tuple()]
-                                 : other_in;
-    check_vector_broadcast(a, other, reflected);
-    std::shared_ptr<VectorBase> b;
-    if (is_vector_object(other)) {
-        b = other.cast<std::shared_ptr<VectorBase>>();
-    } else if (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 1) {
-        b = vector_from_numpy(other.cast<py::array>());
-    }
-    if (!b && (is_matrix_object(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
-        // Against a matrix the vector is a row that broadcasts, as NumPy's (n,) with (m, n)
-        // (a 2-D ndarray raised).
+    const Operand o = operand_of(other);
+    if (!o) return not_implemented();
+    pycauset_bindings::check_vector_broadcast(a, o, reflected);
+    if (o.kind == Operand::Kind::Matrix) {
+        // Against a matrix the vector is a row that broadcasts, as NumPy's (n,) with (m, n).
         static const char* names[2][4] = {{"__add__", "__sub__", "__mul__", "__truediv__"},
                                           {"__radd__", "__rsub__", "__rmul__", "__rtruediv__"}};
         py::object row = py::cast(std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(a).release()));
-        return row.attr(names[reflected ? 1 : 0][static_cast<int>(op)])(other);
+        return row.attr(names[reflected ? 1 : 0][static_cast<int>(op)])(py::cast(o.matrix));
     }
-    if (b) {
-        const VectorBase& x = reflected ? *b : a;
-        const VectorBase& y = reflected ? a : *b;
+    if (o.kind == Operand::Kind::Vector) {
+        const VectorBase& x = reflected ? *o.vector : a;
+        const VectorBase& y = reflected ? a : *o.vector;
         maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), x.get_data_type(), y.get_data_type());
         const VectorBinaryOp vop = op == Arith::Add ? VectorBinaryOp::Add
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
@@ -393,8 +371,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
         if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
         return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
-    ScalarArg s;
-    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    const ScalarArg& s = o.number();
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
     auto out = without_gil({&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); }, Release::Early);
     if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == ScalarArg::Kind::Int, out->get_data_type());
@@ -402,14 +379,13 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 }
 
 
-// v ** s and s ** v (element-wise, NumPy's power): the matrix route on the vector's 1 x n row.
-inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bool reflected, bool operator_form = true) {
+// v ** s and s ** v (element-wise, NumPy's power) for a scalar operand: the matrix route on the
+// vector's 1 x n row. An array exponent is np.power's (binary.py): NotImplemented here.
+inline py::object vector_pow(const VectorBase& a, const py::object& other, bool reflected, bool operator_form = true) {
     pycauset::core::OperationName name("power");
-    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
-                                 ? other_in[py::tuple()]
-                                 : other_in;
-    ScalarArg s;
-    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    const Operand o = operand_of(other);
+    if (!o.is_scalar()) return not_implemented();
+    const ScalarArg& s = o.number();
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
     auto out = without_gil({&a}, [&] {
@@ -419,22 +395,20 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bo
 }
 
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting
-// against a matrix makes more than one row). NotImplemented for operands that are not
-// matrix-like.
+// against a matrix makes more than one row, or the operand is two-dimensional). NotImplemented for
+// anything that is no operand.
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
     pycauset::core::OperationName name("comparison");
-    check_vector_broadcast(v, other, false);
+    const Operand o = operand_of(other);
+    pycauset_bindings::check_vector_broadcast(v, o, false);
     auto row = pycauset::as_row_matrix(v);
-    std::unique_ptr<MatrixBase> out = huge_int_compare(*row, other, op);
+    std::unique_ptr<MatrixBase> out = pycauset_bindings::huge_int_compare(*row, o, op);
     if (!out) {
-        const auto b = compare_operand(weak_scalar(v.get_data_type(), other));
-        if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+        const auto b = pycauset_bindings::compare_operand(*row, o);
+        if (!b) return not_implemented();
         out = without_gil({row.get(), b.get()}, [&] { return pycauset::compare(*row, *b, op); });
     }
-    // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
-    if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
-    return py::cast(std::shared_ptr<VectorBase>(
-        pycauset::as_vector(std::move(out)).release()));
+    return vector_result(o, std::move(out));
 }
 
 // v[i], v[i] = x and `for x in v` through CPython's mapping and sequence slots
@@ -592,23 +566,13 @@ void bind_vector_classes(py::module_& m) {
         .def("transpose", &vector_view)
         .def("conjugate", &vector_conj)  // NumPy has both names
         .def("conj", &vector_conj)
-        .def(
-            "dot",
-            [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object { return vector_dot(a, *b); },
-            py::arg("other").none(false))
-        // v.dot(M) is v @ M, as NumPy's ndarray.dot.
-        .def(
-            "dot",
-            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
-            py::arg("other").none(false))
-        // Anything else is v @ other (a NumPy array), or a TypeError in words (None is refused by
-        // the overloads above).
+        // v.dot(other) is v @ other, as NumPy's ndarray.dot; a TypeError in words for no operand.
         .def(
             "dot",
             [](const py::object& self, const py::object& other) -> py::object {
-                py::object r = self.attr("__matmul__")(other);
+                py::object r = vector_matmul(self, other, false);
                 if (r.is(py::reinterpret_borrow<py::object>(Py_NotImplemented)))
-                    throw py::type_error(std::string("dot: other must be a vector, a matrix or a NumPy array, not ") +
+                    throw py::type_error(std::string("dot: other must be a vector, a matrix or an array, not ") +
                                          Py_TYPE(other.ptr())->tp_name);
                 return r;
             },
@@ -620,7 +584,7 @@ void bind_vector_classes(py::module_& m) {
         .def("__ror__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Or); }, py::arg("other"), py::is_operator())
         .def("__xor__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def("__rxor__", [](const VectorBase& a, const py::object& o) { return vector_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
-        .def("__invert__", [](const VectorBase& a) { return vector_bitwise(a, py::none(), pycauset::BitwiseOp::And, true); }, py::is_operator())
+        .def("__invert__", &vector_invert, py::is_operator())
         .def("__add__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Add, false); }, py::arg("other"), py::is_operator())
         .def("__radd__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Add, true); }, py::arg("other"), py::is_operator())
         .def("__sub__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Sub, false); }, py::arg("other"), py::is_operator())
@@ -646,39 +610,10 @@ void bind_vector_classes(py::module_& m) {
                     pycauset::scalar_op(a, pycauset::ScalarOpKind::Mul, pycauset::ScalarArg::from_int64(1)).release());
             },
             py::is_operator())
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
-                return vector_dot(a, *b);  // NumPy's v @ w: the inner product (pc.outer for the outer one)
-            },
-            py::arg("other").none(false), py::is_operator())
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
-            py::arg("other").none(false), py::is_operator())
-        // NumPy operands, as matrices take them: v @ arr and arr @ v (NumPy
-        // defers to us, __array_ufunc__ = None). 1-D: the dot; 2-D: the vector-matrix product.
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const py::array& b) -> py::object {
-                if (b.ndim() == 1) return vector_dot(a, *vector_from_numpy(b));
-                if (b.ndim() == 2) return py::cast(vecmat(a, *matrix_from_numpy(b)));
-                throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
-            },
-            py::arg("other"), py::is_operator())
-        .def(
-            "__rmatmul__",
-            [](const py::object& self, const py::array& b) -> py::object {
-                const VectorBase& a = self.cast<const VectorBase&>();
-                if (b.ndim() == 1) return vector_dot(*vector_from_numpy(b), a);
-                if (b.ndim() == 2) {
-                    auto m = matrix_from_numpy(b);
-                    maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::MatrixVectorMultiply, m->get_data_type(), a.get_data_type());
-                    return py::cast(std::shared_ptr<VectorBase>(pycauset::matrix_vector_multiply(*m, a).release()));
-                }
-                throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
-            },
-            py::arg("other"), py::is_operator());
+        .def("__matmul__", [](const py::object& self, const py::object& b) { return vector_matmul(self, b, false); },
+             py::arg("other"), py::is_operator())
+        .def("__rmatmul__", [](const py::object& self, const py::object& b) { return vector_matmul(self, b, true); },
+             py::arg("other"), py::is_operator());
 
     // One Python class per structure; dtype is an attribute.
     py::class_<pycauset::DenseVectorBase, VectorBase, std::shared_ptr<pycauset::DenseVectorBase>>(

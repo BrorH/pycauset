@@ -14,7 +14,7 @@ implementation does both.
 
 ## Parameters
 
-*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too): a float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
+*   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too, or a float that holds one, such as `4.0`): another float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
 
     Sprinkling costs O($d$) a point in any dimension (2,000 points take about 0.03 s in $d = 400$).
     Up to $d = 6$ the points are drawn from the box around the diamond (only comparisons and

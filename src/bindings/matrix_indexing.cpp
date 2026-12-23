@@ -1159,8 +1159,6 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
 // sub-causet). It was a dense copy: twice the memory of the packed result (64x for bits), and a
 // block matrix cut its structured leaves into dense tiles. Values are the same.
 // (A lower, transposed, triangle stays dense: its packed form would be a transposed view.)
-inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows,
-                                                         uint64_t c0, uint64_t width);
 
 inline std::optional<py::object> principal_window(const MatrixBase& mat, const ParsedIndex& p) {
     const SliceInfo& r = p.rows;
@@ -1208,7 +1206,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
         // product stays pending: (C @ C)[10:13, 10:13] at n = 6000 computed all of it, 775 ms).
         auto window = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat},
                                   [&]() -> std::unique_ptr<MatrixBase> {
-            if (auto w = pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length))
+            if (auto w = pycauset::pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length))
                 return pycauset::pack_as(*w, st, has_diagonal);
             // Packed storage: its stored rows' first values, in its class (571).
             if (auto w = pycauset::packed_principal_window(mat, static_cast<uint64_t>(r.start), r.length)) return w;
@@ -1232,57 +1230,12 @@ inline ParsedIndex mask_parsed(const pycauset::IndexResult& pos) {
     return p;
 }
 
-// Rows `rows`, columns [c0, c0 + width) of a pending integer product (A @ B, its factor and
-// transpose included), from those rows of A and columns of B alone: an element or a small window
-// of a lazy C @ C would compute the whole product first ((C @ C)[0, n - 1] at n = 8000: 1.6 s, the
-// row times the column 0.15 ms). Integers only: their sums are exact in any order, so
-// the value is the one the whole product holds (a float sum's order could change the last bit).
-// Null when this does not apply (then the whole product is computed).
-inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows,
-                                                         uint64_t c0, uint64_t width) {
-    const DataType dt = mat.get_data_type();
+// M[i, j] of a pending product from its operands' rows and columns (the shared layer's
+// pending_product_element: the first reads; after that the product is computed, as before).
+std::optional<py::object> pending_product_value(const MatrixBase& mat, uint64_t i, uint64_t j) {
     const auto mp = mat.shared_mapper();
-    if (!is_int_dtype(dt) || !mp || !mp->is_pending()) return nullptr;
-    if (static_cast<long double>(rows.size()) * width * 4 > static_cast<long double>(mat.rows()) * mat.cols()) return nullptr;
-    // A transposed product: the stored product's columns `rows` of rows [c0, c0 + width),
-    // transposed (P.T[i, j] read the transposed operands, which have no row window, and computed
-    // all of P: 786 ms at n = 6000).
-    if (mat.is_transposed()) {
-        if (rows.empty()) return nullptr;
-        for (uint64_t k = 1; k < rows.size(); ++k)
-            if (rows[k] != rows[0] + k) return nullptr;
-        const auto plain = mat.transpose();
-        if (plain->is_transposed()) return nullptr;
-        std::vector<uint64_t> prow(width);
-        for (uint64_t k = 0; k < width; ++k) prow[k] = c0 + k;
-        auto w = pending_product_window(*plain, prow, rows[0], rows.size());
-        return w ? w->transpose() : nullptr;
-    }
-    const auto pv = pycauset::pending_product_view(mat);
-    if (!pv || !pycauset::scalar::is_exact_int_factor(pv->factor)) return nullptr;
-    auto l = pycauset::window_copy(*pv->left, rows, 0, pv->left->cols());
-    std::vector<uint64_t> all(pv->right->rows());
-    for (uint64_t i = 0; i < all.size(); ++i) all[i] = i;
-    auto r = pycauset::window_copy(*pv->right, all, c0, width);
-    if (!l || !r) return nullptr;
-    auto p = pycauset::dispatch_matmul(*l, *r);
-    if (pv->factor != std::complex<double>(1.0, 0.0))
-        p = pycauset::scalar_op(*p, pycauset::ScalarOpKind::Mul,
-                                pycauset::ScalarArg::from_int64(static_cast<int64_t>(pv->factor.real())));
-    if (p->get_data_type() != dt) p = pycauset::convert(*p, dt, pycauset::Keep::Dense);
-    return p;
-}
-
-// M[i, j] of a pending integer product: the row times the column (pending_product_window), for
-// the first 64 reads of the same pending product; after that the product is computed, as before
-// (a loop over every element at O(n) each would cost more than computing it once). The storage
-// counts its own reads (MemoryMapper::count_recipe_read).
-
-std::optional<py::object> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j) {
-    const auto mp = mat.shared_mapper();
-    if (!mp || !mp->is_pending() || !is_int_dtype(mat.get_data_type())) return std::nullopt;
-    if (!mp->count_recipe_read(64)) return std::nullopt;
-    if (auto p = pending_product_window(mat, {i}, j, 1)) return element_get(*p, 0, 0);
+    if (!mp || !mp->is_pending()) return std::nullopt;
+    if (auto p = without_gil({&mat}, [&] { return pycauset::pending_product_element(mat, i, j); })) return element_get(*p, 0, 0);
     return std::nullopt;
 }
 
@@ -1310,7 +1263,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
     // The key is parsed once, here (dense_getitem parsed it again: ~1 us).
     const ParsedIndex parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
     if (parsed.rows.is_scalar && parsed.cols.is_scalar) {
-        if (auto v = pending_product_element(mat, parsed.rows.index, parsed.cols.index)) return *v;
+        if (auto v = pending_product_value(mat, parsed.rows.index, parsed.cols.index)) return *v;
         return element_get(mat, parsed.rows.index, parsed.cols.index);
     }
     if (const auto* grid = pycauset::block::grid_of(mat)) {
@@ -1330,6 +1283,20 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
     }
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
         if constexpr (requires { dense_getitem(typed, parsed); }) {
+            // A window of a pending product: the blocks it touches, the product left pending (the
+            // view would compute all of it at its first read; catalog 492).
+            const SliceInfo& r = parsed.rows;
+            const SliceInfo& c = parsed.cols;
+            if (!r.is_scalar && !c.is_scalar && !r.is_array && !c.is_array && r.step == 1 && c.step == 1 && r.length > 0 &&
+                c.length > 0)
+                if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) {
+                    std::vector<uint64_t> rows(r.length);
+                    for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+                    if (auto w = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat}, [&] {
+                            return pycauset::pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length);
+                        }))
+                        return py::cast(std::shared_ptr<MatrixBase>(w.release()));
+                }
             return dense_getitem(typed, parsed);  // windows of dense matrices are views
         } else {
             if (auto w = principal_window(mat, parsed)) return *w;
@@ -1350,7 +1317,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
                 auto window = without_gil(static_cast<double>(sel.rows.size()) * static_cast<double>(sel.cols.size()), {&mat},
                                           [&]() -> std::unique_ptr<MatrixBase> {
                     if (pending_ok)
-                        if (auto w = pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size())) return w;
+                        if (auto w = pycauset::pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size())) return w;
                     return pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size());
                 });
                 if (window) return py::cast(std::shared_ptr<MatrixBase>(window.release()));
@@ -1398,32 +1365,6 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
             setitem_elementwise(mat, parsed, value);
         }
     });
-}
-
-// The other operand of `a & other` (and | ^), as NumPy 2 reads it: a pycauset matrix or vector
-// (a row), an ndarray, a NumPy scalar or 0-d array (strong: its own dtype), or a Python bool / int
-// (weak: it takes the dtype of an integer `a`, and must fit; a Python int with a bool `a` is
-// int64). Other values: nullptr (NotImplemented). Float operands reach `bitwise`, which raises
-// TypeError as NumPy does (scalars, ndarrays and reflected forms).
-std::shared_ptr<MatrixBase> bitwise_operand(const MatrixBase& a, const py::object& other) {
-    PyObject* p = other.ptr();
-    // A float or complex `a` with a Python int: NumPy's TypeError comes from `bitwise`, for any
-    // int (one past int64 included, which the int64 operand would reject with OverflowError first).
-    if (PyLong_Check(p) && !PyBool_Check(p) &&
-        (pycauset::is_real_float_dtype(a.get_data_type()) || pycauset::is_complex_dtype(a.get_data_type())))
-        return compare_operand(py::float_(other));
-    if (PyBool_Check(p) || PyLong_Check(p)) {
-        const DataType adt = a.get_data_type();
-        const DataType dt = PyBool_Check(p) ? (adt == DataType::BIT || !pycauset::is_int_dtype(adt) ? DataType::BIT : adt)
-                                            : (pycauset::is_int_dtype(adt) ? adt : DataType::INT64);
-        std::shared_ptr<MatrixBase> m = pycauset::ObjectFactory::create_matrix(1, 1, dt, pycauset::Structure::DENSE);
-        element_set(*m, 0, 0, other);  // OverflowError when the value does not fit, as NumPy 2
-        return m;
-    }
-    if (py::isinstance<py::array>(other) && py::array::ensure(other).ndim() == 0) {
-        return matrix_from_numpy(py::array::ensure(other).attr("reshape")(1, 1));
-    }
-    return compare_operand(other);  // matrices, vectors, ndarrays, NumPy scalars, floats
 }
 
 }  // namespace pycauset_bindings::indexing

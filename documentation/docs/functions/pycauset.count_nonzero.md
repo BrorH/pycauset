@@ -29,7 +29,7 @@ O(1) a row; nan counts as non-zero.
 ```python
 import pycauset as pc
 
-C = pc.causal_matrix(4)
+C = pc.causal_matrix(4, populate=False)  # empty
 print(pc.count_nonzero(C))  # 0
 print(pc.count_nonzero(pc.matrix([ [0, 1], [2, 0] ]), axis=0))  # [1 1]
 ```
