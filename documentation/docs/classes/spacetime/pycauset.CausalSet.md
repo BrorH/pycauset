@@ -230,6 +230,21 @@ read-only `int64` array for a set given labels (`pc.causet(C, labels=...)`, as
 a move that passes an element past another in time ([Editing](#editing)); copies, `pickle` and
 `save` keep it.
 
+### drawn
+
+```py
+@property
+def drawn(self) -> str | None
+```
+
+Where the set was drawn, as a note: `"Drawn with pc.build()"` for a set
+[`pc.build`](../../functions/pycauset.build.md) returned (unless it was sent back unchanged: it
+then keeps the note of the set given), `"Drawn in the online causal set builder"` for a file the
+documentation site's builder saved, `None` for any other set. Copies, `pickle`, `save` and `load`
+keep it, and [`pc.info(path)["drawn"]`](../../functions/pycauset.info.md) shows it beside your
+`attrs`. A debugging aid that PyCauset never reads: `c.drawn = None` removes it (from the next
+save on).
+
 ## Methods
 
 ### validate
@@ -425,7 +440,7 @@ pairs: the Myrheim-Meyer estimate (searched for between `dmin` and `dmax`), inve
 ### save / load
 
 ```py
-def save(self, path, *, keep_matrix=False) -> None
+def save(self, path, *, keep_matrix=False, attrs=None) -> None
 @staticmethod
 def load(path, *, verify=False) -> CausalSet
 ```
@@ -433,7 +448,8 @@ def load(path, *, verify=False) -> CausalSet
 Save/load to/from the single-file `.pycauset` container. `load` maps the file without reading
 it; `verify=True` also checks the payload (the causal matrix, or a set's points) against the
 checksum saved with it and raises `ValueError` for a file changed or damaged since (one flipped
-bit is another order), as [[docs/functions/pycauset.load.md|pycauset.load]].
+bit is another order), as [[docs/functions/pycauset.load.md|pycauset.load]]. `attrs` keeps your
+own notes in the file, as [`pc.save`](../../functions/pycauset.save.md) does.
 
 A set of stored points saves its points, spacetime and seed, and the values computed so far on
 its causal matrix (a full spectrum, sums, extremes, the link lists: a few bytes per link), which `load` gives back without recomputing.
