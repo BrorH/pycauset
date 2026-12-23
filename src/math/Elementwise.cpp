@@ -594,7 +594,7 @@ bool plain_view(const MatrixBase& x) {
 bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt, bool cast = false) {
     const Structure sx = x.get_structure(), sl = like.get_structure();
     const DataType dx = x.get_data_type();
-    const bool holds = cast ? dx != DataType::BIT && dx != DataType::COMPLEX_FLOAT16 && lazy_float(dt) &&
+    const bool holds = cast ? dx != DataType::BIT && lazy_float(dt) &&
                                   (!is_complex_dtype(dx) || is_complex_dtype(dt))
                             : dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
                                   (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||

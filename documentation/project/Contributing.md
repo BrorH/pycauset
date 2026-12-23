@@ -111,8 +111,10 @@ mkdocs serve
 
 Release 2's changes go to the `r2` branch by pull request (`main` holds the released code). CI
 runs on every pull request and every push to `main`:
-ruff and the dead-code check, the documentation build, the suites on Linux and Windows and the
-C++ tests; the sanitizers run for every change that is not prose only. Without push access,
+ruff and the dead-code check, the documentation build, the suites and the atlas on Linux and
+Windows. The slower gates (the read gate, the lazy-disabled suites, the C++ tests, the
+sanitizers) run on r2 every 5 merged PRs, and on a pull request labelled `full-ci`
+([[internals/Testing & Benchmarks|Testing & Benchmarks]] has the two tiers). Without push access,
 send a pull request from a fork:
 
 1.  Fork the repository and create a branch.

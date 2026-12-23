@@ -45,19 +45,7 @@ def test_float_and_complex_vector_views_stay_views(tmp_path):
     np.testing.assert_array_equal(np.signbit(np.asarray(-f)), np.signbit(-np.array([0.0, -0.0, 1.5])))
 
 
-def test_complex32_bulk_reads_match_numpy():
-    """complex_float16 matrices (two float16 planes) are read in bulk by whole-matrix kernels;
-    values match NumPy's complex64 on data exact in float16."""
-    a = ((np.arange(36).reshape(6, 6) % 7) / 4 + 1j * ((np.arange(36).reshape(6, 6) % 5) / 8)).astype(np.complex64)
-    m = pc.matrix(a, dtype="complex_float16")
-    for got, want in [(m, a), (m.T, a.T)]:
-        np.testing.assert_allclose(np.asarray(got + (1 + 1j)), want + (1 + 1j), rtol=1e-3)
-        np.testing.assert_allclose(np.asarray(got * 2), want * 2, rtol=1e-3)
-        assert complex(pc.sum(got)) == pytest.approx(complex(want.sum()), rel=1e-3)
-        np.testing.assert_allclose(np.asarray(got + got), want + want, rtol=1e-3)
-
-
-@pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float64", "complex_float16", "complex128"])
+@pytest.mark.parametrize("dtype", ["bool", "int8", "uint64", "float16", "float64", "complex128"])
 @pytest.mark.parametrize("storage", ["ram", "file"])
 def test_zeros_needs_no_fill(dtype, storage):
     """pc.zeros relies on new storage being zero (it filled every byte again: 18 ms for
@@ -78,43 +66,7 @@ def test_3_8_C3_vector_keeps_the_matrix_rules():
     assert pc.vector([True, False]).dtype == "bool"
     assert pc.vector([1 + 2j]).dtype == "complex_float64"
     assert pc.vector([np.float32(1.5)]).dtype == "float32"
-    v = pc.vector([1 + 2j, 3], dtype="complex_float16")
-    assert v.dtype == "complex_float16" and np.allclose(np.asarray(v), [1 + 2j, 3])
     np.testing.assert_array_equal(np.asarray(pc.vector(np.arange(4), dtype="float32")), np.arange(4.0))
-
-
-def test_4_1e_complex_float16_is_one_generic_class(tmp_path):
-    """Dense complex_float16 had hand-written classes with split real / imaginary
-    float16 planes; it is DenseMatrix<complex_half> / DenseVector<complex_half> now, interleaved
-    like every structured complex_float16 class. Same values everywhere."""
-    rng = np.random.default_rng(5)
-    a = (rng.standard_normal((7, 5)) + 1j * rng.standard_normal((7, 5))).astype(np.complex64)
-    q = a.real.astype(np.float16).astype(np.float32) + 1j * a.imag.astype(np.float16).astype(np.float32)
-    m = pc.matrix(a, dtype="complex_float16")
-    assert type(m) is pc.DenseMatrix and m.dtype == "complex_float16"
-    assert pc._native._storage_bytes(m) == 7 * 5 * 4  # interleaved float16 pairs
-    np.testing.assert_array_equal(np.asarray(m), q)  # exported as complex64, exactly
-    np.testing.assert_array_equal(np.asarray(m.T), q.T)
-    np.testing.assert_array_equal(np.asarray(m * 2), (q * 2).astype(np.complex64))
-    s = m + m  # element-wise, rounded once to complex32
-    np.testing.assert_array_equal(np.asarray(s), (q + q).astype(np.complex64))
-    v = pc.vector(a[0], dtype="complex_float16")
-    np.testing.assert_array_equal(np.asarray(v), q[0])
-    v[1] = 3 - 2j
-    assert complex(v[1]) == 3 - 2j
-    w = m * 1j  # a view; a write folds it and keeps the imaginary parts
-    w[0, 0] = 1 + 1j
-    assert complex(w[0, 0]) == 1 + 1j and complex(w[1, 1]) == complex(q[1, 1] * 1j)
-    h = np.array([[1, 2 + 1j], [2 - 1j, 3]], dtype=np.complex64)
-    herm = pc.hermitian(pc.matrix(h, dtype="complex_float16"))  # pack_as row copy
-    assert herm.dtype == "complex_float16"
-    np.testing.assert_array_equal(np.asarray(herm), h)
-    # windows of structured complex_float16 matrices (a gather copy) keep their imaginary parts
-    t = pc._native._pack_as(pc.matrix(a[:5, :5], dtype="complex_float16"), "triangular", True)
-    np.testing.assert_array_equal(np.asarray(t[1:3, 0:4]), np.triu(q[:5, :5])[1:3, 0:4])
-    path = tmp_path / "c16.pycauset"
-    pc.save(m, path)
-    np.testing.assert_array_equal(np.asarray(pc.load(path)), q)
 
 
 def test_N7_complex_structured_results():
@@ -152,20 +104,6 @@ def test_N7_complex_structured_results():
     r = (0.5 - 2j) * c
     assert type(r) is pc.TriangularMatrix and r.dtype == "complex_float64"
     np.testing.assert_array_equal(np.asarray(r), (0.5 - 2j) * np.asarray(c))
-
-
-def test_pickling_keeps_complex_float16():
-    """complex_float16 exports as complex64 (NumPy has no complex32): a pickled complex_float16
-    matrix or vector came back complex_float32. The pickle carries the dtype name."""
-    import copy
-    import pickle
-
-    for x in (pc.matrix(np.arange(4.0).reshape(2, 2) + 1j, dtype="complex_float16"),
-              pc.vector(np.arange(3.0) - 1j, dtype="complex_float16")):
-        for f in (lambda y: pickle.loads(pickle.dumps(y)), copy.deepcopy):
-            r = f(x)
-            assert type(r) is type(x) and r.dtype == "complex_float16"
-            np.testing.assert_array_equal(to_np(r), to_np(x))
 
 
 @pytest.mark.parametrize("dtype", ["float32", "complex64"])
@@ -223,46 +161,22 @@ def test_complex_symmetric_family_matvec_fused(dt):
         A.N = old
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_half_scalar_ops_in_spans_are_bit_exact(dt):
+def test_half_scalar_ops_in_spans_are_bit_exact():
     # A plain half-precision operand with a result of its own dtype converts in spans
-    # (F16C where present) and computes in double as the wide path did (complex32 X + 3 at
-    # n = 1024 2.4 -> 0.61 ms). Bit-exact against double arithmetic rounded float -> half.
+    # (F16C where present) and computes in double as the wide path did. Bit-exact against
+    # double arithmetic rounded float -> half.
     rng = np.random.default_rng(23)
-    cplx = dt == "complex_float16"
-    a = rng.standard_normal((200, 300)) * 300
-    if cplx:
-        a = a + 1j * rng.standard_normal((200, 300))
-    a = a.astype(np.complex64 if cplx else np.float32)
+    a = (rng.standard_normal((200, 300)) * 300).astype(np.float32)
     a.flat[:3] = [np.inf, np.nan, 6.5e4]
-    X = pc.matrix(a, dtype=dt)
-    x = np.asarray(X).astype(np.complex128 if cplx else np.float64)
-    ks = (3, -2.5, 1e-3) + ((1.5 - 2j),) * cplx
-    for k in ks:
+    X = pc.matrix(a, dtype="float16")
+    x = np.asarray(X).astype(np.float64)
+    for k in (3, -2.5, 1e-3):
         with np.errstate(all="ignore"):
             for got, want in ((X + k, x + k), (k - X, k - x), (X - k, x - k)):
-                assert got.dtype == dt
-                g = np.asarray(got)
-                w = want.astype(np.complex64 if cplx else np.float32)
-                for gp, wp in ((g.real, w.real), (g.imag, w.imag)) if cplx else ((g, w),):
-                    gh, wh = gp.astype(np.float16), wp.astype(np.float16)
-                    assert (np.isnan(gh) == np.isnan(wh)).all()
-                    np.testing.assert_array_equal(gh[~np.isnan(gh)].view(np.uint16), wh[~np.isnan(wh)].view(np.uint16))
-
-
-def test_complex32_dot_in_blocks():
-    # complex32 . complex32 widens blocks of halves to floats and sums in double (it
-    # took the general 1 x n @ n x 1 product: 0.05x NumPy's complex64 dot). Conjugated operands
-    # follow ?dotc's rule; the result is complex32, rounded once.
-    rng = np.random.default_rng(60)
-    for n in (1, 7, 5000, 70000):
-        z = (rng.random(n) - 0.5 + 1j * (rng.random(n) - 0.5)).astype(np.complex64)
-        w = (rng.random(n) - 0.5 + 1j * (rng.random(n) - 0.5)).astype(np.complex64)
-        Z, W = pc.vector(z, dtype="complex_float16"), pc.vector(w, dtype="complex_float16")
-        zz, ww = np.asarray(Z).astype(np.complex128), np.asarray(W).astype(np.complex128)
-        for got, want in ((pc.dot(Z, W), zz @ ww), (pc.dot(Z.conj(), W), zz.conj() @ ww),
-                          (pc.dot(Z, W.conj()), zz @ ww.conj()), (pc.dot(Z.conj(), W.conj()), np.conj(zz @ ww))):
-            assert abs(complex(got) - want) <= 2e-3 * max(1.0, abs(want))
+                assert got.dtype == "float16"
+                gh, wh = np.asarray(got).astype(np.float16), want.astype(np.float32).astype(np.float16)
+                assert (np.isnan(gh) == np.isnan(wh)).all()
+                np.testing.assert_array_equal(gh[~np.isnan(gh)].view(np.uint16), wh[~np.isnan(wh)].view(np.uint16))
 
 
 @pytest.mark.parametrize("dtype", ["float32", "float64", "int32", "int8"])
@@ -408,9 +322,6 @@ def test_half_precision_mixed_with_a_wider_float_widens():
     assert (pc.matrix(h) + np.float32(1)).dtype == "float32"
     assert (pc.matrix(h) * pc.matrix(np.ones((3, 3)))).dtype == "float64"
     assert (pc.vector(h[0]) + pc.vector(w[0])).dtype == "float32"
-    ch = pc.matrix(h.astype(np.complex64)).astype("complex_float16")
-    assert (ch + pc.matrix(np.ones((3, 3), np.complex128))).dtype == "complex_float64"
-    assert (ch + pc.matrix(np.ones((3, 3), np.float32))).dtype == "complex_float32"
     assert (pc.matrix(np.ones((3, 3), np.float32)) + pc.matrix(np.ones((3, 3)))).dtype == "float32"
     assert (pc.matrix(h) * 1.5).dtype == "float16"  # a Python float stays weak
 
@@ -449,11 +360,11 @@ def test_structured_constructors_read_the_mirrored_half_of_a_structured_input():
         pc.symmetric(0.5 * d)
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
+@pytest.mark.parametrize("dt", ["float16"])
 @pytest.mark.parametrize("vdt", [np.int32, np.int64, np.uint32, np.float64])
 def test_half_structured_matrix_times_a_wide_vector_is_computed_in_double(dt, vdt):
-    # A float16 / complex_float16 structured matrix @ a float64 or 32 / 64-bit integer vector is
-    # float64 / complex128 (NumPy's dtype), but the half kernel read the vector in single
+    # A float16 structured matrix @ a float64 or 32 / 64-bit integer vector is
+    # float64 (NumPy's dtype), but the half kernel read the vector in single
     # precision: 2**24 + 1 came out 2**24 (the dense class was right).
     big = 2**24 + 1
     x = pc.vector(np.array([3, big], vdt))
@@ -589,9 +500,8 @@ def test_float16_values_are_rounded_once_from_double():
     want = np.float16(x)
     assert want != np.float16(np.float32(x))  # the case double rounding gets wrong
     M = pc.matrix(np.array([[x, -x, 65519.99, 2**-25 + 2**-70]]))
-    for dt in ("float16", "complex_float16"):
-        got = pc.to_numpy(M.astype(dt)).real
-        assert np.array_equal(got, np.array([[x, -x, 65519.99, 2**-25 + 2**-70]]).astype(np.float16))
+    got = pc.to_numpy(M.astype("float16"))
+    assert np.array_equal(got, np.array([[x, -x, 65519.99, 2**-25 + 2**-70]]).astype(np.float16))
     H = pc.zeros((2, 2), dtype="float16")
     H[0, 0] = x
     assert H[0, 0] == float(want)
@@ -603,11 +513,6 @@ def test_float16_values_are_rounded_once_from_double():
     rng = np.random.default_rng(5)
     vals = rng.standard_normal(4000) * 10.0 ** rng.integers(-8, 6, 4000)
     assert np.array_equal(pc.to_numpy(pc.matrix(vals.reshape(1, -1)).astype("float16"))[0], vals.astype(np.float16))
-    # The complex_float16 import of double input (catalog 168, route of 128: through complex64).
-    z = np.array([[x + 1j * x]])
-    for f in (lambda: pc.matrix(z, dtype="complex_float16"), lambda: pc.asarray(z, dtype="complex_float16"),
-              lambda: pc.vector(z[0], dtype="complex_float16")):
-        assert pc.to_numpy(f()).ravel()[0] == complex(want, want)
 
 
 @pytest.mark.parametrize("src", ["complex128", "complex64", "float64"])
@@ -675,17 +580,13 @@ def test_a_causal_matrix_and_its_views_times_a_single_or_complex_vector_read_the
                 np.testing.assert_allclose(got, ref, rtol=tol, atol=tol * np.abs(ref).max(), err_msg=f"{name} {left}")
 
 
-@pytest.mark.parametrize("dt", ["float16", "complex_float16"])
-def test_a_python_float_with_half_precision_is_numpys_half_value(dt):
+def test_a_python_float_with_half_precision_is_numpys_half_value():
     # float16 [0.1] - 0.1 was -2.4e-05 (the scalar applied in float32); NumPy 2 rounds
     # a Python float to the array's float16 first: 0.
     a = np.array([[0.1, 0.3, 7.0]], dtype=np.float16)
     m = pc.matrix(a)
-    if dt == "complex_float16":
-        m = m.astype("complex_float16")
     for got, ref in ((m - 0.1, a - 0.1), (0.1 - m, 0.1 - a), (m / 0.1, a / 0.1), (m + 0.1, a + 0.1)):
-        g = to_np(got)
-        np.testing.assert_array_equal(g.real if dt == "complex_float16" else g, ref)
+        np.testing.assert_array_equal(to_np(got), ref)
 
 
 def test_a_scaled_half_vector_against_a_float64_matrix_is_float64():
@@ -723,14 +624,14 @@ def test_a_real_structured_matrix_times_a_complex_vector_keeps_its_structural_ze
                 assert g[0] == 1 + 1j and g[2] == (6 if dt != "bool" else 2), (dt, g)
 
 
-def test_an_antisymmetric_matrix_times_inf_casts_to_complex32_with_its_class():
-    # (A * inf).astype("complex_float16") raised "Diagonal of an antisymmetric matrix must be zero"
-    # (the structural diagonal read as 0 * inf); the other casts worked.
+def test_an_antisymmetric_matrix_times_inf_casts_with_its_class():
+    # A cast of A * inf raised "Diagonal of an antisymmetric matrix must be zero" (the structural
+    # diagonal read as 0 * inf). Every cast keeps the class.
     A = pc.antisymmetric(np.array([[0, 2.0, 1], [-2, 0, 3], [-1, -3, 0]]))
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         B = A * np.inf
-        for dt in ("complex_float16", "complex64", "float16"):
+        for dt in ("complex64", "float16"):
             r = B.astype(dt)
             assert isinstance(r, pc.AntiSymmetricMatrix), dt
             got = np.asarray(r).astype(complex)
@@ -805,11 +706,10 @@ def test_catalog_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
 
 @pytest.mark.parametrize("op", ["*", "+", "-", "/"])
 def test_catalog_305_float16_times_a_python_complex_is_complex64(op):
-    """NumPy has no complex32: float16 (+) a Python complex is complex64 there, and here."""
+    """float16 (+) a Python complex is complex64 in NumPy, and here."""
     x = np.array([[8.7421875, -2.5]], dtype=np.float16)
     f = {"*": lambda a: a * 1.5j, "+": lambda a: a + 1.5j, "-": lambda a: 1.5j - a, "/": lambda a: a / 1.5j}[op]
     want = f(x)
     got = to_np(f(pc.matrix(x)))
     assert got.dtype == want.dtype == np.complex64
     np.testing.assert_array_equal(got, want)
-    assert f(pc.matrix(x, dtype="complex_float16")).dtype == "complex_float16"
