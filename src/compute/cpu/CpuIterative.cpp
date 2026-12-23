@@ -386,8 +386,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         if (!mp || mp->is_pending()) return false;
         uint64_t bytes = mp->get_data_size();
         if (a.is_subview())
-            bytes = std::min(bytes, a.rows() * a.cols() *
-                                        std::max<uint64_t>(static_cast<uint64_t>(rules::element_bits(a.get_data_type())) / 8, 1));
+            bytes = std::min(bytes, (a.rows() * a.cols() * static_cast<uint64_t>(rules::element_bits(a.get_data_type())) + 7) / 8);
         return core::Plan::of(*mp, bytes) == core::Residency::Streamed;
     };
     const int forced = eigen_general_route();  // (tests, A/B: 1 Arnoldi, 2 block)
