@@ -343,7 +343,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    #163's loop and CpuProductPanels' `read_panel` move onto it and are deleted; `matrix_block_width`
    is w-wide for every stored structure. (468 kept, 474 kept, 496, 500, 501's scaled half, 528.)
    *As built:* `src/compute/ooc/Panels.hpp` (`kPanelBytes`, `panel_rows`, `panel_starts` for rows
-   of varying length, `for_each_panel` with the next panel's `read_soon`, `read_block`: the
+   of varying length, the panel loop with the next panel's `read_soon` (now `io::StoredRows`), `read_block`: the
    k-panel reader that was CpuProductPanels' `read_panel`) and `PanelProduct.cpp`: dense storage
    of T read as stored (transpose, window with the base's stride, factor as alpha, conjugation)
    by one `?gemv` (w = 1, `cpu::dense_gemv`: #163's loop, deleted from CpuSolverMatvec.cpp) or
@@ -360,13 +360,17 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
    products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
    window, float32 operators (their products stay float32's single products).
-   *After step 4 (528's 1 GB cliff):* `for_each_panel` keeps the first `budget::keep_resident`
-   bytes of a file that does not stay in memory whole (the room plus its pages in memory, at most
-   the total less the private memory, other files' pages and the claims, less two panels in
-   flight) and lets each panel past them go after use (`core::read_done`: MADV_PAGEOUT;
-   MADV_COLD was not enough in a 512 MiB cgroup; Windows trims the working set), so each pass
-   reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
-   that stays in memory as one panel (`ooc::read_by_panels`); `?gemv` keeps its panels on every
+   *After step 4 (528's 1 GB cliff):* the panel loop (now `io::StoredRows`) keeps the
+   `budget::keep_resident` bytes of a file that does not stay in memory whole (the end its next
+   walk reads first) and lets each panel past them go after use. keep_resident is the room plus
+   the range's pages in memory, at most the machine's or cgroup's total less the private memory,
+   other files' pages and the claims, less two pieces in flight; the user's memory limit does not
+   cap it (it caps what PyCauset allocates, not clean file pages), a claim made for the range's
+   own pages (`budget::Pages`, `Route::pages`) is not counted against it, and a range that fits
+   whole is kept whole, with no in-flight deduction (PR 408). Letting go is `core::read_done`
+   (MADV_PAGEOUT; MADV_COLD was not enough in a 512 MiB cgroup; Windows trims the working set), so
+   each pass reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
+   that stays in memory as one panel (`io::read_by_pieces`); `?gemv` keeps its panels on every
    placement, its last bits depending on the row count.
 5. **Tiled GEMM.** The out-of-core matmul route, dense and packed operands, real and complex;
    integer and bit operands through their exact inner products. (522.)
@@ -374,7 +378,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    kernel's DenseMatrix operands: a packed operand is still written out first, a declared
    temporary). The held strip is the operand whose strip is strided in its storage (op(A)
    transposed or op(B) untransposed), copied once; the other streams by its stored rows straight
-   from the mapping (`for_each_panel`: read ahead, let go past the resident prefix), or copied
+   from the mapping (`io::StoredRows`: read ahead, let go past the resident prefix), or copied
    when it is strided too. The strips' widths come from the claim (the streamed strip at most a
    panel and a quarter of it). Bits: K blocking alone was not enough. OpenBLAS's AVX2 kernels
    partition a call among threads and edge kernels by its shape, so a tile of a larger call gives
