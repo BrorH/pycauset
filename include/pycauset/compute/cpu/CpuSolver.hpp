@@ -151,8 +151,6 @@ enum class TopkKind { General, Symmetric, Antisymmetric };
 // float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).
 void eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
               TopkKind kind, std::complex<double> factor, const char* op);
-void eigvals_skew(const MatrixBase& a, VectorBase& out, int k);
-void eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k);
 
 }  // namespace cpu
 
