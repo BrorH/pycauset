@@ -783,6 +783,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const access::Layout& L = (tiled_a ? A : B).r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
@@ -1139,6 +1140,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         const access::Layout& L = S[ref].r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
         const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
         const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
