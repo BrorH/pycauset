@@ -38,9 +38,10 @@ def main():
             v = pc.vector(np.ones(shape[1], dt))
             x = pc.vector(np.ones(shape[0], dt))
             params = {"m": shape[0], "n": shape[1], "dtype": dt}
-            t1 = rec.time(lambda identity=identity, v=v: identity @ v, a.repeat, "I @ v", group="identity", params=params)
-            t2 = rec.time(lambda identity=identity, x=x: x @ identity, a.repeat, "x @ I", group="identity", params=params)
-            t3 = rec.time(lambda identity=identity: pc.sum(identity), a.repeat, "sum(I)", group="identity", params=params)
+            kw = {"group": "identity", "params": params}
+            t1 = rec.time(lambda identity=identity, v=v: identity @ v, a.repeat, "I @ v", **kw)
+            t2 = rec.time(lambda identity=identity, x=x: x @ identity, a.repeat, "x @ I", **kw)
+            t3 = rec.time(lambda identity=identity: pc.sum(identity), a.repeat, "sum(I)", **kw)
             print(f"{str(shape):>14} {dt:>10} {min(t1):9.4f} {min(t2):9.4f} {min(t3):9.4f}", flush=True)
     rec.save()
 
