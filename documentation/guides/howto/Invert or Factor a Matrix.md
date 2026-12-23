@@ -129,7 +129,9 @@ their own: [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]].
 
 ## Why
 
-These match NumPy's results, including the signs of `Q`, `R` and the singular vectors. A square
+In float64 and complex128 these match NumPy's results bit for bit, including the signs of `Q`, `R`
+and the singular vectors (with NumPy built on the same OpenBLAS). In single precision the singular
+vectors can differ from NumPy's by a sign. A square
 triangular factor (`L` and `U` of `pc.lu`, `R` of `pc.qr`, `L` of `pc.cholesky`) is a
 [[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]], which stores half the
 numbers and keeps its class in later products; a rectangular one is dense.
