@@ -19,7 +19,11 @@ def test_unstored_part_stays_zero(s, dt):
     C = pc.causal_matrix(np.triu(np.ones((5, 5), bool), 1))
     for M, unstored in ((T, np.tril(np.ones((4, 4), bool), -1)), (T.T, np.triu(np.ones((4, 4), bool), 1)),
                         (D, ~np.eye(3, dtype=bool)), (pc.identity(3) * 2, ~np.eye(3, dtype=bool)),
-                        (C, np.tril(np.ones((5, 5), bool)))):
+                        (C, np.tril(np.ones((5, 5), bool))),
+                        # rectangular identities of another dtype (review of PR 611: a dense route
+                        # for them would have only the deleted patch to give its zeros)
+                        (pc.identity((3, 2), dtype="int32"), ~np.eye(3, 2, dtype=bool)),
+                        (pc.identity((2, 3), dtype="int8"), ~np.eye(2, 3, dtype=bool))):
         r = M * s
         assert type(r).__name__ != "DenseMatrix"
         v = np.asarray(r)
