@@ -47,17 +47,12 @@ max(20, n / 90) for a stored matrix and n^2 / 12,500 for a causal closure, value
 (`eigvalsh`) from max(8, n / 115) and n / 35. Its values agree with the other function's to
 rounding (bit for bit otherwise).
 
-**Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
-error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
-pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
-eigenvalue repeated exactly among the k largest can come back once, and the next distinct
-value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
-266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
-96.04, -96.04, -96.04). Every returned pair is a true
-eigenpair; what is missing cannot be detected from them. Symmetric structures do this
-(lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
-For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
-resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
+**Repeated eigenvalues.** A Krylov solver sees as many copies of an eigenvalue as it has
+start vectors: the top-k solver starts from blocks of 4, and when a converged value shows
+4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
+k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
+-266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
+values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 

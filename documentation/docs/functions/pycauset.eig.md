@@ -36,17 +36,15 @@ Arnoldi can return a slightly smaller one in place of a larger. A real antisymme
 (the Pauli-Jordan D) gives each pair +i l before -i l; D's eigenvector for +i l is iD's for
 -l, so within each pair the columns come in the other order than `eigh(1j * D, k=k)`'s.
 
-**Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
-error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
-pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
-eigenvalue repeated exactly among the k largest can come back once, and the next distinct
-value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
-266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
-96.04, -96.04, -96.04). Every returned pair is a true
-eigenpair; what is missing cannot be detected from them. Symmetric structures do this
-(lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
-For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
-resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
+**Repeated eigenvalues.** A Krylov solver sees as many copies of an eigenvalue as it has
+start vectors: the top-k solver of a symmetric or antisymmetric
+matrix (and of iD) starts from blocks of 4, and when a converged value shows
+4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
+k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
+-266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
+values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again. A
+general matrix takes Arnoldi, from one start vector: a repeated eigenvalue can come back
+once there, with no error; use the full decomposition (no `k`) for such a matrix.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 
