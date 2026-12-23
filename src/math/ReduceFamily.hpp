@@ -409,9 +409,8 @@ struct FileRows {
         if constexpr (rules::Rules<C>::scaled_reads) dense = dense && !S.r.scaled_row(0, 0);
         const auto L = dense ? io::dense_file_rows(a) : std::nullopt;
         if (!L) return;
-        route = core::choose_read_route(*a.shared_mapper());
-        on = route.data == L->base && (route.explicit_route() || io::read_by_pieces(true, L->base, L->bytes));
-        if (on) stored = *L;
+        const std::optional<io::Walk> walk = io::walk_of(a, L->base, 0, L->bytes);
+        if ((on = walk.has_value())) stored = *L, route = walk->route;
     }
     // Rows [i0, i1) in pieces of whole groups of `step` rows from i0 (about kScanPieceBytes): f(r0,
     // r1, x), row r0's values at x (a row n values), while f returns true.
