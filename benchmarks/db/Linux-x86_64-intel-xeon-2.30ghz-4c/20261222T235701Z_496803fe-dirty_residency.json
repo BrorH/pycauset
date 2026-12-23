@@ -1,0 +1,115 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "496803fec06d11a56e47ffd592cad780fab71579",
+  "time": "2026-12-22T23:09:48+00:00",
+  "author_time": "2026-12-22T23:09:48+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/dest-explicit-writes",
+  "subject": "Benchmarks: E4 step 2 past RAM, old vs new (17 GB file, 15 GB machine; two rounds, order swapped)"
+ },
+ "benchmarks": [
+  {
+   "group": "planner_d2",
+   "name": "save_npy(I8)",
+   "fullname": "residency::planner_d2::save_npy(I8)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1720750080,
+    "peak_bytes": 1765445632,
+    "written_bytes": 10653089792,
+    "read_bytes": 16514396160,
+    "device_written_bytes": 10676899840,
+    "device_read_bytes": 16515620864,
+    "temp_files_peak": 0,
+    "write_behind_passes": 166,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.mapped: written in part": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 46.24606175899953,
+    "max": 46.24606175899953,
+    "mean": 46.24606175899953,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 46.24606175899953,
+    "iqr": 0.0,
+    "q1": 46.24606175899953,
+    "q3": 46.24606175899953,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 46.24606175899953,
+    "hd15iqr": 46.24606175899953,
+    "ops": 0.021623462884499543,
+    "total": 46.24606175899953,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T23:57:01.610675+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "planner_d2",
+  "--only",
+  "save_npy(I8)",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--python",
+  "/tmp/d_old_py"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/d_old_py",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4028801024,
+  "env": {
+   "PYCAUSET_GUARD_PID": "27644"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 49.533
+}
