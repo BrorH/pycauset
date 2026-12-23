@@ -89,9 +89,12 @@ void Stored::done(const Span& s) {
 access::Bands Stored::held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t want_rows) {
     row_bytes = std::max<uint64_t>(row_bytes, 1), min_rows = std::max<uint64_t>(min_rows, 1);
     want_rows = std::max(want_rows, min_rows);
-    access::Bands b{0, std::make_unique<core::budget::Claim>(min_rows * row_bytes, want_rows * row_bytes, "io.stored: held rows")};
+    // The least band is the caller's working set, held when the budget grants less (the sink's
+    // floor is held the same way): asked as a minimum, it was refused under a tight limit, the
+    // sink's own claims taking the room (int8 12 000^2 @ itself under set_memory_limit(768 MB)).
+    access::Bands b{0, std::make_unique<core::budget::Claim>(0, want_rows * row_bytes, "io.stored: held rows")};
     b.rows = std::clamp<uint64_t>(b.claim->bytes() / row_bytes, min_rows, want_rows);
-    hold(b);
+    sink_.widen(b.rows * row_bytes);  // (the rows held, the least band too: the bound counts them)
     return b;
 }
 

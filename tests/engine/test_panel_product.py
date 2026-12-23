@@ -412,3 +412,21 @@ def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
     A = pc.matrix(np.zeros(shape, dtype=dt))
     y = np.asarray(A.T @ pc.vector(np.zeros(0)))
     np.testing.assert_array_equal(y, np.zeros(shape[1]))
+
+
+def test_an_integer_product_with_no_room_holds_its_least_band():
+    # Review of #476: the band of result rows the product adds into is asked of the writer
+    # (io::Stored::held_rows); asked as a minimum, it was refused with no room left (the sink's
+    # own claims taking it: int8 12,000^2 @ itself under set_memory_limit(768 MB) raised
+    # MemoryError "io.stored: held rows"). Its least band is held whatever the grant.
+    rng = np.random.default_rng(4)
+    n = 2000
+    a = rng.integers(-100, 100, (n, n)).astype(np.int8)
+    b = rng.integers(-100, 100, (n, n)).astype(np.int8)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room
+    try:
+        got = pc.matrix(a) @ pc.matrix(b)
+    finally:
+        pc.set_memory_limit(old)
+    assert np.array_equal(pc.to_numpy(got).astype(np.int64), a.astype(np.int64) @ b.astype(np.int64))
