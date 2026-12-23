@@ -183,7 +183,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
