@@ -867,7 +867,7 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
                 raise ValueError(f"invalid file: the points of {path} do not match their checksum")
         # The load's own read of its points, not a user's export: the export guard's room (half
         # the reserve, under the limit) refused a 1.6 MB read once the session held more than
-        # the limit in NumPy work (catalog 661).
+        # the limit in NumPy work (catalog 658).
         from . import export_guard
 
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), export_guard.export_to_numpy(points, allow_huge=True))
