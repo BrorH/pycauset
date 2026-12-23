@@ -22,7 +22,7 @@ from tests.atlas import atlas as A
 
 native = pc._native
 pytestmark = pytest.mark.filterwarnings("ignore")
-MAT_STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+MAT_STRUCTURES = [s for s in A.STRUCTURES if s != "vector"]
 VIEWS = ["plain", "T", "scaled_float", "conj", "window0", "lazy_sum"]
 OPS = [
     ("add", operator.iadd, operator.add, True),

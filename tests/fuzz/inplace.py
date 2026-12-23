@@ -79,7 +79,7 @@ def _operand(rng: random.Random):
     while True:
         structure, dtype, view = rng.choice(A.STRUCTURES), rng.choice(DTYPES), rng.choice(VIEWS)
         seed = rng.randrange(50)
-        if structure in ("vector", "unit_vector") and not A.VIEWS[view][2]:
+        if structure == "vector" and not A.VIEWS[view][2]:
             continue
         try:
             built = A.build(structure, dtype, A.reference(structure, dtype, seed), seed)

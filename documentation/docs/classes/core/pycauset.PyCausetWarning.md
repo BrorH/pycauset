@@ -10,7 +10,10 @@ filtering every `UserWarning`. A warning points at your line, not at PyCauset's 
 ## Hierarchy
 
 *   **PyCausetWarning**: the base; also issued itself, for example when `pc.causet(C)` drops set
-    diagonal entries (PyCauset uses the strict relation).
+    diagonal entries (PyCauset uses the strict relation), or when an eigenvalue function with
+    `k` (and `eigvals_arnoldi`) is given float16 / float32 / complex64 input and no `tol`: it is
+    solved in single precision, and the warning names `dtype="float64"` for double
+    ([[guides/Linear Algebra Operations#Dtypes and precision|Dtypes and precision]]).
     *   **PyCausetDTypeWarning**: a result dtype or a cast you should know about: `float32`
         with `float64` stays `float32`, a NumPy array assigned into a matrix of another dtype is
         cast ([[guides/Differences from NumPy|Differences from NumPy]]).

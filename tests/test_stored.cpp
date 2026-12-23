@@ -30,11 +30,11 @@ namespace {
 char value(uint64_t pos) { return static_cast<char>((pos * 2654435761u) >> 11); }
 
 // Pieces covering every stored byte once, of every shape, shuffled.
-std::vector<io::Piece> pieces_of(const access::Layout& L, uint64_t seed) {
+std::vector<io::Part> pieces_of(const access::Layout& L, uint64_t seed) {
     std::mt19937_64 rng(seed);
     const uint64_t n = L.stored_rows();
     auto len = [&](uint64_t r) { return L.offset(r + 1) - L.offset(r); };
-    std::vector<io::Piece> out;
+    std::vector<io::Part> out;
     for (uint64_t r0 = 0; r0 < n;) {
         const uint64_t r1 = std::min(n, r0 + 1 + rng() % 7);
         const uint64_t shape = rng() % 4;
@@ -67,13 +67,13 @@ void write_all(M& m, bool direct) {  // (the plain copy read by the class's own 
     {
         io::Stored s(m, true);
         const access::Layout& L = s.layout();
-        const std::vector<io::Piece> pieces = pieces_of(L, 20261222 + L.bytes);
+        const std::vector<io::Part> pieces = pieces_of(L, 20261222 + L.bytes);
         std::atomic<size_t> next{0};
         std::vector<std::thread> threads;
         for (int t = 0; t < 4; ++t)
             threads.emplace_back([&] {
                 for (size_t i; (i = next.fetch_add(1)) < pieces.size();) {
-                    const io::Piece& q = pieces[i];
+                    const io::Part& q = pieces[i];
                     const io::Span sp = s.write(q);
                     if (q.b1 == io::kRowEnd) {
                         for (uint64_t b = 0; b < sp.bytes; ++b) sp.p[b] = value(L.offset(q.r0) + b);

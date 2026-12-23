@@ -31,11 +31,13 @@
 //   bytes later). Workers wait only while the writers are a queue's worth behind.
 // Any order of pieces is correct and bounded (week-plan/shared-writer.md, rule 1): the bytes of
 // the stripes the sink holds (open ones, and on Windows complete ones waiting for an earlier one)
-// are counted against a bound, a floor of 256 MiB grown by claims from the memory budget. At the
+// are counted against a bound, a floor of 256 MiB grown by claims from the memory budget (the
+// floor claimed too, with the overshoot allowed: at most one stripe per worker past the bound, the
+// stripe a worker opens while every other open stripe has a piece being written into it). At the
 // bound the sink makes room: on Windows the waiting complete stripes are written at once, out of
 // file order, the file first marked sparse (no zero fill below them: PC, 2026-12-22, shuffled
 // 8 MB writes 0.82 GB/s and 1.00x written sparse against 0.51 GB/s and 2.00x not); then the
-// fullest open stripes not being written are spilled: their bytes go into the mapping, and every
+// open stripes not being written are spilled, in file order: their bytes go into the mapping, and every
 // later piece of a spilled stripe is the mapping's own bytes, reported to the write-behind. So a
 // producer's order changes its speed only, never its bytes or whether it succeeds.
 // A piece is written once: get() on a stripe already written is a logic_error (a kernel bug,
@@ -153,6 +155,7 @@ private:
     void queue_ready();           // (m_ held) ready stripes from next_ on, in order
     // The bound (rule 1): bytes held in stripes (open, and waiting in ready_), against bound_.
     std::vector<std::atomic<uint8_t>> spilled_;  // per stripe: its pieces go through the mapping
+    std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it (spill() leaves it)
     std::atomic<uint64_t> held_{0};
     std::atomic<uint64_t> bound_{0};
     bool fixed_bound_ = false;
