@@ -118,14 +118,14 @@ Triangles of other dtypes come from operations on triangles, shown in the next s
 | `DenseMatrix` | every element, any shape | data with no structure |
 | `TriangularMatrix` | the upper triangle | triangular factors, orders |
 | `SymmetricMatrix` | one triangle | covariance and Gram matrices, `A + A.T` |
-| `AntiSymmetricMatrix` | one triangle, without the diagonal | `A - A.T` |
+| `AntiSymmetricMatrix` | one triangle (the diagonal stored as zeros) | `A - A.T` |
 | `HermitianMatrix` | one triangle (complex) | quantum-mechanical observables |
 | [`SkewHermitianMatrix`](../docs/classes/matrix/pycauset.SkewHermitianMatrix.md) | one triangle (complex) | `1j` times a Hermitian matrix |
 | `DiagonalMatrix` | the diagonal | scalings, eigenvalues |
 | `IdentityMatrix` | one number, its scale | [`pc.identity(n)`](../docs/functions/pycauset.identity.md), `3 * I`, shifts `A - 3 * I` |
 
 A triangle or a symmetric matrix takes half the memory of a dense one, a diagonal matrix `n`
-numbers instead of `n * n`, and a matrix of `bool` one bit per element. Some routines also get
+numbers instead of `n * n`, and a dense or triangular `bool` matrix one bit per element. Some routines also get
 cheaper: the determinant of a triangle is the product of its diagonal, and
 [`pc.det`](../docs/functions/pycauset.det.md) reads only that.
 
@@ -178,8 +178,8 @@ classes listed above. Each class page lists its rules in full.
 
 ## dtypes
 
-Most work uses `float64` (the default), `complex128`, an integer type or `bool`; a `bool`
-matrix stores one bit per element. The smaller types (`int8` to `int64`, `uint8` to `uint64`,
+Most work uses `float64` (the default), `complex128`, an integer type or `bool`; a dense or
+triangular `bool` matrix stores one bit per element. The smaller types (`int8` to `int64`, `uint8` to `uint64`,
 `float16`, `float32`, `complex64`) save memory. `dtype=` takes a string, a NumPy dtype or a
 Python type, and `A.dtype` is a string that compares equal to each of them:
 
@@ -194,15 +194,16 @@ True
 (Complex dtypes are named by their parts: `complex64` reads back as `'complex_float32'`.)
 
 The dtype of a result follows NumPy's rules with three exceptions: integer results never wrap
-around, Python integers become `int32`, and `float32` with `float64` stays `float32` (so that a
-large single-precision matrix does not double in size by accident);
+around, Python integers become `int32`, and `float32` (or `complex_float32`) combined with a
+double-precision type stays single precision (so that a large single-precision matrix does not
+double in size by accident);
 [[guides/Differences from NumPy|Differences from NumPy]] explains each.
 
 ## Transposes and slices
 
 `A.T`, `A.H` (the conjugate transpose), a scaled matrix `2 * A` and a slice `A[0:2, 1:]` share
 `A`'s memory, so they cost almost nothing to make, even for a matrix of many gigabytes. Each is
-a matrix like any other.
+a matrix like any other. (A complex factor of a real matrix, `2j * A`, writes out a complex copy.)
 
 Unlike NumPy's views, they do not share later changes with `A`: the first write to either one
 gives it its own copy of the data. Writing into `A` does not change a transpose or slice taken
@@ -236,8 +237,10 @@ DenseMatrix([[1, 1],
 
 ## Indexing and assignment
 
-PyCauset implements NumPy's indexing for every class. A key that is not a tuple indexes rows
-(`M[0]` is row 0, `M[1:]`, `M[ [0, 2] ]`), and iterating a matrix gives its rows.
+PyCauset implements NumPy's indexing for every class (a `BlockMatrix` takes no paired index
+arrays). A key that is not a tuple indexes rows (`M[0]` is row 0, `M[1:]`, `M[ [0, 2] ]`), and
+iterating a matrix gives its rows. `M[0]` is a new vector, so `M[0][0] = x` changes that vector,
+not `M`, and raises nothing: write `M[0, 0] = x` (one key) to change `M`.
 
 * **Basic keys**: integers (negative from the end), slices with any step, `...`. An integer drops
   its axis: `M[0, :]` is a vector.

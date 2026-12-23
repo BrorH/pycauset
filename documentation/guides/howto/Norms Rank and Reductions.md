@@ -51,10 +51,11 @@ The singular values are computed from a dense copy, so the matrix must fit in RA
 ## Sums, extremes and the trace
 
 [`pc.sum`](../../docs/functions/pycauset.sum.md),
+[`pc.mean`](../../docs/functions/pycauset.mean.md),
 [`pc.trace`](../../docs/functions/pycauset.trace.md),
 [`pc.max`](../../docs/functions/pycauset.max.md) and
-[`pc.min`](../../docs/functions/pycauset.min.md) are also methods of the matrix, as in NumPy,
-and so is `mean` (a method only). `axis=` gives one value per column (`axis=0`) or per row
+[`pc.min`](../../docs/functions/pycauset.min.md) are also methods of the matrix, as in NumPy.
+`axis=` gives one value per column (`axis=0`) or per row
 (`axis=1`):
 
 ```pycon

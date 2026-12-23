@@ -18,6 +18,8 @@ import pytest
 def test_a_file_of_a_dtype_pycauset_does_not_store_is_refused_as_pc_matrix_refuses_it(tmp_path, array):
     """Catalog 673: load_npy / load_npz / convert_file read such a file as float64 (a complex
     file's imaginary parts dropped, strings parsed as numbers) with only a cast warning."""
+    if array.dtype.kind in "fc" and np.dtype(np.longdouble).itemsize == 8:
+        pytest.skip("long double is float64 here (MSVC): a stored dtype")
     npy, npz = tmp_path / "a.npy", tmp_path / "a.npz"
     np.save(npy, array)
     np.savez(npz, a=array)
