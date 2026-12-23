@@ -20,7 +20,10 @@ on:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest  # (the Linux queue is the longer one)
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
@@ -31,8 +34,7 @@ jobs:
           JOBS: ${{ github.event.inputs.jobs }}
         run: |
           if [ -n "$JOBS" ]; then echo "$JOBS" > jobs.json; else cp tools/wincheck/jobs.json jobs.json; fi
-          echo "matrix=$(jq -c . jobs.json)" >> "$GITHUB_OUTPUT"
-          jq -r '.[] | "\(.name): new \(.new) old \(.old // "-")\n  \(.run)"' jobs.json
+          python -c "import json, os; j = json.load(open('jobs.json')); open(os.environ['GITHUB_OUTPUT'], 'a').write('matrix=' + json.dumps(j) + '\n'); [print(x['name'], x.get('new'), x.get('old'), x['run']) for x in j]"
 
   run:
     needs: plan
