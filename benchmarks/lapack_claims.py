@@ -22,9 +22,9 @@ OPS = ["svd", "svdvals", "qr", "eig", "eigvals", "eigh", "eigvalsh", "expm", "ls
 def child(op: str, dt: str, n: int, repeat: int) -> None:
     import threading
 
-    import numpy as np
-
     import pycauset as pc
+
+    import numpy as np
 
     nat = pc._native
 
@@ -65,7 +65,8 @@ def child(op: str, dt: str, n: int, repeat: int) -> None:
         st[0] = True
         th.join()
         log = nat._debug_kernel_log_stop()
-        claims.append(max([int(l.split("claim ")[1].split(";")[0]) for l in log if l.startswith("plan:") and "lapack" in l] or [0]) / 2**20)
+        plans = [e for e in log if e.startswith("plan:") and "lapack" in e]
+        claims.append(max([int(e.split("claim ")[1].split(";")[0]) for e in plans] or [0]) / 2**20)
         peaks.append(pk[0] - before)
         del res
     print(json.dumps({"samples": samples, "peak_mb": max(peaks), "claim_mb": max(claims)}), flush=True)
