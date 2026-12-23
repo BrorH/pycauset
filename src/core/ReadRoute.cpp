@@ -27,6 +27,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -72,6 +73,40 @@ void pread_one(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
     if (got < need)
         throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(need) +
                                  " bytes at file offset " + std::to_string(at) + " (file changed or damaged?)");
+}
+
+// Which pages of [at, at + len) (file offsets, at on a page) were in the file cache before a read:
+// mincore over the route's mapping (data: file offset off, size bytes). A page the mapping does not
+// hold, or a failed query, counts as cached (never let go).
+std::vector<unsigned char> cached_before(const ReadRoute& r, uint64_t at, uint64_t len) {
+    const uint64_t pages = (len + kSector - 1) / kSector;
+    std::vector<unsigned char> was(pages, 1);
+    const uint64_t map_lo = r.file_offset - r.file_offset % kSector, map_hi = r.file_offset + r.size;
+    const uint64_t lo = std::max(at, map_lo), hi = std::min(at + pages * kSector, map_hi / kSector * kSector);
+    if (!r.data || lo >= hi) return was;
+    void* addr = const_cast<char*>(r.data - (r.file_offset - lo));
+    if (mincore(addr, static_cast<size_t>(hi - lo), was.data() + (lo - at) / kSector) != 0)
+        std::fill(was.begin(), was.end(), static_cast<unsigned char>(1));
+    return was;
+}
+
+// The file cache's pages of [at, at + len) that the read brought in (not in `was`, cached_before)
+// and outside the kept file offsets [lo, hi), let go after their read: a page cached before stays
+// (another reader of the file, or the mapped route's resident pages). posix_fadvise drops whole
+// pages inside the range only; a hint: a failure only means plain LRU.
+void let_go_read(int fd, uint64_t at, uint64_t len, uint64_t lo, uint64_t hi, const std::vector<unsigned char>& was) {
+    const uint64_t end = at + len;
+    auto drop = [&](uint64_t b, uint64_t e) {  // [b, e) outside [lo, hi)
+        if (b < std::min(lo, e)) posix_fadvise(fd, static_cast<off_t>(b), static_cast<off_t>(std::min(lo, e) - b), POSIX_FADV_DONTNEED);
+        if (std::max(hi, b) < e) posix_fadvise(fd, static_cast<off_t>(std::max(hi, b)), static_cast<off_t>(e - std::max(hi, b)), POSIX_FADV_DONTNEED);
+    };
+    for (uint64_t k = 0, n = was.size(); k < n;) {
+        if (was[k] & 1) { ++k; continue; }
+        uint64_t j = k;
+        while (j < n && !(was[j] & 1)) ++j;
+        drop(at + k * kSector, std::min(end, at + j * kSector));
+        k = j;
+    }
 }
 
 // pread_one of a piece as up to kLanes contiguous slices of at least kSlice bytes, read side by
@@ -182,6 +217,7 @@ struct StoredRows::Cursor::Op {
     std::future<void> job;  // a prefetch: its pread on a thread of its own (finish waits for it)
 #endif
     uint64_t at = 0, want = 0, need = 0;
+    uint64_t kept_lo = 0, kept_hi = UINT64_MAX;  // (POSIX: the file offsets kept in the file cache, [lo, hi))
     bool active = false;
 };
 
@@ -206,7 +242,19 @@ StoredRows::Cursor::Cursor(const StoredRows& rows, const ReadRoute& route) : s_(
     if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
         throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
-    if (r_.explicit_route()) ops_ = new Op();
+    if (r_.explicit_route()) {
+        ops_ = new Op();
+        // The reads pass through the file cache: their pages are let go past the walk's kept part,
+        // as the mapped route's are (let_go): a forward walk's is the route's resident part (read
+        // through the mapping: StoredRows), a backward one's its last rows (keep_from). Not let go,
+        // the streamed part pushed the kept part out of the cache at every pass.
+        if (rows.pieces_.backward) {
+            const uint64_t k = rows.keep_from();
+            if (k != UINT64_MAX) ops_->kept_lo = r_.file_offset + k;
+        } else {
+            ops_->kept_hi = r_.file_offset + r_.resident;
+        }
+    }
 #else
     if (r_.explicit_route()) {
         ops_ = new Op();
@@ -244,8 +292,11 @@ StoredRows::Cursor::~Cursor() {
 }
 
 void StoredRows::Cursor::ahead(uint64_t pos) {
-    if (!r_.file_backed || pos < ahead_to_ || pos >= r_.size) return;
-    const uint64_t bytes = std::min(kAhead, r_.size - pos);
+    // (On the explicit route only its resident part: the rest is read past the mapping, and pages
+    // asked for there stayed in the cache beside the kept part.)
+    const uint64_t end = r_.explicit_route() ? std::min(r_.resident, r_.size) : r_.size;
+    if (!r_.file_backed || pos < ahead_to_ || pos >= end) return;
+    const uint64_t bytes = std::min(kAhead, end - pos);
     read_ahead(r_.data + pos, static_cast<size_t>(bytes));
     ahead_to_ = pos + bytes / 2;  // the next request when half of these are read
 }
@@ -299,8 +350,11 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     // the buffer (the 18.4 GB file's sum: a hint and a pread in get read it at 2.2 GB/s, the disk
     // gives 2.7); get's own reads are synchronous.
     if (ahead)
-        op.job = std::async(std::launch::async, [fd = fd_of(r_), p = b.p, at = op.at, want = op.want, need = op.need] {
+        op.job = std::async(std::launch::async, [fd = fd_of(r_), r = r_, p = b.p, at = op.at, want = op.want, need = op.need,
+                                                 lo = op.kept_lo, hi = op.kept_hi] {
+            const std::vector<unsigned char> was = cached_before(r, at, want);
             pread_all(fd, p, at, want, need);
+            let_go_read(fd, at, want, lo, hi, was);
         });
 #endif
 }
@@ -326,7 +380,9 @@ void StoredRows::Cursor::finish(Buffer& b) {
     if (!op.active) return;
     op.active = false;
     if (op.job.valid()) return op.job.get();  // (its error is rethrown here)
+    const std::vector<unsigned char> was = cached_before(r_, op.at, op.want);
     pread_all(fd_of(r_), b.p, op.at, op.want, op.need);
+    let_go_read(fd_of(r_), op.at, op.want, op.kept_lo, op.kept_hi, was);
 #endif
 }
 
