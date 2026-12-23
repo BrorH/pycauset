@@ -174,9 +174,9 @@ def test_a_producer_with_no_operand_writes_its_new_storage_whole_through_the_sin
 def test_a_fill_takes_the_explicit_route_only_over_a_storage_never_written_through_its_mapping():
     """A fill whose gate parts it from a view (copy on write) gets a new storage, not a copy of the
     old bytes (each is written next): fresh, written explicitly. A copy (`A.copy()`), NumPy's
-    import and an unpickled matrix were written through their mappings: their fills are mapped, never a direct write over dirty mapped pages (a
-    write-through handle on Windows, whose pages written back later would bring the old values
-    back: PR 542's review)."""
+    import and an unpickled matrix were written through their mappings: their fills are mapped,
+    never a direct write over dirty mapped pages (a write-through handle on Windows, whose pages
+    written back later would bring the old values back: PR 542's review)."""
     n = 1500
     a = np.random.default_rng(0).standard_normal((n, n))
     with _Explicit():
@@ -190,7 +190,8 @@ def test_a_fill_takes_the_explicit_route_only_over_a_storage_never_written_throu
         np.testing.assert_array_equal(to_np(A), np.full((n, n), 0.5))
         np.testing.assert_array_equal(to_np(V), a.T)  # (the view keeps the old values)
         import pickle
-        for make in (lambda: pc.matrix(a).copy(), lambda: pc.matrix(a), lambda: pickle.loads(pickle.dumps(pc.matrix(a)))):
+        makers = (lambda: pc.matrix(a).copy(), lambda: pc.matrix(a), lambda: pickle.loads(pickle.dumps(pc.matrix(a))))
+        for make in makers:
             B = make()
             native._debug_kernel_log_start()
             B.fill(0.25)
