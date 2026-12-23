@@ -52,6 +52,10 @@ struct Route {
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;
     uint64_t pages_bytes = 0;
+    // The route works only with its result in RAM (the result's storage is its working memory: the
+    // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
+    // takes a route that claims the buffers it then needs (catalog 658).
+    bool result_in_ram = false;
 };
 
 struct Cost {
