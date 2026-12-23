@@ -1,22 +1,5 @@
 [
- {
-  "name": "freeze-529",
-  "new": "b155a5565c8d6bf10f9def4ae28112d2aaed6785",
-  "old": "1d9344ee4aee2c337983787959a56222c7f3333b",
-  "timeout": 350,
-  "run": "bash \"$WC/tools/wincheck/jobs/freeze.sh\""
- },
- {
-  "name": "safety-io-memory",
-  "new": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
-  "timeout": 300,
-  "run": "bash \"$WC/tools/wincheck/jobs/safety.sh\""
- },
- {
-  "name": "save-623",
-  "new": "e11a35e38c161d45d8b1f42646c86f79866d725a",
-  "old": "24d1c2fedec6a9240b0c2ebec201215c04298be4",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/save623.sh\""
- }
+ {"name": "probe-g", "timeout": 60, "run": "bash \"$WC/tools/wincheck/jobs/probe_g.sh\""},
+ {"name": "diskfull-626", "new": "3467452cf808734a909c924b0d9a889a4ac7ad70", "old": "03b9f5fc3e91c67b7efa368817d456f87ff9e669", "timeout": 120, "run": "bash \"$WC/tools/wincheck/jobs/diskfull.sh\""},
+ {"name": "save-623-vs-r2", "new": "a8b98653e35c6fdf60b1d0c1416c8a6707e050be", "old": "03b9f5fc3e91c67b7efa368817d456f87ff9e669", "timeout": 150, "run": "bash \"$WC/tools/wincheck/jobs/save623b.sh\""}
 ]
