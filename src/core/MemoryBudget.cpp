@@ -1,5 +1,6 @@
 // The memory budget; see include/pycauset/core/MemoryBudget.hpp.
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/BufferPool.hpp"
 
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -59,9 +60,11 @@ namespace {
 // rule of room(), the export check and keep_resident. Counted twice, writing a 28.8 GB operand left 0.8 GB of room with 13 GB free
 // (its 10.5 GB of resident pages taken off again) and every call past RAM after it was refused.
 // The cap still counts them in full: they are pages PyCauset holds.
+// The closing temporaries' pages are such pages too (resident file pages until their mapping
+// goes): counted in full, a call straight after `del` of a large result found no room.
 uint64_t kept_back() {
-    const uint64_t in_memory =
-        std::min(held(Held::resident), MemoryGovernor::instance().read_pressure().process_file_resident);
+    const uint64_t in_memory = std::min(held(Held::resident) + held(Held::closing),
+                                        MemoryGovernor::instance().read_pressure().process_file_resident);
     return less(claimed(), in_memory);
 }
 }  // namespace
@@ -77,17 +80,61 @@ uint64_t room_for_held() {
                      For::file_pages);
 }
 
+namespace {
+// The memory kept back: the reserve, or for an export (Margin::half) half of it, at most half the
+// default one (10% of the RAM, at most 2 GiB): a larger reserve set for PyCauset's own objects
+// does not refuse a small export (157).
+uint64_t margin_of(Margin margin) {
+    const MemoryGovernor& g = MemoryGovernor::instance();
+    if (margin == Margin::reserve) return g.get_safety_margin();
+    return std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
+}
+}  // namespace
+
 bool fits(uint64_t bytes, Margin margin) {
-    if (margin == Margin::half) {
-        if (bytes < kSmallBytes) return true;  // a small export: as a small object's placement
-        // Half the reserve, at most half the default one (10% of the RAM, at most 2 GiB): a
-        // larger reserve set for PyCauset's own objects does not refuse a small export (157).
-        const MemoryGovernor& g = MemoryGovernor::instance();
-        const uint64_t keep = std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
-        return bytes < free_less(keep + kept_back());
+    if (margin == Margin::half && bytes < kSmallBytes) return true;  // a small export: as a small object's placement
+    return bytes < free_less(margin_of(margin) + kept_back());
+}
+
+std::string human(double b) {
+    char out[32];
+    if (b >= 1e9) std::snprintf(out, sizeof out, "%.1f GB", b / 1e9);
+    else if (b >= 1e6) std::snprintf(out, sizeof out, "%.0f MB", b / 1e6);
+    else std::snprintf(out, sizeof out, "%.0f bytes", b);
+    return out;
+}
+
+void refuse(const std::string& what, uint64_t need, const char* why, const char* hint, Margin margin, uint64_t extra) {
+    const MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t keep = margin_of(margin), ours = kept_back();
+    const uint64_t free_now = g.get_commit_room();
+    const uint64_t machine = less(free_now, keep + ours);
+    const uint64_t cap = limit();
+    const uint64_t holds = g.read_pressure().process_private + claimed();
+    const uint64_t under_cap = less(cap, holds);
+    const bool by_limit = cap != 0 && under_cap < machine;
+    const uint64_t room_now = (by_limit ? under_cap : machine) + extra;
+    auto h = [](uint64_t b) { return human(static_cast<double>(b)); };
+    std::string msg = what + ": needs about " + h(need) + " of RAM";
+    if (*why) msg += std::string(" (") + why + ")";
+    msg += ", and about " + h(room_now) + " is free for it: ";
+    const std::string machine_text = "the machine's free memory (" + h(free_now) + ") less the reserve kept for the system (" +
+                                     h(keep) + ")" + (ours ? " and the " + h(ours) + " running calls hold" : std::string());
+    if (by_limit) {
+        // (The limit counts the whole process: say how much of it is PyCauset's, its storage and
+        // scratch from the pool and what running calls claim or the engine holds.)
+        const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+        msg += "set_memory_limit(" + h(cap) + ") less the " + h(holds) + " the process holds bounds it (the limit counts " +
+               "the whole process: " + h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory, " +
+               h(less(priv, mine)) + " Python's, NumPy's and other libraries'; " + machine_text + " would leave " +
+               h(machine) + "); refused, nothing was allocated";
     }
-    const uint64_t r = room();
-    return bytes < r;
+    else
+        msg += machine_text + " bounds it" +
+               (cap ? " (set_memory_limit(" + h(cap) + ") would leave " + h(under_cap) + ")" : std::string()) +
+               "; refused rather than swap the machine, nothing was allocated";
+    if (*hint) msg += std::string(". ") + hint;
+    throw pycauset::storage_error(msg);
 }
 
 void set_limit(uint64_t bytes) { g_limit.store(bytes, std::memory_order_relaxed); }
@@ -153,20 +200,15 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
     want = std::max(want, min);
+    // Past the room, once, what is held by choice is given back first (give_back).
+    if (min >= kSmallBytes && min > room()) give_back();
     uint64_t r = room();
     switch (MemoryGovernor::instance().pressure()) {
         case MemoryPressure::high: r = 0; break;
         case MemoryPressure::rising: r /= 2; break;
         default: break;
     }
-    if (min >= kSmallBytes && min > room()) {
-        char msg[320];
-        std::snprintf(msg, sizeof msg,
-                      "%s: needs at least %.1f MB of working memory and %.1f MB are free above the memory "
-                      "reserve; refused before anything was allocated",
-                      what, static_cast<double>(min) / 1e6, static_cast<double>(room()) / 1e6);
-        throw pycauset::storage_error(msg);
-    }
+    if (min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
     bytes_ = std::clamp(r, min, want);
     g_claimed.fetch_add(bytes_, std::memory_order_relaxed);
     if (pages_.bytes) {

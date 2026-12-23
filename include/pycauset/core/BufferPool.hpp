@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <new>
 #include <type_traits>
 
@@ -28,7 +29,7 @@ void* pool_acquire(size_t bytes, bool zero);
 void pool_release(void* block, size_t bytes);
 // The same for buffers of direct (unbuffered) I/O: blocks aligned to kIoAlign, kept apart from
 // the others. The write sink's stripes and the explicit reader's pieces (RangeWriter.cpp,
-// RangeReader.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
+// ReadRoute.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
 // its pages in again each time on Windows, whose heap gives a freed large block's pages back.
 constexpr size_t kIoAlign = 4096;
 void* pool_acquire_aligned(size_t bytes, bool zero);
@@ -41,6 +42,9 @@ void set_pool_limit(size_t bytes);
 size_t pool_limit();
 // Bytes currently held.
 size_t pool_held();
+// Bytes handed out and not returned: PyCauset's RAM storage and its kernels' scratch (a refusal
+// says how much of what the process holds is PyCauset's: budget::refuse).
+uint64_t pool_in_use();
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
 // from the pool and back to it: not initialized, T a plain value type. The C library's heap is

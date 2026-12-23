@@ -34,13 +34,15 @@ The matrix-vector plan names the route: `ram.matvec` while the file fits in the 
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
-The panels' loop is moving onto **one stored-rows source**, `io::StoredRows`
+The panels are walked by **one stored-rows source**, `io::StoredRows`
 (`core/StoredRows.hpp`): the routine gives the operand's `access::Layout`, its pieces (stored-row
 boundaries it chose, so values never depend on the source) and whether it walks the operand
 again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, the first one
-included, and lets used pieces go past what `budget::keep_resident` keeps. It is the mapped route
-only so far, bit for bit `for_each_panel`'s pieces (tests/test_stored_rows.cpp); the routines
-move onto it next, then the explicit route.
+included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
+walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
+the transposed solver matvec, the packed product and substitution); a stored operand that is no
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. It is the
+mapped route only so far; the explicit route comes next.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -66,7 +68,9 @@ routines they replaced are deleted): left-looking by column **slabs** of the fac
 each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
 file. Slab J is read from A through the value reader (any class, dtype and view, no converted
-copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+copy: a dense A stored by rows by bands of its rows, each row's run of the slab's columns read once
+and turned into the slab's columns in memory; another class or a transposed view as rows of its
+transposed view), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -105,7 +109,7 @@ parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slow
 same within this VM's noise.
 
 The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
-the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /
+the slab code's own loop over the mapping, not the stored-rows source (`io::StoredRows`) /
 `RangeWriter`, for reasons that are the shared source's to remove (the explicit I/O plan): F is
 written and read back within one call (each slab reads every earlier one), while a read route is
 chosen and the mapping flushed once per call, so an explicit read would miss the slabs written
@@ -125,11 +129,13 @@ one overlapped handle; 32 readers 3.1, 64 readers 2.0). So the kernels that scan
 front to back, the bit row pass (`C @ v`, `v @ C`, row and column sums, the Pauli-Jordan
 products of `eigvals_arnoldi`), the relation count and the chain-rank walk (`longest_chain`,
 `layers`: 256-row blocks on the calling thread, the next block read while the column tasks
-push the current one), read their rows through a
-`core::RangeReader` (`core/RangeReader.hpp`): each worker asks for its range piece by piece
-(whole rows: ~4 MB, at least the kernel's 128-row block) and gets a pointer, into the mapping or
-into its own buffer, and asks for the next piece before computing on the current one (double
-buffering: every worker keeps a read in flight). The kernel's loop is the same for every route,
+push the current one), and save's payload and load's checksum (plain bytes, 64 MB pieces),
+read their rows through the stored-rows source's pull form, `io::StoredRows::Cursor`
+(`core/StoredRows.hpp`; its reads in `src/core/ReadRoute.cpp`, the route in `core/ReadRoute.hpp`):
+each worker walks its range's pieces (whole rows: `io::pieces_by_bytes`, ~4 MB, at least the
+kernel's 128-row block) and gets a pointer, into the mapping or into the cursor's own buffer,
+and asks for the next piece before computing on the current one (double buffering: every worker
+keeps a read in flight). The kernel's loop is the same for every route,
 and so are the values (the same bytes either way). The bit row pass spreads the ranges in the
 resident part (below) evenly among those read from disk, so their compute overlaps the reads.
 
@@ -187,7 +193,9 @@ asks where a piece of stored rows goes (`write`), writes it, says it is complete
 `finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
 padding and the class's structural diagonal set on the way). The route underneath is the sink
 (`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
-what the call writes; the loop is the same on every route.
+what the call writes; the loop is the same on every route. The dense LAPACK kernels
+(`compute/cpu/CpuLinalg.cpp`: eigenvectors, QR's Q and R, SVD's U and Vh, lstsq's X) compute their
+factors in buffers of their own and write each output through it in bands of rows (`write_rows`).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
@@ -200,6 +208,17 @@ what the call writes; the loop is the same on every route.
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
+- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
+  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
+  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
+  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
+  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
+  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
+  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
+  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
+  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
+  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+  `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
@@ -243,7 +262,12 @@ its writers reported, the resident parts). A background thread reads it every 20
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
   tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
-  it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
+  it holds writable files), and only while the pause can give something back: unwritten data (its
+  writers' reported bytes, or the machine's growing) or a resident part. Private memory growing with
+  nothing unwritten and nothing kept does not pause: past the memory a scan keeps the Linux level
+  high by itself (PSI counts the page cache it streams through being reclaimed), and each band of a
+  call writing through the explicit sink stood still for a second (A + A.T of a 16 GB file under a
+  10 GiB balloon: 31.0 s, 17.3 s without). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another
   program's, and PyCauset goes on at the minimal budget, pausing again when it grows. No time
   limit otherwise (the earlier five-second cap let a run with an 8 GiB reserve write until the
@@ -315,8 +339,8 @@ polls and reports. A blocking step of a second or more outside one starts one
 ## Hints
 
 The block-matrix layer prefetches leaves and drops intermediate products (leaves stay resident). On the mapped route a
-`RangeReader` asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
-half are read): the bit row pass, the relation count and the chain-rank walk.
+stored-rows cursor asks for read-ahead of the bytes to come (`core::read_ahead`, 64 MB, renewed when
+half are read): the bit row pass, the relation count, the chain-rank walk, save and load's checksum.
 
 ## Observing it
 

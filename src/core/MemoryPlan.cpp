@@ -11,7 +11,9 @@
 #include <atomic>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <string>
+#include <vector>
 
 namespace pycauset::core {
 
@@ -24,6 +26,12 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    struct Kept {
+        const void* p;
+        uint64_t bytes, in_flight, keep;
+    };
+    std::mutex kept_m;
+    std::vector<Kept> kept;  // keep()'s answers for the call (workers ask too)
 };
 
 namespace {
@@ -35,12 +43,7 @@ uint64_t sat_add(uint64_t a, uint64_t b) {
     return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
 }
 
-std::string human(double b) {
-    char out[32];
-    if (b >= 1e9) std::snprintf(out, sizeof out, "%.1f GB", b / 1e9);
-    else std::snprintf(out, sizeof out, "%.0f MB", b / 1e6);
-    return out;
-}
+using budget::human;
 
 const char* name_of(const Cost& c) {
     const char* name = operation_name();  // the call's own name (inv runs solve's entry: "inverse")
@@ -62,33 +65,44 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     State& s = *s_;
     s.op = name_of(cost);
     const bool known = budget::known();
-    const uint64_t room = budget::room();
     State* const outer = t_governing;
     // A nested plan draws from its caller's claim where that covers it.
     const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
-    const uint64_t avail = sat_add(room, outer_claim);
 
     // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
-    // passes among the routes whose minimum fits (the result then goes where the room puts it, a
-    // file past it); none: refused with the numbers. A route whose minimum is below
-    // budget::kSmallBytes always fits (as a small object is placed in RAM whatever the room).
+    // passes among the routes whose minimum fits and that work with the result in a file (the
+    // result then goes where the room puts it, a file past it); none: what is held by choice given
+    // back once (budget::give_back) and the room read again, then refused with the numbers. A
+    // route whose minimum is below budget::kSmallBytes always fits (as a small object is placed in
+    // RAM whatever the room).
+    // (A route that needs its result in RAM: only where the thread's placement request lets the
+    // result be in RAM (storage="disk" does not), and the result in this plan's own room, which its
+    // claim then holds, not in a caller's claim, which does not place it.)
+    const int64_t request = budget::thread_request();
+    const bool in_ram = !cost.routes[0].result_in_ram ||
+                        (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
+    uint64_t room = 0, avail = 0;
     int pick = -1;
-    if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
-    if (pick < 0) {
-        for (int i = 0; i < cost.n_routes; ++i)
-            if ((cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
-                (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
-                pick = i;
+    for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
+        if (attempt && !budget::give_back()) break;
+        room = budget::room();
+        avail = sat_add(room, outer_claim);
+        const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
+        if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
+        if (pick < 0) {
+            for (int i = 0; i < cost.n_routes; ++i)
+                if (!cost.routes[i].result_in_ram &&
+                    (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                    (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                    pick = i;
+        }
     }
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
-        for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
-        std::string msg = std::string(s.op) + ": needs about " + human(static_cast<double>(need)) + " of RAM";
-        if (*cost.why) msg += std::string(" (") + cost.why + ")";
-        msg += ", and about " + human(static_cast<double>(avail)) +
-               " are free above the memory reserve; refused rather than swap the machine (nothing was allocated)";
-        if (*cost.hint) msg += std::string(". ") + cost.hint;
-        throw pycauset::storage_error(msg);
+        for (int i = 0; i < cost.n_routes; ++i)
+            if (!cost.routes[i].result_in_ram) need = std::min(need, cost.routes[i].work_min);
+        if (need == std::numeric_limits<uint64_t>::max()) need = sat_add(cost.routes[0].work_want, cost.result_bytes);
+        budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }
     s.route = cost.routes[pick];
 
@@ -158,7 +172,22 @@ bool Plan::place(uint64_t bytes) {
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
 }
 
-bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
+void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
+    const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
+    if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
+        budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+}
+
+uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
+    State* const s = t_governing;
+    if (!s) return budget::keep_resident(p, bytes, in_flight);
+    std::lock_guard<std::mutex> lock(s->kept_m);  // (held while asking: one scan of a range, not one a worker)
+    for (const State::Kept& k : s->kept)
+        if (k.p == p && k.bytes == bytes && k.in_flight == in_flight) return k.keep;
+    const uint64_t keep = budget::keep_resident(p, bytes, in_flight);
+    s->kept.push_back({p, bytes, in_flight, keep});
+    return keep;
+}
 
 void Plan::serve_only() { t_serves = true; }
 

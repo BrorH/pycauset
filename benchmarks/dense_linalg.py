@@ -1,4 +1,4 @@
-"""The dense LAPACK entries against NumPy: det, solve, lu_factor, lu, cholesky, eigh, svd at chosen
+"""The dense LAPACK entries against NumPy: det, solve, lu_factor, lu, cholesky, eigh, svd, qr at chosen
 sizes (best or median of repeats, each call on a fresh matrix so the derived-value cache answers nothing).
 
     python benchmarks/dense_linalg.py --ops det solve --n 1024 1500 3000 4096
@@ -42,6 +42,8 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.eigh(m)), (lambda: np.linalg.eigh(a))
     if op == "svd":
         return (lambda m: pc.svd(m, full_matrices=False)), (lambda: np.linalg.svd(a, full_matrices=False))
+    if op == "qr":
+        return (lambda m: pc.qr(m)), (lambda: np.linalg.qr(a))
     if op == "expm_causal":
         import scipy.linalg
 

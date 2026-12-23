@@ -15,6 +15,7 @@
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>
+#include <string>
 
 namespace pycauset::core::budget {
 
@@ -34,6 +35,13 @@ uint64_t claimed();
 enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
+// The memory PyCauset holds only by choice, given back before a refusal: the temporaries still
+// being closed waited for (Held::closing), the pool's freed blocks returned to the system
+// (BufferPool.hpp). True when there was any. A plan or a claim that would refuse asks it once
+// and reads the room again: a call straight after `del` of a large result, or after the pool
+// kept a freed one, was refused ("about 0 MB are free") with the room back 30-500 ms later.
+// Defined beside the Closer (MemoryMapper.cpp).
+bool give_back();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();
@@ -49,6 +57,16 @@ uint64_t room_for_files();
 // 0 froze the machine as any other allocation).
 enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
+
+// The one refusal of a fit (MemoryError in Python; every "does not fit" is this text): `what`
+// needs about `need` bytes of RAM, more than its room (room(), or with Margin::half an export's;
+// `extra`: a caller's claim a nested plan may draw from). The text names what bounded the room,
+// the machine's free memory less the reserve or set_memory_limit less what PyCauset holds, with
+// both figures, says nothing was allocated, and ends with `hint` (what to do instead).
+[[noreturn]] void refuse(const std::string& what, uint64_t need, const char* why = "", const char* hint = "",
+                         Margin margin = Margin::reserve, uint64_t extra = 0);
+// Bytes as a person reads them in a message ("3.2 GB", "512 MB").
+std::string human(double bytes);
 
 // Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
 // memory a plan or a claim never refuses, an export the guard never refuses (fits with
@@ -93,7 +111,7 @@ uint64_t derived_share();
 // what of the range is in memory now (the room counts it as used) and the write-behind's resident
 // part of it (held for it in the ledger, so not a claim against it), at most the machine's or
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
-// Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
+// Pages past it are let go first after their use (io::StoredRows), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a
 // 1.02 GB file in 1 GiB read 130 GB in 155 passes). A claim made for the range's own pages (a
 // plan's RAM route whose working memory is the operand's file: Claim's `pages`) is left out of

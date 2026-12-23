@@ -68,9 +68,6 @@ bool block_product_ok(const MatrixBase& m);
 bool closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts);
 // Whether closure_block_multiply takes `m` (its contract but for x and w).
 bool closure_product_ok(const MatrixBase& m);
-// closure_product_ok, and large enough that the eigensolver multiplies blocks of 4 (one pass
-// over the bits for several vectors pays from kRowPassCols columns).
-bool closure_block_ok(const MatrixBase& m);
 
 double dot(const VectorBase& a, const VectorBase& b);
 
@@ -154,8 +151,6 @@ enum class TopkKind { General, Symmetric, Antisymmetric };
 // float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).
 void eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
               TopkKind kind, std::complex<double> factor, const char* op);
-void eigvals_skew(const MatrixBase& a, VectorBase& out, int k);
-void eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k);
 
 }  // namespace cpu
 

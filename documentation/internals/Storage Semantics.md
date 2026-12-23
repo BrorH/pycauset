@@ -39,7 +39,7 @@ carries derived values, whose payload is always checked before they are trusted
 ([[internals/PyCauset Container Format]]).
 
 ## Debugging checklist
-- Confirm magic/version/endian in the preamble (`PYCAUSET`, format revision 2 (1 for 0.8 files), little-endian).
+- Confirm magic/version/endian in the preamble (`PYCAUSET`, format revision 3 (the only one read), little-endian).
 - Validate header slots: CRC, pointer ranges, alignment (payload 4096-aligned, metadata 16-aligned), choose highest valid generation.
 - Validate metadata framing: `PCMB`, versions supported, payload length within file, CRC32 matches.
 - Validate payload pointer: `payload_offset + payload_length` within file; payload is mmap-friendly at that offset.

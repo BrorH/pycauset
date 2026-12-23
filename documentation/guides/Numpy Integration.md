@@ -119,7 +119,7 @@ limit of your own. Here it is 1,000 bytes, and a 3,200-byte export is refused un
 >>> np.asarray(Z)
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling; ...
+MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.to_numpy(Z, allow_huge=True).shape
 (20, 20)
 >>> pc.set_export_max_bytes(None)
@@ -142,6 +142,10 @@ DenseMatrix([[11., 22.],
 >>> A.dot(np.array([1.0, 1.0]))
 DenseVector([3., 7.], dtype=float64)
 ```
+
+An in-place operator on the NumPy array (`a += M`), and `out=` given a NumPy array, raise
+`TypeError`: PyCauset writes only into PyCauset objects. Write `a += np.asarray(M)` to stay in
+NumPy, or `a = a + M` for a PyCauset result.
 
 NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
 functions). The math ones work on a PyCauset matrix or vector and compute in PyCauset, with

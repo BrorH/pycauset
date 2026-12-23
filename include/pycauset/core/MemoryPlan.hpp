@@ -18,6 +18,7 @@
 // realized) is not the call's: Plan::Outside.
 
 #include <cstdint>
+#include <string>
 #include <memory>
 
 namespace pycauset::core {
@@ -32,6 +33,10 @@ struct Route {
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;
     uint64_t pages_bytes = 0;
+    // The route works only with its result in RAM (the result's storage is its working memory: the
+    // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
+    // takes a route that claims the buffers it then needs (catalog 658).
+    bool result_in_ram = false;
 };
 
 struct Cost {
@@ -62,9 +67,19 @@ public:
     // them. With none (the trivial plan: outside any operation, or Outside) the budget's room and
     // the thread's placement request decide (budget::place_in_ram). Not on a service thread.
     static bool place(uint64_t bytes);
-    // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
+    // Refuses (pycauset::storage_error, the budget's one text naming `what` and `hint`) an
+    // allocation of `bytes` that is not PyCauset's own (an export into NumPy) unless it fits: the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
-    static bool export_fits(uint64_t bytes);
+    static void require_export(const std::string& what, uint64_t bytes, const char* hint);
+    // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
+    // (budget::keep_resident), asked once per call: under the governing plan the first answer for
+    // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
+    // that asks per panel or per operand pays one page scan of the range, not one each time (the
+    // page scan of a 16 GB file is 60 ms: (A + A) @ v spent 30 s of 44 asking it per 64 MB panel).
+    // With no plan, the budget's answer now. The answer is keyed by (p, bytes, in_flight) and kept
+    // for the call: a range freed and mapped again at the same address in a long call gets the first
+    // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
+    static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

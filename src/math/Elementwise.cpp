@@ -4,6 +4,7 @@
 #include "LinearAlgebraShared.hpp"
 #include "Values.hpp"
 #include "ZipEntry.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 namespace pycauset {
 
@@ -763,13 +764,13 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                     rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
                 }, 1 << 14);
             }
-            // The used bytes let go past what stays resident (ooc::for_each_panel's rule).
+            // The used bytes let go past what stays resident (io::StoredRows' rule).
             for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
                 if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
                 const char* base = static_cast<const char*>(t->require_mapper()->get_data());
                 const uint64_t total = t->require_mapper()->get_data_size();
                 const uint64_t lo = own(*t, from), hi = own(*t, to);
-                const uint64_t keep = core::budget::keep_resident(base, total, 2 * (uint64_t{64} << 20));
+                const uint64_t keep = core::Plan::keep(base, total, 2 * (uint64_t{64} << 20));  // (once a call: asked a panel)
                 if (hi > std::max(lo, keep)) core::read_done(base + std::max(lo, keep), hi - std::max(lo, keep));
             }
         } else {

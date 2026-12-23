@@ -2,7 +2,7 @@
 
     python benchmarks/explicit_reads.py --file /scratch/c600k.pycauset [--rounds 3] [--ops rowsum matvec]
     python benchmarks/explicit_reads.py --n 600000 --dir /scratch          # sprinkles and saves the file first
-    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1
+    python benchmarks/explicit_reads.py --dense 48000 --dir /scratch --ops sum rowsum colsum max add1 winsum
 
 Each measurement runs in a fresh process that loads the saved matrix (a causal matrix, or with
 --dense a random float64 one: the reductions and element-wise families; copy-on-write, as a
@@ -43,7 +43,12 @@ fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0),
        "matvec": lambda: pc.materialize(C @ v), "vecmat": lambda: pc.materialize(v @ C),
        # dense files: the single-scan families (reductions, element-wise into a file past the memory)
        "sum": lambda: pc.sum(C), "max": lambda: pc.max(C), "norm": lambda: pc.norm(C),
-       "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C)}
+       "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C),
+       # a narrow window of a file (its rows' runs asked for, not whole rows: catalog 551)
+       "winsum": lambda: pc.sum(C[:, : n // 8]),
+       # the payload's walks as plain bytes: save's (written into a file in tmp) and load's checksum
+       "save": lambda: pc.save(C, os.path.join(tmp, "explicit_reads_save.pycauset")),
+       "checksum": lambda: pc._native._payload_checksum(C)}
 d0 = psutil.disk_io_counters().read_bytes
 c0 = time.process_time()
 pc._native._debug_kernel_log_start()
@@ -51,6 +56,8 @@ t0 = time.perf_counter()
 fns[op]()
 dt = time.perf_counter() - t0
 log = pc._native._debug_kernel_log_stop()
+if op == "save":
+    os.remove(os.path.join(tmp, "explicit_reads_save.pycauset"))
 read = psutil.disk_io_counters().read_bytes - d0
 print(json.dumps({"s": dt, "cpu_s": time.process_time() - c0, "disk_read_bytes": read,
                   "routes": sorted({k for k in log if k.startswith("io.")}), "n": n}))

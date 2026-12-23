@@ -9,7 +9,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -69,6 +69,10 @@ void bind_diagnostics(py::module_& m) {
         d["throttled"] = w.throttled;
         d["write_speed"] = w.write_speed;
         d["resident"] = pycauset::core::resident_bytes();
+        using pycauset::core::budget::Held;  // (the budget's ledger of what the engine holds)
+        d["held_dirty"] = pycauset::core::budget::held(Held::dirty);
+        d["held_resident"] = pycauset::core::budget::held(Held::resident);
+        d["held_closing"] = pycauset::core::budget::held(Held::closing);
         return d;
     }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
     m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });

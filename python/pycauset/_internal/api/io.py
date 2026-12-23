@@ -63,8 +63,7 @@ def set_export_max_bytes(limit: int | None) -> None:
     # The engine holds the ceiling as a signed 64-bit count: from 2**63 every export passes it
     # anyway (2**63 and 2**64 - 1 would be a raw pybind11 TypeError).
     engine_limit = None if limit is None else min(limit, 2**63 - 1)
-    _native._set_numpy_export_max_bytes(engine_limit)  # the engine first: both or neither change
-    _export_guard.set_max_bytes(limit)
+    _native._set_numpy_export_max_bytes(engine_limit)  # the one ceiling (numpy_export_guard.hpp)
 
 
 def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: bool = True) -> Any:
@@ -247,10 +246,11 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
     change). The pages written that way are held in RAM (or swap), outside the memory reserve and
     the backing directory: to modify a loaded matrix larger than the free RAM, `pc.load(p).copy()`
     first (the copy is placed as a new object is, in a file if need be). Derived values saved
-    with the file come back with it, once the values they were computed from are checked against
-    the checksum `save` wrote (one read of the payload; a file whose values changed loads without
-    them). The values themselves are checked only with `verify=True`: a file changed or damaged
-    since (one flipped bit) then raises instead of loading as another matrix. Off by default: a
+    with the file come back with it. The first use of one checks the values it was computed
+    from against the checksum `save` wrote (one read of the payload, then none: load itself reads
+    none of it); a file whose values changed warns there and recomputes. The values themselves
+    are checked only with `verify=True`: a file changed or damaged since (one flipped bit) then
+    raises instead of loading as another matrix. Off by default: a
     load maps the file in a few milliseconds whatever its size, and the check is one full read (n =
     100,000 causal set: 0.33 s against 3 ms; NumPy's `.npy` files carry
     no checksum).
