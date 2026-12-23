@@ -442,6 +442,186 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m) {
     return out;
 }
 
+namespace {
+// The blocks of the eager product's grid (ooc::gemm_grid: row panels by column blocks, each one
+// BLAS call, computed by gemm_watched) for a pending dense float product m = left @ right, not
+// transposed. Only where every block is one ?gemm of its own shape when called alone too: more than
+// one block, no Gram product (its lower blocks are copies of the upper ones), no block a thin or
+// one-column call (those take other routines), and a block below the size that would grid it.
+struct ProductGrid {
+    ProductView pv;
+    uint64_t m, n, k, rows, cols;
+    uint64_t blocks() const { return ((m + rows - 1) / rows) * ((n + cols - 1) / cols); }
+};
+std::optional<ProductGrid> product_grid(const MatrixBase& mat) {
+    const DataType dt = mat.get_data_type();
+    if (!lazy_float(dt) || mat.get_structure() != Structure::DENSE || mat.is_transposed()) return std::nullopt;
+    auto pv = pending_product_view(mat);
+    if (!pv) return std::nullopt;
+    const MatrixBase& l = *pv->left;
+    const MatrixBase& r = *pv->right;
+    const uint64_t m = l.rows(), n = r.cols(), k = l.cols();
+    if (k < 2 || n <= static_cast<uint64_t>(ooc::kThinColumns) || block::grid_of(l) || block::grid_of(r) ||
+        (l.shared_mapper() && l.shared_mapper() == r.shared_mapper()))
+        return std::nullopt;
+    uint64_t e = 0;
+    visit_dtype(dt, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    const bool cx = is_complex_dtype(dt);
+    const auto g = ooc::gemm_grid(static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), cx, false, e);
+    const uint64_t rows = static_cast<uint64_t>(g.rows), cols = static_cast<uint64_t>(g.cols);
+    if (rows >= m && cols >= n) return std::nullopt;  // one call: any part of it is the whole product
+    if (n % cols != 0 && n % cols <= static_cast<uint64_t>(ooc::kThinColumns)) return std::nullopt;
+    const auto gb = ooc::gemm_grid(g.rows, g.cols, static_cast<blas_int>(k), cx, false, e);
+    if (gb.rows < g.rows || gb.cols < g.cols) return std::nullopt;
+    return ProductGrid{std::move(*pv), m, n, k, rows, cols};
+}
+}  // namespace
+
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows, uint64_t c0,
+                                                   uint64_t width) {
+    const DataType dt = mat.get_data_type();
+    const auto mp = mat.shared_mapper();
+    const bool exact = is_int_dtype(dt);
+    if ((!exact && !lazy_float(dt)) || !mp || !mp->is_pending()) return nullptr;
+    if (static_cast<long double>(rows.size()) * width * 4 > static_cast<long double>(mat.rows()) * mat.cols()) return nullptr;
+    // A transposed product: the stored product's columns `rows` of rows [c0, c0 + width),
+    // transposed (P.T[i, j] read the transposed operands, which have no row window, and computed
+    // all of P: 786 ms at n = 6000).
+    if (mat.is_transposed()) {
+        if (rows.empty()) return nullptr;
+        for (uint64_t q = 1; q < rows.size(); ++q)
+            if (rows[q] != rows[0] + q) return nullptr;
+        const auto plain = mat.transpose();
+        if (plain->is_transposed()) return nullptr;
+        std::vector<uint64_t> prow(width);
+        for (uint64_t q = 0; q < width; ++q) prow[q] = c0 + q;
+        auto w = pending_product_window(*plain, prow, rows[0], rows.size());
+        return w ? w->transpose() : nullptr;
+    }
+    if (exact) {
+        const auto pv = pending_product_view(mat);
+        if (!pv || !scalar::is_exact_int_factor(pv->factor)) return nullptr;
+        auto l = window_copy(*pv->left, rows, 0, pv->left->cols());
+        std::vector<uint64_t> all(pv->right->rows());
+        for (uint64_t i = 0; i < all.size(); ++i) all[i] = i;
+        auto r = window_copy(*pv->right, all, c0, width);
+        if (!l || !r) return nullptr;
+        auto p = dispatch_matmul(*l, *r);
+        if (pv->factor != std::complex<double>(1.0, 0.0))
+            p = scalar_op(*p, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(pv->factor.real())));
+        if (p->get_data_type() != dt) p = convert(*p, dt, Keep::Dense);
+        return p;
+    }
+    // Floats: the grid's blocks the window touches, each the whole product's call, then the window.
+    if (rows.empty() || width == 0) return nullptr;
+    for (uint64_t q = 1; q < rows.size(); ++q)
+        if (rows[q] != rows[0] + q) return nullptr;
+    const auto g = product_grid(mat);
+    if (!g) return nullptr;
+    const uint64_t r0 = rows[0], r1 = r0 + rows.size(), c1 = c0 + width;
+    const uint64_t p_lo = r0 / g->rows, p_hi = (r1 - 1) / g->rows, q_lo = c0 / g->cols, q_hi = (c1 - 1) / g->cols;
+    const double touched = double(std::min(g->m, (p_hi + 1) * g->rows) - p_lo * g->rows) *
+                           double(std::min(g->n, (q_hi + 1) * g->cols) - q_lo * g->cols);
+    if (2.0 * touched > double(g->m) * double(g->n)) return nullptr;  // most of it: compute the product once
+    const MatrixBase& l = *g->pv.left;
+    const MatrixBase& r = *g->pv.right;
+    std::unique_ptr<MatrixBase> out;
+    for (uint64_t p = p_lo; p <= p_hi; ++p) {
+        const uint64_t b0 = p * g->rows, b1 = std::min(g->m, b0 + g->rows), a0 = std::max(r0, b0), a1 = std::min(r1, b1);
+        const auto lp = block::cut(l, b0, b1, 0, g->k);
+        for (uint64_t q = q_lo; q <= q_hi; ++q) {
+            const uint64_t j0 = q * g->cols, j1 = std::min(g->n, j0 + g->cols), s0 = std::max(c0, j0), s1 = std::min(c1, j1);
+            auto block = matmul_now(*lp, *block::cut(r, 0, g->k, j0, j1));
+            if (block->get_data_type() != dt || block->get_structure() != Structure::DENSE)
+                throw std::logic_error("pending_product_window: a block is not the product's class");
+            std::vector<uint64_t> local(a1 - a0);
+            for (uint64_t i = 0; i < local.size(); ++i) local[i] = a0 - b0 + i;
+            auto piece = window_copy(*block, local, s0 - j0, s1 - s0);
+            if (!piece) throw std::logic_error("pending_product_window: no window of a dense block");
+            if (p_lo == p_hi && q_lo == q_hi) {
+                out = std::move(piece);
+                break;
+            }
+            if (!out) out = ObjectFactory::create_matrix(rows.size(), width, dt, Structure::DENSE, "");
+            std::vector<uint64_t> at(a1 - a0);
+            for (uint64_t i = 0; i < at.size(); ++i) at[i] = a0 - r0 + i;
+            ScatterValues values;
+            values.matrix = piece.get();
+            if (!scatter_dense_run(*out, at, s0 - c0, s1 - s0, values))
+                throw std::logic_error("pending_product_window: the window is not dense");
+        }
+    }
+    debug_trace::set_last("lazy.matmul.window");
+    // The product's factor as its own view's (ViewValue.hpp): the values a window of it reads.
+    return g->pv.factor == std::complex<double>(1.0, 0.0) ? std::move(out) : out->scaled_clone(g->pv.factor);
+}
+
+std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j) {
+    const auto mp = mat.shared_mapper();
+    const DataType dt = mat.get_data_type();
+    if (!mp || !mp->is_pending() || (!is_int_dtype(dt) && !lazy_float(dt))) return nullptr;
+    int limit = 64;
+    if (!is_int_dtype(dt)) {
+        const auto plain = mat.is_transposed() ? mat.transpose() : nullptr;
+        const auto g = product_grid(plain ? *plain : mat);
+        if (!g) return nullptr;
+        limit = static_cast<int>(std::max<uint64_t>(1, g->blocks() / 4));
+    }
+    if (!mp->count_recipe_read(limit)) return nullptr;
+    return pending_product_window(mat, {i}, j, 1);
+}
+
+std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int64_t offset) {
+    const DataType dt = mat.get_data_type();
+    if (!lazy_float(dt)) return nullptr;
+    const auto pv = pending_product_view(mat);
+    if (!pv) return nullptr;
+    const uint64_t n = diagonal_length(mat.rows(), mat.cols(), offset);
+    if (n == 0) return nullptr;
+    const uint64_t r0 = offset < 0 ? static_cast<uint64_t>(-(offset + 1)) + 1 : 0;
+    const uint64_t c0 = offset > 0 ? static_cast<uint64_t>(offset) : 0;
+    // The factor goes on an operand as an O(1) view where that keeps its dtype (reordered_product's rule).
+    auto scaled = [&](const std::shared_ptr<const MatrixBase>& x) -> std::shared_ptr<const MatrixBase> {
+        const DataType d = x->get_data_type();
+        const std::complex<double> f = pv->factor;
+        if (f == std::complex<double>(1.0, 0.0)) return x;
+        if (!lazy_float(d) || (f.imag() != 0.0 && !is_complex_dtype(d)) || (x->is_conjugated() && is_complex_dtype(d)))
+            return nullptr;
+        return std::shared_ptr<const MatrixBase>(x->scaled_clone(f));
+    };
+    const std::shared_ptr<const MatrixBase> plain_rt(pv->right->transpose());
+    std::shared_ptr<const MatrixBase> l = scaled(pv->left), rt = plain_rt;
+    if (!l) {
+        l = pv->left;
+        rt = scaled(plain_rt);
+        if (!rt) return nullptr;
+    }
+    const uint64_t k = l->cols();
+    uint64_t e = 0;
+    visit_dtype(dt, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    // Bands of operand rows a panel each (64 MB), 256 rows or more: the product of a band is scratch.
+    const uint64_t band = std::max<uint64_t>(256, ooc::panel_rows(k * e));
+    std::unique_ptr<MatrixBase> out;
+    for (uint64_t b0 = 0; b0 < n; b0 += band) {
+        const uint64_t b1 = std::min(n, b0 + band);
+        auto prod = elementwise_multiply(*block::cut(*l, r0 + b0, r0 + b1, 0, k), *block::cut(*rt, c0 + b0, c0 + b1, 0, k));
+        auto row = as_row_matrix(*reduce_axis(*prod, "sum", 1));
+        if (row->get_data_type() != dt) row = convert(*row, dt, Keep::Dense);
+        if (b0 == 0 && b1 == n) {
+            out = std::move(row);
+            break;
+        }
+        if (!out) out = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
+        ScatterValues values;
+        values.matrix = row.get();
+        const uint64_t zero = 0;
+        if (!scatter_dense_run(*out, Positions(&zero, 1), b0, b1 - b0, values))
+            throw std::logic_error("pending_product_diagonal: the result is not dense");
+    }
+    debug_trace::set_last("lazy.diagonal");
+    return as_vector(std::move(out));
+}
+
 std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols) {
     const DataType dt = a.get_data_type();
     const Structure st = a.get_structure();

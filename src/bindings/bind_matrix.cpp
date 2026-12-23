@@ -352,7 +352,7 @@ PyObject* matrix_subscript(PyObject* self, PyObject* key) noexcept {
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
                 case fast::Key::Index:
-                    if (auto v = ::pycauset_bindings::indexing::pending_product_element(mat, i, j)) return v->release().ptr();
+                    if (auto v = ::pycauset_bindings::indexing::pending_product_value(mat, i, j)) return v->release().ptr();
                     return element_get(mat, i, j).release().ptr();
                 case fast::Key::Error: return nullptr;
                 case fast::Key::Other: break;

@@ -79,7 +79,8 @@ What computes a pending product, and what does not:
 
 | computes it | does not |
 |---|---|
-| reading an element, `P[i, j]` | `P.dot(x)` with a vector `x` |
+| reading many elements, `P[i, j]` (the first few are computed from A and B) | `P.dot(x)` with a vector `x` |
+| a window over most of `P` | a small window `P[:4]`, [`pc.diagonal(P)`](../docs/functions/pycauset.diagonal.md) |
 | [`pc.save`](../docs/functions/pycauset.save.md), `np.asarray(P)` | [`pc.sum(P)`](../docs/functions/pycauset.sum.md), [`pc.trace(P)`](../docs/functions/pycauset.trace.md) |
 | element-wise comparisons and quotients (`P > 0`, `P / P`) | `2 * P`, `-P`, `P.T`, `P + P`, `P * P` (they wait too) |
 | [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.det`](../docs/functions/pycauset.det.md), [`pc.eigh`](../docs/functions/pycauset.eigh.md) and the other solvers | `P.shape`, `P.dtype`, `P.is_lazy` |
