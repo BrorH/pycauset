@@ -1,10 +1,8 @@
 [
  {
-  "name": "causal-695",
-  "new": "769311fdfd41c407e2eb4ac1accccda50fdc7dc1",
-  "old": "02bd63c823d41396311c2aeaccf7c35bf5e1eece",
-  "tests": true,
-  "timeout": 200,
-  "run": "bash \"$WC/tools/wincheck/jobs/causal695.sh\""
+  "name": "slab-room",
+  "new": "9caf7313960032c308db7e8282eb2ef7e5510163",
+  "timeout": 120,
+  "run": "bash \"$WC/tools/wincheck/jobs/slabroom.sh\""
  }
 ]
