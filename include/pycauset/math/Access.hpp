@@ -278,6 +278,27 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
     return p.mirror ? sub_rows(L, g, p.r1 - p.r0) * (p.r1 - p.r0) : 0;
 }
 
+// A mirror piece's stored row r holds (i, r) for the region's rows i from mirror_first(r).
+inline uint64_t mirror_first(const Layout& L, const Region& g, uint64_t r) {
+    return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0;
+}
+
+// A file's runs of mirror piece p of g asked for at once: each stored row's values of the region's
+// rows (a dense bit storage, elem 0: the words holding them; its pieces are read by
+// values::Reader's piece_bits).
+inline void ask_mirror(const Layout& L, const Region& g, const Piece& p) {
+    const char* starts[kWide];
+    size_t sizes[kWide], count = 0;
+    for (uint64_t r = p.r0; r < p.r1; ++r) {
+        const uint64_t f = mirror_first(L, g, r);
+        if (f >= g.i1) continue;
+        if (L.elem) starts[count] = L.at(r, f), sizes[count++] = (g.i1 - f) * L.elem;
+        else starts[count] = L.stored_row(r).ptr + f / 64 * 8, sizes[count++] = ((g.i1 + 63) / 64 - f / 64) * 8;
+        if (count == kWide) core::read_soon_runs(starts, sizes, count), count = 0;
+    }
+    core::read_soon_runs(starts, sizes, count);
+}
+
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
 // the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
 // (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
@@ -302,17 +323,9 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
         return;
     }
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
-    const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
+    const auto first = [&](uint64_t r) { return mirror_first(L, g, r); };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file && ask) {
-        const char* starts[kWide];
-        size_t sizes[kWide], count = 0;
-        for (uint64_t r = p.r0; r < p.r1; ++r) {
-            if (first(r) < g.i1) starts[count] = L.at(r, first(r)), sizes[count++] = (g.i1 - first(r)) * L.elem;
-            if (count == kWide) core::read_soon_runs(starts, sizes, count), count = 0;
-        }
-        core::read_soon_runs(starts, sizes, count);
-    }
+    if (L.file && ask) ask_mirror(L, g, p);
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
     // scratch row is written in runs (a column at a time down the rows ran at memory latency).

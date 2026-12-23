@@ -508,6 +508,12 @@ private:
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A transposed dense bit storage (no window): its logical rows are its stored columns, a bit
+        // of every stored row each, so it is read as the planner's mirror pieces too (piece_bits),
+        // a run of words of each stored row a band (catalog 780: astype / square / round of B.T
+        // read its storage 16+ times through the read gate).
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
+            if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
@@ -688,6 +694,29 @@ private:
             }
             sink.call(sink.ctx, i, j0, j1, buf.get());
         }, into);
+    }
+
+    // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
+    // of [p.r0, p.r1) is logical column r, bit i of it (i, r). Its words over the region's rows
+    // asked for first in a file (access::ask_mirror); then a sub-band of rows at a time, the bits as their two logical
+    // values (the view's) side by side in scratch, handed over a row at a time.
+    static void piece_bits(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
+        const access::Layout& L = r.layout_;
+        const uint64_t w = p.r1 - p.r0;
+        const auto words = [&](uint64_t s) { return reinterpret_cast<const uint64_t*>(L.stored_row(s).ptr); };
+        if (L.file) access::ask_mirror(L, g, p);
+        const C two[2] = {logical_of<C>(false, r.s_, r.conj_), logical_of<C>(true, r.s_, r.conj_)};
+        const uint64_t sub = std::min(g.i1 - g.i0, std::max<uint64_t>(64, (uint64_t{256} << 10) / (w * sizeof(C))));
+        const core::PoolScratch<C> tile(sub * w);
+        C* const t = tile.get();
+        for (uint64_t a0 = g.i0; a0 < g.i1; a0 += sub) {
+            const uint64_t a1 = std::min(g.i1, a0 + sub);
+            for (uint64_t q = 0; q < w; ++q) {
+                const uint64_t* const x = words(p.r0 + q);
+                for (uint64_t i = a0; i < a1; ++i) t[(i - a0) * w + q] = two[(x[i >> 6] >> (i & 63)) & 1u];
+            }
+            for (uint64_t i = a0; i < a1; ++i) sink.call(sink.ctx, i, p.r0, p.r1, t + (i - a0) * w);
+        }
     }
 
     // Where the segment lies in storage: its first stored value and the step, or null.
