@@ -45,6 +45,7 @@
     "include/pycauset/core/IOAccelerator.hpp": 1,
     "include/pycauset/core/PersistentObject.hpp": 1,
     "include/pycauset/core/RangeReader.hpp": 1,
+    "include/pycauset/core/RangeWriter.hpp": 1,
     "include/pycauset/core/WriteBehind.hpp": 1,
     "src/core/IOAccelerator.cpp": 1,
     "src/core/LongRun.cpp": 1,
