@@ -46,13 +46,11 @@ E py_to_element_rules(const py::object& value);
 // How an element type travels to and from NumPy: the array dtype it is cast to (`dtype`), the C
 // type its values are read as (`type`) and the element of one (`from`). pybind11 has no NumPy type
 // for the half-precision elements: float16 travels as NumPy float16 bits (the same IEEE half,
-// NumPy's own rounding); complex_float16 has no NumPy dtype (`exists` false) and travels as
-// complex128, each part rounded once to half (through complex64 a float64 value near a half
-// midpoint was rounded twice, to the wrong neighbour: 14548.00048828125 gave 14544, float16 14552).
+// NumPy's own rounding).
 template <typename T>
 struct NumpyWire {
     using type = T;
-    static constexpr bool exists = true, direct = true;  // direct: the wire values are the elements
+    static constexpr bool direct = true;  // direct: the wire values are the elements
     static py::dtype dtype() { return py::dtype::of<T>(); }
     static py::object array(const py::object& a) { return a; }  // the array whose buffer holds `type`
     static T from(T w) { return w; }
@@ -60,18 +58,10 @@ struct NumpyWire {
 template <>
 struct NumpyWire<pycauset::float16_t> {
     using type = uint16_t;  // the bits
-    static constexpr bool exists = true, direct = false;
+    static constexpr bool direct = false;
     static py::dtype dtype() { return py::dtype("float16"); }
     static py::object array(const py::object& a) { return a.attr("astype")(dtype()).attr("view")("uint16"); }
     static pycauset::float16_t from(uint16_t w) { return pycauset::float16_t(w); }
-};
-template <>
-struct NumpyWire<pycauset::complex_half> {
-    using type = std::complex<double>;
-    static constexpr bool exists = false, direct = false;
-    static py::dtype dtype() { return py::dtype("complex128"); }
-    static py::object array(const py::object& a) { return a; }
-    static pycauset::complex_half from(std::complex<double> w) { return static_cast<pycauset::complex_half>(w); }
 };
 
 // A NumPy scalar or 0-d array (np.float64 and np.complex128 are Python float / complex
@@ -120,7 +110,6 @@ inline void refuse_time_values(const py::object& value) {
 template <typename E>
 E py_to_element(const py::object& value) {
     auto numpy_cast = [&]() -> py::object {
-        if (!NumpyWire<E>::exists) return py::object();
         return py::module_::import("numpy").attr("asarray")(value).attr("astype")(NumpyWire<E>::dtype()).attr("item")();
     };
     using R = pycauset::rules::Rules<E>;
@@ -160,9 +149,7 @@ E py_to_element(const py::object& value) {
             }
         }
     }
-    const py::object cast = numpy_cast();
-    if (!cast) return py_to_element_rules<E>(value);  // raises again
-    return py_to_element_rules<E>(cast);
+    return py_to_element_rules<E>(numpy_cast());
 }
 
 template <typename E>

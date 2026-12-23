@@ -22,7 +22,6 @@ bool_: str
 bit: str
 
 # Complex float dtype tokens (Phase 3)
-complex_float16: str
 complex_float32: str
 complex_float64: str
 complex64: str

@@ -184,6 +184,8 @@ def test_a_destination_no_operand_reads_is_written_explicitly_and_one_it_reads_t
         assert "io.write.explicit" not in log, log
         np.testing.assert_array_equal(np.asarray(Z), np.ones((n, n)))
         native._set_explicit_writes(1)
+
+
 def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     """Plan::writes draws each Mapped file from one remainder of the room the plan read (review
     F6): lu's L and U (18 MB each, 30 MB of room) went Mapped both, 36 MB through the mapping; now
