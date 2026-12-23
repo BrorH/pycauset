@@ -23,13 +23,15 @@
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
+class MatrixBase;
 }
 
 namespace pycauset::ooc {
 
-// Where the operands live: a file is read ahead and let go after use.
+// The storages the operands' bytes are in (null: memory of no storage): a file is read ahead and
+// let go after use, or read on its explicit route (io::explicit_route).
 struct GemmFiles {
-    bool a = false, b = false;
+    const MatrixBase *a = nullptr, *b = nullptr;
 };
 
 // Where a product's blocks go: a dense row-major C (leading dimension ldc), or the packed upper
@@ -228,10 +230,12 @@ inline bool thin_product(blas_int N, blas_int K, bool b_rows, bool b_conj, blas_
 // dimension ld), op S^T when `tr`, conjugated when `conj`; X (sc x w untransposed, sr x w
 // transposed) and Y row-major, exactly w wide. One BLAS call a panel of S's stored rows (?gemv for
 // w = 1); transposed, the panels' sums add into Y in panel order. `seen` (ld == sc: whole
-// storage): the stored values' magnitudes measured too, each panel while it is read.
+// storage): the stored values' magnitudes measured too, each panel while it is read. `storage`:
+// the storage whose bytes S is (null: none); a file that does not stay in memory, S its first
+// value, is read on the explicit route (the same panels, so the same bits).
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
-                bool file_backed, StoredMagnitudes* seen = nullptr);
+                const MatrixBase* storage, StoredMagnitudes* seen = nullptr);
 
 // C = op(A) op(B) in strips (alpha 1, beta 0, or 1 with `add`: C += op(A) op(B); row-major, ld* the
 // stored strides): the grid's blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of

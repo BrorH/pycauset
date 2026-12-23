@@ -75,7 +75,7 @@ std::vector<uint64_t> row_panels(uint64_t sr, uint64_t row_bytes) {
 
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
-                bool file_backed, StoredMagnitudes* seen) {
+                const MatrixBase* storage, StoredMagnitudes* seen) {
     if (seen && static_cast<uint64_t>(ld) != sc) throw std::logic_error("panel_gemm: magnitudes of a window");
     // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
     // "On entry to DGEMV parameter number 6 had an illegal value".
@@ -86,7 +86,9 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         return;
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
-    io::StoredRows(io::pitched_rows(a, sr, row_bytes, file_backed), {row_panels(sr, row_bytes), run}, io::Passes::again)
+    const std::optional<core::ReadRoute> route = io::explicit_route(storage, a);
+    io::StoredRows(io::pitched_rows(a, sr, row_bytes, storage && storage->is_file_backed()), {row_panels(sr, row_bytes), run},
+                   io::Passes::again, io::MadeRows{}, route ? &*route : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const T* p = reinterpret_cast<const T*>(q.data);
             panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
@@ -101,7 +103,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         });
 }
 #define PYCAUSET_PANEL_GEMM(T) \
-    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool, \
+    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, const MatrixBase*, \
                                  StoredMagnitudes*);
 PYCAUSET_PANEL_GEMM(float)
 PYCAUSET_PANEL_GEMM(double)
@@ -119,7 +121,7 @@ void dense_panels(const MatrixBase& m, T f, const T* x, uint64_t w, T* y, Stored
     const blas_int ld = static_cast<blas_int>(m.base_cols());
     const T* a = cls::expect<DenseMatrix<T>>(m).data() + m.row_offset() * static_cast<uint64_t>(ld) + m.col_offset();
     ooc::panel_gemm<T>(tr, rules::Rules<T>::is_complex && m.is_conjugated(), tr ? m.cols() : m.rows(),
-                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, m.is_file_backed(), seen);
+                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, &m, seen);
 }
 
 // The factor of a dense view as T (the one view rule, ViewValue.hpp: value = conj?(raw * s),

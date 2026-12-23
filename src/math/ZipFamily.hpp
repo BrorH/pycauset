@@ -35,6 +35,7 @@
 
 #include "MapFamily.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -338,6 +339,56 @@ struct Side {
     C k{};
     uint64_t row(uint64_t i) const { return row_bc ? 0 : i; }
 };
+
+// The pieces of a flat span of `total` values cut in parts of `part` values (fixed by the size
+// alone): whole parts, at most a panel (ooc::kPanelBytes) of `elem`-byte values and a 32nd of
+// the span each (the explicit route's two buffers stay a 16th of it), when `split`; else one piece
+// (a mapped span: its threads fault their own parts in; by pieces, the 18.4 GB file's sum took
+// 13 s, not 11).
+inline io::Pieces flat_pieces(uint64_t total, uint64_t part, uint64_t elem, bool split) {
+    io::Pieces pieces{{0}};
+    const uint64_t step = std::max<uint64_t>(1, std::min(uint64_t{64} << 20, total * elem / 32) / (part * elem)) * part;
+    if (split)
+        for (uint64_t k = step; k < total; k += step) pieces.starts.push_back(k);
+    pieces.starts.push_back(total);
+    return pieces;
+}
+
+// An element-wise routine's flat span: `total` values in tasks of `block` (fixed by the size
+// alone: the bounds' parts), the stored operands (flat[q], m[q]'s storage; null: a constant)
+// walked together by the stored-rows source, in flat_pieces: read on the explicit route where it
+// is an operand's (a file past the memory: C + 1 of the 18.4 GB file faulted its pages in through
+// the mapping), else in the mapping. body(t, k0, k1, x): task t's values [k0, k1), x[q] operand
+// q's values from k0 (null for a constant).
+template <typename C, size_t N, typename Body>
+void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& flat,
+               const std::array<const MatrixBase*, N>& m, const Body& body) {
+    std::array<std::optional<core::ReadRoute>, N> route;
+    std::vector<io::StoredRows> walk;
+    std::array<size_t, N> slot{};
+    bool split = false;
+    for (size_t q = 0; q < N; ++q) split = split || (route[q] = io::explicit_route(m[q], flat[q])).has_value();
+    const io::Pieces pieces = flat_pieces(total, block, sizeof(C), split);
+    walk.reserve(N);
+    for (size_t q = 0; q < N; ++q) {
+        if (!flat[q]) continue;
+        slot[q] = walk.size();
+        walk.emplace_back(io::pitched_rows(flat[q], total, sizeof(C), route[q].has_value()), pieces, io::Passes::once,
+                          io::MadeRows{}, route[q] ? &*route[q] : nullptr);
+    }
+    std::vector<const io::StoredRows*> walks;
+    for (const io::StoredRows& w : walk) walks.push_back(&w);
+    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
+        const uint64_t v0 = pieces.starts[p], v1 = pieces.starts[p + 1], t0 = v0 / block;
+        ParallelFor(0, (v1 - v0 + block - 1) / block, [&](size_t i) {
+            const uint64_t t = t0 + i, k0 = t * block, k1 = std::min(v1, k0 + block);
+            std::array<const C*, N> x;
+            for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? reinterpret_cast<const C*>(at[slot[q]]) + (k0 - v0) : nullptr;
+            body(t, k0, k1, x);
+        });
+        return true;
+    });
+}
 
 // A scratch buffer taken from the pool on first use (most pieces need none of them).
 template <typename T>
@@ -753,11 +804,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-        ParallelFor(0, tasks, [&](size_t t) {
-            const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+        flat_walk<C, 2>(total, kBlock, {fa, fb}, {&a, &b}, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, 2>& x) {
             Out* o = dst.flat(k0, k1 - k0);
-            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o, k1 - k0, f);
-            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o, k1 - k0, f);
+            if (x[0] && x[1]) zip_span_fast(x[0], x[1], o, k1 - k0, f);
+            else zip_span_or_k(x[0], A.k, x[1], B.k, o, k1 - k0, f);
             bounds.add(t, o, k1 - k0);
             dst.put_flat(o, k0, k1 - k0);
         });
@@ -1103,10 +1153,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
             const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
             Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-            ParallelFor(0, tasks, [&](size_t t) {
-                const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-                std::array<const C*, N> x;
-                for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
+            flat_walk<C, N>(total, kBlock, flat, in, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, N>& x) {
                 Out* o = dst.flat(k0, k1 - k0);
                 nary_span(x, kv, o, k1 - k0, f);
                 bounds.add(t, o, k1 - k0);

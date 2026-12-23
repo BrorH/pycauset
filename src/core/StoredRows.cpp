@@ -4,6 +4,8 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -19,6 +21,13 @@ constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
 constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
 
+std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first) {
+    if (!m || !first || !m->shared_mapper()) return std::nullopt;
+    core::ReadRoute r = core::choose_read_route(*m->shared_mapper());
+    if (!r.explicit_route() || r.data != static_cast<const char*>(first)) return std::nullopt;
+    return r;
+}
+
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
                        const core::ReadRoute* route)
     : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
@@ -29,6 +38,11 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
     if (made_.make && (pieces_.backward || layout_.file || route_))
         throw std::logic_error("StoredRows: made rows are walked forward and are no file");
+    // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
+    // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
+    // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
+    // one 64 MB piece and one of 8: +68 MB; tests/scale/test_no_quadratic_ram.py).
+    if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));

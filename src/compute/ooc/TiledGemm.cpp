@@ -11,6 +11,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -70,7 +71,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 bool add) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
-    const Side<T> A{a, lda, a_rows, files.a}, B{b, ldb, !b_rows, files.b};
+    const Side<T> A{a, lda, a_rows, files.a && files.a->is_file_backed()}, B{b, ldb, !b_rows, files.b && files.b->is_file_backed()};
     // Hold the operand whose strip is strided (read once); A when both are alike, and always for
     // a Gram product (its lower triangle is copied from the strips done before).
     const bool hold_a = gram || !A.contiguous || B.contiguous;
