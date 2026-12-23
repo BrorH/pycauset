@@ -76,7 +76,9 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity.
+the identity's columns without writing the identity. `cho_solve` with a slabbed Cholesky factor
+goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
+L's columns, which it writes out dense first: only the factor's triangle is read).
 
 The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
 factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each

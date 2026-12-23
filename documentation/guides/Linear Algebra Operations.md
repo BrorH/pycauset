@@ -620,7 +620,7 @@ Memory]]. For linear algebra:
 | products, element-wise arithmetic, comparisons, bitwise logic | works through a matrix stored in a file; a large result is stored in a file too |
 | sums, maxima, minima, traces | one pass over the matrix |
 | the eigenvalue functions with `k` | the n x k result and a working set a few times that size; the matrix stays where it is |
-| `solve`, `inv`, `det`, `slogdet`, `lu`, `lu_factor`, `lu_solve`, `cholesky` | works on a matrix larger than RAM: one code path at every size, a matrix whose factor is over about 1 GiB factored a few column slabs at a time (about 1.6 GB of RAM), the factor stored in a file when it does not fit; the same values in RAM and in a file |
+| `solve`, `inv`, `det`, `slogdet`, `lu`, `lu_factor`, `lu_solve`, `cholesky`, `cho_factor`, `cho_solve` | works on a matrix larger than RAM: one code path at every size, a matrix whose factor is over about 1 GiB factored a few column slabs at a time (about 1.6 GB of RAM), the factor stored in a file when it does not fit; the same values in RAM and in a file |
 | `qr`, `lstsq`, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
