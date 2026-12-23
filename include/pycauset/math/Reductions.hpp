@@ -18,6 +18,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <vector>
 #include <string>
 #include "pycauset/core/Int128.hpp"
 
@@ -48,6 +49,12 @@ ReductionValue sum(const MatrixBase& m);
 // sums of a pending product, the column sums of bits (and the views over them) and the sums of
 // bits read with explicit reads: the caller's product route (ones @ A) reads those.
 std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis);
+// NumPy's vector p-norms (norm(x, ord=p, axis=...)): of each line (axis 1: each row, 0: each
+// column), or with axis -1 of every element (one value), in double: p = 2 (None) the root of the
+// sum of |x|^2, 0 the count of non-zeros, inf / -inf the largest / least |x| (nan where one is
+// nan; 0 for an empty line, std::invalid_argument for -inf of one), any other p the sum of |x|^p
+// to the power 1 / p as NumPy's power takes it. A half / single view's rounded values.
+std::vector<double> vector_norms(const MatrixBase& m, double p, int axis);
 // The product of every element (NumPy's prod): integers exact (std::overflow_error past int64
 // for signed and bool, uint64 for unsigned: PyCauset does not wrap), floats in double, complex in
 // complex128; 1 when empty.
