@@ -1,0 +1,647 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4c91679b7e40e2386f9a78693f5f33c44a544349",
+  "time": "2026-12-23T01:43:55+00:00",
+  "author_time": "2026-12-23T01:43:55+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "slot4-arnoldi-m",
+  "subject": "eigvals_arnoldi page regenerated after the merge"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4[n=30000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4[n=30000,operand=S]",
+   "params": {
+    "n": 30000,
+    "operand": "S"
+   },
+   "param": "30000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 18632704,
+    "files_bytes": 30720000,
+    "read_bytes": 77317218304,
+    "written_bytes": 18526208,
+    "passes": 10.739,
+    "result": "max |w - c| / c = 1.16e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 73.21586927000044,
+    "max": 73.21586927000044,
+    "mean": 73.21586927000044,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 73.21586927000044,
+    "iqr": 0.0,
+    "q1": 73.21586927000044,
+    "q3": 73.21586927000044,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 73.21586927000044,
+    "hd15iqr": 73.21586927000044,
+    "ops": 0.013658241170534612,
+    "total": 73.21586927000044,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigh_k4[n=30000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigh_k4[n=30000,operand=S]",
+   "params": {
+    "n": 30000,
+    "operand": "S"
+   },
+   "param": "30000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 5554176,
+    "files_bytes": 30720000,
+    "read_bytes": 84459974656,
+    "written_bytes": 20639744,
+    "passes": 11.731,
+    "result": "max ||M x - w x|| / |w| = 1.60e-09; max |w - c| / c = 1.16e-03 (checked in 25.3 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 79.1527938829995,
+    "max": 79.1527938829995,
+    "mean": 79.1527938829995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 79.1527938829995,
+    "iqr": 0.0,
+    "q1": 79.1527938829995,
+    "q3": 79.1527938829995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 79.1527938829995,
+    "hd15iqr": 79.1527938829995,
+    "ops": 0.012633792832103438,
+    "total": 79.1527938829995,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4_packed[n=30000,operand=P]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_k4_packed[n=30000,operand=P]",
+   "params": {
+    "n": 30000,
+    "operand": "P"
+   },
+   "param": "30000,P",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 37687296,
+    "files_bytes": 30720000,
+    "read_bytes": 36023255040,
+    "written_bytes": 18489344,
+    "passes": 10.006,
+    "result": "max |w - c| / c = 1.16e-03 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 34.182007815999896,
+    "max": 34.182007815999896,
+    "mean": 34.182007815999896,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 34.182007815999896,
+    "iqr": 0.0,
+    "q1": 34.182007815999896,
+    "q3": 34.182007815999896,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 34.182007815999896,
+    "hd15iqr": 34.182007815999896,
+    "ops": 0.029255156846928126,
+    "total": 34.182007815999896,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigh_k4_packed[n=30000,operand=P]",
+   "fullname": "eigen_past_ram::past_ram::eigh_k4_packed[n=30000,operand=P]",
+   "params": {
+    "n": 30000,
+    "operand": "P"
+   },
+   "param": "30000,P",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 37949440,
+    "files_bytes": 30720000,
+    "read_bytes": 39634223104,
+    "written_bytes": 20578304,
+    "passes": 11.01,
+    "result": "max ||M x - w x|| / |w| = 1.60e-09; max |w - c| / c = 1.16e-03 (checked in 12.8 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 36.543057805999524,
+    "max": 36.543057805999524,
+    "mean": 36.543057805999524,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 36.543057805999524,
+    "iqr": 0.0,
+    "q1": 36.543057805999524,
+    "q3": 36.543057805999524,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 36.543057805999524,
+    "hd15iqr": 36.543057805999524,
+    "ops": 0.027364978741210407,
+    "total": 36.543057805999524,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvals_k4[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eigvals_k4[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 16166912,
+    "files_bytes": 0,
+    "read_bytes": 495368773632,
+    "written_bytes": 53248,
+    "passes": 68.801,
+    "result": "max |w - c| / c = 1.53e-04 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 440.5864165189996,
+    "max": 440.5864165189996,
+    "mean": 440.5864165189996,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 440.5864165189996,
+    "iqr": 0.0,
+    "q1": 440.5864165189996,
+    "q3": 440.5864165189996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 440.5864165189996,
+    "hd15iqr": 440.5864165189996,
+    "ops": 0.0022697022933680856,
+    "total": 440.5864165189996,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eig_k4[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eig_k4[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 14401536,
+    "files_bytes": 1920000,
+    "read_bytes": 495335768064,
+    "written_bytes": 2011136,
+    "passes": 68.797,
+    "result": "max ||M x - w x|| / |w| = 1.73e-15; max |w - c| / c = 1.53e-04 (checked in 49.9 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 437.1550263480003,
+    "max": 437.1550263480003,
+    "mean": 437.1550263480003,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 437.1550263480003,
+    "iqr": 0.0,
+    "q1": 437.1550263480003,
+    "q3": 437.1550263480003,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 437.1550263480003,
+    "hd15iqr": 437.1550263480003,
+    "ops": 0.0022875180193031638,
+    "total": 437.1550263480003,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh[n=30000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh[n=30000,operand=S]",
+   "params": {
+    "n": 30000,
+    "operand": "S"
+   },
+   "param": "30000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 8192,
+    "files_bytes": 0,
+    "read_bytes": 1929216,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: eigenvalues: needs about 7.9 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (995 MB) less the reserve kept for "
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.020557298999847262,
+    "max": 0.020557298999847262,
+    "mean": 0.020557298999847262,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.020557298999847262,
+    "iqr": 0.0,
+    "q1": 0.020557298999847262,
+    "q3": 0.020557298999847262,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.020557298999847262,
+    "hd15iqr": 0.020557298999847262,
+    "ops": 48.644522804646165,
+    "total": 0.020557298999847262,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigh[n=30000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigh[n=30000,operand=S]",
+   "params": {
+    "n": 30000,
+    "operand": "S"
+   },
+   "param": "30000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 0,
+    "files_bytes": 0,
+    "read_bytes": 28672,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: eigenvalues and vectors: needs about 21.6 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (993 MB) less the rese"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007176569997682236,
+    "max": 0.0007176569997682236,
+    "mean": 0.0007176569997682236,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007176569997682236,
+    "iqr": 0.0,
+    "q1": 0.0007176569997682236,
+    "q3": 0.0007176569997682236,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007176569997682236,
+    "hd15iqr": 0.0007176569997682236,
+    "ops": 1393.423321061402,
+    "total": 0.0007176569997682236,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvals[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eigvals[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 0,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: eigenvalues: needs about 7.9 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (993 MB) less the reserve kept for "
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00011278000056336168,
+    "max": 0.00011278000056336168,
+    "mean": 0.00011278000056336168,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00011278000056336168,
+    "iqr": 0.0,
+    "q1": 0.00011278000056336168,
+    "q3": 0.00011278000056336168,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00011278000056336168,
+    "hd15iqr": 0.00011278000056336168,
+    "ops": 8866.820313927763,
+    "total": 0.00011278000056336168,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eig[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eig[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 0,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: eigenvalues and vectors: needs about 15.8 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (993 MB) less the rese"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00028682599986495916,
+    "max": 0.00028682599986495916,
+    "mean": 0.00028682599986495916,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00028682599986495916,
+    "iqr": 0.0,
+    "q1": 0.00028682599986495916,
+    "q3": 0.00028682599986495916,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00028682599986495916,
+    "hd15iqr": 0.00028682599986495916,
+    "ops": 3486.434285841629,
+    "total": 0.00028682599986495916,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "svdvals[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::svdvals[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 0,
+    "files_bytes": 0,
+    "read_bytes": 20480,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: singular values: needs about 7.9 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (993 MB) less the reserve kept "
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00033425100082240533,
+    "max": 0.00033425100082240533,
+    "mean": 0.00033425100082240533,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00033425100082240533,
+    "iqr": 0.0,
+    "q1": 0.00033425100082240533,
+    "q3": 0.00033425100082240533,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00033425100082240533,
+    "hd15iqr": 0.00033425100082240533,
+    "ops": 2991.7636672427534,
+    "total": 0.00033425100082240533,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "svd[n=30000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::svd[n=30000,operand=A]",
+   "params": {
+    "n": 30000,
+    "operand": "A"
+   },
+   "param": "30000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 0,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "MemoryError: singular value decomp.: needs about 28.8 GB of RAM (LAPACK works on the whole matrix in memory, with its workspace), and about 0 bytes is free for it: the machine's free memory (993 MB) less the reser"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00024904299971240107,
+    "max": 0.00024904299971240107,
+    "mean": 0.00024904299971240107,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00024904299971240107,
+    "iqr": 0.0,
+    "q1": 0.00024904299971240107,
+    "q3": 0.00024904299971240107,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00024904299971240107,
+    "hd15iqr": 0.00024904299971240107,
+    "ops": 4015.3708442109046,
+    "total": 0.00024904299971240107,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_kbig(k=3479)[n=30000,operand=S]",
+   "fullname": "eigen_past_ram::past_ram::eigvalsh_kbig(k=3479)[n=30000,operand=S]",
+   "params": {
+    "n": 30000,
+    "operand": "S"
+   },
+   "param": "30000,S",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "files_bytes": 0,
+    "read_bytes": 9401106432,
+    "written_bytes": 4096,
+    "passes": 1.306,
+    "result": "MemoryError: eigenvalues: needs about 3.2 GB of RAM (the block Krylov basis's projected problem and restart block), and about 0 bytes is free for it: the machine's free memory (331 MB) less the reserve kept for th"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.551483346000168,
+    "max": 8.551483346000168,
+    "mean": 8.551483346000168,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.551483346000168,
+    "iqr": 0.0,
+    "q1": 8.551483346000168,
+    "q3": 8.551483346000168,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.551483346000168,
+    "hd15iqr": 8.551483346000168,
+    "ops": 0.11693877653024203,
+    "total": 8.551483346000168,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T03:41:33.276291+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--n",
+  "30000",
+  "--balloon",
+  "12",
+  "--dir",
+  "/home/user/eigdir",
+  "--ops",
+  "eigvalsh_k4",
+  "eigh_k4",
+  "eigvalsh_k4_packed",
+  "eigh_k4_packed",
+  "eigvals_k4",
+  "eig_k4",
+  "eigvalsh",
+  "eigh",
+  "eigvals",
+  "eig",
+  "svdvals",
+  "svd",
+  "eigvalsh_kbig"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 30000,
+  "ram_sizes": [],
+  "balloon_gib": 12.0,
+  "ram_bytes": 16868503552,
+  "available_bytes": 3269742592,
+  "backing_dir_free_bytes": 45289787392,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "18264"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "4c91679b7e40"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 1198.024
+}
