@@ -129,8 +129,8 @@ TEST(DtypeRules, ElementBitsMatchTheElementTypes) {
     using pycauset::DataType;
     for (DataType d : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                        DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
-                       DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT32,
-                       DataType::COMPLEX_FLOAT64}) {
+                       DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX64,
+                       DataType::COMPLEX128}) {
         const int stored = pycauset::visit_dtype(d, [](auto tag) {
             using T = typename decltype(tag)::type;
             return std::is_same_v<T, bool> ? 1 : static_cast<int>(8 * sizeof(T));
