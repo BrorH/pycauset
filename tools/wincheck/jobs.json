@@ -1,9 +1,9 @@
 [
  {
-  "name": "matmul-720-probe",
-  "new": "2c6d4f2d8f0205e028b957972bace6b3d2ce3c49",
-  "old": "4bcdf409ecd42b0c49625d4d38a095ff4859d2aa",
-  "timeout": 200,
-  "run": "bash \"$WC/tools/wincheck/jobs/matmul720probe.sh\""
+  "name": "bands-742",
+  "new": "1f29ec57f945d9e0164bdede5d755de034fd5055",
+  "old": "d8018e95fdf28519c57625d2148d25d3040b9af3",
+  "timeout": 150,
+  "run": "bash \"$WC/tools/wincheck/jobs/bands742.sh\""
  }
 ]
