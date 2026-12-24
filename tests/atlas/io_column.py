@@ -28,9 +28,8 @@ import sys
 import time
 import warnings
 
-import pycauset as pc  # before NumPy
-
 from pycauset import _ledger as L  # noqa: E402
+
 from tests.atlas import atlas as A  # noqa: E402
 from tests.atlas import reads as R  # noqa: E402
 from tests.atlas import timing as T  # noqa: E402

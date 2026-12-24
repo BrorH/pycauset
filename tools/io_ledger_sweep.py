@@ -17,12 +17,11 @@ import json
 import os
 import sys
 import tempfile
-import time
 
 import pycauset as pc  # before NumPy
-import numpy as np  # noqa: E402
-
 from pycauset import _ledger as L  # noqa: E402
+
+import numpy as np  # noqa: E402
 
 SLACK = 0.15
 
