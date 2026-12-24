@@ -247,7 +247,13 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
             return out;
         }
     }
-    if (s == Structure::DENSE) return write_out(a);
+    // The dense class: a's values in its own dtype, one pass (write_out's conversion). The copy is
+    // the operation, not an operand written out before it, so it is traced as pack_as (under the
+    // write_out trace the atlas marked every dense cell "input written out first": catalog 487).
+    if (s == Structure::DENSE) {
+        debug_trace::set_last("pack_as.dense");
+        return convert(a, dt, Keep::Dense);
+    }
     if (s == Structure::ANTISYMMETRIC) {
         std::vector<std::complex<double>> d(n);
         read_diagonal(a, d.data());

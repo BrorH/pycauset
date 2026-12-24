@@ -1,0 +1,227 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "77878ac9289ebce5b0b37ae02951bddeb991942d",
+  "time": "2026-12-24T01:00:59+00:00",
+  "author_time": "2026-12-24T01:00:59+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/packed-walk-of",
+  "subject": "Packed matvec and packed solve walk through io::walk_of (the shared pieces-or-explicit choice)"
+ },
+ "benchmarks": [
+  {
+   "group": "packed",
+   "name": "S @ v[n=16000]",
+   "fullname": "packed_walk::packed::S @ v[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 1022525440,
+    "reads": 0.9984928640310728,
+    "checksum": 5681.280385622018
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7814863379999224,
+    "max": 1.1503500540002278,
+    "mean": 0.991020658500247,
+    "stddev": 0.16304590763897173,
+    "rounds": 4,
+    "median": 1.016123121000419,
+    "iqr": 0.19395723150023514,
+    "q1": 0.9065932740002154,
+    "q3": 1.1005505055004505,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.7814863379999224,
+    "hd15iqr": 1.1503500540002278,
+    "ops": 1.0090607006248908,
+    "total": 3.964082634000988,
+    "iterations": 1,
+    "data": [
+     0.7814863379999224,
+     1.1503500540002278,
+     1.0839506560005248,
+     0.948295586000313
+    ]
+   }
+  },
+  {
+   "group": "packed",
+   "name": "solve_triangular(T, b)[n=16000]",
+   "fullname": "packed_walk::packed::solve_triangular(T, b)[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 1025114112,
+    "reads": 1.0010206774492045,
+    "checksum": 31.534905409580798
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5357363799994346,
+    "max": 0.9232189209997159,
+    "mean": 0.7340036379996491,
+    "stddev": 0.20955571109481652,
+    "rounds": 4,
+    "median": 0.7385296254997229,
+    "iqr": 0.3491818049997164,
+    "q1": 0.5616757292498278,
+    "q3": 0.9108575342495442,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5357363799994346,
+    "hd15iqr": 0.9232189209997159,
+    "ops": 1.362391067604597,
+    "total": 2.9360145519985963,
+    "iterations": 1,
+    "data": [
+     0.5357363799994346,
+     0.9232189209997159,
+     0.5703221789999589,
+     0.9067370719994869
+    ]
+   }
+  },
+  {
+   "group": "packed",
+   "name": "T.T @ v[n=16000]",
+   "fullname": "packed_walk::packed::T.T @ v[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "read_bytes": 1022205952,
+    "reads": 0.9981808684374536,
+    "checksum": 2020038.3968666652
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8946318340003927,
+    "max": 1.0338160530000096,
+    "mean": 0.94866411875023,
+    "stddev": 0.062207574751013774,
+    "rounds": 4,
+    "median": 0.933104294000259,
+    "iqr": 0.06757012924958872,
+    "q1": 0.9070991417504501,
+    "q3": 0.9746692710000389,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.8946318340003927,
+    "hd15iqr": 1.0338160530000096,
+    "ops": 1.054113864153943,
+    "total": 3.79465647500092,
+    "iterations": 1,
+    "data": [
+     0.8946318340003927,
+     1.0338160530000096,
+     0.9549536770000486,
+     0.9112549110004693
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-24T01:22:46.713312+00:00",
+ "version": "5.1.0",
+ "suite": "packed_walk",
+ "argv": [
+  "--n",
+  "16000",
+  "--dir",
+  "/home/user/pw",
+  "--label",
+  "old",
+  "--cold",
+  "--repeat",
+  "4",
+  "--profile",
+  "cloud-vm"
+ ],
+ "profile": {
+  "name": "cloud-vm",
+  "timer": "time.perf_counter",
+  "label": "old",
+  "n": 16000,
+  "cold": true,
+  "bytes": {
+   "S": 1024068851,
+   "T": 1024068868
+  },
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "5170"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 399998976,
+   "git": "d6b18201aa8e"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.137
+}

@@ -398,12 +398,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};
     const char* name = names[static_cast<int>(op)];
-    // A zero identity (a zero block) times a matrix of its shape: 0, inf and nan there too (the
-    // structural-zero rule; dispatch_matmul's), float and complex results, with no storage.
-    if (op == Ew::Mul && cls::zero_identity(a, b) && a.rows() == b.rows() && a.cols() == b.cols()) {
-        const DataType r = promotion::resolve(bops[2], a.get_data_type(), b.get_data_type()).result_dtype;
-        if (is_real_float_dtype(r) || is_complex_dtype(r)) return ObjectFactory::create_zero(a.rows(), a.cols(), r);
-    }
+    // A zero block times a matrix of its shape: its zero (pattern::zero_result).
+    if (op == Ew::Mul && a.rows() == b.rows() && a.cols() == b.cols())
+        if (auto z = pattern::zero_result(bops[2], a, b, a.rows(), a.cols())) return z;
     const promotion::BinaryOp bop = bops[static_cast<int>(op)];
     // Two bool (or bool and signed integer) diagonals or identities whose result is diagonal: the
     // op on their n diagonal values (1 x n rows), stored as a diagonal (not n x n bits packed

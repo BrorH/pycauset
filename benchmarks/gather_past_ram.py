@@ -5,7 +5,10 @@ access planner's pieces, its rows in any order through the shared writer: pieces
 the memory each stripe is one explicit write. The bool gathers (`bool_*`): flatten, flip, the
 mask B[B] and one row (`line`; of a transposed bit matrix a stored column) of a bool symmetric
 matrix (a byte an element, --bool-n; the planner's pieces) and of a transposed bit matrix
-(--bits-n; 64 x 64 bit blocks), their bits through the one bit sink.
+(--bits-n; 64 x 64 bit blocks), their bits through the one bit sink. The closure rows (`bool_closure_*`):
+flatten, flip, nonzero and the mask X[X != 0] of the int8 closure C + C.T of a causal matrix C
+(--closure-n; its lower half from C^T's bits, written out once: Gather.cpp's RowSource), passes
+over C's bits.
 
     python benchmarks/gather_past_ram.py --n 20000 --mem-limit 2G --dir /tmp/gather
     python benchmarks/gather_past_ram.py --ops bool_sym_flatten bool_bits_flip --keep /tmp/k --mem-limit 2G --dir /tmp/g
@@ -27,7 +30,8 @@ import warnings
 from pathlib import Path
 
 OPS = ["rows", "cols", "transposed", "sym_rows", "sym_cols"]
-BOOL_OPS = [f"bool_{src}_{op}" for src in ("sym", "bits") for op in ("flatten", "flip", "mask", "line")]
+BOOL_OPS = [f"bool_{src}_{op}" for src in ("sym", "bits") for op in ("flatten", "flip", "mask", "line")] + \
+    [f"bool_closure_{op}" for op in ("flatten", "flip", "nonzero", "mask")]
 
 
 def main() -> int:
@@ -41,6 +45,7 @@ def main() -> int:
     ap.add_argument("--ops", nargs="*", default=OPS, help=f"of {' '.join(OPS + BOOL_OPS)}")
     ap.add_argument("--bool-n", type=int, default=80_000, help="the bool symmetric operand's side")
     ap.add_argument("--bits-n", type=int, default=150_000, help="the transposed bit matrix's side")
+    ap.add_argument("--closure-n", type=int, default=60_000, help="the causal matrix's side under C + C.T")
     ap.add_argument("--keep", help="the bool operands saved here once and loaded after (build them unlimited: "
                                    "panel writes of a bit matrix past the memory are slow)")
     ap.add_argument("--mem-limit", help="run inside a memory cgroup (2G, 512M)")
@@ -79,7 +84,7 @@ def main() -> int:
     vm = psutil.virtual_memory()
     rec = Run("gather_past_ram", a, settings={"n": n, "memory_limit_bytes": limit, "ram_bytes": vm.total,
                                               "engine_limit": a.engine_limit, "bool_n": a.bool_n,
-                                              "bits_n": a.bits_n})
+                                              "bits_n": a.bits_n, "closure_n": a.closure_n})
     print(f"n = {n:,}: {gb(8 * n * n)} GB a matrix; job memory limit {gb(limit) if limit else 'none'} GB, "
           f"RAM {gb(vm.total)} GB; {d} ({gb(shutil.disk_usage(d).free)} GB free)")
     print(f"{'operation':<12} {'seconds':>9} {'private GB':>11} {'files GB':>9} {'read GB':>9} "
@@ -149,11 +154,11 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
 
     ops = [o for o in a.ops if o in BOOL_OPS]
     rng = np.random.default_rng(7)
-    for src in ("sym", "bits"):
+    for src in ("sym", "bits", "closure"):
         mine = [o for o in ops if o.startswith(f"bool_{src}_")]
         if not mine:
             continue
-        n = a.bool_n if src == "sym" else a.bits_n
+        n = {"sym": a.bool_n, "bits": a.bits_n, "closure": a.closure_n}[src]
         panel = max(1, (64 << 20) // n)
         kept = Path(a.keep) / f"bool_{src}_{n}.pycauset" if a.keep else None
         if kept and kept.exists():
@@ -163,6 +168,11 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             for r0 in range(0, n, panel):
                 r1 = min(n, r0 + panel)
                 X[r0:r1, r0:] = bits_of(np.arange(r0, r1, dtype=np.uint64), n, r0)
+        elif src == "closure":  # (C's strict upper rows: C + C.T is the hash off the diagonal)
+            X = pc.TriangularMatrix(n, dtype="bool", has_diagonal=False)
+            for r0 in range(0, n, panel):
+                r1 = min(n, r0 + panel)
+                X[r0:r1, r0 + 1:] = np.triu(bits_of(np.arange(r0, r1, dtype=np.uint64), n, r0 + 1))
         else:  # (a bit matrix, read through its transpose)
             B = pc.zeros((n, n), dtype="bool")
             for r0 in range(0, n, panel):
@@ -171,19 +181,26 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             X = B
         if kept and not kept.exists():
             pc.save(X, kept)
-        stored = n * (n + 1) // 2 if src == "sym" else n * n // 8
+        stored = {"sym": n * (n + 1) // 2, "bits": n * n // 8, "closure": n * n // 16}[src]
         if src == "bits":
             X = X.T
+        if src == "closure":
+            X = X + X.T
         probe = rng.choice(n, 16, replace=False)
         # (X's rows from the hash: a row of either read past the memory is a page of every stored row)
         rows = {int(i): bits_of(np.array([i], dtype=np.uint64), n)[0] ^ (src == "bits") * (np.arange(n) % 3 == 0)
                 for i in probe}
+        if src == "closure":
+            for i in probe:
+                rows[int(i)][int(i)] = False
         print(f"bool {src}: n = {n:,}, {gb(stored)} GB stored")
         for name in mine:
             op = name.rsplit("_", 1)[1]
             gc.collect()
             with Measure(proc) as m:
-                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip, "mask": lambda m: m[m],
+                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip,
+                     "mask": (lambda m: m[m != 0]) if src == "closure" else (lambda m: m[m]),
+                     "nonzero": pc.flatnonzero,
                      "line": lambda m: m[int(probe[0])]}[op](X)
             if op == "flatten":
                 bad = sum(not np.array_equal(np.asarray(r[int(i) * n:(int(i) + 1) * n]), rows[int(i)]) for i in probe)
@@ -191,6 +208,11 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
                 bad = int(not np.array_equal(np.asarray(r), rows[int(probe[0])]))
             elif op == "flip":
                 bad = sum(not np.array_equal(np.asarray(r[n - 1 - int(i)]), rows[int(i)][::-1]) for i in probe)
+            elif op == "nonzero":  # (the flat positions of row probe[0]'s set cells)
+                i = int(probe[0])
+                f = np.asarray(r)
+                got = f[(f >= i * n) & (f < (i + 1) * n)] - i * n
+                bad = int(not np.array_equal(got, np.flatnonzero(rows[i])))
             else:
                 bad = int(len(r) != int(pc.count_nonzero(X))) + int(not np.asarray(r[: 1 << 20]).all())
             result = "ok (16 rows)" if bad == 0 else f"WRONG: {bad}"

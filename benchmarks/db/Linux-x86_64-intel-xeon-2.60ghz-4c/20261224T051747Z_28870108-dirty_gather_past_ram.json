@@ -1,0 +1,221 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "28870108e047aec93a93a22569253a0d2a94d53b",
+  "time": "2026-12-24T04:44:19+00:00",
+  "author_time": "2026-12-24T04:44:19+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-tis6gu",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "bool_closure_flatten[n=60000]",
+   "fullname": "gather_past_ram::gather::bool_closure_flatten[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 93569024,
+    "files_bytes": 4053120000,
+    "read_bytes": 440651776,
+    "written_bytes": 4105461760,
+    "passes": 1.958,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.10695080399978,
+    "max": 5.10695080399978,
+    "mean": 5.10695080399978,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.10695080399978,
+    "iqr": 0.0,
+    "q1": 5.10695080399978,
+    "q3": 5.10695080399978,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.10695080399978,
+    "hd15iqr": 5.10695080399978,
+    "ops": 0.19581155926091884,
+    "total": 5.10695080399978,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "bool_closure_flip[n=60000]",
+   "fullname": "gather_past_ram::gather::bool_closure_flip[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 55693312,
+    "files_bytes": 4053120000,
+    "read_bytes": 396083200,
+    "written_bytes": 4161286144,
+    "passes": 1.76,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.524517355999933,
+    "max": 5.524517355999933,
+    "mean": 5.524517355999933,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.524517355999933,
+    "iqr": 0.0,
+    "q1": 5.524517355999933,
+    "q3": 5.524517355999933,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.524517355999933,
+    "hd15iqr": 5.524517355999933,
+    "ops": 0.18101128760396498,
+    "total": 5.524517355999933,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "bool_closure_mask[n=60000]",
+   "fullname": "gather_past_ram::gather::bool_closure_mask[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 47415296,
+    "files_bytes": 31505730170,
+    "read_bytes": 103677841408,
+    "written_bytes": 32372625408,
+    "passes": 460.79,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 134.16735326899993,
+    "max": 134.16735326899993,
+    "mean": 134.16735326899993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 134.16735326899993,
+    "iqr": 0.0,
+    "q1": 134.16735326899993,
+    "q3": 134.16735326899993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 134.16735326899993,
+    "hd15iqr": 134.16735326899993,
+    "ops": 0.0074533780061610206,
+    "total": 134.16735326899993,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T05:17:47.490074+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram",
+ "argv": [
+  "--ops",
+  "bool_closure_flatten",
+  "bool_closure_flip",
+  "bool_closure_mask",
+  "--closure-n",
+  "60000",
+  "--keep",
+  "/tmp/keep",
+  "--mem-limit",
+  "200M",
+  "--dir",
+  "/tmp/g"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 20000,
+  "memory_limit_bytes": 209715200,
+  "ram_bytes": 16868503552,
+  "engine_limit": null,
+  "bool_n": 80000,
+  "bits_n": 150000,
+  "closure_n": 60000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "3343",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a2a65d-5e70-7426-b6a0-32d14904bbca/claude-code-bash/pycauset-memtest-3341/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "209715200"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 209715200,
+   "git": "28870108e047-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 145.86
+}
