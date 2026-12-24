@@ -1,9 +1,15 @@
 [
  {
-  "name": "bands-742",
-  "new": "1f29ec57f945d9e0164bdede5d755de034fd5055",
-  "old": "d8018e95fdf28519c57625d2148d25d3040b9af3",
-  "timeout": 150,
-  "run": "bash \"$WC/tools/wincheck/jobs/bands742.sh\""
+  "name": "msvc737b-vs2022",
+  "os": "windows-2022",
+  "new": "735c4b52cd358d3ab35cae24ad384ce723cb36e7",
+  "timeout": 120,
+  "run": "bash \"$WC/tools/wincheck/jobs/msvc737.sh\""
+ },
+ {
+  "name": "msvc737b-vs18",
+  "new": "735c4b52cd358d3ab35cae24ad384ce723cb36e7",
+  "timeout": 120,
+  "run": "bash \"$WC/tools/wincheck/jobs/msvc737.sh\""
  }
 ]
