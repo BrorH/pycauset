@@ -1,4 +1,5 @@
-"""A.T[p] (or A[p]: --op rows; A[mask], a random half of the rows: --op mask) of a float64 n x n matrix past a memory limit, timed through the
+"""A.T[p] (or A[p]: --op rows; A[mask], a random half of the rows: --op mask) of a float64
+n x n matrix past a memory limit, timed through the
 flush: the call, then the write-behind flush, and the disk's bytes written and read over both (the
 volume's counters: a mapped file's page writes are paging I/O, outside the process's own), the
 process's counters and the explicit route's bytes. 16 random rows of the result are checked
