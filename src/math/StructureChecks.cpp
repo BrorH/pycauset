@@ -22,8 +22,6 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
-#include "pycauset/math/ViewValue.hpp"
-#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -251,20 +249,10 @@ bool detail::antisymmetric_stores_lowest(const MatrixBase& m) {
     return r;
 }
 
-// Whether every value of `m` is known finite without reading it: a closure C +- C^T whose two
-// cells (its values for a clear and a set bit, under its view) are finite. With holds_structure
-// the structure checks below answer from the class alone; a stored class may hold nan (the
-// solvers say so). eigvals_skew(P, 10) at n = 1,000,000 read P's C - C^T element by element
-// for 3 h 45 min of its 4 h 13 min to learn it was antisymmetric.
-static bool values_known_finite(const MatrixBase& m) {
-    const BitClosureMatrix* c = cls::closure(m);
-    if (!c) return false;
-    const BitView::Cells cells = c->cells();
-    auto finite = [&](std::complex<double> v) {
-        const std::complex<double> x = view_value(v, m.get_scalar(), m.is_conjugated());
-        return std::isfinite(x.real()) && std::isfinite(x.imag());
-    };
-    return finite(cells.one) && finite(cells.zero);
+// The class holds s by construction, with no read: for every class when asked so (by_class),
+// else where its values are known finite too (a nan would fail the value test; ClassQuestions).
+static bool held_by_class(const MatrixBase& a, Structure s, bool by_class) {
+    return cls::holds_structure(a, s, /*finite=*/!by_class);
 }
 
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
@@ -274,7 +262,7 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     if (s == Structure::ANTISYMMETRIC && (dt == DataType::BIT || is_unsigned_int_dtype(dt)))
         throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") + dtype_name(dt) + ")");
     detail::require_square(s, a.rows(), a.cols());
-    if (cls::holds_structure(a, s) && values_known_finite(a)) return true;  // exactly, so within any tolerance
+    if (held_by_class(a, s, false)) return true;  // exactly, so within any tolerance
     debug_trace::set_last("has_structure");
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
@@ -285,9 +273,7 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
     if (a.rows() != a.cols()) return false;
-    // The class holds it by construction (no read): for every class when asked so, else where
-    // its values are known finite (a nan would fail the test).
-    if (cls::holds_structure(a, s) && (by_class || values_known_finite(a))) return true;
+    if (held_by_class(a, s, by_class)) return true;
     // A pending cast (astype, a solver's dtype=: elementwise_rows) has its operand's structure
     // exactly (each value rounded alone, the same for x and -x): asked of the operand, so the
     // check does not write the cast out (n = 6,000: 289 MB for one probe of a float64 cast).
