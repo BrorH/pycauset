@@ -151,8 +151,10 @@ switch; the engine itself does not read it.
    (`core/Destination.hpp`): the element-wise families' result is the destination's own storage
    when its class, dtype and shape are the result's, and otherwise the destination takes the
    result's storage. A product's dense kernel result is one too (its operand copies never are:
-   `Destination::Aside`), and so is a pending product's payload section when `save` computes it
-   into its file (530); a lazy result computed inside another call is never that call's, nor
+   `Destination::Aside`), and so is a pending result's payload section when `save` computes it
+   into its file (530): a fresh destination, taken where every new storage is made
+   (`PersistentObject::initialize_storage`), so whichever routine makes the result writes it there once
+   (853; documentation/dev/design/ONE_PASS.md); a lazy result computed inside another call is never that call's, nor
    is an operand's preparation (its cast or written-out view: `convert_operand`; a logical
    function's truth values). A packed bool result is written word for word into the destination
    only when every operand is bits in the result's own layout.
