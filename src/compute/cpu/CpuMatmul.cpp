@@ -32,6 +32,8 @@
 #include <cstring>
 #include <atomic>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include <limits>
@@ -895,66 +897,12 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 
-// Bit x bit: DenseMatrix<bool> x DenseMatrix<bool> -> DenseMatrix<int32_t> (path counts).
-// dst[b] += 1 for every set bit b of an nbits-bit row (padding bits masked). The full words
-// are a branchless loop that the AVX2 build vectorises (4-5x the set-bit walk at densities
-// 0.05-0.5); the walk is the baseline and the MSVC path (no per-function target there).
-inline void add_bits_walk(int32_t* dst, const uint64_t* w, uint64_t nbits) {
-    for (uint64_t q = 0; q * 64 < nbits; ++q) {
-        uint64_t bits = w[q];
-        if (nbits - q * 64 < 64) bits &= (uint64_t{1} << (nbits - q * 64)) - 1;
-        int32_t* d = dst + q * 64;
-        while (bits) {
-            ++d[std::countr_zero(bits)];
-            bits &= bits - 1;
-        }
-    }
-}
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-#define PYCAUSET_HAS_AVX2_BIT_ADD 1
-__attribute__((target("avx2"))) void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
-    const uint64_t full = nbits / 64;
-    for (uint64_t q = 0; q < full; ++q) {
-        const uint32_t lo = static_cast<uint32_t>(w[q]), hi = static_cast<uint32_t>(w[q] >> 32);
-        int32_t* __restrict d = dst + q * 64;
-        for (int b = 0; b < 32; ++b) d[b] += static_cast<int32_t>((lo >> b) & 1u);
-        for (int b = 0; b < 32; ++b) d[32 + b] += static_cast<int32_t>((hi >> b) & 1u);
-    }
-    if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
-}
-#elif defined(_MSC_VER) && defined(_M_X64)
-// MSVC has no per-function target, but compiles AVX2 intrinsics in any function (only this one
-// uses AVX2 instructions; it runs only when cpu_has_avx2()). The same loop by hand: each 32-bit
-// half of a word broadcast, shifted by lane (vpsrlvd) and masked to 0 / 1, added to 8 counts at a
-// time. Without it the path-count product ran 6x slower than the clang-cl / GCC build (n = 3000).
-#define PYCAUSET_HAS_AVX2_BIT_ADD 1
-void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
-    const uint64_t full = nbits / 64;
-    const __m256i one = _mm256_set1_epi32(1);
-    const __m256i s0 = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
-    const __m256i s1 = _mm256_add_epi32(s0, _mm256_set1_epi32(8));
-    const __m256i s2 = _mm256_add_epi32(s0, _mm256_set1_epi32(16));
-    const __m256i s3 = _mm256_add_epi32(s0, _mm256_set1_epi32(24));
-    for (uint64_t q = 0; q < full; ++q) {
-        int32_t* d = dst + q * 64;
-        for (int half = 0; half < 2; ++half) {
-            const __m256i v = _mm256_set1_epi32(static_cast<int>(static_cast<uint32_t>(w[q] >> (32 * half))));
-            __m256i* p = reinterpret_cast<__m256i*>(d + 32 * half);
-            _mm256_storeu_si256(p + 0, _mm256_add_epi32(_mm256_loadu_si256(p + 0), _mm256_and_si256(_mm256_srlv_epi32(v, s0), one)));
-            _mm256_storeu_si256(p + 1, _mm256_add_epi32(_mm256_loadu_si256(p + 1), _mm256_and_si256(_mm256_srlv_epi32(v, s1), one)));
-            _mm256_storeu_si256(p + 2, _mm256_add_epi32(_mm256_loadu_si256(p + 2), _mm256_and_si256(_mm256_srlv_epi32(v, s2), one)));
-            _mm256_storeu_si256(p + 3, _mm256_add_epi32(_mm256_loadu_si256(p + 3), _mm256_and_si256(_mm256_srlv_epi32(v, s3), one)));
-        }
-    }
-    if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
-}
-#endif
-
 // Path counts: strictly upper TriangularMatrix<bool> x strictly upper TriangularMatrix<bool> ->
 // strictly upper TriangularMatrix<O>, O the value-bounds dtype dispatch_matmul chose (a count is
-// at most n - 2: int8 / int16 / int32). Row i of the product, stored as columns
-// i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
-// (in place in C's row for int32, in a row buffer narrowed on the way out otherwise).
+// at most n - 2: int8 / int16 / int32): the order layer's paths family over both operands'
+// relations (order::relation_of: stored bits, points or lists; a causal set's C @ C read its
+// stored rows directly and built a points-backed set's bits, unplanned). B's rows are asked on
+// demand, so the planner's rows-on-demand rule may build them first, as planned.
 template <typename O>
 void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = &cls::expect<TriangularMatrix<bool>>(a);
@@ -964,46 +912,10 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
         B->has_diagonal() || C->has_diagonal()) {
         throw std::invalid_argument("matmul: the path-count kernel takes strictly upper operands");
     }
-    debug_trace::set_last("cpu.matmul.bit_triangular");
-#ifdef PYCAUSET_HAS_AVX2_BIT_ADD
-    auto* add_bits = cpu_has_avx2() ? add_bits_avx2 : add_bits_walk;
-#else
-    auto* add_bits = add_bits_walk;
-#endif
-    const uint64_t n = A->rows();
-    const access::Layout La = access::layout_of(*A), Lb = access::layout_of(*B), Lc = access::layout_of(*C);
-    // Rows shrink with i: chunk c takes rows c, c + chunks, ... so the chunks carry equal work.
-    // A chunk is long (n = 100,000: about 30 s of one thread), so Ctrl-C is checked every row.
-    const uint64_t chunks = std::min<uint64_t>(n, 256);
-    const std::atomic<bool>* stop = core::stop_flag();
-    ParallelFor(0, chunks, [&](size_t c) {
-        std::vector<int32_t> buf;
-        if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
-        for (uint64_t i = c; i + 1 < n; i += chunks) {
-            core::throw_if_stopped(stop);
-            O* out = reinterpret_cast<O*>(Lc.writable_row(i));  // columns i+1 .. n-1
-            int32_t* acc;
-            if constexpr (std::is_same_v<O, int32_t>) acc = out;
-            else acc = buf.data();
-            std::fill(acc, acc + (n - 1 - i), 0);
-            const uint64_t* aw = reinterpret_cast<const uint64_t*>(La.stored_row(i).ptr);
-            const uint64_t na = n - 1 - i;
-            for (uint64_t q = 0; q * 64 < na; ++q) {
-                uint64_t bits = aw[q];
-                if (na - q * 64 < 64) bits &= (uint64_t{1} << (na - q * 64)) - 1;
-                while (bits) {
-                    const uint64_t k = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    if (k + 1 >= n) continue;  // row n-1 of B is empty
-                    // B's row k holds columns k+1..: offset k - i in C's row i.
-                    add_bits(acc + (k - i), reinterpret_cast<const uint64_t*>(Lb.stored_row(k).ptr), n - 1 - k);
-                }
-            }
-            if constexpr (!std::is_same_v<O, int32_t>) {
-                for (uint64_t j = 0; j < na; ++j) out[j] = static_cast<O>(acc[j]);  // <= n - 2: fits (bounds)
-            }
-        }
-    });
+    debug_trace::set_last("order.path_counts");
+    order::build_for_rows_on_demand(*B);
+    const auto ra = order::relation_of(*A), rb = order::relation_of(*B);
+    order::path_counts<O>(*ra, *rb, *C);
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 

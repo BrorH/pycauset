@@ -24,6 +24,7 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
     for (uint64_t a = 0; a < m; ++a)
         if (idx[a] >= n || (a && idx[a] <= idx[a - 1]))
             throw std::invalid_argument("restriction: the elements must be increasing and below " + std::to_string(n));
+    const core::Plan plan = family_plan("restriction", r, triangle_bytes(m));
     auto out = std::make_unique<TriangularMatrix<bool>>(m, "");
     if (m < 2) return out;
     // Through the result's stored-data object (core/Stored.hpp): each row whole, once (explicit

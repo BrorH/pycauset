@@ -239,6 +239,7 @@ set(PYCAUSET_SOURCES
     src/order/Edges.cpp
     src/order/families/Products.cpp
     src/order/families/Counts.cpp
+    src/order/families/Paths.cpp
     src/order/families/Ranks.cpp
     src/order/families/Reduction.cpp
     src/order/families/Sweeps.cpp
