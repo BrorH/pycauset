@@ -158,6 +158,9 @@ def _method_astype(self: Any, dtype: Any) -> Any:
 
 def _method_copy(self: Any) -> Any:
     """An independent copy with the elements stored, the class kept (NumPy's ndarray.copy)."""
+    if isinstance(self, _native.BlockMatrix) and self.rows() and self.cols():  # leaf by leaf: a zero block stays one
+        return _native.BlockMatrix([[_method_copy(self.get_block(i, j)) for j in range(self.block_cols)]
+                                    for i in range(self.block_rows)], self.dtype)
     structure = _native._structure_of(self)
     if structure == "identity":  # stores nothing: a new view (its factor is its value)
         if str(self.dtype) == "bool":  # `* 1` is int8 there; bool has no factor (the identity is I)

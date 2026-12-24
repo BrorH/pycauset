@@ -84,7 +84,13 @@ columns each; a Gram product's panel squares, `?syrk` on the diagonal), a functi
 only. (OpenBLAS's AVX2 kernels partition a call among threads and edge kernels by its shape, so a
 split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @ B` reads 11.4 GB
 (236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
-Integer products keep their exact k-panels (`cpu::int_product_panels`).
+Integer products keep their exact k-panels (`cpu::int_product_panels`). Their four panel buffers
+(B's k-panel, A's row block, its product, A's whole rows) are the working memory of the entry's
+plan (`cpu::int_panel_route`): wanted a 64 MB panel each, shorter k-panels and row blocks with
+less room (exact sums in any panels: the same values), at least 16 MB held whatever the grant. They
+took 256 MB whatever the room, and a 300 MB container's int32 product at n = 6,000 was killed
+(catalog 695); it runs there in 6 s. A float panel product's (`cpu::product_panels`, the thin
+route) are the shape's alone, claimed by its plan (`cpu::panel_route`).
 
 ## Dense factorizations: the slab LU and Cholesky
 
