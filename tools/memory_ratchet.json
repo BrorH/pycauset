@@ -18,9 +18,7 @@
     "src/math/ViewReadKernels.hpp": 3
   },
   "python_fit": {},
-  "raw_io": {
-    "src/bindings/bind_persistence.cpp": 2
-  },
+  "raw_io": {},
   "read_loops": {
     "include/pycauset/math/Access.hpp": 6,
     "src/compute/cpu/CpuMatvecPacked.cpp": 2,

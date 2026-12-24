@@ -39,6 +39,7 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <filesystem>
 #include <mutex>
 #include <unordered_set>
+#include <cerrno>
 #include <cstring>
 #include <condition_variable>
 #include <deque>
@@ -75,8 +76,11 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
 #endif
       private_(private_writes && !create_new && !section && filename != ":memory:"),
       section_(section && !create_new && filename != ":memory:") {
-    // How it is written, once, before it is mapped (pre-faulted, or a write handle kept).
-    written_mapped_ = (create_new || section_) && filename_ != ":memory:" &&
+    // How it is written, once, before it is mapped (pre-faulted, or a write handle kept). A section
+    // being saved is written explicitly whether or not it fits: it is synced as soon as it is
+    // written and not read back, so its mapping's page faults buy nothing (Linux, 1.15 GB: 1.3-1.8 s
+    // mapped, 0.87 s explicit; the Windows runner level at 1.15 and 4.1 GB).
+    written_mapped_ = create_new && filename_ != ":memory:" &&
                       pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
     if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
@@ -956,6 +960,11 @@ void MemoryMapper::open_file(bool create_new) {
                 // ERROR_INVALID_PARAMETER: the only parameter is the size, past the file system's limit.
                 const bool full = err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
                 const bool too_big = err == ERROR_INVALID_PARAMETER || err == ERROR_FILE_TOO_LARGE;
+                if (section_)  // a save's payload: an OSError, as the POSIX branch's
+                    throw pycauset::io_error("Could not extend " + filename_ + " to " +
+                                                 std::to_string(total_required_size) + " bytes (Windows error " +
+                                                 std::to_string(err) + ")",
+                                             full ? ENOSPC : too_big ? EFBIG : 0);
                 backing_size_failed(filename_, total_required_size, full || too_big,
                                     full ? std::string("the disk is full")
                                     : too_big ? std::string("past the file system's largest file")
@@ -1106,6 +1115,10 @@ void MemoryMapper::close_file() {
     }
     if (base_ptr_) {
         pycauset::core::write_behind_unregister(base_ptr_);
+        // A section being saved is synced next (os.fsync: FlushFileBuffers), which flushes the
+        // file's cached data but is documented to need the view's dirty pages flushed first
+        // (FlushViewOfFile): a save's mapped bytes reach the disk before the file is renamed.
+        if (section_) FlushViewOfFile(base_ptr_, 0);
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
@@ -1218,24 +1231,38 @@ void MemoryMapper::open_file(bool create_new) {
                 // disk's free space died with SIGBUS at the first write past it.
                 // Linux: a check of the free space, then fallocate (ftruncate only where the
                 // file system has no fallocate); elsewhere that check and ftruncate.
+                // The bytes the file grows by: a section's file already holds what comes before it
+                // (a save's header gap, payload and earlier sections).
+                struct stat held{};
+                const uint64_t had = section_ && fstat(fd, &held) == 0 ? static_cast<uint64_t>(held.st_size) : 0;
+                const uint64_t grows = total_required_size > had ? total_required_size - had : 0;
                 const auto size_failed = [this](int f, size_t bytes, int err) { backing_size_failed(f, filename_, bytes, err); };
+                // A section (a save's payload) that the file system refused to extend: the write
+                // into the user's file failed, an OSError with the system's errno (the reserve's
+                // check above stays MemoryError, as for every new file).
+                const auto extend_failed = [&](int f, size_t bytes, int err) {
+                    if (!section_) size_failed(f, bytes, err);
+                    close(f);
+                    throw pycauset::io_error("Could not extend " + filename_ + " to " + std::to_string(bytes) +
+                                             " bytes (" + std::strerror(err) + ")", err);
+                };
 #ifdef __linux__
                 // The free space is checked first: fallocate of more than the disk holds
                 // reserved every free block before it failed, so for a moment any other
                 // writer to that disk got ENOSPC, and the error then counted 0 bytes free.
-                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
-                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
+                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
                 int rc;
                 do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
                 if (rc != 0) {
                     const int err = errno;
-                    if (err != EOPNOTSUPP && err != ENOSYS) size_failed(fd, total_required_size, err);
-                    if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
+                    if (err != EOPNOTSUPP && err != ENOSYS) extend_failed(fd, total_required_size, err);
+                    if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
                 }
 #else
-                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
-                if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
-                if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
+                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
+                if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
 #endif
             }
         } else {

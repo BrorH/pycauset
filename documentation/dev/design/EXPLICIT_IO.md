@@ -75,7 +75,7 @@ operation**. An operation may have a special kernel where it is faster; it may n
 | Basic | The one piece | Lives in | Replaces |
 |---|---|---|---|
 | Read | `io::Stored`'s `read` and walk forms (the `StoredRows` source), under the access planner and the value reader | `core/Stored.hpp` | every private panel loop, `RangeReader`'s class, the read hints called from kernels |
-| Write | `io::Stored`'s `write` / `done` (typed view `rows<T>()`, today `map::OutRows`; the sink's stripes are its route) | `core/Stored.hpp` | mapped writers that report to the write-behind, `save`'s own `pwrite` / `WriteFile` |
+| Write | `io::Stored`'s `write` / `done` (typed view `rows<T>()`, today `map::OutRows`; the sink's stripes are its route) | `core/Stored.hpp` | mapped writers that report to the write-behind |
 | Read back and rewrite | the same object: a second `write`, and a `read` that sees the call's earlier writes (gap G1 below) | `core/Stored.hpp` | `SlabLu.cpp`'s `Loader` / `write_rows`, the Krylov basis file, the integer product's result sweeps |
 | Does it fit | `core::Plan`, made once at the entry; everything below asks the plan | `core/MemoryPlan.hpp` | every `budget::` call and every `is_file_backed()` route switch outside core |
 
@@ -124,7 +124,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 | Site | What it is | Step | State |
 |---|---|---|---|
 | map, scan, zip (byte results), one gather path, `order/families/Materialise.cpp` | through the sink | done | |
-| `bind_persistence.cpp` 286-312 (`pwrite` / `WriteFile`) | save's own writer | E3 (consolidation move 8) | waits for PR 384 |
+| `bind_persistence.cpp` 286-312 (`pwrite` / `WriteFile`) | save's own writer | E3 (consolidation move 8) | done (W3): through `io::Stored` on the section |
 | `TiledGemm.*`, `CpuMatmul.cpp` (mapped writes, reported) | product tiles | E3 | **no owner** |
 | Gather's grids, four order-layer writers, zip's bit results (mapped, unreported) | results past RAM | E3 | **no owner**; zip's bit results were not on E3's list |
 | LAPACK and solver outputs placed in a file (eigenvectors, factors), unreported | results past RAM | E3 ("the solvers' outputs") | **no owner** |

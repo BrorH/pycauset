@@ -1,12 +1,6 @@
 // Bindings for saving and loading: the derived-value cache's export and import (the values a
-// file keeps beside its payload), storage versions, the payload's checksum and its positioned
-// write into the container (persistence.py is the caller).
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <cerrno>
-#include <unistd.h>
-#endif
+// file keeps beside its payload), storage versions, the payload's checksum and its write into
+// the container through the shared writer (persistence.py is the caller).
 #include "bindings_common.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/LongRun.hpp"
@@ -15,6 +9,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/EntryPlan.hpp"
@@ -298,80 +293,52 @@ void bind_persistence(py::module_& m) {
         return vec.shared_mapper() ? vec.shared_mapper()->version() : 0;
     }, py::arg("obj"));
 
-    // pc.save's payload: the storage's bytes written straight into the container at `offset`,
-    // with no staging copy, and their checksum computed in the same pass (one read of the
-    // storage: a file-backed payload past the memory was read twice, once for the copy and once
-    // for the checksum; catalog 502, 533). `handle` is the staging file Python has open (a file
-    // descriptor on POSIX, the OS handle on Windows): a positioned write into it, so the file is
-    // opened once per save (an open costs ~2.5 ms on Windows). Returns (bytes written,
-    // checksum). The GIL is released during the write.
+    // pc.save's payload: the storage's bytes written into its section of the staging file `path` at
+    // `offset` through the shared writer (io::Stored on the section, opened as plain bytes; core/Stored.hpp),
+    // their checksum computed in the same pass (one read of the storage: a file-backed payload
+    // past the memory was read twice, once for the copy and once for the checksum; catalog 502,
+    // 533). The writer picks the route: a payload that fits goes into the section's mapping, one
+    // past the memory as explicit write-through stripes (Windows: unbuffered), never as dirty pages.
+    // The section's open checks the disk reserve and reserves the bytes before the first is
+    // written. Returns (bytes written, checksum). The GIL is released during the write.
     // The storage is read through the stored-rows source as plain bytes (StoredRows::Cursor:
     // read-ahead on the mapping, or explicit reads), the next piece in flight while this one is
-    // hashed and written.
-    auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
+    // hashed and copied.
+    auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, const std::string& path, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const uint64_t size = mapper->get_data_size();
-        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
-        pycauset::require_disk_room(handle, size, "save");  // before a byte: a save must not fill the disk
-        bool ok = true;
-        unsigned long err = 0;  // errno / GetLastError() of a failed write
-        // One chunk's positioned write (on a worker: the next chunk is read and hashed meanwhile).
-        auto write_chunk = [&](const char* data, uint64_t len, uint64_t pos) {
-            for (uint64_t done = 0; done < len;) {
-#ifdef _WIN32
-                OVERLAPPED ov{};
-                ov.Offset = static_cast<DWORD>(pos + done);
-                ov.OffsetHigh = static_cast<DWORD>((pos + done) >> 32);
-                DWORD wrote = 0;
-                if (!WriteFile(reinterpret_cast<HANDLE>(static_cast<intptr_t>(handle)), data + done,
-                               static_cast<DWORD>(len - done), &wrote, &ov) || wrote == 0) {
-                    err = GetLastError();
-                    ok = false;
-                    return;
-                }
-#else
-                const ssize_t wrote = ::pwrite(static_cast<int>(handle), data + done, len - done, static_cast<off_t>(pos + done));
-                if (wrote < 0 && errno == EINTR) continue;
-                if (wrote <= 0) {
-                    err = wrote < 0 ? static_cast<unsigned long>(errno) : static_cast<unsigned long>(ENOSPC);
-                    ok = false;
-                    return;
-                }
-#endif
-                done += static_cast<uint64_t>(wrote);
-            }
-        };
         PayloadHash hash;
+        if (size == 0) return py::make_tuple(size, hash.finish());
+        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
+        std::unique_ptr<pycauset::DenseVector<uint8_t>> section;
+        {
+            const pycauset::SectionStorage writing;
+            section = std::make_unique<pycauset::DenseVector<uint8_t>>(size, path, offset, 0, 1.0);
+        }
         pycauset::core::OperationPhase phase("writing");
         without_gil(static_cast<double>(size) / 8.0, [&] {
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
             const pycauset::io::StoredRows bytes = payload_bytes(route);
             pycauset::io::StoredRows::Cursor reader(bytes, route);
-            std::future<void> writing;  // the previous piece's write (joined before its buffer is reused)
+            pycauset::io::Stored out(*section, /*whole=*/true);
             for (size_t p = 0; p < bytes.pieces(); ++p) {
                 const pycauset::io::RowPiece q = reader.get(p);
                 pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, size, started, reported);  // Ctrl-C, progress
-                hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);  // its pages read in
-                if (writing.valid()) writing.get();
-                if (!ok) break;
                 if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
-                writing = std::async(std::launch::async, write_chunk, q.data, q.r1 - q.r0, offset + q.r0);  // from the cache
+                const pycauset::io::Span s = out.write({q.r0, q.r1});
+                // The copy on a worker while this thread hashes the same bytes (each a pass over
+                // the piece at memory speed: one after the other, they were a fifth of a save past
+                // the memory).
+                auto copying = std::async(std::launch::async, [&] { std::memcpy(s.p, q.data, static_cast<size_t>(s.bytes)); });
+                hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);
+                copying.get();
+                out.done(s);
             }
-            if (writing.valid()) writing.get();
+            out.finish();
             if (reported) pycauset::core::long_run_finish(started);
         });
-        // NumPy's class for a failed write, with the system's reason (a full disk is an OSError);
-        // save adds the path.
-        if (!ok) {
-#ifdef _WIN32
-            PyErr_SetFromWindowsErr(static_cast<int>(err));
-#else
-            errno = static_cast<int>(err);
-            PyErr_SetFromErrno(PyExc_OSError);
-#endif
-            throw py::error_already_set();
-        }
+        section.reset();  // unmapped before the file is synced and renamed
         return py::make_tuple(size, hash.finish());
     };
     // The checksum of an object's storage on its own (load's check; a section of an identity).
@@ -428,12 +395,12 @@ void bind_persistence(py::module_& m) {
     m.def("_storage_bytes", [](const pycauset::VectorBase& vec) -> uint64_t {
         return vec.shared_mapper() ? vec.require_mapper()->get_data_size() : 0;
     }, py::arg("obj"));
-    m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, int64_t handle, uint64_t offset) {
-        return write_payload(mat.shared_mapper(), handle, offset);
-    }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
-    m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, int64_t handle, uint64_t offset) {
-        return write_payload(vec.shared_mapper(), handle, offset);
-    }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
+    m.def("_write_payload", [write_payload](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
+        return write_payload(mat.shared_mapper(), path, offset);
+    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
+    m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, const std::string& path, uint64_t offset) {
+        return write_payload(vec.shared_mapper(), path, offset);
+    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
     // A pending (lazy) result saved (530): computed straight into its payload section of the
     // staging file `path` at `offset` (the section is the call's destination, core/Destination.hpp),
     // then its checksum read back: (bytes, checksum). None when the storage is not pending, the

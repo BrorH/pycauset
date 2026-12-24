@@ -37,9 +37,10 @@ struct storage_error : std::runtime_error {
 };
 
 // A file read or write that failed or came back short (explicit reads, core/ReadRoute.hpp): the
-// bindings raise OSError.
+// bindings raise OSError, with `code` as its errno when the system gave one (0: none).
 struct io_error : std::runtime_error {
-    using std::runtime_error::runtime_error;
+    explicit io_error(const std::string& what, int code = 0) : std::runtime_error(what), code(code) {}
+    int code = 0;
 };
 
 // LAPACK's ?gebal / ?lascl reject NaN through xerbla, which prints to stderr and returns an

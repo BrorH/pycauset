@@ -1,0 +1,247 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e02b50d30e8bbf42cfc547cdc797d1a6d744d3aa",
+  "time": "2026-12-23T05:38:22+00:00",
+  "author_time": "2026-12-23T05:38:22+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-nyxqlz",
+  "subject": "io::Stored: the bit-vector refusal asks the rulebook (check_dispatch: type_branches)"
+ },
+ "benchmarks": [
+  {
+   "group": "save",
+   "name": "save[n=12000,repeat=0]",
+   "fullname": "save_past_ram::save::save[n=12000,repeat=0]",
+   "params": {
+    "n": 12000,
+    "repeat": 0
+   },
+   "param": "12000,0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 98304,
+    "read_bytes": 0,
+    "written_bytes": 1152622592,
+    "result": "41b37fc08140ac87"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.646816003000822,
+    "max": 1.646816003000822,
+    "mean": 1.646816003000822,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.646816003000822,
+    "iqr": 0.0,
+    "q1": 1.646816003000822,
+    "q3": 1.646816003000822,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.646816003000822,
+    "hd15iqr": 1.646816003000822,
+    "ops": 0.6072323794387495,
+    "total": 1.646816003000822,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=12000,repeat=1]",
+   "fullname": "save_past_ram::save::save[n=12000,repeat=1]",
+   "params": {
+    "n": 12000,
+    "repeat": 1
+   },
+   "param": "12000,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "read_bytes": 0,
+    "written_bytes": 1152262144,
+    "result": "41b37fc08140ac87"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.8693613450004705,
+    "max": 1.8693613450004705,
+    "mean": 1.8693613450004705,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.8693613450004705,
+    "iqr": 0.0,
+    "q1": 1.8693613450004705,
+    "q3": 1.8693613450004705,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.8693613450004705,
+    "hd15iqr": 1.8693613450004705,
+    "ops": 0.5349420553037852,
+    "total": 1.8693613450004705,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=12000,repeat=2]",
+   "fullname": "save_past_ram::save::save[n=12000,repeat=2]",
+   "params": {
+    "n": 12000,
+    "repeat": 2
+   },
+   "param": "12000,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "read_bytes": 0,
+    "written_bytes": 1152045056,
+    "result": "41b37fc08140ac87"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.328929954999694,
+    "max": 1.328929954999694,
+    "mean": 1.328929954999694,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.328929954999694,
+    "iqr": 0.0,
+    "q1": 1.328929954999694,
+    "q3": 1.328929954999694,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.328929954999694,
+    "hd15iqr": 1.328929954999694,
+    "ops": 0.7524851074639447,
+    "total": 1.328929954999694,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save",
+   "name": "save[n=12000,repeat=3]",
+   "fullname": "save_past_ram::save::save[n=12000,repeat=3]",
+   "params": {
+    "n": 12000,
+    "repeat": 3
+   },
+   "param": "12000,3",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "read_bytes": 0,
+    "written_bytes": 1152090112,
+    "result": "41b37fc08140ac87"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2825647999998182,
+    "max": 1.2825647999998182,
+    "mean": 1.2825647999998182,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.2825647999998182,
+    "iqr": 0.0,
+    "q1": 1.2825647999998182,
+    "q3": 1.2825647999998182,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.2825647999998182,
+    "hd15iqr": 1.2825647999998182,
+    "ops": 0.7796877007696935,
+    "total": 1.2825647999998182,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T08:35:54.354826+00:00",
+ "version": "5.1.0",
+ "suite": "save_past_ram",
+ "argv": [
+  "--n",
+  "12000",
+  "--repeat",
+  "4",
+  "--dir",
+  "/tmp/sv",
+  "--profile",
+  "w3-new"
+ ],
+ "profile": {
+  "name": "w3-new",
+  "timer": "time.perf_counter",
+  "n": 12000,
+  "memory_limit_bytes": null,
+  "ram_bytes": 16868503552,
+  "engine_limit": null,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "1447"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "e02b50d30e8b-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 9.792
+}

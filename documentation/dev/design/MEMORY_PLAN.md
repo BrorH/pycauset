@@ -469,9 +469,10 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
    checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
    *As built:* save's write (bind_persistence.cpp `write_payload`) hashes each 64 MB chunk as it
-   copies it (`PayloadHash`, the same checksum; the separate pass after the copy is gone) and
-   reads the storage through the shared reader (RangeReader: read-ahead, explicit reads on
-   Windows), the next chunk read and hashed while a worker writes this one. `save_npy` /
+   copies it (`PayloadHash`, the same checksum; the separate pass after the copy is gone), reads
+   the storage through the stored-rows source (`StoredRows::Cursor`) and writes it through the
+   shared writer (`io::Stored` on the payload's section, W3: its own `pwrite` / `WriteFile` loop
+   is gone), the copy on a worker while the chunk is hashed. `save_npy` /
    `save_npz` write NumPy's header, then the payload a 64 MB panel of rows at a time (each the
    engine's export of a row window, any class, dtype and view; a transposed matrix as its stored
    rows, in Fortran order), or a plain storage straight through `write_payload`; the file is
