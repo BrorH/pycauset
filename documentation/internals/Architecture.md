@@ -306,13 +306,13 @@ progress ticks), **Lazy** (deferred or cached).
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
-| structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
+| structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | part (`kron`, `outer`: one entry plan) | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | part: `lapack_dtype` | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes | part: `claimed()` (0 when nested) | private writer | yes | cached |
-| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes | **no** (`work_min == work_want`) | private writer | yes | `inv` cached |
+| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's grant or a step) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | **no** | own (512-wide blocks) | raw | part | no |
 | LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | part: `lapack_dtype` | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (not `pinv`) |
 | top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | not cached |
@@ -350,8 +350,8 @@ progress ticks), **Lazy** (deferred or cached).
   layer's writers.** GEMM, the slab LU and solves report to the write-behind as private writers;
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
-- **No plan** for axis reductions, `kron`, `dot`, structure checks, scatters, the structured and
-  bit products, triangular solve and inverse, `compute_k`, Spectra's basis, the order families
+- **No plan** for axis reductions, `dot`, structure checks, scatters, the structured and
+  bit products, triangular solve and inverse, `compute_k`, the order families
   other than the products' scatter, the bindings' indexing and the save payload.
   `dense_product_sum` and `eig_topk` make their result before their plan.
 
@@ -1185,13 +1185,14 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 12 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 13 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
+- `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
@@ -1200,10 +1201,11 @@ date.
 - `src/math/ScanFamily.hpp`
 - `src/math/ZipEntry.hpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 8 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
+- `src/compute/ooc/SlabLu.cpp`
 - `src/core/Stored.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
@@ -1211,7 +1213,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1220,6 +1222,7 @@ date.
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/StoredRows.cpp`
+- `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
