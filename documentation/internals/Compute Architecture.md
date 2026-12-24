@@ -6,12 +6,9 @@ cost model, a plugin loader, a hardware profile). The core has none of it.
 
 ## The path of an operation
 
-```mermaid
-flowchart LR
-    Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
-    Bind --> Entry["engine entry function<br/>(result dtype and class)"]
-    Entry --> Solver["cpu:: kernels<br/>(on RAM or mapped storage)"]
-```
+The whole path, from the binding through the shared layers to the kernel, is drawn in
+[[internals/Architecture|the engine map]] (sections 3 and 5.3); this page lists the kernels.
+
 
 - **Entry function.** Each operation has one: it resolves the result's dtype and class (the
   class from the operation's algebra) and allocates the result; the family reads views in
@@ -62,8 +59,10 @@ buffers per thread).
 
 ## Out-of-core execution
 
-The kernels run on mapped storage; the OS pages; there is no tiled streaming path. Details:
-[[internals/Out of Core|Out of Core]].
+Past RAM the products and factorizations run on the out-of-core kernels in `src/compute/ooc/`
+(the tiled GEMM, the panel product, the slab LU and Cholesky), reading through the stored-rows
+source; which routine uses which piece is the adoption table of
+[[internals/Architecture|the engine map]]. Details: [[internals/Out of Core|Out of Core]].
 
 ## Ctrl-C and progress
 

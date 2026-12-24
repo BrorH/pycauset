@@ -292,8 +292,7 @@ nav:
       - docs/parameters/pycauset.debug_mode.md
   - Developers:
     - internals/index.md
-    - Architecture: internals/Architecture.md
-    - Codebase Structure: internals/Codebase Structure.md
+    - Architecture (the engine map): internals/Architecture.md
     - DType System: internals/DType System.md
     - Compute Architecture: internals/Compute Architecture.md
     - Memory and Data: internals/Memory and Data.md
