@@ -33,6 +33,9 @@ namespace pycauset {
 namespace core {
 
 namespace {
+// When refresh_system_stats last read the system (0: read on the next call).
+std::atomic<int64_t> g_stats_ns{0};
+
 std::optional<uint64_t> read_u64(const std::string& path) {
     std::ifstream f(path);
     std::string word;
@@ -144,11 +147,10 @@ void MemoryGovernor::refresh_system_stats() const {
     // Storage placement is a heuristic, never a result.
     {
         using clock = std::chrono::steady_clock;
-        static std::atomic<int64_t> last_ns{0};
         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now().time_since_epoch()).count();
-        const int64_t prev = last_ns.load(std::memory_order_relaxed);
+        const int64_t prev = g_stats_ns.load(std::memory_order_relaxed);
         if (prev != 0 && now - prev < 20'000'000 && cached_total_ram_ != 0) return;
-        last_ns.store(now, std::memory_order_relaxed);
+        g_stats_ns.store(now, std::memory_order_relaxed);
     }
 #ifdef _WIN32
     MEMORYSTATUSEX statex;
@@ -305,6 +307,10 @@ void MemoryGovernor::forget_reading() const {
     PressureState& st = pressure_state();
     std::lock_guard<std::mutex> lk(st.m);
     st.have = false;
+    // The system's figures too: read within 20 ms of a call that had the operand's pages resident,
+    // they still counted them after give_back had released them (cholesky after slogdet in a
+    // 1.5 GB cgroup refused with 679 MB "free", 1.3 GB free 2 s later: catalog 723).
+    g_stats_ns.store(0, std::memory_order_relaxed);
 }
 
 void MemoryGovernor::set_pressure_override(int level) {
