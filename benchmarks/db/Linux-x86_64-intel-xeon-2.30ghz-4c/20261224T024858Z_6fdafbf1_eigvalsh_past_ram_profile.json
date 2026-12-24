@@ -1,0 +1,571 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6fdafbf1a6275e9b41beb8a44e6abeb8e4b7e11b",
+  "time": "2026-12-24T01:22:55+00:00",
+  "author_time": "2026-12-24T01:22:55+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-gfiu7l",
+  "subject": "Benchmark database: batch run at d6b18201 [skip ci]"
+ },
+ "datetime": "2026-12-24T02:48:58.019294+00:00",
+ "version": "5.1.0",
+ "suite": "eigvalsh_past_ram_profile",
+ "argv": [],
+ "profile": {
+  "name": "cloud-balloon10",
+  "timer": "time.time",
+  "rounds": 1,
+  "build": "r2 6fdafbf1 + PR 694 (merge 51d05bc5), scratch switches not committed: PYC_LANES (pread slices per piece, default 4), PYC_DIRECT (explicit-read descriptor opened O_DIRECT, no let-go)",
+  "file": "packed symmetric float64 n = 46,000 (s46k, 8.5 GB), cold, 10 GiB balloon on 15 GB; in_ram: file cached, no balloon",
+  "probe": "per-piece timing over 5 calls (buffered): read wait 3.6-4.2 s, compute 9.8-11.0 s; compute per read piece ~13 ms vs ~7 ms in RAM",
+  "script": "handoff/row5-eigvalsh-2/ (pt.py, bal.sh)",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[lanes4_a]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[lanes4_a]",
+   "params": {
+    "config": "lanes4_a"
+   },
+   "param": "lanes4_a",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.51,
+     2.77,
+     2.57,
+     2.65,
+     2.65,
+     2.7
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6340000000.0,
+     5840000000.0,
+     5810000000.0,
+     5800000000.0,
+     5790000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.57,
+    "max": 2.77,
+    "mean": 2.668,
+    "stddev": 0.07362064927722393,
+    "rounds": 5,
+    "median": 2.65,
+    "iqr": 0.050000000000000266,
+    "q1": 2.65,
+    "q3": 2.7,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 2.65,
+    "hd15iqr": 2.77,
+    "ops": 0.3748125937031484,
+    "total": 13.34,
+    "iterations": 1,
+    "data": [
+     2.77,
+     2.57,
+     2.65,
+     2.65,
+     2.7
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[lanes1_a]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[lanes1_a]",
+   "params": {
+    "config": "lanes1_a"
+   },
+   "param": "lanes1_a",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.61,
+     2.94,
+     2.73,
+     2.74,
+     2.74,
+     2.72
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6260000000.0,
+     5700000000.0,
+     5700000000.0,
+     5690000000.0,
+     5680000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.72,
+    "max": 2.94,
+    "mean": 2.774,
+    "stddev": 0.09316651759081684,
+    "rounds": 5,
+    "median": 2.74,
+    "iqr": 0.010000000000000231,
+    "q1": 2.73,
+    "q3": 2.74,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.72,
+    "hd15iqr": 2.74,
+    "ops": 0.3604902667627974,
+    "total": 13.870000000000001,
+    "iterations": 1,
+    "data": [
+     2.94,
+     2.73,
+     2.74,
+     2.74,
+     2.72
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[lanes4_b]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[lanes4_b]",
+   "params": {
+    "config": "lanes4_b"
+   },
+   "param": "lanes4_b",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.58,
+     2.79,
+     2.62,
+     2.65,
+     2.68,
+     2.67
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6340000000.0,
+     5870000000.0,
+     5830000000.0,
+     5830000000.0,
+     5820000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.62,
+    "max": 2.79,
+    "mean": 2.682,
+    "stddev": 0.06457553716385177,
+    "rounds": 5,
+    "median": 2.67,
+    "iqr": 0.03000000000000025,
+    "q1": 2.65,
+    "q3": 2.68,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.62,
+    "hd15iqr": 2.68,
+    "ops": 0.37285607755406414,
+    "total": 13.41,
+    "iterations": 1,
+    "data": [
+     2.79,
+     2.62,
+     2.65,
+     2.68,
+     2.67
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[lanes1_b]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[lanes1_b]",
+   "params": {
+    "config": "lanes1_b"
+   },
+   "param": "lanes1_b",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.47,
+     2.84,
+     2.59,
+     2.53,
+     2.48,
+     2.56
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6270000000.0,
+     5710000000.0,
+     5700000000.0,
+     5690000000.0,
+     5690000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.48,
+    "max": 2.84,
+    "mean": 2.6,
+    "stddev": 0.14017845768876183,
+    "rounds": 5,
+    "median": 2.56,
+    "iqr": 0.06000000000000005,
+    "q1": 2.53,
+    "q3": 2.59,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.48,
+    "hd15iqr": 2.59,
+    "ops": 0.3846153846153846,
+    "total": 13.0,
+    "iterations": 1,
+    "data": [
+     2.84,
+     2.59,
+     2.53,
+     2.48,
+     2.56
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[buffered_a]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[buffered_a]",
+   "params": {
+    "config": "buffered_a"
+   },
+   "param": "buffered_a",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.64,
+     2.79,
+     2.53,
+     2.57,
+     2.56
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6330000000.0,
+     5860000000.0,
+     5820000000.0,
+     5800000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.53,
+    "max": 2.79,
+    "mean": 2.6125,
+    "stddev": 0.11954775893619539,
+    "rounds": 4,
+    "median": 2.565,
+    "iqr": 0.07250000000000023,
+    "q1": 2.5524999999999998,
+    "q3": 2.625,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.53,
+    "hd15iqr": 2.57,
+    "ops": 0.3827751196172249,
+    "total": 10.45,
+    "iterations": 1,
+    "data": [
+     2.79,
+     2.53,
+     2.57,
+     2.56
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[direct_lanes4]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[direct_lanes4]",
+   "params": {
+    "config": "direct_lanes4"
+   },
+   "param": "direct_lanes4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.0,
+     2.71,
+     2.49,
+     2.37,
+     2.27
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6710000000.0,
+     6570000000.0,
+     6570000000.0,
+     6570000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.27,
+    "max": 2.71,
+    "mean": 2.46,
+    "stddev": 0.1893849694845572,
+    "rounds": 4,
+    "median": 2.43,
+    "iqr": 0.19999999999999973,
+    "q1": 2.345,
+    "q3": 2.545,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 2.27,
+    "hd15iqr": 2.71,
+    "ops": 0.4065040650406504,
+    "total": 9.84,
+    "iterations": 1,
+    "data": [
+     2.71,
+     2.49,
+     2.37,
+     2.27
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[direct_lanes1]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[direct_lanes1]",
+   "params": {
+    "config": "direct_lanes1"
+   },
+   "param": "direct_lanes1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.03,
+     2.52,
+     2.42,
+     2.43,
+     2.35
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6710000000.0,
+     6570000000.0,
+     6570000000.0,
+     6570000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.35,
+    "max": 2.52,
+    "mean": 2.43,
+    "stddev": 0.06976149845485448,
+    "rounds": 4,
+    "median": 2.425,
+    "iqr": 0.050000000000000266,
+    "q1": 2.4025,
+    "q3": 2.4525,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 2.35,
+    "hd15iqr": 2.52,
+    "ops": 0.4115226337448559,
+    "total": 9.72,
+    "iterations": 1,
+    "data": [
+     2.52,
+     2.42,
+     2.43,
+     2.35
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[buffered_b]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[buffered_b]",
+   "params": {
+    "config": "buffered_b"
+   },
+   "param": "buffered_b",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     3.58,
+     2.89,
+     2.73,
+     2.75,
+     2.69
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6360000000.0,
+     5930000000.0,
+     5840000000.0,
+     5830000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 2.69,
+    "max": 2.89,
+    "mean": 2.765,
+    "stddev": 0.086986589004666,
+    "rounds": 4,
+    "median": 2.74,
+    "iqr": 0.06500000000000039,
+    "q1": 2.7199999999999998,
+    "q3": 2.785,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 2.69,
+    "hd15iqr": 2.75,
+    "ops": 0.3616636528028933,
+    "total": 11.06,
+    "iterations": 1,
+    "data": [
+     2.89,
+     2.73,
+     2.75,
+     2.69
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram_profile",
+   "name": "S@X16[in_ram]",
+   "fullname": "eigvalsh_past_ram_profile::S@X16[in_ram]",
+   "params": {
+    "config": "in_ram"
+   },
+   "param": "in_ram",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, calls in one process",
+    "per_call_s": [
+     1.01,
+     0.9,
+     0.92,
+     0.94
+    ],
+    "disk_read_bytes": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 0.9,
+    "max": 0.94,
+    "mean": 0.9199999999999999,
+    "stddev": 0.019999999999999962,
+    "rounds": 3,
+    "median": 0.92,
+    "iqr": 0.019999999999999907,
+    "q1": 0.91,
+    "q3": 0.9299999999999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.9,
+    "hd15iqr": 0.94,
+    "ops": 1.0869565217391306,
+    "total": 2.76,
+    "iterations": 1,
+    "data": [
+     0.9,
+     0.92,
+     0.94
+    ]
+   }
+  }
+ ]
+}

@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import pinned_room, to_np
+from tests.engine._own_memory import own_memory_env
 
 native = pc._native
 MIB = 1 << 20
@@ -482,9 +483,6 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
-@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
-                    reason="the sanitizer's allocator keeps freed memory resident (its quarantine, the shadow): "
-                    "here 250 MB that nothing can give back, past the test's 100 MB room over the start")
 @pytest.mark.parametrize("case", ["closing", "pool"])
 def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
@@ -516,8 +514,10 @@ else:
         pc.slogdet(A)  # straight after: the scratch file still closing
 print("ok")
 """
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-    r = subprocess.run([sys.executable, "-c", code, case], env=env, capture_output=True, text=True, timeout=300)
+    # (A child whose memory is PyCauset's own: under ASan the sanitizer's quarantine held 250 MB
+    # past the room that nothing could give back; _own_memory.py.)
+    r = subprocess.run([sys.executable, "-c", code, case], env=own_memory_env(), capture_output=True, text=True,
+                       timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
 
 

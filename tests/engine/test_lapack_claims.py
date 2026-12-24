@@ -8,6 +8,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 nat = pc._native
 
 
@@ -27,17 +29,15 @@ def test_a_tall_svd_claims_its_factors_shapes(full):
     # 900 MB container (review of #689).
     m, n = 12000, 300
     A = pc.matrix(np.random.default_rng(0).standard_normal((m, n)))
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(900 << 20)
-    try:
+    # 900 MB of room, whatever the process holds already (pinned_room: under ASan its shadow and
+    # quarantine held 1.1 GB, past a 900 MB limit, and the reduced call was refused, 2026-12-24).
+    with pinned_room(900 << 20):
         if full:
             with pytest.raises(MemoryError):
                 pc.svd(A, full_matrices=True)
         else:
             claims = _claims(lambda: pc.svd(A, full_matrices=False))
             assert claims and max(claims) < 200 << 20  # the reduced factors: m x k, k x n
-    finally:
-        pc.set_memory_limit(old)
     if full:
         # with room, its claim covers U's m x m (and V^H's n x n)
         claims = _claims(lambda: pc.svd(A, full_matrices=True))
