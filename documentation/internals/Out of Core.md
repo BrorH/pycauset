@@ -222,21 +222,13 @@ computes, and the prefetch hint cannot help them). The mapping's own limit on Li
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
 file (cloud VM, 4 threads, `benchmarks/disk_read_probe.py`-style reads of 4 MB).
 
-A walk made again (an iterative solver's products: `io::Passes::again`) keeps pieces in memory on
-either route (`StoredRows::choose_kept`, the plan's `keep`): the pieces in bit-reversed order of
-their index while their bytes fit, so the kept pieces are spread evenly over the walk and the reads
-of the others overlap the work on them, and a smaller keep is a part of a larger one (the same
-pieces stay from pass to pass). The explicit route reads them through the mapping, so the budget
-counts their pages as the process's. On Linux every `pread` lets the pages it brought in go after
-the read (`posix_fadvise(DONTNEED)`, as the mapped route's `let_go` does for the pieces it does not
-keep); kept, the streamed part pushed the kept part out of the page cache at every pass and each
-pass read the whole file (`eigvalsh(S, k=4)` of the 8.5 GB packed n = 46,000 on 15 GB with a 10 GiB
-balloon: 1,027 GB read in 638 s, then 833 GB in 507 s). The kept part had been the first rows: the
-disk sat idle while they were computed on (1.4 s of a 4.4 s pass of `S @ X`, X 16 wide), and the
-pieces at its edge were faulted in from the disk whenever the keep moved. The keep counts the
-range's own pages with the free memory before the safety margin is taken off: taken off the free
-figure alone, the kept part grew by its read-ahead at every pass until it no longer stayed (6-20 s
-a pass instead of 4). A walk's buffers are
+A walk made again (an iterative solver's products: `io::Passes::again`) keeps its first rows in
+memory on the explicit route as on the mapped one (`keep_from`, the plan's `keep`): they are the
+route's resident part, read through the mapping, so the budget counts their pages as the process's.
+On Linux every `pread` past them lets its pages go after the read (`posix_fadvise(DONTNEED)`, as the
+mapped route's `let_go` does); kept, the streamed part pushed the kept part out of the page cache at
+every pass and each pass read the whole file (`eigvalsh(S, k=4)` of the 8.5 GB packed n = 46,000 on
+15 GB with a 10 GiB balloon: 1,027 GB read in 638 s, now 833 GB in 507 s). A walk's buffers are
 claimed from the room; its own pages in memory (the kept part, clean, given up first) make up a
 short claim when no memory limit is set, so the kept part never sends a later walk to the mapping.
 
