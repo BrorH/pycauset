@@ -199,15 +199,22 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
         A = pc.matrix(a)
         ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
         native._set_ram_safety_margin(16 << 20)
-        native._set_available_override((16 + 36 + 30) << 20)
+        # (What the process holds or claims already, an earlier test's closing file or pending
+        # writes, comes off the room first: counted in, so that the files get the 30 MB. The ASan
+        # batch once saw both Explicit, 2026-12-23, with nothing to say why: the reading is in the
+        # message.)
+        native._write_behind_flush_now()
+        held = native._memory_budget()[1]
+        native._set_available_override(((16 + 36 + 30) << 20) + held)
         try:
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
             log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
+            ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
         finally:
             native._set_available_override(0)
             native._set_ram_safety_margin(margin)
-        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], log
+        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], (log, held >> 20, ledger)
         for x, e in zip((P, L, U), ref, strict=True):
             np.testing.assert_array_equal(np.asarray(x), e)
 
