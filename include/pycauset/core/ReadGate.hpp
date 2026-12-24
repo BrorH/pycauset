@@ -40,5 +40,8 @@ bool supported();
 // multiple of the stored pages.
 void start(const std::vector<Region>& regions, double window, double cap);
 Counts stop();  // every page given back, the handler removed
+// Whether a started gate holds any page of [p, p + bytes): the gate stands in for a storage past
+// the memory, so the call's plan takes it as streamed (core::Plan::of).
+bool covers(const void* p, size_t bytes);
 
 }  // namespace pycauset::core::read_gate

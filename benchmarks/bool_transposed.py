@@ -6,6 +6,9 @@ Run inside a memory limit smaller than B's bits plus the page cache a result nee
 every pass over B's storage reads the disk. B (n x n bits, 30% set) is made once in DIR and kept;
 its pages are dropped from the cache before each operation. Records the time and the bytes the
 process read (/proc/self/io), each against B's size: a read of B's bits once is 1x.
+
+    --ram: in memory instead (n = 20,000), narrow and wide results: astype float64 / int32 / int8
+    and square of B.T, best of --repeat (PR 706's review: a route for every width).
 """
 
 from __future__ import annotations
@@ -39,6 +42,8 @@ def main() -> None:
     ap.add_argument("--dir", required=True)
     ap.add_argument("--label", default="head")
     ap.add_argument("--timeout", type=float, default=600.0, help="(recorded as a lower bound past it)")
+    ap.add_argument("--ram", action="store_true", help="in memory: astype float64 / int32 / int8, square")
+    ap.add_argument("--repeat", type=int, default=5)
     add_arguments(ap)
     a = ap.parse_args()
     os.makedirs(a.dir, exist_ok=True)
@@ -53,7 +58,15 @@ def main() -> None:
         del B
     B = pc.load(path)
     size = os.path.getsize(path)
-    run = Run("bool_transposed", a, settings={"label": a.label, "n": a.n, "bits_bytes": size})
+    run = Run("bool_transposed", a, settings={"label": a.label, "n": a.n, "bits_bytes": size, "ram": a.ram})
+    if a.ram:
+        for dt in ("float64", "int32", "int8", None):
+            name = f"B.T.astype({dt})" if dt else "square(B.T)"
+            f = (lambda d=dt: B.T.astype(d)) if dt else (lambda: pc.square(B.T))
+            ts = run.time(lambda f=f: pc.materialize(f()), a.repeat, name, group="maps in memory", params={"n": a.n})
+            print(f"{name}: best {min(ts) * 1e3:.0f} ms, {sorted(ts)[1] * 1e3:.0f}", flush=True)
+        run.save()
+        return
     for name, f in [("B.T.astype(int8)", lambda: B.T.astype("int8")), ("square(B.T)", lambda: pc.square(B.T))]:
         drop_cache(path)
         r0, t0 = read_bytes(), time.perf_counter()

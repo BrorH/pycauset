@@ -127,7 +127,7 @@ void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* _
         // closure's float64 rows took 1.15x the instructions of the packed write-out; through
         // bytes and masks more.
         constexpr uint64_t G = sizeof(T) >= 16 ? 1 : sizeof(T) >= 8 ? 2 : 4;
-        const bool grouped = len >= 256;  // (the table costs G 2^G stores)
+        const bool grouped = len >= 4 * G * (uint64_t{1} << G);  // (the table costs G 2^G stores)
         T tab[uint64_t{1} << G][G];
         for (uint64_t p = 0; p < (grouped ? uint64_t{1} << G : 2); ++p)
             for (uint64_t r = 0; r < G; ++r) tab[p][r] = (p >> r) & 1u ? v1 : v0;
