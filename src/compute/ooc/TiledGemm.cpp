@@ -127,7 +127,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
             auto ts = std::chrono::steady_clock::now();
             const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
             t_stream += secs(ts);
-            auto tb = std::chrono::steady_clock::now();
+            auto tk = std::chrono::steady_clock::now();
             const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
             const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
             const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
@@ -136,7 +136,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
                     gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
                                   j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
-            t_blocks += secs(tb);
+            t_blocks += secs(tk);
             core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
         });
         if (gram && !out.packed())  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
