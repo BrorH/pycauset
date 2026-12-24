@@ -530,10 +530,10 @@ template <typename R>
 class RowSource {
 public:
     RowSource(const MatrixBase& a, uint64_t selected) : a_(a) {
-        if (!cls::closure(a) || selected * 16 < a.rows()) return;
+        if (selected * 16 < a.rows()) return;
         reader_ = std::make_unique<values::Reader<R>>(a);
-        lower_ = values::lower_bits(*reader_);
-        if (!lower_) reader_.reset();  // (a closure not read from its bits: its rows)
+        lower_ = values::lower_bits(*reader_);  // (null but for a closure read from its bits)
+        if (!lower_) reader_.reset();
     }
     void rows(uint64_t i0, uint64_t i1, R* dst) const {
         if (!lower_) return read_rows(a_, i0, i1, dst);
