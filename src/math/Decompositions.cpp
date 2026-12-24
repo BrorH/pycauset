@@ -204,7 +204,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
             ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, file, n,
-                                  plan.claimed());
+                                  plan.working());
         });
         return lt->transpose();
     };
@@ -233,7 +233,9 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
     debug_trace::set_last(f_file ? "ooc.slab_lu" : "ram.slab_lu");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.claimed(), rhs, want_l);
+        // (working(): a nested plan covered by its caller's claim (an inverse's) has none of its
+        // own; its groups are its route's want, not a slab at a time.)
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.working(), rhs, want_l);
     });
     return {std::move(f), std::move(piv)};
 }

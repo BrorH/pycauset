@@ -61,6 +61,11 @@ struct Route {
     // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
     // takes a route that claims the buffers it then needs (catalog 658).
     bool result_in_ram = false;
+    // The route reads its declared temporaries many times (the slab solves' factor, once a group of
+    // X's blocks): the RAM route only while they fit in memory beside its result, else a route
+    // past it, which sizes its groups from its claim (an inverse at n = 54,000 took the RAM route
+    // with X in RAM and its 23 GB factor in a file, read 7 times: catalog 852).
+    bool temps_in_ram = false;
     // The working memory still held while the result is written, where it is less than work_min
     // (a LAPACK routine's workspace is freed before its factors are written out): the RAM route
     // with its result in a file holds this beside the writer's stripes. Unset: work_min.

@@ -142,11 +142,14 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
         }
         const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
-        if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
+        const uint64_t ram_need = sat_add(cost.routes[0].work_want,
+                                          sat_add(cost.result_bytes, cost.routes[0].temps_in_ram ? cost.routes[0].temp_bytes : 0));
+        if (in_ram && (!known || ram_need <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
                 if (!cost.routes[i].result_in_ram &&
                     (cost.routes[i].work_min < budget::kSmallBytes || with_writer(i) <= avail) &&
+                    (!cost.routes[i].temps_in_ram || sat_add(with_writer(i), cost.routes[i].temp_bytes) <= avail) &&
                     (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }

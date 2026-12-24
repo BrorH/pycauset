@@ -149,6 +149,7 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
     const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 1.0, false};
+    c.routes[0].temps_in_ram = true;  // (the factor the call makes, read once a group)
     // Past the memory: the blocks a group at a time (solve_group, from the work the plan grants),
     // the factor read once a group (its lower half forwards, its upper half backwards); every
     // block at once wanted (one pass: an inverse at n = 54,000 read its 23 GB factor about 95
