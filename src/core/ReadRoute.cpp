@@ -1,4 +1,5 @@
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/IoLedger.hpp"
 
 #include "pycauset/core/StoredRows.hpp"
 
@@ -330,6 +331,7 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     acquire_slot();
     op.active = true;
     g_reads.fetch_add(1, std::memory_order_relaxed);
+    core::io_ledger::read(r_.data, op.want);
     if (!ReadFile(r_.handle, b.p, static_cast<DWORD>(op.want), nullptr, &op.ov) && GetLastError() != ERROR_IO_PENDING) {
         const DWORD err = GetLastError();
         op.active = false;
@@ -346,6 +348,7 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     op.at = at - b.delta;
     op.active = true;
     g_reads.fetch_add(1, std::memory_order_relaxed);
+    core::io_ledger::read(r_.data, op.want);
     // A prefetch: its pread runs on a thread of its own while the caller computes, straight into
     // the buffer (the 18.4 GB file's sum: a hint and a pread in get read it at 2.2 GB/s, the disk
     // gives 2.7); get's own reads are synchronous.

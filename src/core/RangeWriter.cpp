@@ -1,4 +1,5 @@
 #include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/core/IoLedger.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -323,6 +324,7 @@ char* RangeWriter::get(uint64_t pos, uint64_t len) {
 
 void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
     if (len == 0) return;
+    io_ledger::put(r_.data, len);
     if (!r_.explicit_route()) {
         if (r_.tracked) write_behind_account(r_.data + pos, len);
         return;
@@ -358,6 +360,7 @@ void RangeWriter::read(uint64_t pos, uint64_t len, char* dst) {
         return;
     }
     if (!read_back_) throw std::logic_error("RangeWriter::read: a sink made without read_back");
+    io_ledger::read(r_.data, len);  // (from its buffers or the file cache: counted as a read of the result)
     const uint64_t a = r_.file_offset + pos;
     const uint64_t k0 = a / kStripe - first_, k1 = (a + len - 1) / kStripe - first_;
     for (uint64_t k = k0; k <= k1; ++k) {
@@ -426,6 +429,7 @@ void RangeWriter::write(Stripe& st, void* handle) {
     if (db <= da) return;
     const char* src = st.p + (da - s0);
     const uint64_t len = db - da;
+    io_ledger::written(r_.data, len);
 #ifdef _WIN32
     HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!ev) throw pycauset::io_error("explicit write: CreateEvent failed (error " + std::to_string(GetLastError()) + ")");

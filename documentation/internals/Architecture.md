@@ -779,6 +779,7 @@ chapter); the chapters name each file again where it plugs in.
 | `StoredRows.hpp` / `StoredRows.cpp` | `io::StoredRows`: the one source of the next stored rows |
 | `ReadRoute.hpp` / `ReadRoute.cpp` | explicit or mapped reads per operand per call; the cursor |
 | `ReadGate.hpp` / `ReadGate.cpp` | test-only: counts how often an operation reads its operands' pages |
+| `IoLedger.hpp` / `IoLedger.cpp` | the I/O ledger: per-storage explicit reads, sink puts, explicit writes and files created, for measuring windows and the `PYCAUSET_IO_CHECK` plan check (design/IO_LEDGER.md) |
 | `AccessCounter.hpp` | counts per-element virtual calls (the atlas's "generic" class) |
 | `WriteBehind.hpp` / `WriteBehind.cpp` | dirty-page budget, flush and throttle of writers through a mapping |
 | `IOAccelerator.hpp` / `IOAccelerator.cpp` | the read hints every reader uses (`read_soon`, `read_soon_runs`, `runs_ahead`, `read_done`, `resident_bytes`) and the `IOAccelerator` class (test hooks `_io_prefetch` / `_io_discard`, the Windows prefetch of a mapped new file) |
@@ -1474,7 +1475,7 @@ date.
 - `python/_internal/api/ufuncs.py`
 - `python/_internal/ops.py`
 
-**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 27 files outside its own.
+**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 28 files outside its own.
 
 - `python/__init__.py`
 - `python/_internal/api/arithmetic.py`
@@ -1500,6 +1501,7 @@ date.
 - `python/_internal/persistence.py`
 - `python/_internal/provenance.py`
 - `python/_internal/stored.py`
+- `python/_ledger.py`
 - `python/causet.py`
 - `python/spacetime.py`
 - `python/synthetic.py`
