@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b1ffd11d35e1dd804f471442823f8d8ff5f76825",
+  "time": "2026-12-23T23:43:31+00:00",
+  "author_time": "2026-12-23T23:43:10+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Bug catalog 843: A @ A past the memory reads more passes with the result held once; the k-panel alternative noted"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "3:A@A[30k]",
+   "fullname": "residency::scorecard::3:A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3442999296,
+    "peak_bytes": 3485831168,
+    "written_bytes": 7200387072,
+    "read_bytes": 83356164096,
+    "device_written_bytes": 7202062336,
+    "device_read_bytes": 83522207744,
+    "temp_files_peak": 1,
+    "write_behind_passes": 1596,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 401.26140071400005,
+    "max": 401.26140071400005,
+    "mean": 401.26140071400005,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 401.26140071400005,
+    "iqr": 0.0,
+    "q1": 401.26140071400005,
+    "q3": 401.26140071400005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 401.26140071400005,
+    "hd15iqr": 401.26140071400005,
+    "ops": 0.002492141028817153,
+    "total": 401.26140071400005,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T00:20:49.111307+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "3:A@A[30k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5468254208,
+  "env": {
+   "PYCAUSET_GUARD_PID": "5949"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3"
+ },
+ "duration_s": 402.944
+}
