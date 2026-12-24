@@ -198,8 +198,9 @@ def bool_gathers(pc, np, a, rec, proc, Measure, gb) -> int:
             op = name.rsplit("_", 1)[1]
             gc.collect()
             with Measure(proc) as m:
-                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip, "mask": lambda m: m[m] if src != "closure" else m[m != 0],
-                     "nonzero": lambda m: pc.flatnonzero(m),
+                r = {"flatten": lambda m: m.flatten(), "flip": pc.flip,
+                     "mask": (lambda m: m[m != 0]) if src == "closure" else (lambda m: m[m]),
+                     "nonzero": pc.flatnonzero,
                      "line": lambda m: m[int(probe[0])]}[op](X)
             if op == "flatten":
                 bad = sum(not np.array_equal(np.asarray(r[int(i) * n:(int(i) + 1) * n]), rows[int(i)]) for i in probe)
