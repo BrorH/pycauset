@@ -177,7 +177,8 @@ A call over 2^18 operand elements runs on a worker thread while the calling thre
 (`core/LongRun.hpp`: `run_watched`): it polls Ctrl-C, sets the stop flag that loops
 (`ParallelFor` pieces) and panelled BLAS calls read, and draws the progress line after 5 s,
 named by the outermost `core::OperationName` (`_internal/operation_names.py` names every public
-function). A single LAPACK routine runs whole; `compute/cpu/WorkEstimate` estimates its time
+function), its time left from `core/TimeLeft` (the recent rate, a slowing one extrapolated). A
+single LAPACK routine runs whole; `compute/cpu/WorkEstimate` estimates its time
 from per-routine factors it learns from each call ([[internals/Out of Core|Out of Core]],
 "Ctrl-C and progress").
 

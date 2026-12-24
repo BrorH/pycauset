@@ -14,6 +14,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/TimeLeft.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -213,6 +214,14 @@ PYBIND11_MODULE(_pycauset, m) {
           "rewritten in place; returns the previous style.");
     m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
           "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
+    m.def("_time_left_trace", [](const std::vector<std::pair<double, double>>& samples) {
+        pycauset::core::TimeLeft estimator;
+        std::vector<double> out;
+        out.reserve(samples.size());
+        for (const auto& [t, f] : samples) out.push_back(estimator.update(t, f));
+        return out;
+    }, py::arg("samples"),
+          "Internal (tests): the progress line's time left (core/TimeLeft.hpp) after each (seconds, fraction) sample.");
     m.def("_set_watch_from_elements", [](double e) { pycauset::core::set_watch_from_elements(e); },
           py::arg("elements"),
           "Internal (tests): engine calls run watched (Ctrl-C, progress) from this many operand elements on (default 2**18).");

@@ -440,7 +440,11 @@ their share of items done to the operation (ParallelFor, panels); a blocking BLA
 declares its estimate (`core::begin_blocking_step`, from `cpu::estimate_seconds`: the call's work
 over the machine's matrix-product rate times a factor per kind, learned from each call). From 5 s
 on the watcher draws the line twice a second (name, bar, share, time spent, time left; the
-bindings' printer, `pycauset.set_progress`) and erases it at the end. Calls outside a watched
+bindings' printer, `pycauset.set_progress`) and erases it at the end. The time left is
+`core::TimeLeft` (TimeLeft.hpp), one estimator for every loop, step and owned progress: the rate
+over the last half of the run (not the average since the start), a slowing rate extrapolated
+(f ~ t^p over that window), a stall shown as a growing figure, and the figure smoothed; its
+history restarts with each loop, step or phase. Calls outside a watched
 operation (below the size threshold, C++-only use) keep the direct path: the loop's own thread
 polls and reports. A blocking step of a second or more outside one starts one
 (`cpu::blocking`).

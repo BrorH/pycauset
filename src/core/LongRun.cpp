@@ -1,6 +1,7 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/TimeLeft.hpp"
 
 #include <cstring>
 
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
@@ -58,6 +60,11 @@ struct OpState {
     double shown_max = -1.0;
     bool several_loops = false;
     const char* drawn_phase = nullptr;
+    // The time left of the running loop or owned progress (TimeLeft.hpp): its history restarts
+    // with each loop or step (step_start_ns), phase, or a fraction that goes back.
+    TimeLeft time_left;
+    int64_t time_left_source = -1;
+    double time_left_f = -1.0;
 };
 
 thread_local OpState* t_op = nullptr;       // set on the threads doing an operation's work
@@ -70,6 +77,73 @@ void say(const char* text) {
 }
 void watch(OpState& st, Clock::time_point now);  // below
 }  // namespace
+
+void TimeLeft::reset() {
+    samples_.clear();
+    shown_ = -1.0;
+    shown_t_ = 0.0;
+}
+
+double TimeLeft::at(double t) const {
+    if (t <= samples_.front().first) return samples_.front().second;
+    for (size_t k = 1; k < samples_.size(); ++k) {
+        const auto& [b, fb] = samples_[k];
+        if (b < t) continue;
+        const auto& [a, fa] = samples_[k - 1];
+        return b > a ? fa + (fb - fa) * (t - a) / (b - a) : fb;
+    }
+    return samples_.back().second;
+}
+
+double TimeLeft::raw() const {
+    constexpr double kMinWindow = 10.0;
+    const auto [t, f] = samples_.back();
+    const double average = t * (1.0 - f) / f;
+    const double window = std::max(kMinWindow, 0.5 * t);
+    if (t < 2.0 * kMinWindow) return average;
+    const double t0 = t - window, f0 = at(t0);
+    if (f <= f0) {  // nothing gained in the window: the rate since the last gain
+        for (size_t k = samples_.size(); k-- > 0;)
+            if (samples_[k].second < f) {
+                const auto [tk, fk] = samples_[k];
+                return (1.0 - f) * (t - tk) / (f - fk);
+            }
+        return average;
+    }
+    const double recent = (1.0 - f) * window / (f - f0);
+    const double older = at(t - 0.5 * window) - f0, newer = f - at(t - 0.5 * window);
+    if (f0 > 0.0 && newer > 0.0 && newer < older) {  // slowing: f ~ t^p over the window
+        const double p = std::log(f / f0) / std::log(t / t0);
+        if (p > 0.0 && p < 1.0) {
+            const double model = std::clamp(t * std::pow(1.0 / f, 1.0 / p) - t, recent, 4.0 * recent);
+            return std::sqrt(recent * model);
+        }
+    }
+    return recent;
+}
+
+double TimeLeft::update(double t, double f) {
+    if (!(f > 0.0) || !(t > 0.0)) return -1.0;
+    if (!samples_.empty() && t <= samples_.back().first) samples_.back() = {t, f};
+    else samples_.emplace_back(t, f);
+    if (samples_.size() > kMaxSamples) {  // thinned to every other sample, the last kept
+        size_t out = 0;
+        for (size_t k = 0; k < samples_.size(); k += 2) samples_[out++] = samples_[k];
+        if (samples_[out - 1] != samples_.back()) samples_[out++] = samples_.back();
+        samples_.resize(out);
+    }
+    const double r = std::max(0.0, raw());
+    if (shown_ < 0.0) {
+        shown_ = r;
+    } else {
+        const double dt = std::max(0.0, t - shown_t_);
+        const double predicted = std::max(0.0, shown_ - dt);
+        const double a = std::min(1.0, dt / std::max(5.0, 0.1 * t));
+        shown_ = predicted + a * (r - predicted);
+    }
+    shown_t_ = t;
+    return shown_;
+}
 
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
 
@@ -241,12 +315,19 @@ void watch(OpState& st, Clock::time_point now) {
         st.drawn_phase = phase;
         st.shown_max = -1.0;
         st.several_loops = false;
+        st.time_left_source = -1;
     }
     const bool owned = st.owned.load();
     double fraction = -1.0, left = owned ? -2.0 : -1.0;
     if (f > 0.0) {
         fraction = f;
-        left = step_elapsed * (1.0 - f) / f;
+        const int64_t source = st.step_start_ns.load();
+        if (source != st.time_left_source || f < st.time_left_f) {
+            st.time_left.reset();
+            st.time_left_source = source;
+        }
+        st.time_left_f = f;
+        left = st.time_left.update(step_elapsed, f);
     } else if (est > 0.0) {
         // Past the estimate: a tenth of the time so far still to go (it is rough).
         const double total = std::max(est, 1.1 * step_elapsed);
