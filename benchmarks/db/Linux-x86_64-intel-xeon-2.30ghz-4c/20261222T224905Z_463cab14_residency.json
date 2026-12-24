@@ -1,0 +1,110 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "463cab1466ea872ff2dfdb36e8e4db72539aca49",
+  "time": "2026-12-22T22:41:09+00:00",
+  "author_time": "2026-12-22T22:41:09+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-bg9eca",
+  "subject": "Tiled product: a result written past the memory holds A's rows, so C's band completes in file order (W7)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "12:A@B[ram,8k]",
+   "fullname": "residency::scorecard::12:A@B[ram,8k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 520536064,
+    "peak_bytes": 1586843648,
+    "written_bytes": 0,
+    "read_bytes": 1810432,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1957888,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.0002694459999475,
+    "max": 5.0002694459999475,
+    "mean": 5.0002694459999475,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.0002694459999475,
+    "iqr": 0.0,
+    "q1": 5.0002694459999475,
+    "q3": 5.0002694459999475,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.0002694459999475,
+    "hd15iqr": 5.0002694459999475,
+    "ops": 0.19998922274078,
+    "total": 5.0002694459999475,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T22:49:05.761739+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "12:A@B[ram,8k]",
+  "--dir",
+  "/home/user/bench",
+  "--python",
+  "python",
+  "--timeout",
+  "600"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/pycauset/python",
+  "measured_commit": "463cab1466ea872ff2dfdb36e8e4db72539aca49",
+  "env": {
+   "PYCAUSET_GUARD_PID": "7564"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 6.353
+}

@@ -1665,7 +1665,7 @@ def main(argv=None) -> int:
                         read_bytes_note="read_bytes / written_bytes leave out paging I/O (mapped-file reads) on "
                                         "Windows; device_read_bytes (machine-wide, idle machine) are the passes",
                         peak_note="peak_bytes is the process's peak working set (peak_wset), not reset at the start")
-    if any(c in chosen for c in BIG_CASES):
+    if any(c in chosen for c in BIG_CASES) and (work / an).exists():  # (--only may skip the n-sized file)
         settings.update(past_ram_n=a.n, past_ram_file_bytes=(work / an).stat().st_size)
     balloon = start_balloon(a.balloon) if a.balloon else None
     if balloon:

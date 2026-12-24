@@ -51,9 +51,7 @@
     "src/core/WriteBehind.cpp": 1
   },
   "write_loops": {
-    "src/compute/cpu/CpuMatmul.cpp": 1,
     "src/compute/ooc/SlabLu.cpp": 5,
-    "src/compute/ooc/TiledGemm.cpp": 1,
-    "src/compute/ooc/TiledGemm.hpp": 4
+    "src/compute/ooc/TiledGemm.hpp": 2
   }
 }

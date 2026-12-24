@@ -45,13 +45,17 @@ struct Part {
     uint64_t r0, r1, b0 = 0, b1 = kRowEnd;
 };
 
-// Where a piece's bytes go: row r's bytes [b0, b1) at p + (r - r0) * (b1 - b0); whole rows: the
-// storage's bytes from row r0's first to row r1's (Layout::offset).
+// Where a piece's bytes go: row r's bytes [b0, b1) at p + (r - r0) * ld; whole rows: the storage's
+// bytes from row r0's first to row r1's (Layout::offset). A rectangle of a dense storage is the
+// storage's own bytes (ld its stride) wherever they are writable in place (in RAM, a mapping),
+// so a block of rows needs no copy; on the explicit route, and for a packed storage's rows, it is
+// a buffer (ld the piece's width), copied row by row on done().
 struct Span {
     char* p = nullptr;
     Part part{};
-    uint64_t bytes = 0;      // p's bytes
-    bool scattered = false;  // rows not contiguous in the storage: p is a buffer, copied on done()
+    uint64_t bytes = 0;      // the piece's bytes
+    uint64_t ld = 0;         // bytes from one row of the piece to the next in p
+    bool scattered = false;  // p is a buffer: its rows are copied on done()
 };
 
 template <typename T>
@@ -67,6 +71,9 @@ public:
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
     const access::Layout& layout() const { return L_; }
+    // Whether write() gives the storage's own bytes for every piece of a dense storage (not the
+    // explicit route): a piece written there can be read back (`C += A B`), until rule 3 (U3).
+    bool in_place() const { return !sink_.explicit_route(); }
 
     // Where to put a piece (any thread; pieces never overlap; its bytes are not cleared). A piece
     // outside the storage (rows past its stored rows, bytes past a row's) is a logic_error.
@@ -81,8 +88,9 @@ public:
     // The band of the result's rows the caller holds was claimed (access::bands): the writer's
     // bound counts that memory as its own, so a band past the bound's floor is not spilled.
     void hold(const access::Bands& b) {
-        if (const uint64_t bytes = b.claim.claimed()) sink_.widen(bytes);
+        if (const uint64_t bytes = b.claim.claimed()) hold(bytes);
     }
+    void hold(uint64_t claimed) { sink_.widen(claimed); }  // (bytes of a claim the caller holds)
     // A band of rows of `row_bytes` the caller holds open (rows it adds into before it puts them):
     // from `min_rows` (held even when the budget grants less) up to `want_rows` of them, as the
     // budget grants ("io.stored: held rows"); the sink's bound counts the rows. The caller keeps the

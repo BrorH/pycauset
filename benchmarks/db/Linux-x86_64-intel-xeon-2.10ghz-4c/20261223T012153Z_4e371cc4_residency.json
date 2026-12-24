@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868519936,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4e371cc4401eab9975e8c75e41b2004de13417f5",
+  "time": "2026-12-23T01:03:06+00:00",
+  "author_time": "2026-12-23T01:03:06+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-bg9eca",
+  "subject": "Merge W2 (claude/shared-writer-w2 bad727a: the bound held, the use-after-free fixed, io::Part) into W7"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "3:A@A[30k]",
+   "fullname": "residency::scorecard::3:A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3456897024,
+    "peak_bytes": 3499429888,
+    "written_bytes": 7221288960,
+    "read_bytes": 97767579648,
+    "device_written_bytes": 7222935552,
+    "device_read_bytes": 97775357952,
+    "temp_files_peak": 1,
+    "write_behind_passes": 3544,
+    "pressure": 1,
+    "io_routes": {
+     "io.write.explicit": 1,
+     "io.write.explicit: a stripe spilled into the mapping (the bound)": 5
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 857.058469393,
+    "max": 857.058469393,
+    "mean": 857.058469393,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 857.058469393,
+    "iqr": 0.0,
+    "q1": 857.058469393,
+    "q3": 857.058469393,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 857.058469393,
+    "hd15iqr": 857.058469393,
+    "ops": 0.0011667815390801009,
+    "total": 857.058469393,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T01:21:53.800957+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "3:A@A[30k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "1500"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5444739072,
+  "env": {
+   "PYCAUSET_GUARD_PID": "3005"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 859.427
+}

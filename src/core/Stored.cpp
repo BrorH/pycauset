@@ -43,13 +43,14 @@ Stored::~Stored() {
 }
 
 Span Stored::write(Part q) {
-    Span s{nullptr, q, 0, false};
+    Span s{nullptr, q, 0, 0, false};
     if (q.r1 <= q.r0 || q.b1 <= q.b0) return s;
     const uint64_t n = L_.stored_rows();
     if (q.r1 > n) throw std::logic_error("io::Stored: a piece past the storage's " + std::to_string(n) + " stored rows");
     if (q.b1 == kRowEnd) {  // whole rows: contiguous from row r0's first byte
         if (q.b0 != 0) throw std::logic_error("io::Stored: a piece to the rows' end starts at their first byte");
         s.bytes = L_.offset(q.r1) - L_.offset(q.r0);
+        s.ld = L_.packed() ? 0 : L_.stride;
         s.p = sink_.get(L_.offset(q.r0), s.bytes);
         return s;
     }
@@ -57,10 +58,16 @@ Span Stored::write(Part q) {
     // is the shortest).
     if (q.b1 > L_.offset(q.r1) - L_.offset(q.r1 - 1))
         throw std::logic_error("io::Stored: a piece past a stored row's bytes (row " + std::to_string(q.r1 - 1) + ")");
-    s.bytes = (q.r1 - q.r0) * (q.b1 - q.b0);
+    const uint64_t w = q.b1 - q.b0;
+    s.bytes = (q.r1 - q.r0) * w;
     if (q.r1 - q.r0 == 1 || (q.b0 == 0 && !L_.packed() && q.b1 == L_.stride)) {
+        s.ld = q.r1 - q.r0 == 1 ? w : L_.stride;
         s.p = sink_.get(L_.offset(q.r0) + q.b0, s.bytes);
-    } else {  // a rectangle: its rows are put one by one on done()
+    } else if (!L_.packed() && in_place()) {  // a rectangle of the storage's own bytes
+        s.ld = L_.stride;
+        s.p = sink_.get(L_.offset(q.r0) + q.b0, (q.r1 - q.r0 - 1) * L_.stride + w);
+    } else {  // a rectangle in a buffer: its rows are put one by one on done()
+        s.ld = w;
         s.p = static_cast<char*>(core::pool_acquire(static_cast<size_t>(s.bytes), false));
         s.scattered = true;
         std::lock_guard<std::mutex> lk(held_);
@@ -72,6 +79,7 @@ Span Stored::write(Part q) {
 void Stored::done(const Span& s) {
     const Part& q = s.part;
     if (!s.p) return;
+    // (In place, the writer reports the piece's bytes to the write-behind from its first one.)
     if (!s.scattered) return sink_.put(s.p, L_.offset(q.r0) + q.b0, s.bytes);
     const uint64_t w = q.b1 - q.b0;
     for (uint64_t r = q.r0; r < q.r1; ++r) {

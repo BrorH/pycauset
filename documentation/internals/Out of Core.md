@@ -84,6 +84,15 @@ columns each; a Gram product's panel squares, `?syrk` on the diagonal), a functi
 only. (OpenBLAS's AVX2 kernels partition a call among threads and edge kernels by its shape, so a
 split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @ B` reads 11.4 GB
 (236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
+Every block of the grid is one piece of the result's `io::Stored` (below), handed over in the order
+it is computed (a packed result's rows through its typed view). A result written past the memory
+(the explicit route) holds op(A)'s rows: the held rows' band of C is complete once the last streamed
+strip has passed, and is held beside the strip, in the route's work, so each stripe is written once,
+in file order. With op(B)'s columns held, C's rows completed only at the last held strip and every
+stripe went into the mapping at the sink's bound: `A @ A` at n = 30,000 past the RAM (`--balloon 10`)
+wrote 21.5 GB for its 7.2 GB result in 554 s; now 6.9 GB in 442 s (runs 20261222T215225Z old,
+20261222T224113Z new). `add` (`C += A B`) and a dense Gram product's lower triangle read their
+result back: they write in place, on the mapping.
 Integer products keep their exact k-panels (`cpu::int_product_panels`). Their four panel buffers
 (B's k-panel, A's row block, its product, A's whole rows) are the working memory of the entry's
 plan (`cpu::int_panel_route`): wanted a 64 MB panel each, shorter k-panels and row blocks with
@@ -344,8 +353,7 @@ its writers reported, the resident parts). A background thread reads it every 20
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
   thread of a quarter of the budget shared by the threads, 1-32 MB; the sprinkle reports each row) and wait past the budget, about two seconds
   of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high
-  pressure). The matrix products into a file (the RAM route's panels, the tiled GEMM's) report
-  each panel of the result they finish;
+  pressure). The matrix products report their blocks through the result's `io::Stored`;
 - **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
   tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while

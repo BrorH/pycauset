@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868515840,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "37887ab24fb159c0448570afa401116b05117798",
+  "time": "2026-12-22T21:15:19+00:00",
+  "author_time": "2026-12-22T21:15:19+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-bg9eca",
+  "subject": "Merge branch 'claude/project-thread-jnd91d' of https://github.com/BrorH/pycauset into claude/shared-writer-w2"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "3:A@A[30k]",
+   "fullname": "residency::scorecard::3:A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2723627008,
+    "peak_bytes": 2767597568,
+    "written_bytes": 22522122240,
+    "read_bytes": 87830269952,
+    "device_written_bytes": 22567415808,
+    "device_read_bytes": 87834701824,
+    "temp_files_peak": 1,
+    "write_behind_passes": 1452,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 553.549032809,
+    "max": 553.549032809,
+    "mean": 553.549032809,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 553.549032809,
+    "iqr": 0.0,
+    "q1": 553.549032809,
+    "q3": 553.549032809,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 553.549032809,
+    "hd15iqr": 553.549032809,
+    "ops": 0.0018065246992221668,
+    "total": 553.549032809,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T21:52:25.808277+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "3:A@A[30k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--python",
+  "/home/user/old_wt/python",
+  "--timeout",
+  "1500"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/old_wt/python",
+  "measured_commit": "37887ab24fb159c0448570afa401116b05117798",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5623574528,
+  "env": {
+   "PYCAUSET_GUARD_PID": "4232"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 557.048
+}

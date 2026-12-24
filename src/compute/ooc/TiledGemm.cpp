@@ -13,7 +13,6 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StoredRows.hpp"
-#include "pycauset/core/WriteBehind.hpp"
 
 namespace pycauset::ooc {
 
@@ -78,22 +77,28 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
     const Side<T> A{a, lda, a_rows, files.a_file}, B{b, ldb, !b_rows, files.b_file};
     // Hold the operand whose strip is strided (read once); A when both are alike, and always for
-    // a Gram product (its lower triangle is copied from the strips done before).
-    const bool hold_a = gram || !A.contiguous || B.contiguous;
+    // a Gram product (its lower triangle is copied from the strips done before). A result written
+    // past the memory (core/Stored.hpp's explicit route) holds A too: the held rows' band of C is
+    // then complete as the last streamed strip passes, and is held beside the strip, in the work,
+    // so each of its stripes is written once, in file order (with B's columns held, C's rows
+    // complete only at the last held strip: every stripe was spilled into the mapping).
+    const bool explicit_c = out.stored && !out.stored->in_place();
+    const bool hold_a = gram || !A.contiguous || B.contiguous || explicit_c;
     const Side<T>& H = hold_a ? A : B;
     const Side<T>& S = hold_a ? B : A;
     const blas_int DH = hold_a ? M : N, DS = hold_a ? N : M;
     // Strips of whole blocks: op(A)'s in the grid's rows, op(B)'s in its columns.
+    const uint64_t band_row = explicit_c ? static_cast<uint64_t>(N) * sizeof(T) : 0;  // (the band's row)
     const TiledStrips strips = tiled_strips(DH, DS, static_cast<uint64_t>(K) * sizeof(T), hold_a ? grid.rows : grid.cols,
-                                            hold_a ? grid.cols : grid.rows, work, S.contiguous);
+                                            hold_a ? grid.cols : grid.rows, work, S.contiguous, band_row);
     const blas_int wh = strips.held, ws = strips.streamed;
+    if (band_row) out.stored->hold(static_cast<uint64_t>(wh) * band_row);
     const core::PoolScratch<T> hbuf(static_cast<size_t>(wh) * K), sbuf(S.contiguous ? 1 : static_cast<size_t>(ws) * K);
 
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
     const size_t total = static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws);
     size_t done = 0;
-    const bool tracked = core::write_behind_tracks(out.base());  // C is a file: its panels are reported
     // The held strips by panels: a contiguous file's next strip asked for, a used one let go past
     // what stays resident (a Gram product's held rows are streamed next: kept).
     std::vector<uint64_t> hstarts;
@@ -105,7 +110,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
         // The streamed strips: all of them, or from the held rows' first column block when only the
         // upper triangle is computed (a Gram product, a packed result).
         std::vector<uint64_t> starts;
-        const blas_int from = hold_a && (gram || out.packed) ? h0 / grid.cols * grid.cols : 0;
+        const blas_int from = hold_a && (gram || out.packed()) ? h0 / grid.cols * grid.cols : 0;
         for (blas_int s = from; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
         starts.push_back(static_cast<uint64_t>(DS));
         io::StoredRows(S.rows(DS, true), {std::move(starts)}, io::Passes::again).for_each([&](const io::RowPiece& u) {
@@ -119,11 +124,9 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
                     gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
                                   j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
-            // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
-            if (tracked) out.account(r0, r1, c0, c1);
             core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
         });
-        if (gram && !out.packed)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
+        if (gram && !out.packed())  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
             mirror_lower(out.c, static_cast<size_t>(out.ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
     });
     if (reported) core::long_run_finish(started);
