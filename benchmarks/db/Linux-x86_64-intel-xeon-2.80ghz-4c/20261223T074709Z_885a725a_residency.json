@@ -1,0 +1,162 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "885a725a3521c2b21efab754efeace3cbda8e0f4",
+  "time": "2026-12-23T06:37:17+00:00",
+  "author_time": "2026-12-23T06:37:17+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "487: the selections' pieces take no band floor (Floor::none): they hold no band memory, and taller bands slowed S[::3] / S[:, ::3] of a packed file past RAM (6.5 -> 7.4 GB read; the same with the floor's height unclaimed). Runs: the planner lane's four, the claim / height / none test build, the fix"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3471544320,
+    "peak_bytes": 3514048512,
+    "written_bytes": 25600053248,
+    "read_bytes": 33131872256,
+    "device_written_bytes": 25602117632,
+    "device_read_bytes": 33132052480,
+    "temp_files_peak": 2,
+    "write_behind_passes": 170,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 56.42330612299975,
+    "max": 56.42330612299975,
+    "mean": 56.42330612299975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 56.42330612299975,
+    "iqr": 0.0,
+    "q1": 56.42330612299975,
+    "q3": 56.42330612299975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 56.42330612299975,
+    "hd15iqr": 56.42330612299975,
+    "ops": 0.017723172722634406,
+    "total": 56.42330612299975,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8[:,:N-3].T.copy()[80k]",
+   "fullname": "residency::transposed_copy::I8[:,:N-3].T.copy()[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3462995968,
+    "peak_bytes": 3505377280,
+    "written_bytes": 6400040960,
+    "read_bytes": 6720475136,
+    "device_written_bytes": 6400970752,
+    "device_read_bytes": 6720475136,
+    "temp_files_peak": 1,
+    "write_behind_passes": 93,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 22.57326238099995,
+    "max": 22.57326238099995,
+    "mean": 22.57326238099995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22.57326238099995,
+    "iqr": 0.0,
+    "q1": 22.57326238099995,
+    "q3": 22.57326238099995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22.57326238099995,
+    "hd15iqr": 22.57326238099995,
+    "ops": 0.04430019831079915,
+    "total": 22.57326238099995,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T07:47:09.823894+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8[:,:N-3].T.copy()[80k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/work",
+  "--db",
+  "/home/user/db592",
+  "--python",
+  "/tmp/py_592new/"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/py_592new",
+  "measured_commit": "unknown",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 4378800128,
+  "env": {
+   "PYCAUSET_GUARD_PID": "6001"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 85.401
+}

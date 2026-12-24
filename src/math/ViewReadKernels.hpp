@@ -410,7 +410,7 @@ void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uin
 }
 template <typename C>
 uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes, access::Bands& held) {
-    held = access::bands(values::Reader<C>(a).layout(), out_bytes);
+    held = access::bands(values::Reader<C>(a).layout(), out_bytes, access::Floor::none);  // (into the result)
     return held.rows;
 }
 template <typename C>

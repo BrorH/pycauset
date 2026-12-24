@@ -330,6 +330,13 @@ void MemoryGovernor::set_available_override(uint64_t bytes) {
     st.have = false;  // (as set_pressure_override: the cached reading goes)
 }
 
+void MemoryGovernor::set_file_pages_override(uint64_t bytes) {
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    file_pages_override_.store(bytes);
+    st.have = false;
+}
+
 PressureReading MemoryGovernor::read_pressure() const {
     PressureState& st = pressure_state();
     std::lock_guard<std::mutex> lk(st.m);
@@ -441,6 +448,7 @@ PressureReading MemoryGovernor::read_pressure() const {
                         r.system_dirty > dirty_rising;
     r.level = high ? MemoryPressure::high : rising ? MemoryPressure::rising : MemoryPressure::none;
     if (const int o = pressure_override_.load(); o >= 0) r.level = static_cast<MemoryPressure>(std::min(o, 2));
+    if (const uint64_t o = file_pages_override_.load(std::memory_order_relaxed)) r.process_file_resident = o;
     last_level_.store(static_cast<int>(r.level), std::memory_order_relaxed);
     st.reading = r;
     st.have = true;
