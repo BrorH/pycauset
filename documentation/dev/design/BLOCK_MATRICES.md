@@ -145,7 +145,18 @@ make that layer unnecessary:
 - **Products are the operator abstraction** (R2.md §2, `matrix_block_multiply`): `B @ X` is a
   sum over block rows of leaf products, each through the leaf's own route (bits, BLAS, the
   order layer's families). The eigensolvers and the block Krylov solver take a grid like any
-  other operator.
+  other operator: a complex grid reaches the top-k solvers' real arithmetic leaf by leaf (each in
+  its class, a Pauli-Jordan leaf still a closure over its bits, an all-zero leaf the zero matrix
+  with no storage), and the exact symmetry question answers a tile its class decides without
+  reading it (Decompositions.cpp `complex_as_real`, StructureChecks.cpp `mirrored`, ClassQuestions.hpp `holds_structure`).
+- **Zero blocks hold no storage:** `None` in `pc.block` / `pc.matrix` grids (and `0` in `pc.matrix`) is
+  the zero block its block row and column size, an identity scaled by 0 (`shapes.zero_blocks`): no
+  new class, every operation reads it as an identity (O(min(m, n)) products and reductions); a write
+  into it stores that leaf. It stays one: a zero factor folds into any later factor (view_leaves_range),
+  and a map with f(0) = 0 of a zero block is a zero block (map::zero_value: `.real`, `.imag`).
+  It is a structural zero all through (`cls::zero_identity`): a product, element-wise product or
+  scalar product with it is `ObjectFactory::create_zero` of the result dtype, so 0 against inf / nan,
+  not its hidden diagonal's 0 * inf. A bool one is stored bits (a bool identity holds no factor).
 - **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
   result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar
   directory), cached in the derived-value cache.
