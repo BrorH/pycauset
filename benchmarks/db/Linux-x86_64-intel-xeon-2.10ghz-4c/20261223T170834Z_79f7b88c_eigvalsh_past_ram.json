@@ -1,0 +1,473 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "79f7b88c9e8c5c08dabc8725066f8bd117b8ce6e",
+  "time": "2026-12-23T16:28:58+00:00",
+  "author_time": "2026-12-23T16:28:58+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-4s5x5f",
+  "subject": "A walk kept whole reads on the explicit route when it is forced; the kept part's pieces through the mapping"
+ },
+ "datetime": "2026-12-23T17:08:34.044958+00:00",
+ "version": "5.1.0",
+ "suite": "eigvalsh_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.time",
+  "file_bytes": 8464188829,
+  "rounds": 1,
+  "old": "PR 633 at 5d779656",
+  "new": "this branch: AVX2 copy of the packed w-wide kernel (GCC/Clang), kept pieces spread through a walk (bit-reversed, nested), keep gives back the margin",
+  "file": "packed symmetric float64 n = 46,000 (A + A.T of residency.py's a46k, 8.5 GB), cold, 10 GiB balloon on 15 GB RAM (row 5's setup); builds alternated new, old, new, old",
+  "script": "handoff/slot9-kernels-14/ (eig.py, pt.py, bal.sh)",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=new,n=46000,run=0]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_k4[build=new,n=46000,run=0]",
+   "params": {
+    "build": "new",
+    "n": 46000,
+    "run": 0
+   },
+   "param": "new,46000,0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64, past RAM",
+    "disk_read_bytes": 836790517760.0,
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ],
+    "routes": {
+     "io.explicit": 131,
+     "cpu.block.packed": 131
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 436.1046996116638,
+    "max": 436.1046996116638,
+    "mean": 436.1046996116638,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 436.1046996116638,
+    "iqr": 0.0,
+    "q1": 436.1046996116638,
+    "q3": 436.1046996116638,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 436.1046996116638,
+    "hd15iqr": 436.1046996116638,
+    "ops": 0.0022930273415775284,
+    "total": 436.1046996116638,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=old,n=46000,run=1]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_k4[build=old,n=46000,run=1]",
+   "params": {
+    "build": "old",
+    "n": 46000,
+    "run": 1
+   },
+   "param": "old,46000,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64, past RAM",
+    "disk_read_bytes": 815624839168.0,
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ],
+    "routes": {
+     "io.explicit": 131,
+     "cpu.block.packed": 131
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 494.6887195110321,
+    "max": 494.6887195110321,
+    "mean": 494.6887195110321,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 494.6887195110321,
+    "iqr": 0.0,
+    "q1": 494.6887195110321,
+    "q3": 494.6887195110321,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 494.6887195110321,
+    "hd15iqr": 494.6887195110321,
+    "ops": 0.0020214732225720356,
+    "total": 494.6887195110321,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=new,n=46000,run=2]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_k4[build=new,n=46000,run=2]",
+   "params": {
+    "build": "new",
+    "n": 46000,
+    "run": 2
+   },
+   "param": "new,46000,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64, past RAM",
+    "disk_read_bytes": 838497263616.0,
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ],
+    "routes": {
+     "io.explicit": 131,
+     "cpu.block.packed": 131
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 453.47919845581055,
+    "max": 453.47919845581055,
+    "mean": 453.47919845581055,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 453.47919845581055,
+    "iqr": 0.0,
+    "q1": 453.47919845581055,
+    "q3": 453.47919845581055,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 453.47919845581055,
+    "hd15iqr": 453.47919845581055,
+    "ops": 0.0022051728136708464,
+    "total": 453.47919845581055,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "eigvalsh_k4[build=old,n=46000,run=3]",
+   "fullname": "eigvalsh_past_ram::eigvalsh_k4[build=old,n=46000,run=3]",
+   "params": {
+    "build": "old",
+    "n": 46000,
+    "run": 3
+   },
+   "param": "old,46000,3",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), S packed symmetric float64, past RAM",
+    "disk_read_bytes": 814918729728.0,
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ],
+    "routes": {
+     "io.explicit": 131,
+     "cpu.block.packed": 131
+    }
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 491.8848235607147,
+    "max": 491.8848235607147,
+    "mean": 491.8848235607147,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 491.8848235607147,
+    "iqr": 0.0,
+    "q1": 491.8848235607147,
+    "q3": 491.8848235607147,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 491.8848235607147,
+    "hd15iqr": 491.8848235607147,
+    "ops": 0.002032996246481199,
+    "total": 491.8848235607147,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_in_ram",
+   "name": "eigvalsh_k4_inram[build=new,n=46000]",
+   "fullname": "eigvalsh_in_ram::eigvalsh_k4_inram[build=new,n=46000]",
+   "params": {
+    "build": "new",
+    "n": 46000
+   },
+   "param": "new,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), the file in the page cache, no balloon",
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 135.8536148071289,
+    "max": 135.8536148071289,
+    "mean": 135.8536148071289,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 135.8536148071289,
+    "iqr": 0.0,
+    "q1": 135.8536148071289,
+    "q3": 135.8536148071289,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 135.8536148071289,
+    "hd15iqr": 135.8536148071289,
+    "ops": 0.007360864128788166,
+    "total": 135.8536148071289,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_in_ram",
+   "name": "eigvalsh_k4_inram[build=old,n=46000]",
+   "fullname": "eigvalsh_in_ram::eigvalsh_k4_inram[build=old,n=46000]",
+   "params": {
+    "build": "old",
+    "n": 46000
+   },
+   "param": "old,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "eigvalsh(S, k=4), the file in the page cache, no balloon",
+    "eigenvalues_hex": [
+     "0x1.67600542d242fp+15",
+     "-0x1.5e054c720cd02p+7",
+     "0x1.5ddd695dcd418p+7",
+     "-0x1.5dc13161bad2fp+7"
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 202.18364882469177,
+    "max": 202.18364882469177,
+    "mean": 202.18364882469177,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 202.18364882469177,
+    "iqr": 0.0,
+    "q1": 202.18364882469177,
+    "q3": 202.18364882469177,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 202.18364882469177,
+    "hd15iqr": 202.18364882469177,
+    "ops": 0.004945998382228595,
+    "total": 202.18364882469177,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "S@X16_x8[build=old,n=46000]",
+   "fullname": "eigvalsh_past_ram::S@X16_x8[build=old,n=46000]",
+   "params": {
+    "build": "old",
+    "n": 46000
+   },
+   "param": "old,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, eight calls in one process, past RAM",
+    "per_call_s": [
+     4.6,
+     4.0,
+     3.88,
+     5.48,
+     5.57,
+     5.89,
+     5.98,
+     5.85
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6140000000.0,
+     5520000000.0,
+     7910000000.0,
+     7950000000.0,
+     7930000000.0,
+     7930000000.0,
+     7930000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 3.88,
+    "max": 5.98,
+    "mean": 5.235714285714286,
+    "stddev": 0.9033060969360855,
+    "rounds": 7,
+    "median": 5.57,
+    "iqr": 1.129999999999999,
+    "q1": 4.74,
+    "q3": 5.869999999999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 3.88,
+    "hd15iqr": 5.98,
+    "ops": 0.19099590723055934,
+    "total": 36.65,
+    "iterations": 1,
+    "data": [
+     4.0,
+     3.88,
+     5.48,
+     5.57,
+     5.89,
+     5.98,
+     5.85
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_past_ram",
+   "name": "S@X16_x8[build=new,n=46000]",
+   "fullname": "eigvalsh_past_ram::S@X16_x8[build=new,n=46000]",
+   "params": {
+    "build": "new",
+    "n": 46000
+   },
+   "param": "new,46000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X, X 46000 x 16, eight calls in one process, past RAM",
+    "per_call_s": [
+     4.62,
+     3.4,
+     3.32,
+     3.27,
+     3.26,
+     3.24,
+     3.39,
+     3.47
+    ],
+    "disk_read_bytes": [
+     8470000000.000001,
+     6400000000.0,
+     6040000000.0,
+     6010000000.0,
+     5990000000.0,
+     5980000000.0,
+     5980000000.0,
+     5980000000.0
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 3.24,
+    "max": 3.47,
+    "mean": 3.335714285714286,
+    "stddev": 0.08618916073713351,
+    "rounds": 7,
+    "median": 3.32,
+    "iqr": 0.13000000000000034,
+    "q1": 3.2649999999999997,
+    "q3": 3.395,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 3.24,
+    "hd15iqr": 3.47,
+    "ops": 0.29978586723768735,
+    "total": 23.35,
+    "iterations": 1,
+    "data": [
+     3.4,
+     3.32,
+     3.27,
+     3.26,
+     3.24,
+     3.39,
+     3.47
+    ]
+   }
+  }
+ ]
+}
