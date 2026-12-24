@@ -1,0 +1,460 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "25869658320a739e87e3017b08278a559d7f8059",
+  "time": "2026-12-24T08:03:38+00:00",
+  "author_time": "2026-12-24T08:03:37+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "probe-r2",
+  "subject": "Benchmark database: batch run at a13ebf28 [skip ci]"
+ },
+ "datetime": "2026-12-24T09:14:27.932778+00:00",
+ "version": "5.1.0",
+ "suite": "keep_whole_resident",
+ "argv": [],
+ "profile": {
+  "name": "cloud-balloon10",
+  "timer": "time.time",
+  "rounds": 1,
+  "builds": "694 = r2 6fdafbf1 + PR 694; fix = r2 25869658 (with 694) + this branch's keep_resident change",
+  "note": "this VM's disk reads 0.77 GB/s (a new container), so S @ X16 is disk-bound here: compare 694 vs fix only",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvalsh_k4[694]",
+   "fullname": "keep_whole_resident::eigvalsh_k4[694]",
+   "params": {
+    "case": "eigvalsh_k4[694]"
+   },
+   "param": "eigvalsh_k4[694]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 42.93,
+    "max": 42.93,
+    "mean": 42.93,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 42.93,
+    "iqr": 0.0,
+    "q1": 42.93,
+    "q3": 42.93,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 42.93,
+    "hd15iqr": 42.93,
+    "ops": 0.023293733985557886,
+    "total": 42.93,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvals_arnoldi_4[694]",
+   "fullname": "keep_whole_resident::eigvals_arnoldi_4[694]",
+   "params": {
+    "case": "eigvals_arnoldi_4[694]"
+   },
+   "param": "eigvals_arnoldi_4[694]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 832.94,
+    "max": 832.94,
+    "mean": 832.94,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 832.94,
+    "iqr": 0.0,
+    "q1": 832.94,
+    "q3": 832.94,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 832.94,
+    "hd15iqr": 832.94,
+    "ops": 0.0012005666674670444,
+    "total": 832.94,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvalsh_iD_k4[694]",
+   "fullname": "keep_whole_resident::eigvalsh_iD_k4[694]",
+   "params": {
+    "case": "eigvalsh_iD_k4[694]"
+   },
+   "param": "eigvalsh_iD_k4[694]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 0.15,
+    "max": 0.15,
+    "mean": 0.15,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.15,
+    "iqr": 0.0,
+    "q1": 0.15,
+    "q3": 0.15,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.15,
+    "hd15iqr": 0.15,
+    "ops": 6.666666666666667,
+    "total": 0.15,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvalsh_k4[fix]",
+   "fullname": "keep_whole_resident::eigvalsh_k4[fix]",
+   "params": {
+    "case": "eigvalsh_k4[fix]"
+   },
+   "param": "eigvalsh_k4[fix]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 0.64,
+    "max": 0.64,
+    "mean": 0.64,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.64,
+    "iqr": 0.0,
+    "q1": 0.64,
+    "q3": 0.64,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.64,
+    "hd15iqr": 0.64,
+    "ops": 1.5625,
+    "total": 0.64,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvals_arnoldi_4[fix]",
+   "fullname": "keep_whole_resident::eigvals_arnoldi_4[fix]",
+   "params": {
+    "case": "eigvals_arnoldi_4[fix]"
+   },
+   "param": "eigvals_arnoldi_4[fix]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 13.62,
+    "max": 13.62,
+    "mean": 13.62,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13.62,
+    "iqr": 0.0,
+    "q1": 13.62,
+    "q3": 13.62,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.62,
+    "hd15iqr": 13.62,
+    "ops": 0.07342143906020558,
+    "total": 13.62,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "eigvalsh_iD_k4[fix]",
+   "fullname": "keep_whole_resident::eigvalsh_iD_k4[fix]",
+   "params": {
+    "case": "eigvalsh_iD_k4[fix]"
+   },
+   "param": "eigvalsh_iD_k4[fix]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "n = 3000 file-backed operands under the no-RAM margin (2**62), as tests/scale/test_no_quadratic_ram.py, in one process"
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 0.03,
+    "max": 0.03,
+    "mean": 0.03,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03,
+    "iqr": 0.0,
+    "q1": 0.03,
+    "q3": 0.03,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03,
+    "hd15iqr": 0.03,
+    "ops": 33.333333333333336,
+    "total": 0.03,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "S@X16[694,a]",
+   "fullname": "keep_whole_resident::S@X16[694,a]",
+   "params": {
+    "case": "S@X16[694,a]"
+   },
+   "param": "S@X16[694,a]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X16 of the 8.5 GB packed n = 46,000, 10 GiB balloon, calls in one process (row 5's pass)",
+    "per_call_s": [
+     13.36,
+     8.82,
+     8.34,
+     8.26,
+     8.65
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 8.26,
+    "max": 8.82,
+    "mean": 8.5175,
+    "stddev": 0.26259918760981243,
+    "rounds": 4,
+    "median": 8.495000000000001,
+    "iqr": 0.3725000000000005,
+    "q1": 8.32,
+    "q3": 8.6925,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 8.26,
+    "hd15iqr": 8.82,
+    "ops": 0.1174053419430584,
+    "total": 34.07,
+    "iterations": 1,
+    "data": [
+     8.82,
+     8.34,
+     8.26,
+     8.65
+    ]
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "S@X16[fix,a]",
+   "fullname": "keep_whole_resident::S@X16[fix,a]",
+   "params": {
+    "case": "S@X16[fix,a]"
+   },
+   "param": "S@X16[fix,a]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X16 of the 8.5 GB packed n = 46,000, 10 GiB balloon, calls in one process (row 5's pass)",
+    "per_call_s": [
+     118.48,
+     9.76,
+     8.79,
+     8.89,
+     8.87
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 8.79,
+    "max": 9.76,
+    "mean": 9.0775,
+    "stddev": 0.45704667887062345,
+    "rounds": 4,
+    "median": 8.879999999999999,
+    "iqr": 0.2575000000000003,
+    "q1": 8.85,
+    "q3": 9.1075,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 8.79,
+    "hd15iqr": 8.89,
+    "ops": 0.11016248967226659,
+    "total": 36.31,
+    "iterations": 1,
+    "data": [
+     9.76,
+     8.79,
+     8.89,
+     8.87
+    ]
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "S@X16[694,b]",
+   "fullname": "keep_whole_resident::S@X16[694,b]",
+   "params": {
+    "case": "S@X16[694,b]"
+   },
+   "param": "S@X16[694,b]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X16 of the 8.5 GB packed n = 46,000, 10 GiB balloon, calls in one process (row 5's pass)",
+    "per_call_s": [
+     12.11,
+     8.94,
+     8.38
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 8.38,
+    "max": 8.94,
+    "mean": 8.66,
+    "stddev": 0.3959797974644657,
+    "rounds": 2,
+    "median": 8.66,
+    "iqr": 0.28000000000000114,
+    "q1": 8.52,
+    "q3": 8.8,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.38,
+    "hd15iqr": 8.94,
+    "ops": 0.11547344110854503,
+    "total": 17.32,
+    "iterations": 1,
+    "data": [
+     8.94,
+     8.38
+    ]
+   }
+  },
+  {
+   "group": "keep_whole_resident",
+   "name": "S@X16[fix,b]",
+   "fullname": "keep_whole_resident::S@X16[fix,b]",
+   "params": {
+    "case": "S@X16[fix,b]"
+   },
+   "param": "S@X16[fix,b]",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "S @ X16 of the 8.5 GB packed n = 46,000, 10 GiB balloon, calls in one process (row 5's pass)",
+    "per_call_s": [
+     11.78,
+     9.37,
+     9.01
+    ]
+   },
+   "options": {
+    "timer": "time.time"
+   },
+   "stats": {
+    "min": 9.01,
+    "max": 9.37,
+    "mean": 9.19,
+    "stddev": 0.2545584412271567,
+    "rounds": 2,
+    "median": 9.19,
+    "iqr": 0.17999999999999972,
+    "q1": 9.1,
+    "q3": 9.28,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.01,
+    "hd15iqr": 9.37,
+    "ops": 0.1088139281828074,
+    "total": 18.38,
+    "iterations": 1,
+    "data": [
+     9.37,
+     9.01
+    ]
+   }
+  }
+ ]
+}

@@ -240,7 +240,11 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     // A range that fits whole stays whole: the pages in flight are its own. Only a range kept in
     // part needs room for the panels read past the kept part (a 144 MB file fully resident in a
     // 367 MB container was kept at 9 MB, its 128 MB in flight taken from its own pages).
-    const uint64_t fits = std::min(cap, room + held_for_it);
+    // A range already in memory whole stays whole (mine >= bytes): only a part kept grows into the
+    // margin and gives it back. (With its pages taken off by the margin too, a fully resident
+    // 72 MB operand under a margin above the free memory was let go at every pass: eigvals_arnoldi
+    // at n = 3000 833 s against 13.6, tests/scale/test_no_quadratic_ram.py hours on the runner.)
+    const uint64_t fits = std::min(cap, (mine >= bytes ? mine : room) + held_for_it);
     return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
