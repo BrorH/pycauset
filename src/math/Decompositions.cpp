@@ -1091,7 +1091,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     const auto kind = symmetric ? cpu::TopkKind::Symmetric
                       : skew    ? cpu::TopkKind::Antisymmetric
                                 : cpu::TopkKind::General;
-    // The answer in the work's precision, as the full solve's (lapack_dtype): single-precision
+    // The answer in the work's precision, as the full solve's (promotion::resolve_linalg): single-precision
     // input is multiplied in single precision, so its values and vectors are float32 / complex64.
     const int bits = rules::float_part_bits(promotion::resolve_linalg(a.get_data_type()));
     const DataType vdt = rules::float_dtype(bits, !hermitian);
