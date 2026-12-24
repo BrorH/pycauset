@@ -1,60 +1,6 @@
 [
  {
-  "name": "pm-bits-0-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 0"
- },
- {
-  "name": "pm-bits-1-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 1"
- },
- {
-  "name": "pm-bits-2-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 2"
- },
- {
-  "name": "pm-bits-3-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 240,
-  "run": "bash \"$WC/tools/wincheck/jobs/pmbits.sh\" 3"
- },
- {
-  "name": "sc-rows-1-2-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard_r2.sh\" '1:A@v' '1:A.T@v' '1:sum(A)' '1:sum(A,axis=0)' '1:sum(A.T,axis=0)' '1:A+1' '2:A@X4' '2:A@X64'"
- },
- {
-  "name": "sc-rows-4-7-8-9-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard_r2.sh\" '4:A+A.T' '4:A.T.copy()' '4:symmetric(A)' '7:save(A)' '7:save_npy(A)' '8:A+=1' '9:(A+A)@v' '9:sum(C,axis=1)[150k]' '9:(C+2C)@v[100k]'"
- },
- {
-  "name": "sc-rows-3-6-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard_r2.sh\" '3:A@A[30k]' '6:trace(A@A)'"
- },
- {
-  "name": "sc-rows-5-11a-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 345,
-  "run": "SC_TIMEOUT=3000 bash \"$WC/tools/wincheck/jobs/scorecard_r2.sh\" '5:eigvalsh_k4(S)' '11:det(A)' '11:solve(A,v)'"
- },
- {
-  "name": "sc-rows-11b-12-a13ebf28",
-  "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 345,
-  "run": "SC_TIMEOUT=3000 bash \"$WC/tools/wincheck/jobs/scorecard_r2.sh\" '11:inv(A)' '11:eigvals_skew(PJ,4)[50k]' '12:A@B[ram,8k]'"
- },
- {
-  "name": "save-a13ebf28",
+  "name": "save-b-a13ebf28",
   "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
   "timeout": 90,
   "run": "bash \"$WC/tools/wincheck/jobs/save_r2.sh\""

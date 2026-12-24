@@ -4,7 +4,7 @@ set -u
 st=0
 for n in 11180 35355; do
     echo "=== n = $n: $(cat "$NEW/BUILT_FROM")"
-    python benchmarks/save_past_ram.py --n $n --repeat $([ $n = 11180 ] && echo 3 || echo 2) --dir "$WORK/sv" || st=1
+    PYTHONPATH="$NEW/python" python benchmarks/save_past_ram.py --n $n --repeat $([ $n = 11180 ] && echo 3 || echo 2) --dir "$WORK/sv" || st=1
     ls -l "$WORK/sv" || true
     rm -rf "$WORK/sv"
 done
