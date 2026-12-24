@@ -1,14 +1,9 @@
 [
  {
-  "name": "gather-15db-new",
-  "new": "15db73ee37fb4fefeda028d54c4ef1a4b3459a46",
-  "timeout": 300,
-  "run": "OPS=\"transposed rows mask\" bash \"$WC/tools/wincheck/jobs/gather587.sh\" 2"
- },
- {
-  "name": "gather-15db-r2",
-  "new": "abfbd470e3213f8c62cd47aef94341d273f43048",
-  "timeout": 300,
-  "run": "OPS=\"rows mask transposed\" bash \"$WC/tools/wincheck/jobs/gather587.sh\" 1"
+  "name": "matmul-720-probe",
+  "new": "2c6d4f2d8f0205e028b957972bace6b3d2ce3c49",
+  "old": "4bcdf409ecd42b0c49625d4d38a095ff4859d2aa",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/matmul720probe.sh\""
  }
 ]
