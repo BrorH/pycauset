@@ -1,8 +1,30 @@
 [
  {
-  "name": "save-b-a13ebf28",
+  "name": "bisect-rows-4-6-587",
+  "new": "bc912c700ef196df26cbd9b9624cab898f61c104",
+  "old": "d6b18201aa8e0a1a193a1c2fdada5b0c34f094e7",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '6:trace(A@A)'"
+ },
+ {
+  "name": "bisect-rows-4-6-597-662",
+  "new": "3bcad864eb11ee3416341ca501ffc5deec087c4d",
+  "old": "bc912c700ef196df26cbd9b9624cab898f61c104",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '6:trace(A@A)'"
+ },
+ {
+  "name": "bisect-rows-4-6-737-671",
+  "new": "a859cc2925f2fc905347a9dc6ff7661fb16d6c00",
+  "old": "3bcad864eb11ee3416341ca501ffc5deec087c4d",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '6:trace(A@A)'"
+ },
+ {
+  "name": "bisect-rows-4-6-694-623",
   "new": "a13ebf28c9fbd85b9361903c9e67857daf769c84",
-  "timeout": 90,
-  "run": "bash \"$WC/tools/wincheck/jobs/save_r2.sh\""
+  "old": "a859cc2925f2fc905347a9dc6ff7661fb16d6c00",
+  "timeout": 200,
+  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '6:trace(A@A)'"
  }
 ]
