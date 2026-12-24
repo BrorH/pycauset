@@ -61,6 +61,10 @@ struct Route {
     // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
     // takes a route that claims the buffers it then needs (catalog 658).
     bool result_in_ram = false;
+    // The working memory still held while the result is written, where it is less than work_min
+    // (a LAPACK routine's workspace is freed before its factors are written out): the RAM route
+    // with its result in a file holds this beside the writer's stripes. Unset: work_min.
+    uint64_t work_writing = UINT64_MAX;
 };
 
 struct Cost {

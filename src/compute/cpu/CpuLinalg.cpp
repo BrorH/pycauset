@@ -193,7 +193,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // and tau. ?gesdd: the copy and the factors' buffers. (They were copies of the operand,
     // measured at 3,000: eig 2.2 for 4.0 used, as LAPACKE transposed the row-major operand and
     // vectors; svd 5.4.)
-    double width = 0.0;
+    double width = 0.0, kept = 0.0;  // kept: what the kernel still holds while it writes its outputs
     if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
             using T = typename decltype(t)::type;
             width = sizeof(T);
@@ -202,21 +202,33 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
             const bool vectors = w == LapackWork::Eigh || w == LapackWork::Eig;
             double held = mn;
             blas::Workspace ws;
+            // (While the outputs are written: ?heevd's and ?geev's copy, which then holds the
+            // vectors; qr's buffer, Q's columns; svd's factors, the copy freed.)
             if (w == LapackWork::Eigvalsh || w == LapackWork::Eigh) {
+                kept = mn;
                 ws = blas::heevd_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
             } else if (eigen) {
+                kept = mn;
                 held += (vectors ? mn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * n);
                 ws = blas::geev_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
             } else if (qr) {
-                held = static_cast<double>(m) * std::max(static_cast<double>(n), uc) + k;
+                held = kept = static_cast<double>(m) * std::max(static_cast<double>(n), uc) + k;
                 ws = blas::qr_workspace(lm, ln, static_cast<lapack_int>(uc), static_cast<T*>(nullptr));
             } else {
                 const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
-                held += job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
+                kept = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
+                held += kept;
                 ws = blas::gesdd_workspace(job, lm, ln, static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
             }
+            kept *= width;
             const double real = width / (is_complex_dtype(dt) ? 2 : 1);
             bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
+            // And OpenBLAS's working buffers: 28-30 MB touched by the first blocked call in a
+            // process (from n of about 1,000, on any thread count; measured with eigvalsh, qr in a
+            // 200 MB container was OOM-killed without it) and kept after. Counted as 32 MiB for a
+            // copy at least that large; a smaller call's share stays within the reserve.
+            constexpr double kBlasBuffers = double(uint64_t{32} << 20);
+            if (held * width >= kBlasBuffers) bytes += kBlasBuffers, kept += kBlasBuffers;
         }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
     if (!(eigen || qr || svd)) bytes *= width;
@@ -226,7 +238,10 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // while the routine runs (it is the routine's input): part of what the call needs, not of what
     // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
     for (const MatrixBase* x : written)
-        if (x && !lapack_reads_in_place(*x, dt)) bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+        if (x && !lapack_reads_in_place(*x, dt)) {
+            bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+            kept += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+        }
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
@@ -248,6 +263,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
     // the outputs are placed (in RAM from the claim while they fit, else in files).
     c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0, false};
+    if (eigen || qr || svd) c.routes[0].work_writing = static_cast<uint64_t>(std::min(kept, bytes));
     c.bound_storage = false;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";
     if (eigen)
