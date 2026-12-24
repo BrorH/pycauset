@@ -53,7 +53,7 @@ std::vector<uint8_t> g_open, g_seen;  // per page: accessible now, read at least
 std::vector<uint64_t> g_ring;         // the window: page indices, oldest at g_head
 uint64_t g_head = 0, g_held = 0, g_last = ~uint64_t{0}, g_cap = 0;
 Counts g_counts;
-bool g_active = false;
+std::atomic<bool> g_active{false};  // (atomic: covers() reads it without the lock)
 std::atomic_flag g_lock = ATOMIC_FLAG_INIT;
 
 // --- The system's part: a page range taken away or given back. ---
@@ -238,6 +238,8 @@ Counts stop() {
 }
 
 bool covers(const void* p, size_t bytes) {
+    // (No gate running, the usual case: no lock. Every Plan::of asks.)
+    if (!g_active.load(std::memory_order_acquire)) return false;
     const uintptr_t a = reinterpret_cast<uintptr_t>(p);
     while (g_lock.test_and_set(std::memory_order_acquire)) {
     }
