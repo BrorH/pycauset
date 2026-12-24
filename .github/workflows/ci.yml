@@ -212,7 +212,7 @@ jobs:
 
       - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
         if: runner.os == 'Linux'
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX tests/scale/test_no_quadratic_ram.py
+        run: python -m pytest -o pythonpath= -o faulthandler_timeout=150 --durations=15 -q --tb=short -rfEsxX tests/scale/test_no_quadratic_ram.py
 
       # The atlas and the read gate were local gates (Adding Operations.md section 6) until
       # 2026-12-21: under merge-on-green nobody ran them. The atlas is every operation x dtype x
