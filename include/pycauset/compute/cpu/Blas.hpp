@@ -11,8 +11,10 @@
 // below): no `if constexpr` per BLAS type.
 // Do not include <cblas.h> or <lapacke.h> anywhere in the engine.
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -137,28 +139,86 @@ inline void herk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, bla
                  const std::complex<double>* a, blas_int lda, double beta, std::complex<double>* c, blas_int ldc) {
     cblas_zherk(o, u, t, n, k, alpha, a, lda, beta, c, ldc);
 }
-// ?gesdd's workspace query (lwork = -1): the length, in elements, of the work array LAPACKE's
-// ?gesdd allocates for an m x n matrix and jobz (nothing is read or written; `T*` picks the
-// type). The complex routines' rwork is not queried by LAPACK: its documented length is the
-// caller's.
-inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, float*) {
+// A LAPACK driver's workspace for one call: the arrays LAPACKE allocates around the routine,
+// beside the caller's buffers, in elements (work of T, rwork of T's real type, iwork of
+// lapack_int). From the routine's own query (lwork = -1: nothing is read or written; `T*` picks
+// the type), with the arguments of the call it sizes; a complex routine's rwork, which LAPACK
+// does not report, is the length LAPACKE allocates. A failed query is the caller's bug.
+struct Workspace { double work = 0, rwork = 0, iwork = 0; };
+// (`w` by reference: read after the query, which writes it.)
+template <typename W>
+double queried(lapack_int info, const W& w) {
+    if (info != 0) throw std::logic_error("LAPACK workspace query: illegal argument");
+    return static_cast<double>(std::real(w));
+}
+// ?gesdd on an m x n matrix (U m x m or m x k, V^H ldvt x n); iwork 8 min(m, n).
+#define PYCAUSET_GESDD_RWORK(jobz, m, n) \
+    ((jobz) == 'N' ? 7.0 * std::min(m, n) \
+                   : double(std::min(m, n)) * std::max(5.0 * std::min(m, n) + 7, 2.0 * std::max(m, n) + 2.0 * std::min(m, n) + 1))
+inline Workspace gesdd_workspace(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, float*) {
     float a = 0, s = 0, u = 0, vt = 0, w = 0; lapack_int iw = 0;
-    return LAPACKE_sgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw) ? -1 : lapack_int(w);
+    return {queried(LAPACKE_sgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw), w), 0, 8.0 * std::min(m, n)};
 }
-inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, double*) {
+inline Workspace gesdd_workspace(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, double*) {
     double a = 0, s = 0, u = 0, vt = 0, w = 0; lapack_int iw = 0;
-    return LAPACKE_dgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw) ? -1 : lapack_int(w);
+    return {queried(LAPACKE_dgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw), w), 0, 8.0 * std::min(m, n)};
 }
-inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<float>*) {
+inline Workspace gesdd_workspace(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<float>*) {
     std::complex<float> a, u, vt, w; float s = 0, rw = 0; lapack_int iw = 0;
-    return LAPACKE_cgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw) ? -1
-                                                                                                          : lapack_int(w.real());
+    return {queried(LAPACKE_cgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw), w),
+            PYCAUSET_GESDD_RWORK(jobz, m, n), 8.0 * std::min(m, n)};
 }
-inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<double>*) {
+inline Workspace gesdd_workspace(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<double>*) {
     std::complex<double> a, u, vt, w; double s = 0, rw = 0; lapack_int iw = 0;
-    return LAPACKE_zgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw) ? -1
-                                                                                                           : lapack_int(w.real());
+    return {queried(LAPACKE_zgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw), w),
+            PYCAUSET_GESDD_RWORK(jobz, m, n), 8.0 * std::min(m, n)};
 }
+#undef PYCAUSET_GESDD_RWORK
+// ?geev (right vectors with jobvr 'V') on an n x n matrix; a complex one's rwork 2n.
+inline Workspace geev_workspace(char jobvr, lapack_int n, float*) {
+    float a = 0, wr = 0, wi = 0, v = 0, w = 0;
+    return {queried(LAPACKE_sgeev_work(LAPACK_COL_MAJOR, 'N', jobvr, n, &a, std::max<lapack_int>(n, 1), &wr, &wi, &v, 1, &v, std::max<lapack_int>(n, 1), &w, -1), w)};
+}
+inline Workspace geev_workspace(char jobvr, lapack_int n, double*) {
+    double a = 0, wr = 0, wi = 0, v = 0, w = 0;
+    return {queried(LAPACKE_dgeev_work(LAPACK_COL_MAJOR, 'N', jobvr, n, &a, std::max<lapack_int>(n, 1), &wr, &wi, &v, 1, &v, std::max<lapack_int>(n, 1), &w, -1), w)};
+}
+inline Workspace geev_workspace(char jobvr, lapack_int n, std::complex<float>*) {
+    std::complex<float> a, e, v, w; float rw = 0;
+    return {queried(LAPACKE_cgeev_work(LAPACK_COL_MAJOR, 'N', jobvr, n, &a, std::max<lapack_int>(n, 1), &e, &v, 1, &v, std::max<lapack_int>(n, 1), &w, -1, &rw), w), 2.0 * n};
+}
+inline Workspace geev_workspace(char jobvr, lapack_int n, std::complex<double>*) {
+    std::complex<double> a, e, v, w; double rw = 0;
+    return {queried(LAPACKE_zgeev_work(LAPACK_COL_MAJOR, 'N', jobvr, n, &a, std::max<lapack_int>(n, 1), &e, &v, 1, &v, std::max<lapack_int>(n, 1), &w, -1, &rw), w), 2.0 * n};
+}
+// ?syevd / ?heevd (vectors with jobz 'V') on an n x n matrix: every array is queried.
+inline Workspace heevd_workspace(char jobz, lapack_int n, float*) {
+    float a = 0, e = 0, w = 0; lapack_int iw = 0;
+    return {queried(LAPACKE_ssyevd_work(LAPACK_COL_MAJOR, jobz, 'L', n, &a, std::max<lapack_int>(n, 1), &e, &w, -1, &iw, -1), w), 0, double(iw)};
+}
+inline Workspace heevd_workspace(char jobz, lapack_int n, double*) {
+    double a = 0, e = 0, w = 0; lapack_int iw = 0;
+    return {queried(LAPACKE_dsyevd_work(LAPACK_COL_MAJOR, jobz, 'L', n, &a, std::max<lapack_int>(n, 1), &e, &w, -1, &iw, -1), w), 0, double(iw)};
+}
+inline Workspace heevd_workspace(char jobz, lapack_int n, std::complex<float>*) {
+    std::complex<float> a, w; float e = 0, rw = 0; lapack_int iw = 0;
+    return {queried(LAPACKE_cheevd_work(LAPACK_COL_MAJOR, jobz, 'L', n, &a, std::max<lapack_int>(n, 1), &e, &w, -1, &rw, -1, &iw, -1), w), rw, double(iw)};
+}
+inline Workspace heevd_workspace(char jobz, lapack_int n, std::complex<double>*) {
+    std::complex<double> a, w; double e = 0, rw = 0; lapack_int iw = 0;
+    return {queried(LAPACKE_zheevd_work(LAPACK_COL_MAJOR, jobz, 'L', n, &a, std::max<lapack_int>(n, 1), &e, &w, -1, &rw, -1, &iw, -1), w), rw, double(iw)};
+}
+// ?geqrf on an m x n matrix, then ?orgqr / ?ungqr forming qc columns of Q from its k reflectors:
+// the larger of the two (LAPACKE frees the first before the second).
+#define PYCAUSET_QR_WORKSPACE(T, Q, OR) \
+    inline Workspace qr_workspace(lapack_int m, lapack_int n, lapack_int qc, T*) { \
+        T a{}, tau{}, w1{}, w2{}; const lapack_int ld = std::max<lapack_int>(m, 1), k = std::min(m, n); \
+        const double f = queried(LAPACKE_##Q##geqrf_work(LAPACK_COL_MAJOR, m, n, &a, ld, &tau, &w1, -1), w1); \
+        if (qc == 0) return {f}; \
+        return {std::max(f, queried(LAPACKE_##Q##OR##_work(LAPACK_COL_MAJOR, m, qc, k, &a, ld, &tau, &w2, -1), w2))}; }
+PYCAUSET_QR_WORKSPACE(float, s, orgqr) PYCAUSET_QR_WORKSPACE(double, d, orgqr)
+PYCAUSET_QR_WORKSPACE(std::complex<float>, c, ungqr) PYCAUSET_QR_WORKSPACE(std::complex<double>, z, ungqr)
+#undef PYCAUSET_QR_WORKSPACE
 #undef PYCAUSET_BLAS_TYPES
 // ?hetrf / ?hetri: the Hermitian Bunch-Kaufman factorization and inverse (a real matrix: ?sytrf / ?sytri).
 // (?sytri2, the blocked form, was about 3x slower than ?sytri in this OpenBLAS, measured at n = 4,000.)
