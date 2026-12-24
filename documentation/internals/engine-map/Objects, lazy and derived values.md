@@ -278,8 +278,9 @@ classDiagram
 - **`produce()` and `fulfil()` are a second path, for save.** `_save_pending` (`bind_persistence.cpp:409-442`)
   opens a section of the staging file under `SectionStorage`, makes the save's plan
   (`entry_plan("save", ...)`), declines when the plan places the payload in RAM, then calls
-  `produce()` under a `Destination(section)`: `produce` does not set `Destination::Aside`, so the eager
-  kernel's `Aside::take` (`LinearAlgebra.cpp:73-82`) writes the product straight into the section. The
+  `produce()` under a fresh `Destination(section)`: `produce` does not set `Destination::Aside`, and
+  whichever routine makes the result, its new storage is the section
+  (`PersistentObject::initialize_storage` asks `Destination::take_new_storage`). The
   mapper is then `fulfil`led by `_take_saved` with the saved file mapped copy-on-write (`:445-457`).
 - **Consumers that read a recipe instead of realizing it**:
   - matrix-vector products (`matrix_vector_multiply`, `MatVec.cpp:976-1100`, and `vector_matrix_multiply`
