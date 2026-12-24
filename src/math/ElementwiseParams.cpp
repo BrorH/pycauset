@@ -32,10 +32,6 @@
 namespace pycauset {
 namespace {
 
-DataType real_part_dtype(DataType d) {
-    return d == DataType::COMPLEX64 ? DataType::FLOAT32 : DataType::FLOAT64;
-}
-
 // v as a value of a half result (each step of NumPy's half loops is rounded to half).
 template <bool Half, typename P>
 PYCAUSET_SCALAR_INLINE P held(P v) {
@@ -233,7 +229,7 @@ std::unique_ptr<MatrixBase> nan_to_num(const MatrixBase& a, double nan, std::opt
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return nan_to_num(x, nan, posinf, neginf); })) return g;
     const DataType d = a.get_data_type();
     if (!is_real_float_dtype(d) && !is_complex_dtype(d)) return convert(a, d, Keep::Structure);  // integers and bools have none
-    const DataType p = is_complex_dtype(d) ? real_part_dtype(d) : d;
+    const DataType p = is_complex_dtype(d) ? promotion::resolve_real(d) : d;
     const double big = p == DataType::FLOAT16 ? 65504.0 : p == DataType::FLOAT32 ? double(std::numeric_limits<float>::max())
                                                                                    : std::numeric_limits<double>::max();
     const NanToNumFn fn{nan, posinf.value_or(big), neginf.value_or(-big)};
@@ -244,7 +240,7 @@ std::unique_ptr<MatrixBase> angle(const MatrixBase& a, bool deg) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return angle(x, deg); })) return g;
     const DataType d = a.get_data_type();
     // NumPy's arctan2(0, x) for real x (a Python 0: bool's is int64, so float64), arctan2(im, re).
-    const DataType r = is_complex_dtype(d) ? real_part_dtype(d) : d == DataType::BIT ? DataType::FLOAT64 : promotion::resolve_float(d);
+    const DataType r = is_complex_dtype(d) ? promotion::resolve_real(d) : d == DataType::BIT ? DataType::FLOAT64 : promotion::resolve_float(d);
     const DataType compute = promotion::compute_dtype_for(is_complex_dtype(d) ? d : r, d, promotion::Compute::Math);
     return half_or_not<AngleFn>(a, {.zero = true}, compute, r, "map.angle", deg);
 }

@@ -9,6 +9,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -102,7 +103,7 @@ static std::complex<double> determinant_compute(const MatrixBase& matrix) {
 // complex64) is rounded to single precision, as NumPy's float32 det is inf past
 // 3.4e38 and 0 below its smallest.
 static std::complex<double> in_lapack_precision(const MatrixBase& matrix, std::complex<double> det) {
-    const DataType dt = lapack_dtype(matrix.get_data_type(), matrix.get_data_type());
+    const DataType dt = promotion::resolve_linalg(matrix.get_data_type());
     if (dt != DataType::FLOAT32 && dt != DataType::COMPLEX64) return det;
     return {static_cast<double>(static_cast<float>(det.real())), static_cast<double>(static_cast<float>(det.imag()))};
 }

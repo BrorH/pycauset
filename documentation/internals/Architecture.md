@@ -53,7 +53,9 @@ storage another object (or a loaded snapshot file) shares gives the writer its o
 (`ensure_unique`). A write never shows through to another object, unlike NumPy's views.
 
 **One promotion table:** `core/PromotionResolver` decides every result dtype (`resolve`,
-`resolve_scalar`, `resolve_power`, `resolve_float`) and the dtype a loop computes in
+`resolve_scalar`, `resolve_power`, `resolve_float`, `resolve_accumulate`, `resolve_linalg`,
+`resolve_real`, `resolve_complex`, `resolve_int_loop`, `resolve_binary_fn`; Python asks it through
+`_native._resolve_dtype`) and the dtype a loop computes in
 (`compute_dtype_for`); operations do not pick dtypes themselves (value bounds may only widen an
 integer result).
 
