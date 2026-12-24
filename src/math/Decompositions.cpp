@@ -870,10 +870,19 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
     return has_exact_structure(a, Structure::ANTISYMMETRIC, /*by_class=*/true);
 }
 
-// Exact skew-symmetry test (A == -A^T, element by element: a guess may not decide which
-// algorithm's answer is returned). The skew kernels read one triangle, so a symmetric input
-// gave imaginary eigenvalues for a real spectrum.
+// Exact skew-symmetry test (A == -A^T: a guess may not decide which algorithm's answer is
+// returned). The skew kernels read one triangle, so a symmetric input gave imaginary eigenvalues
+// for a real spectrum. A closure C - C^T with finite values (the Pauli-Jordan iD's real form) is
+// antisymmetric by construction and is not read: element by element, eigvals_skew(P, 10) at
+// n = 1,000,000 spent 3 h 45 min of its 4 h 13 min here (the solve took 28 min). Stored
+// matrices are read (a stored AntiSymmetricMatrix can hold nan, said as such below).
 static void require_skew(const MatrixBase& a, const char* op) {
+    if (const BitClosureMatrix* c = cls::closure(a); c && cls::holds_structure(a, Structure::ANTISYMMETRIC)) {
+        const BitView::Cells cells = c->cells();
+        if (std::isfinite(std::abs(view_value(cells.one, a.get_scalar(), a.is_conjugated()))) &&
+            std::isfinite(std::abs(view_value(cells.zero, a.get_scalar(), a.is_conjugated()))))
+            return;
+    }
     if (has_exact_structure(a, Structure::ANTISYMMETRIC)) return;
     // nan is not a skew-symmetry failure (nan != -nan): said as what it is where the pairs match
     // once nan is taken to match nan (has_structure's isclose, equal_nan).
