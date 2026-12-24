@@ -63,7 +63,7 @@ passes among the routes whose minimum fits), claims its working memory from the 
 MemoryError) before anything is written. Every refusal for RAM is one text, `budget::refuse`: what
 the call needs, the room it had, and what bounded the room (the machine's free memory less the
 reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
-the export guard raise it, nothing else writes its own. Today the matrix-vector entries (math/MatVec.cpp) and the
+the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out: catalog 723), then the room is read again. Today the matrix-vector entries (math/MatVec.cpp) and the
 LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
 follow with the out-of-core routines (MEMORY_PLAN.md §6).
 

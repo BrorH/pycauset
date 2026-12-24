@@ -44,7 +44,8 @@ ReductionValue sum(const MatrixBase& m);
 // std::overflow_error; floats in double / complex128, rounded once to the dtype, in an order fixed
 // by the shape), "max", "min", "nanmax", "nanmin", "ptp" (in the compute type; integer ptp exact,
 // std::overflow_error past the dtype), "any", "all" (bool), "argmax", "argmin", "count_nonzero",
-// "count_notnan" (int64), "sqdev" (the sum of |x - mean|^2 of each line, float64).
+// "count_notnan" (int64), "sqdev" (the sum of |x - mean|^2 of each line, float64), "wide_sum" (the
+// sums rounded to the compute dtype: half precision's in single, NumPy's mean; else "sum").
 // std::invalid_argument for an empty line where the reduction has no identity. nullptr for the
 // sums of a pending product, the column sums of bits (and the views over them) and the sums of
 // bits read with explicit reads: the caller's product route (ones @ A) reads those.

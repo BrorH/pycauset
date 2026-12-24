@@ -1,0 +1,271 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "8e8368a5bafa59f44f790f7727b646b76430cb8b",
+  "time": "2026-12-23T04:47:45+00:00",
+  "author_time": "2026-12-23T04:47:45+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-odprut",
+  "subject": "Readers on the walk's piece: the typed panels (v @ A of a file), half v @ H; A.T[p] in column bands"
+ },
+ "benchmarks": [
+  {
+   "group": "half_matvec_past_ram",
+   "name": "(2 * H) @ v16[build=new,n=96000]",
+   "fullname": "half_matvec_past_ram::half_matvec_past_ram::(2 * H) @ v16[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     17.326952096,
+     17.651120829
+    ],
+    "disk_read_bytes": [
+     18435670016.0,
+     18435674112.0
+    ],
+    "routes": [
+     "cpu.matvec.half_f16",
+     "cpu.matvec.rows_half",
+     "io.explicit"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.921124424000027,
+    "max": 9.32976808400008,
+    "mean": 9.125446254000053,
+    "stddev": 0.28895470307492704,
+    "rounds": 2,
+    "median": 9.125446254000053,
+    "iqr": 0.20432183000002624,
+    "q1": 9.02328533900004,
+    "q3": 9.227607169000066,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.921124424000027,
+    "hd15iqr": 9.32976808400008,
+    "ops": 0.10958368195546157,
+    "total": 18.250892508000106,
+    "iterations": 1,
+    "data": [
+     8.921124424000027,
+     9.32976808400008
+    ]
+   }
+  },
+  {
+   "group": "half_matvec_past_ram",
+   "name": "(2 * H) @ v16[build=old,n=96000]",
+   "fullname": "half_matvec_past_ram::half_matvec_past_ram::(2 * H) @ v16[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     27.109185328,
+     25.868341552
+    ],
+    "disk_read_bytes": [
+     18435874816.0,
+     18435878912.0
+    ],
+    "routes": [
+     "cpu.matvec.half_f16",
+     "cpu.matvec.rows_half"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.936848257000065,
+    "max": 13.860859752999886,
+    "mean": 13.398854004999976,
+    "stddev": 0.6533747947157998,
+    "rounds": 2,
+    "median": 13.398854004999976,
+    "iqr": 0.46200574799991045,
+    "q1": 13.16785113100002,
+    "q3": 13.62985687899993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.936848257000065,
+    "hd15iqr": 13.860859752999886,
+    "ops": 0.07463324845743043,
+    "total": 26.79770800999995,
+    "iterations": 1,
+    "data": [
+     13.860859752999886,
+     12.936848257000065
+    ]
+   }
+  },
+  {
+   "group": "half_matvec_past_ram",
+   "name": "H @ v16[build=new,n=96000]",
+   "fullname": "half_matvec_past_ram::half_matvec_past_ram::H @ v16[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     8.982430964,
+     8.836861123999999
+    ],
+    "disk_read_bytes": [
+     18435620864.0,
+     18435620864.0
+    ],
+    "routes": [
+     "cpu.matvec.half_f16",
+     "cpu.matvec.rows_half",
+     "io.explicit"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.309794334000117,
+    "max": 8.426330107000013,
+    "mean": 8.368062220500065,
+    "stddev": 0.08240323533904258,
+    "rounds": 2,
+    "median": 8.368062220500065,
+    "iqr": 0.05826788649994796,
+    "q1": 8.33892827725009,
+    "q3": 8.397196163750039,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.309794334000117,
+    "hd15iqr": 8.426330107000013,
+    "ops": 0.11950197950849382,
+    "total": 16.73612444100013,
+    "iterations": 1,
+    "data": [
+     8.426330107000013,
+     8.309794334000117
+    ]
+   }
+  },
+  {
+   "group": "half_matvec_past_ram",
+   "name": "H @ v16[build=old,n=96000]",
+   "fullname": "half_matvec_past_ram::half_matvec_past_ram::H @ v16[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     20.606317062000002,
+     19.742091748
+    ],
+    "disk_read_bytes": [
+     18435813376.0,
+     18435817472.0
+    ],
+    "routes": [
+     "cpu.matvec.half_f16",
+     "cpu.matvec.rows_half"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.385113993000004,
+    "max": 14.114623780999864,
+    "mean": 13.749868886999934,
+    "stddev": 0.5158413180366612,
+    "rounds": 2,
+    "median": 13.749868886999934,
+    "iqr": 0.36475489399992966,
+    "q1": 13.56749143999997,
+    "q3": 13.932246333999899,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.385113993000004,
+    "hd15iqr": 14.114623780999864,
+    "ops": 0.07272796622413384,
+    "total": 27.49973777399987,
+    "iterations": 1,
+    "data": [
+     14.114623780999864,
+     13.385113993000004
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:20:51.151834+00:00",
+ "version": "5.1.0",
+ "suite": "half_matvec_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "rounds": 2,
+  "old": "8e8368a (PR 588)",
+  "new": "8e8368a + the half H @ v walk",
+  "file": "float16 96000 x 96000, cold, no cap",
+  "script": "handoff/slot9-kernels-10/hv.py",
+  "env": {
+   "PYCAUSET_GUARD_PID": "12985"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.261
+}

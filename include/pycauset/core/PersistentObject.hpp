@@ -51,6 +51,10 @@ public:
     // write is charged the pages it writes (MemoryMapper::private_charge), and the storage is
     // copied first only when that charge does not fit the memory budget.
     void ensure_unique(const std::vector<WriteRun>& runs);
+    // The write gate of a call that writes every stored byte, each once, through the sink
+    // (core/Stored.hpp's write_whole): as ensure_unique, but a fresh storage stays fresh, so a new
+    // result past the memory filled whole (`full`, `ones`) takes the explicit route.
+    void ensure_unique_whole();
 
     // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
     // it writes to its own copy of the storage, copy on write, never to this one's).
@@ -158,7 +162,8 @@ protected:
                            size_t offset = 0,
                            bool create_new = true);
 
-    void copy_storage_now();  // replace the storage by a private copy (RAM or a temp file)
+    void copy_storage_now(bool bytes);  // replace the storage by a private copy (RAM or a temp file); !bytes: a new one, not copied (a whole write follows)
+    void gate(const std::vector<WriteRun>& runs, bool whole);  // ensure_unique and its whole form
 
     
     static std::string resolve_backing_file(const std::string& requested,
