@@ -119,8 +119,8 @@ uint64_t machine_room() {
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
-uint64_t room_giving_back_files(Pages own) {
-    const uint64_t mine = (own.p ? resident_bytes(own.p, own.bytes) : 0) + held(Held::dirty) + held(Held::resident);
+uint64_t room_giving_back_files() {
+    const uint64_t mine = MemoryGovernor::instance().read_pressure().process_file_resident;
     return std::min(std::max(room_for_files(), mine), under_limit());  // (the pages are no room under the limit)
 }
 

@@ -245,8 +245,7 @@ inline Bands bands(const Layout& L, uint64_t out_bytes, Floor with = Floor::page
     uint64_t held = kHeld;
     if (want * row > kHeld) {
         const bool overdraft = L.file && with == Floor::pages;
-        out.claim = overdraft ? core::Plan::step("access.bands", floor * row, kHeld, want * row, L.base, L.bytes)
-                              : core::Plan::step("access.bands", 0, kHeld, want * row);
+        out.claim = core::Plan::step("access.bands", overdraft ? floor * row : 0, kHeld, want * row);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
             if (L.file && debug_trace::logging())

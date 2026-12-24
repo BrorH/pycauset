@@ -8,6 +8,8 @@ file pages leaves and under the memory limit (past the memory the room is near z
 RAM keeps the 64 MB bands (taller ones are slower there; the read gate's budget,
 tests/atlas/reads.py), or its floor's 512 rows where its claim is granted."""
 
+import gc
+
 import pycauset as pc
 
 import numpy as np
@@ -95,7 +97,8 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
     # has a floor, granted past the room and counted: two pages of each stored row (8192 int8 rows:
     # 197 MB of int16 at n = 12,000, a band past 64 MB). Never past the machine: with 120 MB
     # available, at most half of that or of PyCauset's file pages in memory (an 786 MB floor took
-    # 972 MB there). RAM keeps its 64 MB bands.
+    # 972 MB there; PyCauset's file pages: the process's mapped ones, an operand's read by the call
+    # before included, as past the memory). RAM keeps its 64 MB bands.
     n = 12000
     b = np.random.default_rng(6).integers(-50, 50, (n, n)).astype(np.int8)
     file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
@@ -125,6 +128,8 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
         else:
             assert (floor in log) == tall, log
         assert np.array_equal(pc.to_numpy(r, allow_huge=True), b.T.astype(np.int16))
+        del r  # (a live result's pages are PyCauset's file pages too: the next bound would count them)
+        gc.collect()
     # Nor past the memory limit: it caps what PyCauset holds, and the pages given back were not held
     # (the floor of a tall A.T.copy() under set_memory_limit would go past it again: catalog 712).
     held = nat._set_held_resident(1 << 30)
