@@ -4,6 +4,17 @@
 // two points where the element-wise families create their result (zip::run, map::run): an
 // operation does not know whether it has a destination.
 //
+// A fresh destination (save's payload section, save_npy's: storage nothing holds values in yet,
+// zeros, that no operand reads) is taken at one more point, the one where every new storage is
+// made (PersistentObject::initialize_storage): the first new storage of exactly its class, dtype,
+// shape and bytes created on the thread outside an Aside is the destination's storage. So a
+// routine computing a result that ends in a file writes it there once, whichever routine it is
+// and whether or not it asks take() (catalog 853: the causal bits of a saved causal set were
+// built into a temporary file and then copied into the save: 2x the file written). A routine
+// that makes a scratch of the result's exact class and shape before its result takes the
+// destination with the scratch: the save sees another storage come back and writes the result
+// as it writes any storage (correct, the old cost; tests/engine/test_written_once.py finds it).
+//
 // While a Destination lives on a thread, the first result a family creates there of exactly the
 // destination's class, dtype, shape (and stored diagonal) is a new object over the destination's
 // storage, so the family writes the values straight into it: no new storage, no copy. The
@@ -15,6 +26,7 @@
 // element before it writes it; `A += A.T` reads elements another task has written): otherwise
 // the result goes to a new storage, which the destination then takes (`assign`).
 
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -25,7 +37,9 @@ namespace pycauset::core {
 
 class Destination {
 public:
-    explicit Destination(MatrixBase& m);  // none when m cannot be written into (see above)
+    enum class Fresh : bool { No, Yes };
+    // none when m cannot be written into (see above); Fresh::Yes: m's storage is new (above)
+    explicit Destination(MatrixBase& m, Fresh fresh = Fresh::No);
     ~Destination();
     bool taken() const;  // a family wrote its result into the destination's storage
     // Whether a Destination lives on this thread (writable or not): a call there computes its
@@ -40,13 +54,23 @@ public:
                                             bool has_diagonal, bool written_whole,
                                             std::span<const MatrixBase* const> operands);
 
+    // A new storage of `bytes` for a (structure, dtype, rows x cols) object: the fresh
+    // destination's storage when one lives on this thread, untaken and not set aside, of exactly
+    // that class, shape and size; else null (PersistentObject::initialize_storage asks it).
+    static std::shared_ptr<MemoryMapper> take_new_storage(Structure structure, DataType dtype, uint64_t rows,
+                                                          uint64_t cols, uint64_t bytes);
+
     // The thread's destination set aside while this lives: nothing inside takes it (a lazy
     // result computed inside a call, a product's operand copies), except through take(), for
     // a call whose result reads its operands whole (a product: none may be the destination's
     // storage). Restored on destruction, taken if take() took it.
     class Aside {
     public:
-        Aside();
+        // Keep::Fresh: a fresh destination stays (only one that holds values is set aside): a call
+        // whose steps may not read or write the destination's values (a product: A @= B) but
+        // whose result, whichever route makes it, may be written into new storage.
+        enum class Keep : bool { None, Fresh };
+        explicit Aside(Keep keep = Keep::None);
         ~Aside();
         Aside(const Aside&) = delete;
         Aside& operator=(const Aside&) = delete;
@@ -57,11 +81,14 @@ public:
     private:
         MatrixBase* held_;
         bool held_taken_;
+        bool held_fresh_;
+        bool kept_;
     };
 
 private:
     MatrixBase* prev_;
     bool prev_taken_;
+    bool prev_fresh_;
 };
 
 // `dest` takes the state of `result`, a matrix or vector of its class, dtype and shape (the

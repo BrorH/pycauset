@@ -1,5 +1,6 @@
 #include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
@@ -180,6 +181,22 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     
     // A storage the call's plan bounds refuses here, before anything is allocated or written; one
     // its claim covers is placed in RAM (MemoryPlan.hpp). A named file is charged, not placed.
+    // A new storage that is the call's fresh destination (a save's payload section): the section
+    // itself, so the result is written once, into the file it ends in (core/Destination.hpp).
+    if (create_new && (backing_file.empty() || backing_file == ":memory:")) {
+        if (auto into = pycauset::core::Destination::take_new_storage(structure, data_type, rows, cols, final_size)) {
+            mapper_ = std::move(into);
+            accelerator_.reset();
+            structure_ = structure;
+            data_type_ = data_type;
+            rows_ = rows;
+            cols_ = cols;
+            scalar_ = 1.0;
+            is_transposed_ = false;
+            seed_ = 0;
+            return;
+        }
+    }
     std::string path;
     bool use_ram = false;
     // An opened storage of no bytes (an identity: its values are its shape

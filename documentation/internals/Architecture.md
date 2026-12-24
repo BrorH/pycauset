@@ -681,7 +681,10 @@ Under `A += x` or `out=` (`_internal/api/inplace.py`, matrices only) the call ha
 (`core/Destination.hpp`, thread-local): a family's result is the destination's own storage when its
 class, dtype and shape are the result's, and otherwise the destination takes the result's storage.
 A product's dense kernel result is one too (its operand copies never are: `Destination::Aside`),
-and so is a pending result's payload section when `save` computes it into its file. A lazy result
+and so is a pending result's payload section when `save` computes it into its file. That section
+(and `save_npy`'s) is a fresh destination: `PersistentObject::initialize_storage`, where every new
+storage is made, gives it to the first new storage of its class, dtype, shape and size made outside
+an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). A lazy result
 computed inside another call is never that call's, nor is an operand's preparation. A packed bool
 result is written word for word into the destination only when every operand is bits in the
 result's own layout. A pending product handed to a destination is realized when it is taken.
@@ -1249,12 +1252,13 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
-**`write.destination`**: out= and in-place results (core/Destination); 15 files outside its own.
+**`write.destination`**: out= and in-place results (core/Destination); 16 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/core/MemoryMapper.cpp`
 - `src/core/MemoryPlan.cpp`
+- `src/core/PersistentObject.cpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/BlockOps.cpp`
 - `src/math/Conversions.cpp`
