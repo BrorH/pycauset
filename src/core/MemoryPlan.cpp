@@ -7,6 +7,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -119,6 +120,15 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     const int64_t request = budget::thread_request();
     const bool in_ram = !cost.routes[0].result_in_ram ||
                         (request < 0 || cost.result_bytes <= static_cast<uint64_t>(request));
+    // The RAM route with its result in a file: the file's writer holds its least stripes beside
+    // what the route still holds while it writes (RangeWriter::least_held, Route::work_writing; a
+    // qr of 3,000 whose Q and R went to files was OOM-killed in a 225 MB container, about 50 MB of
+    // stripes past its claim: catalog 810). The out-of-core routes declare their own writes.
+    const auto with_writer = [&](int i) {
+        const Route& r = cost.routes[i];
+        if (i != 0 || !cost.result_file) return r.work_min;
+        return std::max(r.work_min, sat_add(std::min(r.work_writing, r.work_min), RangeWriter::least_held(cost.result_bytes)));
+    };
     uint64_t room = 0, avail = 0;
     double passes[4];
     int pick = -1;
@@ -135,7 +145,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
                 if (!cost.routes[i].result_in_ram &&
-                    (cost.routes[i].work_min < budget::kSmallBytes || cost.routes[i].work_min <= avail) &&
+                    (cost.routes[i].work_min < budget::kSmallBytes || with_writer(i) <= avail) &&
                     (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
@@ -143,7 +153,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (pick < 0) {
         uint64_t need = std::numeric_limits<uint64_t>::max();
         for (int i = 0; i < cost.n_routes; ++i)
-            if (!cost.routes[i].result_in_ram) need = std::min(need, cost.routes[i].work_min);
+            if (!cost.routes[i].result_in_ram) need = std::min(need, with_writer(i));
         if (need == std::numeric_limits<uint64_t>::max()) need = sat_add(cost.routes[0].work_want, cost.result_bytes);
         budget::refuse(s.op, need, cost.why, cost.hint, budget::Margin::reserve, outer_claim);
     }

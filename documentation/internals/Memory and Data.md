@@ -64,8 +64,11 @@ MemoryError) before anything is written. Every refusal for RAM is one text, `bud
 the call needs, the room it had, and what bounded the room (the machine's free memory less the
 reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
 the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out: catalog 723), then the room is read again. Today the matrix-vector entries (math/MatVec.cpp) and the
-LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
-follow with the out-of-core routines (MEMORY_PLAN.md §6).
+LAPACK entries (`cpu::lapack_cost`: for the dense factorizations, the kernel's own buffers plus the workspace LAPACK's own query asks for, `blas::*_workspace`, and OpenBLAS's working buffers; measured copies only for solve, lstsq and the matrix functions) plan; the rest
+follow with the out-of-core routines (MEMORY_PLAN.md §6). A RAM route whose result goes to a
+file also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the
+queue's two) beside what it still holds while it writes (`Route::work_writing`; unset: its whole
+work): the plan checks both before it picks the route.
 
 While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
 file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
