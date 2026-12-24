@@ -92,8 +92,8 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
 def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
     # Past the memory the room is near zero (what the machine has is the files' pages, held or
     # claimed) and the bands fell to the kTile floor of 512 rows: a 6.4 GB int8 file's transposed
-    # copy read a 512-byte run of each stored row per band, 65 GB (catalog 487; here 1 GB held, as
-    # the write-behind holds its dirty pages, and no room). The bands' claim
+    # copy read a 512-byte run of each stored row per band, 65 GB (catalog 487; here 1 GB of PyCauset's
+    # file pages in memory, the reading overridden, and no room). The bands' claim
     # has a floor, granted past the room and counted: two pages of each stored row (8192 int8 rows:
     # 197 MB of int16 at n = 12,000, a band past 64 MB). Never past the machine: with 120 MB
     # available, at most half of that or of PyCauset's file pages in memory (an 786 MB floor took
@@ -104,7 +104,7 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
     file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
     floor = f"access.bands: a file's, floor {8192 * n * 2}"
     for m, machine, tall in ((file, None, True), (file, 120 << 20, False), (ram, None, False)):
-        held = nat._set_held_resident(0 if machine else 1 << 30)
+        nat._set_file_pages_override(0 if machine else 1 << 30)  # (past the memory: 1 GB of PyCauset's pages)
         with pinned_room(0):
             if machine:
                 margin = nat._get_ram_safety_margin()
@@ -121,7 +121,7 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
             finally:
                 if machine:
                     nat._set_ram_safety_margin(margin)
-                nat._set_held_resident(held)
+                nat._set_file_pages_override(0)
         floors = [int(e.rsplit(" ", 1)[1]) for e in log if e.startswith("access.bands: a file's, floor ")]
         if machine:
             assert all(f < 8192 * n * 2 for f in floors), (machine, log)  # (bounded: half its files' pages)
@@ -132,7 +132,7 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
         gc.collect()
     # Nor past the memory limit: it caps what PyCauset holds, and the pages given back were not held
     # (the floor of a tall A.T.copy() under set_memory_limit would go past it again: catalog 712).
-    held = nat._set_held_resident(1 << 30)
+    nat._set_file_pages_override(1 << 30)
     with pinned_room(0):
         pc.set_memory_limit(64 << 20)
         try:
@@ -145,7 +145,7 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
                 nat._set_derived_cache(True)
         finally:
             pc.set_memory_limit(None)
-            nat._set_held_resident(held)
+            nat._set_file_pages_override(0)
     assert not any(e.startswith("access.bands: a file's") for e in log), log
     assert "access.bands: below the floor" in log, log
     assert np.array_equal(pc.to_numpy(r, allow_huge=True), b.T.astype(np.int16))
