@@ -82,7 +82,7 @@ uint64_t explicit_write_spilled_stripes() { return g_spilled.load(std::memory_or
 uint64_t explicit_write_held_peak() { return g_held_peak.exchange(0); }
 void set_explicit_write_bound(uint64_t bytes) { g_bound.store(bytes); }
 
-WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
+WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     WriteRoute r;
     r.data = static_cast<char*>(m.get_data());
     r.size = m.get_data_size();
@@ -105,6 +105,9 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
         // It stays in memory: the mapping's pages are written back once, at the system's pace
         // (its plan's answer when it was mapped: core::Plan::writes).
         r.reason = "mapped: fits in memory";
+    } else if (scattered) {
+        r.reason = "mapped: scattered pieces";
+        r.random = r.tracked;
     } else if (void* h = m.take_write_handle()) {
         r.mapper = &m;
         r.handle = h;
@@ -149,7 +152,9 @@ struct RangeWriter::Stripe {
 };
 
 
-RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool read_back) : r_(choose_write_route(m, whole)), read_back_(read_back) {
+RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool scattered, bool read_back)
+    : r_(choose_write_route(m, whole, scattered)), read_back_(read_back) {
+    if (r_.random) random_access(r_.data, r_.size, true);
     if (!r_.explicit_route()) return;
     first_ = r_.file_offset / kStripe;
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
@@ -179,6 +184,7 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool read_back) : r_(choos
 }
 
 RangeWriter::~RangeWriter() {
+    if (r_.random) random_access(r_.data, r_.size, false);
     if (!r_.explicit_route()) return;
     stop();
     auto drop = [](Stripe* st) {
@@ -505,6 +511,7 @@ void RangeWriter::widen(uint64_t bytes) {
 }
 
 void RangeWriter::finish() {
+    if (r_.random) random_access(r_.data, r_.size, false), r_.random = false;  // (later reads: the read-around again)
     if (!r_.explicit_route()) return;
     // Every stripe not written yet is written as it is (bytes no piece covered: the fresh file's
     // zeros), one no piece reached too: the file keeps no hole a later write through the mapping

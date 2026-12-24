@@ -96,14 +96,20 @@ struct WriteRoute {
     void* handle = nullptr;     // the write handle: non-null on the explicit route
     uint64_t file_offset = 0;   // file offset of data byte 0
     bool tracked = false;       // mapped route into a writable file mapping: put() reports the bytes
+    bool random = false;        // scattered pieces into a file past the memory: no read-around while writing
     const char* reason = "";
     bool explicit_route() const { return handle != nullptr; }
 };
 
 // Chooses and logs the route for one call writing `m`'s storage. `whole`: the call writes every
 // stored byte, each once, all through this sink (else the mapped route: a call that writes only
-// part of a fresh file, or writes some bytes twice, or some outside the sink).
-WriteRoute choose_write_route(MemoryMapper& m, bool whole);
+// part of a fresh file, or writes some bytes twice, or some outside the sink). `scattered`: its
+// pieces come in no order of the storage (rows or points gathered in another order): the mapped
+// route, as stripes would each stay open until spilled; past the memory with the random-access
+// hint while it writes (random_access): a fault beside written pages that the write-behind paged
+// out read them back with the read-around (S[p] of a 1.6 GB symmetric file into a 3.2 GB result
+// under a 2 GB cgroup read 2.5-4.3 GB; with the hint 1.95).
+WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = false);
 
 // `bytes` from `src` into `m`'s data (from its first byte), through one sink: written whole (all of
 // `m`'s data), a fresh file past the memory takes the explicit route; else the mapping, as
@@ -118,9 +124,10 @@ void copy_into(MemoryMapper& m, const void* src, size_t bytes);
 class RangeWriter {
 public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;
-    // `read_back`: the caller reads bytes it has put (read()); the stripes are then written through
-    // the file cache (Windows: the file's own handle, as a spill), coherent with the mapping.
-    RangeWriter(MemoryMapper& m, bool whole, bool read_back = false);
+    // `scattered`: choose_write_route's. `read_back`: the caller reads bytes it has put (read());
+    // the stripes are then written through the file cache (Windows: the file's own handle, as a
+    // spill), coherent with the mapping.
+    RangeWriter(MemoryMapper& m, bool whole, bool scattered = false, bool read_back = false);
     ~RangeWriter();  // without finish() (an exception): the buffers are freed, nothing written
     RangeWriter(const RangeWriter&) = delete;
     RangeWriter& operator=(const RangeWriter&) = delete;

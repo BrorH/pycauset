@@ -44,7 +44,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
     if (n < 2) return out;
     // Through the result's sink, each row once (rows in any order: explicit past the memory), row j
     // read back once done[j] (RangeWriter::read: from its stripe while held, else the mapping).
-    io::Stored res(*out, true, /*read_back=*/true);
+    io::Stored res(*out, true, /*scattered=*/false, /*read_back=*/true);
     io::Bits rows = res.bits();
     std::unique_ptr<std::atomic<bool>[]> done(new std::atomic<bool>[n]);
     for (uint64_t k = 0; k < n; ++k) done[k].store(k == n - 1, std::memory_order_relaxed);  // row n - 1: no bits

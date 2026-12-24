@@ -1,6 +1,8 @@
 """Gathers past the memory: A[p] (selected rows), A[:, p] (selected columns) and A.T[p] (a
 transposed source's tiles) of a float64 n x n matrix in a file, p a permutation (Gather.cpp,
-grid_dense; written through io::write_rows: past the memory each stripe one explicit write).
+grid_dense; written through io::write_rows), and S[p], S[:, p] of a symmetric one (read in the
+access planner's pieces, its rows in any order through the shared writer: pieces_into, W2). Past
+the memory each stripe is one explicit write.
 
     python benchmarks/gather_past_ram.py --n 20000 --mem-limit 2G --dir /tmp/gather
 
@@ -20,7 +22,7 @@ import sys
 import warnings
 from pathlib import Path
 
-OPS = ["rows", "cols", "transposed"]
+OPS = ["rows", "cols", "transposed", "sym_rows", "sym_cols"]
 
 
 def main() -> int:
@@ -86,13 +88,29 @@ def main() -> int:
     for r0 in range(0, n, panel):
         A[r0:min(n, r0 + panel), :] = noise(np.arange(r0, min(n, r0 + panel), dtype=np.uint64))
     p = np.random.default_rng(2026).permutation(n)
+
+    def sym(rows, c=cols):  # (i, j) -> the hash of (min, max): a symmetric operand
+        lo, hi = np.minimum(rows[:, None], c), np.maximum(rows[:, None], c)
+        h = ((lo * np.uint64(n) + hi) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
+        return h.astype(np.float64) / float(1 << 24) - 0.5
+
+    S = None
+    if {"sym_rows", "sym_cols"} & set(a.ops):  # (a symmetric file of n (n + 1) / 2 values, from a dense one)
+        D = pc.zeros((n, n), dtype=pc.float64)
+        for r0 in range(0, n, panel):
+            D[r0:min(n, r0 + panel), :] = sym(np.arange(r0, min(n, r0 + panel), dtype=np.uint64))
+        S = pc.symmetric(D)
+        del D
     probe = np.random.default_rng(7).choice(n, 16, replace=False)
     expect = {
         "rows": lambda i: noise(np.array([p[i]], dtype=np.uint64))[0],
         "cols": lambda i: noise(np.array([i], dtype=np.uint64))[0][p],
         "transposed": lambda i: noise(cols, np.uint64(p[i]))[:, 0],  # (column p[i]: no n x n array)
+        "sym_rows": lambda i: sym(np.array([p[i]], dtype=np.uint64))[0],
+        "sym_cols": lambda i: sym(np.array([i], dtype=np.uint64))[0][p],
     }
-    calls = {"rows": lambda: A[p], "cols": lambda: A[:, p], "transposed": lambda: A.T[p]}
+    calls = {"rows": lambda: A[p], "cols": lambda: A[:, p], "transposed": lambda: A.T[p],
+             "sym_rows": lambda: S[p], "sym_cols": lambda: S[:, p]}
     for name in a.ops:
         gc.collect()
         with Measure(proc) as m:

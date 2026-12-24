@@ -63,10 +63,11 @@ class Bits;
 
 class Stored {
 public:
-    // (whole: the call made m and writes each stored byte once, through this; read_back: it reads
-    // bytes it has done back, Bits::row: RangeWriter::read)
-    Stored(MatrixBase& m, bool whole, bool read_back = false);
-    Stored(VectorBase& v, bool whole);  // a vector of values (not bits): n stored rows of one value
+    // whole: the call made m and writes each stored byte once, through this; scattered: its pieces
+    // in no order of the storage (core::choose_write_route); read_back: it reads bytes it has done
+    // back (Bits::row: RangeWriter::read).
+    Stored(MatrixBase& m, bool whole, bool scattered = false, bool read_back = false);
+    Stored(VectorBase& v, bool whole, bool scattered = false);  // a vector of values (not bits): n stored rows of one value
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
