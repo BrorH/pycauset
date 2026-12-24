@@ -35,11 +35,12 @@ is a full pass over the disk.
    for a log line. Operands were never declared (`Cost::operands` was unset everywhere), and
    residency is all or nothing: a file a little bigger than the room left is "streamed", so every
    pass reads all of it from the device.
-   - `eigvals_skew` of the Pauli-Jordan matrix at n = 10^6: about 125 block products (a 64-column
-     basis in blocks of 4, about 15 restarts at tol 1e-10), each a full pass over the 62.5 GB bits:
-     7.8 TB. It read the bits at all because building them (by `save(C)`) dropped the points'
-     recipe, and with it the dominance chart that answers `C @ v` from the points in 0.1 s
-     (854; `MemoryMapper::take_produced`).
+   - `eigvals_skew` of the Pauli-Jordan matrix at n = 10^6 read 7.8 TB in 4 h 13 min. The run's log
+     puts 3 h 45 min in `require_skew`, an element-by-element check of a property the class already
+     guarantees (PR 776), and about 28 min in the solve. How the 7.8 TB divides between the two is not
+     measured. (An earlier version of this note gave the whole of it to about 125 block products: wrong.)
+     The solve does stream the built bits once per product, because building them (by `save(C)`)
+     drops the points' recipe (854; `MemoryMapper::take_produced`).
    - `inv` at n = 54,000: 85 blocks of 640 right-hand sides, each re-reading the whole factor (852).
    - `trace(A @ A)`: 5 reads of a file that is read once by design, Windows only, since PR 623's
      changes to the read routes (851; not pinned yet).
@@ -113,6 +114,20 @@ bits together with the shortcuts, so `P @ v` after a save is the 0.1 s sweep aga
   page-cache hit. Multi-slab sizes stay small: the slab size is lowered for the gate, not the
   matrix size raised.
 - The atlas read gate stops skipping `op.linalg` and the order layer.
+
+### D6. New routines are covered without opting in (a requirement, not built)
+
+- The engine counts at the call boundary, for every call. A routine that declares nothing gets the
+  strict default: each operand read once, the result written once, no temporary file. More than that
+  has to be declared, with its reason, where a reviewer sees it.
+- Bytes that bypass the shared reader and writer (a raw `data()` pointer to a mapped file) are caught
+  by comparing the ledger with the operating system's own count, and refused by a ratchet in CI.
+- CI takes its list of operations from the public API, not from a list in a test. An operation with
+  no measured case fails. (`tests/engine/test_written_once.py` is a list written by hand, so a new kind
+  of pending result is not covered by it automatically.)
+- Validation is a read like any other: no check repeats what the class guarantees, and one that does
+  read is declared and counted.
+- The gate is itself tested: a deliberate second read, second write and raw read must each fail it.
 
 ## Order
 
