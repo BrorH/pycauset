@@ -7,13 +7,15 @@ A routine whose reads exceed its declaration decides its passes itself, outside 
 inverse's blocks of X's columns, sized from the shape, read its 23 GB factor about 95 times
 (catalog 852); trace(A @ A) declared nothing (851). The machine's memory is set small
 (pc.set_memory_limit) so that the plans plan past it, as the gate measures."""
+import os
+
 import pycauset as pc
 
 import numpy as np
 import pytest
 
 nat = pc._native
-pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported() or not hasattr(__import__("os"), "sched_getaffinity"),
+pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported() or not os.path.exists("/proc/self/statm"),
                                 reason="Linux (the process's resident pages from /proc)")
 
 N = 1448  # float64: 16 MB an operand
@@ -135,8 +137,11 @@ KNOWN = {
 }
 
 
-@pytest.mark.parametrize(
-    "name", [pytest.param(n, marks=pytest.mark.xfail(reason=KNOWN[n], strict=True)) if n in KNOWN else n for n in CASES])
+def _param(name):
+    return pytest.param(name, marks=pytest.mark.xfail(reason=KNOWN[name], strict=True)) if name in KNOWN else name
+
+
+@pytest.mark.parametrize("name", [_param(n) for n in CASES])
 def test_reads_within_the_declared_passes(name, small_machine):
     """Each routine's reads of its gated operands within the passes its plans declared."""
     makes, call = CASES[name]
