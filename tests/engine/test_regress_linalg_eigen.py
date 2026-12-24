@@ -2384,7 +2384,8 @@ def test_the_skew_entries_take_the_top_k_solver_with_k():
 def test_eigvals_skew_of_the_pauli_jordan_matrix_does_not_read_it_to_check_skew_symmetry():
     """eigvals_skew(P, 10) at n = 1,000,000 (the maintainer's PC, 2026-12-24) spent 3 h 45 min
     of its 4 h 13 min checking, element by element, that P's real form C - C^T is antisymmetric,
-    which it is by construction; the solve took 28 min. The check no longer reads it."""
+    which it is by construction; the solve took 28 min. The structure checks (has_exact_structure,
+    has_structure) answer from the class where its values are known finite (a closure)."""
     c = pc.spacetime.MinkowskiDiamond(2).sprinkle(600, seed=3)
     P = c.pauli_jordan()
     native = pc._native
@@ -2394,6 +2395,15 @@ def test_eigvals_skew_of_the_pauli_jordan_matrix_does_not_read_it_to_check_skew_
     finally:
         log = native._debug_kernel_log_stop()
     assert "has_exact_structure" not in log, log
+    # The same shared check answers every caller: a tolerant structure test of a closure too.
+    C = c.C
+    for D, s in ((C + C.T, "symmetric"), (C - C.T, "antisymmetric")):
+        native._debug_kernel_log_start()
+        try:
+            assert native._has_structure(D, s, 1e-9, 0.0)
+        finally:
+            log = native._debug_kernel_log_stop()
+        assert "has_structure" not in log, (s, log)
     ref = np.linalg.eigvalsh(np.asarray(P))
     np.testing.assert_allclose(np.sort(np.abs(w.real if np.any(w.real) else w.imag))[::-1][:2],
                                np.sort(np.abs(ref))[::-1][:2], rtol=1e-9)
