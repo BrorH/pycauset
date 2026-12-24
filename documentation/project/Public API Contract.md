@@ -39,7 +39,7 @@ Rule of thumb:
 - A top-level name that is not in `pycauset.__all__` and has no API page (`pycauset.MemoryGovernor`), other than
   the dtype sentinels and warning classes.
 
-See also: [[internals/Python Internals|Python Internals]] and [[internals/Bindings & Dispatch|Bindings & Dispatch]].
+See also: [[internals/engine-map/Python package|Python package]] (the engine map's chapter) and [[internals/Bindings & Dispatch|Bindings & Dispatch]].
 
 ---
 

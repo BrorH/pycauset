@@ -6,7 +6,12 @@ every dtype, behind a NumPy-like Python API. NumPy is the oracle for values and 
 backend. Pre-alpha: no backwards compatibility; removed things are removed with their docs.
 
 ## Read before changing code
-- `documentation/internals/Architecture.md`: the architecture map (keep it true).
+- **`documentation/internals/Architecture.md`, the engine map: read it first.** Every component
+  as a box, the shared layers (dtype, operator, plan, reads, writes, evaluation), which routine goes
+  through which layer and which only partly (the adoption table), every source file, and the
+  deeper page for each box. Keep it true in the same PR: `tools/check_engine_map.py` (CI) fails
+  when a source file is added or removed without the map naming it, or when a file starts or stops
+  using a shared layer (rerun it with `--update`, then fix the boxes and the adoption table).
 - `documentation/dev/FINISH_R2_WEEK.md`: **the plan of record until 2026-12-24 22:00 Paris** (one goal:
   memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
   state: issue #216. Work not in it waits until after the week.
