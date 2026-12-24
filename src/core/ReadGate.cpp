@@ -55,6 +55,7 @@ uint64_t g_head = 0, g_held = 0, g_last = ~uint64_t{0}, g_cap = 0;
 Counts g_counts;
 std::atomic<bool> g_active{false};  // (atomic: covers() reads it without the lock)
 std::atomic_flag g_lock = ATOMIC_FLAG_INIT;
+std::atomic<double> g_declared{0.0};  // (Counts::declared: plans are made outside the fault handler)
 
 // --- The system's part: a page range taken away or given back. ---
 #if defined(__linux__)
@@ -212,6 +213,7 @@ void start(const std::vector<Region>& regions, double window, double cap) {
     g_cap = static_cast<uint64_t>(std::max(1.0, cap * static_cast<double>(total)));
     g_counts = Counts{};
     g_counts.stored_pages = total;
+    g_declared = 0.0;
     hook();
     g_active = true;
     for (const Range& r : g_ranges)
@@ -233,8 +235,16 @@ Counts stop() {
     g_lock.clear(std::memory_order_release);
     if (was) unhook();
     Counts c = g_counts;
+    c.declared = g_declared.load();
     g_ranges.clear();
     return c;
+}
+
+void declare(double passes) {
+    if (!g_active.load(std::memory_order_acquire)) return;
+    double now = g_declared.load(std::memory_order_relaxed);
+    while (passes > now && !g_declared.compare_exchange_weak(now, passes, std::memory_order_relaxed)) {
+    }
 }
 
 bool covers(const void* p, size_t bytes) {
@@ -258,6 +268,7 @@ void start(const std::vector<Region>&, double, double) {
 }
 bool covers(const void*, size_t) { return false; }
 Counts stop() { return Counts{}; }
+void declare(double) {}
 
 #endif
 

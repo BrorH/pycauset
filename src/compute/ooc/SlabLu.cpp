@@ -93,10 +93,15 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0, false};
     c.routes[0].result_in_ram = true;
     // Past it: a group of slabs (at least one), each group reading the earlier ones once; A once,
-    // the fix-up one more. It wants groups of half the slabs (about one pass of earlier reads,
-    // the passes declared: from the shape alone), not the whole room.
+    // the fix-up one more. It wants groups of half the slabs (about one pass of earlier reads),
+    // not the whole room; its passes are those of the group the plan's grant holds.
     c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem, (slabs + 1) / 2), temps,
                               3.0, false};
+    // (The earlier groups read about P / (2 G) times for P slabs in groups of G: SlabLu.hpp. 3 at
+    // the want, as many as there are slabs a slab at a time.)
+    c.routes[1].passes_at = [=](uint64_t work) {
+        return 2.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
+    };
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     c.hint = "";
@@ -114,23 +119,48 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     const uint64_t work = slab_cholesky_work(n, elem);
     c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
     c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, (slabs + 1) / 2), 0, 2.0, false};
+    c.routes[1].passes_at = [=](uint64_t granted) {
+        return 1.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(n, n, elem, granted, true)));
+    };
     c.n_routes = 2;
     c.why = "the slab Cholesky holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     return c;
 }
 
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps) {
+uint64_t slab_solve_work(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t group) {
     const uint64_t cb = slab_columns(n, nrhs, elem), w = slab_columns(n, n, elem);
+    return (std::min(nrhs, group * cb) + 2 * chunk_columns(w)) * n * elem + reader_bytes(n, nrhs, elem);
+}
+
+uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work) {
+    const uint64_t cb = slab_columns(n, nrhs, elem), blocks = (nrhs + cb - 1) / std::max<uint64_t>(cb, 1);
+    if (const uint64_t fixed = g_slab_group.load(std::memory_order_relaxed)) return std::clamp<uint64_t>(fixed, 1, blocks);
+    uint64_t g = 1;
+    while (g < blocks && slab_solve_work(n, nrhs, elem, g + 1) <= work) ++g;
+    return g;
+}
+
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps) {
+    const uint64_t cb = slab_columns(n, nrhs, elem);
     const uint64_t blocks = (nrhs + cb - 1) / std::max<uint64_t>(cb, 1);
     core::Cost c;
     c.op = op;
     c.result_bytes = n * nrhs * elem;
-    // A block of X's columns (column-major) and two slabs of the factor (the one in use, the next).
-    const uint64_t work = (cb + 2 * chunk_columns(w)) * n * elem + reader_bytes(n, nrhs, elem);
+    // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
+    const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 1.0, false};
-    c.routes[1] = core::Route{"ooc.slab_solve", work, work, temps, 1.0 + static_cast<double>(blocks), false};
+    // Past the memory: the blocks a group at a time (solve_group, from the work the plan grants),
+    // the factor read once a group (its lower half forwards, its upper half backwards); every
+    // block at once wanted (one pass: an inverse at n = 54,000 read its 23 GB factor about 95
+    // times a block at a time, catalog 852).
+    c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks), temps,
+                              1.0 + static_cast<double>(blocks), false};
+    c.routes[1].passes_at = [=](uint64_t granted) {
+        const uint64_t g = solve_group(n, nrhs, elem, granted);
+        return 1.0 + static_cast<double>((blocks + g - 1) / g);
+    };
     c.n_routes = 2;
-    c.why = "the slab solve holds a block of the solution's columns and two slabs of the factor in memory";
+    c.why = "the slab solve holds a block of the solution's columns and two chunks of the factor in memory";
     return c;
 }
 
@@ -414,26 +444,39 @@ namespace {
 // already L^-1 P B: U backwards only.
 template <typename T>
 void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                     bool x_file, int trans, bool folded = false) {
+                     bool x_file, int trans, uint64_t work, bool folded = false) {
     if (n == 0 || nrhs == 0) return;
     constexpr bool cplx = rules::Rules<T>::is_complex;
     const uint64_t w = slab_columns(n, n, sizeof(T)), cb = slab_columns(n, nrhs, sizeof(T));
+    // The blocks a pass over the factor serves (solve_group of the working memory given for them:
+    // none for a factor that stays in memory): each block sees the same calls on the same shapes
+    // in the same order whatever the group, so the group moves the factor's reads only, never a value.
+    const uint64_t group = solve_group(n, nrhs, sizeof(T), work);
+    const uint64_t span = std::min(nrhs, group * cb);  // X's columns of one group
     std::vector<lapack_int> ipiv(piv ? n : 0);
     for (uint64_t i = 0; i < ipiv.size(); ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
     // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
     const uint64_t u = chunk_columns(w);
-    const core::PoolScratch<T> xbuf(cb * n), b0(f_file ? u * n : 1), b1(f_file ? u * n : 1);
+    const core::PoolScratch<T> xbuf(span * n), b0(f_file ? u * n : 1), b1(f_file ? u * n : 1);
     T* bufs[2] = {b0.get(), b1.get()};
     Loader loader(f, n * (folded ? n + nrhs : n) * sizeof(T), f_file);
     const blas_int N = static_cast<blas_int>(n);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
     const uint64_t units = (n + u - 1) / u;
-    const size_t total = static_cast<size_t>(((nrhs + cb - 1) / cb) * (folded ? 1 : 2) * units);
+    const size_t total = static_cast<size_t>(((nrhs + span - 1) / span) * (folded ? 1 : 2) * units);
     size_t done = 0;
     auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
 
-    // One pass over the factor's chunks, forwards or backwards, each chunk's rows [r0(k0), r1(k0)) in memory.
+    // One block of X's columns [c0, c0 + wc), column-major (leading dimension n) at xb.
+    struct Block {
+        uint64_t c0, wc;
+        T* xb;
+    };
+    std::vector<Block> blocks;
+
+    // One pass over the factor's chunks, forwards or backwards, each chunk's rows [r0(k0), r1(k0))
+    // in memory, applied to every block of the group in turn.
     auto pass = [&](bool backward, auto&& r0, auto&& r1, auto&& step) {
         std::vector<uint64_t> order;
         for (uint64_t k0 = 0; k0 < n; k0 += u) order.push_back(k0);
@@ -451,7 +494,7 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
                                  column_runs(f, bufs[(q + 1) & 1], n, order[q + 1], r0(order[q + 1]), r1(order[q + 1])));
             }
             core::long_run_check_interrupt();
-            step(k0, kc, l);
+            for (const Block& blk : blocks) step(k0, kc, l, blk.xb, static_cast<blas_int>(blk.wc));
             if (f_file) loader.used(f + k0 * n, kc * n * sizeof(T));
             tick();
         }
@@ -460,36 +503,40 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
     auto to_end = [&](uint64_t) { return n; };
     auto from_top = [](uint64_t) { return uint64_t{0}; };
     auto to_slab_end = [&](uint64_t k0) { return std::min(n, k0 + u); };
+    auto conjugate = [&](const Block& blk) {
+        ParallelFor(0, static_cast<size_t>(blk.wc), [&](size_t c) {
+            for (uint64_t i = 0; i < n; ++i) blk.xb[c * n + i] = rules::Rules<T>::conj(blk.xb[c * n + i]);
+        });
+    };
 
-    for (uint64_t c0 = 0; c0 < nrhs; c0 += cb) {
-        const uint64_t c1 = std::min(nrhs, c0 + cb), wc = c1 - c0;
-        const blas_int W = static_cast<blas_int>(wc);
-        T* xb = xbuf.get();  // X's columns [c0, c1), column-major (leading dimension n)
-        if (folded) {  // L^-1 P B's columns, the factor's past n
-            if (f_file) {
-                loader.start(wc, column_runs(f, xb, n, n + c0, 0, n));
-                loader.wait();
-                loader.used(f + (n + c0) * n, wc * n * sizeof(T));
-            } else {
-                std::copy(f + (n + c0) * n, f + (n + c1) * n, xb);
+    for (uint64_t g0 = 0; g0 < nrhs; g0 += span) {
+        const uint64_t g1 = std::min(nrhs, g0 + span);
+        blocks.clear();
+        for (uint64_t c0 = g0; c0 < g1; c0 += cb) blocks.push_back({c0, std::min(g1, c0 + cb) - c0, xbuf.get() + (c0 - g0) * n});
+        for (const Block& blk : blocks) {
+            const uint64_t c0 = blk.c0, c1 = c0 + blk.wc, wc = blk.wc;
+            T* xb = blk.xb;
+            if (folded) {  // L^-1 P B's columns, the factor's past n
+                if (f_file) {
+                    loader.start(wc, column_runs(f, xb, n, n + c0, 0, n));
+                    loader.wait();
+                    loader.used(f + (n + c0) * n, wc * n * sizeof(T));
+                } else {
+                    std::copy(f + (n + c0) * n, f + (n + c1) * n, xb);
+                }
+            } else if (b) {
+                read_columns<T>(*b, 0, n, c0, c1, xb);
+            } else {  // the identity's columns
+                ParallelFor(0, static_cast<size_t>(wc), [&](size_t c) {
+                    std::fill(xb + c * n, xb + (c + 1) * n, T(0));
+                    xb[c * n + c0 + c] = T(1);
+                });
             }
-        } else if (b) {
-            read_columns<T>(*b, 0, n, c0, c1, xb);
-        } else {  // the identity's columns
-            ParallelFor(0, static_cast<size_t>(wc), [&](size_t c) {
-                std::fill(xb + c * n, xb + (c + 1) * n, T(0));
-                xb[c * n + c0 + c] = T(1);
-            });
         }
-        auto conjugate = [&] {
-            ParallelFor(0, static_cast<size_t>(wc), [&](size_t c) {
-                for (uint64_t i = 0; i < n; ++i) xb[c * n + i] = rules::Rules<T>::conj(xb[c * n + i]);
-            });
-        };
         if (!piv && !folded) {
             // L L^H X = B: L forwards (each chunk's diagonal block, then the rows below it), L^H
             // backwards (a chunk's L columns against the rows below it, its diagonal block).
-            pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+            pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W) {
                 const uint64_t k1 = k0 + kc;
                 blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            l + k0, N, xb + k0, N);
@@ -497,7 +544,7 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
                     blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(n - k1), W, static_cast<blas_int>(kc),
                                T(-1), l + k1, N, xb + k0, N, T(1), xb + k1, N);
             });
-            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W) {
                 const uint64_t k1 = k0 + kc;
                 if (n > k1)
                     blas::gemm(CblasColMajor, CblasConjTrans, CblasNoTrans, static_cast<blas_int>(kc), W,
@@ -509,15 +556,16 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
             // P L U X = B: the interchanges, L forwards (each slab's L below its diagonal block),
             // U backwards (each slab's U above it).
             if (!folded) {
-                swap_rows(xb, static_cast<int64_t>(n), static_cast<int64_t>(wc), ipiv.data(), 0, static_cast<int64_t>(n));
-                pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+                for (const Block& blk : blocks)
+                    swap_rows(blk.xb, static_cast<int64_t>(n), static_cast<int64_t>(blk.wc), ipiv.data(), 0, static_cast<int64_t>(n));
+                pass(false, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W) {
                     const uint64_t k1 = k0 + kc;
                     solve_unit_lower<T>(static_cast<blas_int>(kc), W, l + k0, N, xb + k0);
                     if (n > k1)
                         subtract_product<T>(static_cast<blas_int>(n - k1), W, static_cast<blas_int>(kc), l + k1, xb + k0, xb + k1, N);
                 });
             }
-            pass(true, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u) {
+            pass(true, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u, T* xb, blas_int W) {
                 blas::trsm(CblasColMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            u + k0, N, xb + k0, N);
                 if (k0 > 0)
@@ -528,15 +576,16 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
             // A^T X = B: U^T forwards (a slab's U column block against the rows above it), L^T
             // backwards (against the rows below it), the interchanges in reverse. A^H X = B is
             // A^T conj(X) = conj(B).
-            if (cplx && trans == 2) conjugate();
-            pass(false, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u) {
+            if (cplx && trans == 2)
+                for (const Block& blk : blocks) conjugate(blk);
+            pass(false, from_top, to_slab_end, [&](uint64_t k0, uint64_t kc, const T* u, T* xb, blas_int W) {
                 if (k0 > 0)
                     blas::gemm(CblasColMajor, CblasTrans, CblasNoTrans, static_cast<blas_int>(kc), W, static_cast<blas_int>(k0),
                                T(-1), u, N, xb, N, T(1), xb + k0, N);
                 blas::trsm(CblasColMajor, CblasLeft, CblasUpper, CblasTrans, CblasNonUnit, static_cast<blas_int>(kc), W, T(1),
                            u + k0, N, xb + k0, N);
             });
-            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l) {
+            pass(true, from_slab, to_end, [&](uint64_t k0, uint64_t kc, const T* l, T* xb, blas_int W) {
                 const uint64_t k1 = k0 + kc;
                 if (n > k1)
                     blas::gemm(CblasColMajor, CblasTrans, CblasNoTrans, static_cast<blas_int>(kc), W, static_cast<blas_int>(n - k1),
@@ -544,20 +593,25 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
                 blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasTrans, CblasUnit, static_cast<blas_int>(kc), W, T(1),
                            l + k0, N, xb + k0, N);
             });
-            for (uint64_t i = n; i-- > 0;) {
-                const uint64_t p = static_cast<uint64_t>(ipiv[i] - 1);
-                if (p != i)
-                    for (uint64_t c = 0; c < wc; ++c) std::swap(xb[c * n + i], xb[c * n + p]);
-            }
-            if (cplx && trans == 2) conjugate();
+            for (const Block& blk : blocks)
+                for (uint64_t i = n; i-- > 0;) {
+                    const uint64_t p = static_cast<uint64_t>(ipiv[i] - 1);
+                    if (p != i)
+                        for (uint64_t c = 0; c < blk.wc; ++c) std::swap(blk.xb[c * n + i], blk.xb[c * n + p]);
+                }
+            if (cplx && trans == 2)
+                for (const Block& blk : blocks) conjugate(blk);
         }
-        // Into X's rows (row-major), a block of rows at a time when X is a file.
+        // The group's columns [g0, g1) into X's rows (row-major), a block of rows at a time when X
+        // is a file (the group's columns are contiguous in xbuf: column c of the group at c n).
+        const uint64_t wg = g1 - g0;
+        const T* xg = xbuf.get();
         const uint64_t rows = std::max<uint64_t>(1, kPanelBytes / (nrhs * sizeof(T)));
         for (uint64_t i0 = 0; i0 < n; i0 += rows) {
             const uint64_t i1 = std::min(n, i0 + rows);
             ParallelFor(static_cast<size_t>(i0), static_cast<size_t>(i1), [&](size_t i) {
-                T* row = x + i * nrhs + c0;
-                for (uint64_t c = 0; c < wc; ++c) row[c] = xb[c * n + i];
+                T* row = x + i * nrhs + g0;
+                for (uint64_t c = 0; c < wg; ++c) row[c] = xg[c * n + i];
             });
             if (x_file) core::write_behind_account(x + i0 * nrhs, (i1 - i0) * nrhs * sizeof(T));
         }
@@ -569,18 +623,18 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
 
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises) {
+                   bool x_file, int trans, bool singular_raises, uint64_t work) {
     if (singular_raises)
         for (uint64_t j = 0; j < n; ++j)
             if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    solve_by_chunks(f, f_file, n, piv, b, nrhs, x, x_file, trans);
+    solve_by_chunks(f, f_file, n, piv, b, nrhs, x, x_file, trans, work);
 }
 
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file) {
+void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work) {
     for (uint64_t j = 0; j < n; ++j)
         if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    solve_by_chunks<T>(f, f_file, n, nullptr, nullptr, nrhs, x, x_file, 0, true);
+    solve_by_chunks<T>(f, f_file, n, nullptr, nullptr, nrhs, x, x_file, 0, work, true);
 }
 
 template <typename T>
@@ -742,9 +796,9 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
     template void slab_lu_factor<T>(const MatrixBase&, T*, bool, uint64_t, uint64_t, int32_t*, uint64_t,          \
                                     const MatrixBase*, bool);                                                    \
-    template void slab_lu_back<T>(const T*, bool, uint64_t, uint64_t, T*, bool);                                \
+    template void slab_lu_back<T>(const T*, bool, uint64_t, uint64_t, T*, bool, uint64_t);                      \
     template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
-                                   int, bool);                                                         \
+                                   int, bool, uint64_t);                                               \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, uint64_t, uint64_t); \
     template void slab_lu_unpack<T>(const T*, bool, uint64_t, uint64_t, const int32_t*, int64_t*, T*, bool, T*, bool);
 PYCAUSET_SLAB_LU(float)

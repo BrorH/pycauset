@@ -220,6 +220,7 @@ void bind_diagnostics(py::module_& m) {
         d["distinct"] = c.distinct;
         d["jumps"] = c.jumps;
         d["capped"] = c.capped;
+        d["declared"] = c.declared;
         return d;
     });
 }

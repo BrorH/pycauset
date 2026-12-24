@@ -163,7 +163,19 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   answer, on Linux and Windows alike (four budget readings before, a moment apart).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
-  declared ones (§7's gate).
+  declared ones (§7's gate). In the tests the read gate records the most passes any plan declared
+  while it ran (`read_gate::Counts::declared`, from `Plan`), and
+  `tests/engine/test_declared_passes.py` fails a multi-pass routine whose measured reads exceed
+  them: a routine that sizes its passes from the shape alone, outside the plan, is caught there.
+- **Every multi-pass routine takes its passes from the plan** (2026-12-24, catalog 851-852): a
+  route whose reads depend on the memory it holds declares `Route::passes_at`, and the routine
+  sizes the blocks it holds from what the plan grants, never from the shape alone. The tiled
+  product (strips held), the slab LU and Cholesky (`slab_group`: the earlier groups read
+  P / (2 G) times), the slab solves (`solve_group`: X's blocks a group at a time, the factor read
+  once a group; on the RAM route with the factor streamed all the same, a `Plan::step` claim
+  beside it). Shapes still fix the BLAS calls (slabs, blocks, chunks), so values never depend on
+  the grant. The block Krylov solver and `trace(A @ B)`'s blocks declare their operands
+  (`Cost::operands`), so their residency is the plan's from the start.
 
 ### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
 One way for every routine to read an operand past the memory: the value reader (Values.hpp),

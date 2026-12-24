@@ -160,6 +160,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     }
     s.route = cost.routes[pick];
     s.route.passes = passes[pick];
+    read_gate::declare(s.route.passes);  // (the read check's: a routine reading past them decides its passes itself)
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
     // they fit (the result's storage is then drawn from it: placed in RAM), its declared

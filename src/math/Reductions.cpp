@@ -225,10 +225,18 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
                                            rt.get_data_type()).result_dtype;
     const uint64_t h = std::min(band, rows), w = std::min(width, k);
     const uint64_t scratch_bytes = h * w * e, threads = std::min<uint64_t>(ThreadPool::get_num_threads(), blocks.size());
+    // The operands' storage read once each (mirrored: one storage, every element once), declared
+    // to the plan: their residency is the plan's, and the read check holds the blocks to it.
     core::Cost cost;
     cost.op = "trace";
-    cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes};
+    cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes, .passes = 1.0};
     cost.bound_storage = false;
+    core::Operand operands[2];
+    for (const MatrixBase* x : {&l, &rt}) {
+        const auto mp = x->shared_mapper();
+        if (mp && !mp->is_pending()) operands[cost.n_operands++] = {mp.get(), mp->get_data_size()};
+    }
+    cost.operands = operands;
     core::Plan plan(cost);
     std::vector<std::unique_ptr<MatrixBase>> scratch;
     if (pd != DataType::BIT)

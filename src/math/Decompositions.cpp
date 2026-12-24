@@ -553,19 +553,38 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
 // read through the value reader; b null: the identity's n columns (the inverse). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
+// The working memory the blocks of X's columns may use when the factor is read past the memory
+// (the plan's residency of its storage: Plan::of; ooc::solve_group): under `plan`'s slab route
+// past the memory, what the plan grants; on its RAM route (the factor streamed all the same: an
+// inverse's factor in a file beside X in RAM), a step's claim beside the plan's (`step` holds it
+// for the solve), one block of it the plan's own. None for a factor that stays in memory.
+static uint64_t slab_solve_working(const core::Plan& plan, core::Plan& step, const MatrixBase& f, uint64_t n,
+                                   uint64_t nrhs, DataType dt) {
+    const auto mp = f.shared_mapper();
+    if (!mp || core::Plan::of(*mp) == core::Residency::Resident) return 0;
+    if (std::strcmp(plan.route().name, "ooc.slab_solve") == 0) return plan.working();
+    const uint64_t e = lapack_elem(dt), one = ooc::slab_solve_work(n, nrhs, e, 1);
+    const uint64_t block = ooc::slab_columns(n, nrhs, e) * n * e;
+    step = core::Plan::step("slab_solve blocks", 0, block, ooc::slab_solve_work(n, nrhs, e, n) - one);
+    return one + step.claimed();
+}
+
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
-                                                   const MatrixBase* b, DataType dt, int trans, bool singular_raises) {
+                                                   const MatrixBase* b, DataType dt, int trans, bool singular_raises,
+                                                   const core::Plan& plan) {
     const uint64_t n = lu.rows(), nrhs = b ? b->cols() : n;
     const auto lt = lu.transpose();
     const auto pf = ready_input(*lt, dt);
     const MatrixBase& F = pf ? *pf : *lt;
     auto x = ObjectFactory::create_matrix(n, nrhs, dt, Structure::DENSE);
     const bool f_file = F.is_file_backed();
+    core::Plan step;
+    const uint64_t work = slab_solve_working(plan, step, F, n, nrhs, dt);
     debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
-                              cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises);
+                              cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises, work);
     });
     return x;
 }
@@ -578,9 +597,11 @@ static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char*
 }
 
 static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
-                                                 const MatrixBase& b, int trans, bool singular_raises) {
+                                                 const MatrixBase& b, int trans, bool singular_raises,
+                                                 const core::Plan& plan) {
     const DataType dt = lapack_dtype(lu.get_data_type(), b.get_data_type());
-    if (ooc::slabbed(lu.rows(), lu.cols(), lapack_elem(dt))) return slab_solve_with(lu, piv, &b, dt, trans, singular_raises);
+    if (ooc::slabbed(lu.rows(), lu.cols(), lapack_elem(dt)))
+        return slab_solve_with(lu, piv, &b, dt, trans, singular_raises, plan);
     const auto lt = lu.transpose();
     const auto pf = ready_input(*lt, dt), pb = ready_input(b, dt);
     auto x = ObjectFactory::create_matrix(b.rows(), b.cols(), dt, Structure::DENSE);
@@ -610,7 +631,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
             throw std::invalid_argument("lu_solve: piv[" + std::to_string(i) + "] = " + std::to_string(p[i]) +
                                         " is not a row interchange of lu_factor's (an integer from " + std::to_string(i) +
                                         " to n - 1)");
-    return lu_solve_with(lu, p, b, trans, false);
+    return lu_solve_with(lu, p, b, trans, false, plan);
 }
 
 std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const MatrixBase& b) {
@@ -628,7 +649,7 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
             l = c.transpose();
             l->set_conjugated(!l->is_conjugated());
         }
-        return slab_solve_with(*l, {}, &b, dt, 0, false);
+        return slab_solve_with(*l, {}, &b, dt, 0, false, plan);
     }
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
     const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
@@ -674,11 +695,15 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             const auto [f, piv] = slab_factor(a, &b, dt, plan, false);  // (U backwards: no L)
             auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
             const bool f_file = f->is_file_backed();
+            // (U backwards a group of X's blocks at a time, in the factor's claim: its groups'
+            // buffers are given back by now.)
+            const auto fm = f->shared_mapper();
+            const uint64_t work = fm && core::Plan::of(*fm) == core::Residency::Streamed ? plan.working() : 0;
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
                 ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(), f_file, n, b.cols(),
-                                     cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed());
+                                     cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), work);
             });
             return x;
         }
@@ -692,7 +717,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         std::vector<int64_t> p(piv->size());
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
         std::copy(ip, ip + p.size(), p.begin());
-        return lu_solve_with(*f, p, b, 0, true);
+        return lu_solve_with(*f, p, b, 0, true, plan);
     }
     if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
         throw pycauset::linalg_error("Singular matrix");
@@ -828,7 +853,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         const auto [f, piv] = lu_factor(a);
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
         const std::vector<int64_t> p(ip, ip + n);
-        x = slab_solve_with(*f, p, nullptr, dt, 0, true);
+        x = slab_solve_with(*f, p, nullptr, dt, 0, true, plan);
     } else {
         const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
         if (bunch_kaufman) {
