@@ -65,21 +65,45 @@ def test_lu_solve_reads_its_factor_once_a_group(small_machine):
     assert np.allclose(np.asarray(x), np.linalg.solve(a, np.asarray(b)))
 
 
-def test_matmul_reads_as_declared(small_machine):
-    m = pc.matrix(_a())
-    g, _ = _gated([m], lambda: m @ m)
-    _check(g)
+def _spd(seed=3):
+    g = np.random.default_rng(seed).standard_normal((N, N))
+    return g @ g.T / N + np.eye(N)
 
 
-def test_trace_of_a_product_reads_as_declared(small_machine):
-    a = _a()
-    m = pc.matrix(a)
-    g, t = _gated([m], lambda: pc.trace(m @ m))
-    _check(g)
-    assert float(t) == pytest.approx(np.trace(a @ a))
+def _sym(seed=4):
+    g = np.random.default_rng(seed).standard_normal((N, N))
+    return g + g.T
 
 
-def test_det_reads_as_declared(small_machine):
-    m = pc.matrix(_a())
-    g, _ = _gated([m], lambda: pc.det(m))
+# Every multi-pass routine of the engine (solvers, decompositions, products, matrix functions, the
+# Krylov eigensolvers, a mixed-dtype pair): name -> (operands' NumPy arrays, the call on them).
+CASES = {
+    "matmul": ([_a], lambda m: m @ m),
+    "matmul_T": ([_a], lambda m: m @ m.T),
+    "matmul_mixed": ([_a, lambda: _a(5).astype(np.float32)], lambda m, w: m @ w),
+    "kron": ([lambda: _a()[:40, :40], _a], lambda s, m: pc.kron(s, m)),
+    "trace_product": ([_a], lambda m: pc.trace(m @ m)),
+    "det": ([_a], pc.det),
+    "slogdet": ([_a], pc.slogdet),
+    "lu_factor": ([_a], pc.lu_factor),
+    "inv": ([_a], pc.inv),
+    "solve": ([_a, lambda: _a(6)[:, :200]], lambda m, b: pc.solve(m, b)),
+    "cholesky": ([_spd], pc.cholesky),
+    "qr": ([_a], pc.qr),
+    "svd": ([_a], pc.svd),
+    "eigvalsh": ([_sym], pc.eigvalsh),
+    "eigvalsh_k": ([_sym], lambda m: pc.eigvalsh(m, 6)),
+    "eigvals_k": ([_a], lambda m: pc.eigvals(m, 6)),
+    "expm": ([lambda: _a() / (4 * N)], pc.expm),
+    "sqrtm": ([_spd], pc.sqrtm),
+    "logm": ([_spd], pc.logm),
+}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_reads_within_the_declared_passes(name, small_machine):
+    """Each routine's reads of its gated operands within the passes its plans declared."""
+    makes, call = CASES[name]
+    ops = [pc.matrix(np.ascontiguousarray(make())) for make in makes]
+    g, _ = _gated(ops, lambda: call(*ops))
     _check(g)

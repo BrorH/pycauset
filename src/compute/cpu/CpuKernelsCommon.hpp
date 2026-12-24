@@ -3,6 +3,7 @@
 #pragma once
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
@@ -59,6 +60,13 @@ namespace pycauset::cpu_detail {
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind);
+    // The plan of a Krylov solver over A (core/MemoryPlan.hpp): `bases` n x mcap bases of doubles
+    // (the block solver's V and W, Spectra's Arnoldi basis), the projected problem and a restart's
+    // block; A's storage (`a`, null: none stored) declared, read `passes` times at least. The
+    // second route, past the room, puts the bases in a file (the block solver's only:
+    // `basis_file`).
+    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
+                           int bases = 2, bool basis_file = true);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
