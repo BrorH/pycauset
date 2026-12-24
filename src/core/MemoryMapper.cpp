@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/IoLedger.hpp"
 
 #include <bit>
 #include "pycauset/core/Errors.hpp"
@@ -83,7 +84,10 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
     written_mapped_ = create_new && filename_ != ":memory:" &&
                       pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
-    if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
+    if (create_new && filename_ != ":memory:") {
+        files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
+        pycauset::core::io_ledger::created(get_data(), data_size_);
+    }
 }
 
 std::atomic<uint64_t>& MemoryMapper::files_created_counter() {

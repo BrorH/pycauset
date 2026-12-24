@@ -158,12 +158,6 @@ inline DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64
     return past64_signed(sum, r) ? DataType::INT64 : DataType::UINT64;
 }
 
-// uint64 with a signed integer: no integer dtype holds both ranges, so the dtype rule raises;
-// the matrix product picks int64 or uint64 from the operands' value bounds (exact, raising past
-// them; NumPy computes in float64). The vector routes take it (matvec and dot do not raise).
-inline bool uint64_with_signed(DataType a, DataType b) {
-    return (a == DataType::UINT64 && is_signed_int_dtype(b)) || (b == DataType::UINT64 && is_signed_int_dtype(a));
-}
 
 // Value bounds for integer outer and cross products: the result interval chooses the
 // dtype (NumPy's when it holds it, else the smallest wider one; uint64 with a signed integer:
@@ -178,9 +172,9 @@ struct IntPlan {
 inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b, DataType numpy_r,
                                        IntRange (*interval)(IntRange, IntRange)) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool ia = is_int_dtype(da) || da == DataType::BIT, ib = is_int_dtype(db) || db == DataType::BIT;
+    const bool ia = is_integer_or_bit(da), ib = is_integer_or_bit(db);
     if (!ia || !ib || (da == DataType::BIT && db == DataType::BIT)) return std::nullopt;
-    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    const bool mixed = uint64_with_signed(da, db);
     if (!mixed && !is_int_dtype(numpy_r)) return std::nullopt;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return std::nullopt;
@@ -332,7 +326,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // gives), then the factor, exact and checked; each element is one term k x. Through the
     // dtype rule int16 k I with a uint64 vector would raise "no integer dtype holds both" though
     // the values fit.
-    if (int_factor && (is_int_dtype(vd) || vd == DataType::BIT)) {
+    if (int_factor && is_integer_or_bit(vd)) {
         auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), md, Structure::IDENTITY, "");
         const auto y = left ? vector_matrix_multiply(v, *plain) : matrix_vector_multiply(*plain, v);
         return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg));

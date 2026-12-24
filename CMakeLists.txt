@@ -211,6 +211,7 @@ set(PYCAUSET_SOURCES
     src/core/RangeWriter.cpp
     src/core/Stored.cpp
     src/core/ReadGate.cpp
+    src/core/IoLedger.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp

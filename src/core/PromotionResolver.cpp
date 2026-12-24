@@ -224,9 +224,59 @@ DataType resolve_scalar(ScalarOpKind op, DataType a, const ScalarArg& s) {
 DataType resolve_power(DataType a, const ScalarArg& s) {
     if (a == DataType::BIT && s.kind == ScalarArg::Kind::Int && (!s.strong || s.strong_dtype == DataType::BIT))
         return DataType::INT8;
-    const DataType r = resolve_scalar(ScalarOpKind::Mul, a, s);
-    return r == DataType::BIT ? DataType::INT8 : r;
+    return resolve_int_loop(resolve_scalar(ScalarOpKind::Mul, a, s));
 }
+
+DataType resolve_binary_fn(FnRule rule, DataType da, DataType db) {
+    const bool exact = is_integer_or_bit(da) && is_integer_or_bit(db);
+    const bool complex = is_complex_dtype(da) || is_complex_dtype(db);
+    // Signed with uint64: no dtype of NumPy's holds both (its float64 rounds); as for `+`, the
+    // values decide: int64 when both operands' values fit it (DType System.md §5.1).
+    const bool mixed = exact && uint64_with_signed(da, db);
+    auto promoted = [&](BinaryOp op) {
+        return mixed ? DataType::INT64 : resolve(op, da, db).result_dtype;
+    };
+    switch (rule) {
+        case FnRule::Division:
+        case FnRule::Shift:
+        case FnRule::Power: {
+            if ((rule == FnRule::Division && complex) || (rule == FnRule::Shift && !exact)) return DataType::UNKNOWN;
+            return resolve_int_loop(promoted(rule == FnRule::Power ? BinaryOp::ElementwiseMultiply : BinaryOp::Add));
+        }
+        case FnRule::FloatPower: return complex ? DataType::COMPLEX128 : DataType::FLOAT64;
+        case FnRule::Extremum:  // (bool + bool counts in int8; the larger of two bools is a bool)
+            return da == DataType::BIT && db == DataType::BIT ? DataType::BIT : promoted(BinaryOp::Add);
+        case FnRule::Integer:
+            if (!exact || (da == DataType::BIT && db == DataType::BIT)) return DataType::UNKNOWN;
+            return promoted(BinaryOp::Add);
+        case FnRule::Logical: return DataType::BIT;
+        case FnRule::Float:
+            if (complex) return DataType::UNKNOWN;
+            // Two integers: the wider of the floats holding each (int8 with uint8 is float16);
+            // with a float operand, the promoted dtype's float.
+            if (exact) return rules::float_dtype(std::max(rules::float_bits_holding(da), rules::float_bits_holding(db)), false);
+            return resolve_float(resolve(BinaryOp::Add, da, db).result_dtype);
+        case FnRule::Ldexp:
+            if (complex || !is_integer_or_bit(db) || db == DataType::UINT64) return DataType::UNKNOWN;
+            return resolve_float(da);
+    }
+    throw std::logic_error("resolve_binary_fn: unknown rule");
+}
+
+DataType resolve_linalg(DataType a, DataType b) {
+    auto single = [](DataType d) { return rules::float_part_bits(d) == 16 || rules::float_part_bits(d) == 32; };
+    return rules::float_dtype(single(a) && single(b) ? 32 : 64, is_complex_dtype(a) || is_complex_dtype(b));
+}
+
+DataType resolve_real(DataType d) {
+    return rules::float_part_bits(d) ? rules::float_dtype(rules::float_part_bits(d), false) : DataType::FLOAT64;
+}
+
+DataType resolve_complex(DataType d) {
+    return rules::float_part_bits(d) ? rules::float_dtype(rules::float_part_bits(d), true) : DataType::COMPLEX128;
+}
+
+DataType resolve_int_loop(DataType d) { return d == DataType::BIT ? DataType::INT8 : d; }
 
 DataType resolve_float(DataType d) {
     return is_integer_or_bit(d) ? rules::float_dtype(rules::float_bits_holding(d), false) : d;

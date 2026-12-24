@@ -1,5 +1,7 @@
 # PyCauset Container Format
 
+Box in the engine map: persistence ([[internals/Architecture|Architecture]], section 5.6; [[internals/engine-map/Python package|Python package]]).
+
 This page specifies the on-disk container format for `.pycauset` files.
 
 If you want a conceptual and user-oriented explanation (how to save/load safely, copying rules, mental model), start here:
@@ -44,7 +46,7 @@ The file begins with a fixed header region:
 | Field | Type | Notes |
 |---|---:|---|
 | `magic` | 8 bytes | ASCII `PYCAUSET` |
-| `format_version` | u32 | current = 2 (R2: block matrices as one grid of sections, the writer record, `attrs`); 1 = 0.8, read except block matrices |
+| `format_version` | u32 | 4 (`_FORMAT_VERSION`, `container.py`); any other revision is refused (below) |
 | `endian` | u8 | 1 = little-endian |
 | `header_bytes` | u16 | current = 4096 |
 | `reserved0` | u8[1] | must be 0 |
@@ -60,12 +62,12 @@ Each slot is 128 bytes and stores the authoritative pointers.
 | `payload_length` | u64 | bytes |
 | `metadata_offset` | u64 | aligned to 16 |
 | `metadata_length` | u64 | bytes |
-| `hot_offset` | u64 | 0 in v1 |
-| `hot_length` | u64 | 0 in v1 |
+| `hot_offset` | u64 | 0 |
+| `hot_length` | u64 | 0 |
 | `slot_crc32` | u32 | CRC32 of the first 7 fields (56 bytes) |
 | `slot_reserved` | u8[68] | must be 0 |
 
-Slot validity (v1):
+Slot validity:
 
 - `slot_crc32` matches
 - offsets/lengths are in-range for file size
@@ -104,7 +106,7 @@ Metadata is one block after the payload. The active header slot points to it.
 
 If framing or CRC fails, loading fails deterministically.
 
-### Typed metadata map (v1)
+### Typed metadata map
 
 The encoded metadata payload is a single top-level map with string keys.
 

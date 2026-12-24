@@ -50,6 +50,44 @@ DataType resolve_power(DataType a, const ScalarArg& s);
 // complex keep their dtype.
 DataType resolve_float(DataType d);
 
+// NumPy's LAPACK dtype for operands of dtypes a and b (solve, inv, det, the decompositions, eig,
+// expm / sqrtm): integers and bool in float64, float16 / float32 in float32, complex stays complex
+// (complex64 when nothing needs double precision).
+DataType resolve_linalg(DataType a, DataType b);
+inline DataType resolve_linalg(DataType a) { return resolve_linalg(a, a); }
+
+// The real dtype of d's values (a norm, a variance, abs / real / imag of complex, a Hermitian
+// matrix's eigenvalues): a float's or complex's part dtype (complex64: float32), float64 for
+// integers and bool, which NumPy's float loops read as float64.
+DataType resolve_real(DataType d);
+
+// The complex dtype holding d's values (a Hermitian matrix of real input, the complex result of
+// a real matrix function): complex stays, float16 / float32 in complex64 (NumPy has no half
+// precision complex), float64, integers and bool in complex128.
+DataType resolve_complex(DataType d);
+
+// The dtype an integer loop of NumPy's runs in for an operand dtype d (reciprocal, square,
+// conjugate, power, the divisions and shifts): NumPy has no bool loop for these, so bool counts in
+// int8; every other dtype keeps its own.
+DataType resolve_int_loop(DataType d);
+
+// A binary function's dtype rule (BinaryFunctions.hpp: NumPy's loops, `np.<name>.types`):
+//   Division   the promoted dtype, no complex (floor_divide, remainder, fmod)
+//   Shift      integers only (left_shift, right_shift)
+//   Power      the promoted dtype (bool counts as int8)
+//   FloatPower float64, complex128 for a complex operand
+//   Extremum   the promoted dtype, bool with bool bool (maximum, minimum, fmax, fmin)
+//   Integer    integers only, bool with an integer (gcd, lcm)
+//   Logical    bool, any operands (logical_and, logical_or, logical_xor)
+//   Float      a real float: an integer as the float holding it, no complex (hypot, arctan2, ...)
+//   Ldexp      x's float, y an integer that int64 holds
+// An integer result is widened by value bounds where int_result_range gives its exact values.
+enum class FnRule : uint8_t { Division, Shift, Power, FloatPower, Extremum, Integer, Logical, Float, Ldexp };
+
+// NumPy's dtype of f(a, b) under its rule, before value bounds; UNKNOWN where NumPy has no loop
+// (the caller raises its TypeError).
+DataType resolve_binary_fn(FnRule rule, DataType a, DataType b);
+
 // A running sum's or product's dtype (cumsum, cumprod, and the sums along an axis): bool and signed
 // integers accumulate in int64, unsigned ones in uint64; floats and complex keep their dtype (NumPy's
 // add.accumulate / multiply.accumulate).

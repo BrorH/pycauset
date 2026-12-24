@@ -1,5 +1,6 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 
 #include <cstring>
@@ -90,7 +91,15 @@ void set_watch_from_elements(double elements) { g_watch_from.store(elements); }
 double watch_from_elements() { return g_watch_from.load(); }
 
 OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
-    if (!t_name) t_name = name;
+    if (!t_name) {
+        t_name = name;
+        if (io_ledger::g_on.load(std::memory_order_relaxed)) {
+            try {
+                io_ledger::seen(name);
+            } catch (...) {  // (noexcept: a name not recorded only narrows the coverage report)
+            }
+        }
+    }
 }
 namespace {
 std::atomic<OperationEndHook> g_operation_end{nullptr};

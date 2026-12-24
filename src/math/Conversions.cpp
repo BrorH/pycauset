@@ -236,7 +236,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // The same class, plain (A.copy() of a dense matrix, a triangle or a symmetric matrix): its
     // storage copied. (Element by element, copy() of a 1900 x 2950 window took 80-90 ms in every
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
-    if (a.get_structure() == s && is_plain(a) && !values::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
+    if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
         MatrixOptions opts;
         opts.has_diagonal = has_diagonal;
         auto out = make_matrix(s, dt, n, cols, "", opts);

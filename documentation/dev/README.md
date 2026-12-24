@@ -4,7 +4,8 @@ Working records for whoever develops PyCauset. They name decisions, dates and re
 so they are not part of the documentation site (`exclude_docs` in `mkdocs.yml`) and are not
 checked by `tools/check_docs_style.py`. The site's developer pages (`documentation/internals/`,
 `documentation/project/`) describe how the code is; these files say what is planned, what is
-broken and why the code is built the way it is.
+broken and why the code is built the way it is. How the code fits together is the engine map,
+[../internals/Architecture.md](../internals/Architecture.md), and its chapters.
 
 | File | What it is |
 |---|---|

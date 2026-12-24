@@ -96,6 +96,9 @@ jobs:
       # No new memory question, private read or write loop, or raw file I/O outside core/ (reading, writing and
       # "does it fit" are one shared solution each); the per-file ratchet only goes down.
       - run: python tools/check_memory.py
+      # The engine map (documentation/internals/Architecture.md) names every source file and lists, per shared
+      # layer, the files that call it; a file added or rewired without the map changing fails here.
+      - run: python tools/check_engine_map.py
 
   docs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a

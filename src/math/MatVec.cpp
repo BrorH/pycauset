@@ -280,7 +280,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     const BitClosureMatrix* cl = cls::lazy_closure(m);
     if (!cl || m.is_subview() || m.rows() == 0) return nullptr;
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
-    if (!is_int_dtype(dm) || !(is_int_dtype(dv) || dv == DataType::BIT)) return nullptr;
+    if (!is_int_dtype(dm) || !is_integer_or_bit(dv)) return nullptr;
     const std::optional<double> unit = cl->bit_unit();  // the set cells' value (cells 0 elsewhere)
     if (!unit || std::trunc(*unit) != *unit || std::abs(*unit) > 2147483647.0) return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
@@ -503,8 +503,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
 // matrix first. Null: not this case (the general product's exact kernels decide).
 static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
-    auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
-    if (!int_like(dm) || !int_like(dv) || (dm == DataType::BIT && dv == DataType::BIT)) return nullptr;
+    if (!is_integer_or_bit(dm) || !is_integer_or_bit(dv) || (dm == DataType::BIT && dv == DataType::BIT)) return nullptr;
     if (m.rows() == 0 || m.cols() == 0 || cls::closure(m) ||
         m.get_structure() == Structure::IDENTITY)  // (the product's identity rule: a scaling)
         return nullptr;
@@ -753,7 +752,7 @@ static std::optional<int64_t> scaled_bit_unit(const MatrixBase& m) {
 }
 std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const VectorBase& v) {
     const DataType dv = v.get_data_type();
-    if (!(is_int_dtype(dv) || dv == DataType::BIT) || m.is_conjugated() || m.is_subview()) return nullptr;
+    if (!is_integer_or_bit(dv) || m.is_conjugated() || m.is_subview()) return nullptr;
     const std::optional<int64_t> k = scaled_bit_unit(m);
     if (!k) return nullptr;
     const TriangularMatrix<bool>& bits = *cls::view_bits(m);
@@ -1093,11 +1092,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         if (((st != Structure::DENSE && st != Structure::IDENTITY &&
               (rd == DataType::FLOAT64 || rd == DataType::COMPLEX128 || single)) || dense_other) &&
             m.rows() > 0 && cls::closure(m) == nullptr) {
-            std::unique_ptr<VectorBase> out;
-            if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-            else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
-            else if (rd == DataType::COMPLEX64) out = std::make_unique<DenseVector<std::complex<float>>>(m.rows(), std::string());
-            else out = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
+            auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR);
             cpu::matrix_vector_multiply(m, v, *out);
             return out;
         }
@@ -1107,7 +1102,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // (as the half-precision results below). The general product would write the matrix out
         // as a dense complex64 matrix, 8 bytes an element (320 GB at n = 200,000).
         if (rd == DataType::COMPLEX64 && m.rows() > 0 && st != Structure::IDENTITY &&
-            (m.get_data_type() == DataType::BIT || is_int_dtype(m.get_data_type())) && st != Structure::DENSE &&
+            is_integer_or_bit(m.get_data_type()) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             cls::closure(m) == nullptr) {
             auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
@@ -1139,9 +1134,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                 auto w = convert(m, m.get_data_type(), Keep::Structure);
                 return matrix_vector_multiply(factor_not_finite(*w) ? *write_out(m) : *w, v);
             }
-            std::unique_ptr<VectorBase> wide;
-            if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-            else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
+            auto wide = ObjectFactory::create_vector(m.rows(), DataType::FLOAT64, Structure::VECTOR);
             cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.rows_half");
