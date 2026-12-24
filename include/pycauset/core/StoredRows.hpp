@@ -103,8 +103,6 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m);
 // piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
 // 25.8 ms by panels, 18.0 in one).
 bool read_by_pieces(bool file, const void* p, uint64_t bytes);
-// The same for a span of m's storage (whether m is a file is asked here).
-bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes);
 
 // How a walk over [first + at, first + at + bytes) of m's storage (`first` its first byte) reads
 // it, asked once on the calling thread: none when it is read in place at once (RAM, or a file
