@@ -211,6 +211,14 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     return cached_matrix(a, "cholesky", compute);
 }
 
+// A matrix's storage as a plan's operand (its stored bytes), or none yet (made later in the call:
+// `bytes`, what it will be).
+static core::Operand operand_of(const MatrixBase* m, uint64_t bytes) {
+    const auto mp = m ? m->shared_mapper() : nullptr;
+    if (!mp || mp->is_pending()) return {nullptr, bytes};
+    return {mp.get(), mp->get_data_size()};
+}
+
 // LU with partial pivoting, SciPy's lu_factor: (LU, piv). LU (m x n) holds L below the diagonal
 // (its unit diagonal implied) and U on and above it; piv (int32) the 0-based row interchanges.
 // LU is the transposed view of the factor's column-major storage (what ?getrf and the solves
@@ -243,7 +251,8 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a) {
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
         const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
-        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+        const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
+        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, &op_a));
         auto [f, piv] = slab_factor(a, nullptr, ldt, plan, true);
         return std::make_tuple(f->transpose(), std::move(piv));
     });
@@ -253,7 +262,8 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a) {
     const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
     if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
-    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt)));
+    const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
+    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, &op_a));
     auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
     return {f->transpose(), std::move(piv)};
 }
@@ -555,22 +565,6 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
 // read through the value reader; b null: the identity's n columns (the inverse). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
-// The working memory the blocks of X's columns may use when the factor is read past the memory
-// (the plan's residency of its storage: Plan::of; ooc::solve_group): under `plan`'s slab route
-// past the memory, what the plan grants; on its RAM route (the factor streamed all the same: an
-// inverse's factor in a file beside X in RAM), a step's claim beside the plan's (`step` holds it
-// for the solve), one block of it the plan's own. None for a factor that stays in memory.
-static uint64_t slab_solve_working(const core::Plan& plan, core::Plan& step, const MatrixBase& f, uint64_t n,
-                                   uint64_t nrhs, DataType dt) {
-    const auto mp = f.shared_mapper();
-    if (!mp || core::Plan::of(*mp) == core::Residency::Resident) return 0;
-    if (std::strcmp(plan.route().name, "ooc.slab_solve") == 0) return plan.working();
-    const uint64_t e = lapack_elem(dt), one = ooc::slab_solve_work(n, nrhs, e, 1);
-    const uint64_t block = ooc::slab_columns(n, nrhs, e) * n * e;
-    step = core::Plan::step("slab_solve blocks", 0, block, ooc::slab_solve_work(n, nrhs, e, n) - one);
-    return one + step.claimed();
-}
-
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
                                                    const MatrixBase* b, DataType dt, int trans, bool singular_raises,
                                                    const core::Plan& plan) {
@@ -580,8 +574,9 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     const MatrixBase& F = pf ? *pf : *lt;
     auto x = ObjectFactory::create_matrix(n, nrhs, dt, Structure::DENSE);
     const bool f_file = F.is_file_backed();
-    core::Plan step;
-    const uint64_t work = slab_solve_working(plan, step, F, n, nrhs, dt);
+    // (The groups of X's blocks from the plan's work: one block on its route that keeps the factor
+    // in memory, as many as the plan weighed worth their room past it.)
+    const uint64_t work = plan.working();
     debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -591,10 +586,16 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     return x;
 }
 
-// The plan of a solve with an n x n factor and nrhs right-hand sides (`temps`: what the call
-// writes out beside X): the slab solve's for a slabbed factor, else LAPACK's in memory.
-static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps = 0) {
-    if (ooc::slabbed(n, n, lapack_elem(dt))) return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps));
+
+// The plan of a solve with an n x n factor (`factor`, null when the call makes it) and nrhs
+// right-hand sides (`temps`: what the call writes out beside X): the slab solve's for a slabbed
+// factor, else LAPACK's in memory.
+static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps,
+                             const MatrixBase* factor) {
+    if (ooc::slabbed(n, n, lapack_elem(dt))) {
+        const core::Operand f = operand_of(factor, n * n * lapack_elem(dt));
+        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f));
+    }
     return core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
 }
 
@@ -623,7 +624,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     // (Before anything is written: the positions, and the factor written out in dt when it is not
     // lu_factor's view in dt.)
     const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
-    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy);
+    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu);
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto row = convert(*as_row_matrix(piv), DataType::INT64);
     const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();
@@ -645,7 +646,7 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
         // A factor past one slab (cholesky's of a matrix past one slab): by its chunks, as the LU's
         // solves (no interchanges), from L's columns: L's transpose is c^T (lower) or conj(c)
         // (upper: L = U^H), written out dense in dt (only L's triangle is read).
-        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt));
+        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt), &c);
         std::unique_ptr<MatrixBase> l = c.view_clone();
         if (!lower) {
             l = c.transpose();
@@ -698,9 +699,8 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
             const bool f_file = f->is_file_backed();
             // (U backwards a group of X's blocks at a time, in the factor's claim: its groups'
-            // buffers are given back by now.)
-            const auto fm = f->shared_mapper();
-            const uint64_t work = fm && core::Plan::of(*fm) == core::Residency::Streamed ? plan.working() : 0;
+            // buffers are given back by now; one block on the route that keeps F in memory.)
+            const uint64_t work = plan.working();
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
@@ -712,7 +712,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         // (The factor and a complex copy of a real A are the call's own storage beside X.)
         const bool copy = lapack_dtype(a.get_data_type(), a.get_data_type()) != dt;
         const uint64_t nn = a.rows() * a.cols() * lapack_elem(dt);
-        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, "solve", (copy ? 2 * nn : nn) + a.rows() * 4);
+        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, "solve", (copy ? 2 * nn : nn) + a.rows() * 4, nullptr);
         // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
@@ -850,12 +850,34 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     std::unique_ptr<MatrixBase> x;
     if (!bunch_kaufman && ooc::slabbed(n, n, lapack_elem(dt))) {
         // A factor past one slab (ooc/SlabLu.hpp): the identity's columns solved by blocks (none
-        // written out), the factor beside X.
-        const core::Plan plan = solve_plan(n, n, dt, "inv", 2 * n * n * lapack_elem(dt) + n * 4);  // F, a packed copy
+        // written out). One plan of two parts, the factor (lu_factor's) then the solve, sharing F:
+        // it places A, F and X together by what each costs past the memory (F, read once a group
+        // of X's blocks, stays before X, written once: an inverse at n = 54,000 kept X in RAM and
+        // read its 23 GB factor from a file 7 times, catalog 852). Each part's own plan, made
+        // inside, takes its part's route and work.
+        const uint64_t e = lapack_elem(dt), nn = n * n * e;
+        const core::Operand op_a = operand_of(&a, nn), op_f{nullptr, nn};
+        const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, &op_a);
+        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f);  // (a copy of F, if not in dt)
+        const core::Temp f_temp{"factor", nn};
+        const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
+        const core::Part parts[] = {{&factor, factor_map}, {&solving, solve_map}};
+        core::Cost cost;
+        cost.op = "inv";
+        cost.result_bytes = nn;
+        cost.operands = &op_a;
+        cost.n_operands = 1;
+        cost.temps = &f_temp;
+        cost.n_temps = 1;
+        cost.parts = parts;
+        cost.n_parts = 2;
+        cost.why = solving.why;
+        const core::Plan plan(cost);
         const auto [f, piv] = lu_factor(a);
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
         const std::vector<int64_t> p(ip, ip + n);
-        x = slab_solve_with(*f, p, nullptr, dt, 0, true, plan);
+        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get());
+        x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part);
     } else {
         const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
         if (bunch_kaufman) {

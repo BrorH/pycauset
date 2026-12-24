@@ -82,11 +82,18 @@ uint64_t slab_group(uint64_t m, uint64_t n, uint64_t elem, uint64_t work, bool c
     return g;
 }
 
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
+// The device bytes of a slab's columns of a row-major operand read past the memory, per byte of
+// it: each row's run of the slab's columns starts and ends inside a page (a page each side).
+static double column_run_factor(uint64_t run_bytes) {
+    return run_bytes ? 1.0 + 2.0 * 4096.0 / static_cast<double>(run_bytes) : 1.0;
+}
+
+core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, const core::Operand* a) {
     const uint64_t w = slab_columns(m, n, elem), slabs = (n + w - 1) / w;
     core::Cost c;
     c.op = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
+    if (a) c.operands = a, c.n_operands = 1;
     // In memory: the factor is the result (in place), the reader's block of A beside it; only with
     // F in RAM (a file F needs the buffers of the route below, which it claims: catalog 676).
     const uint64_t reader = reader_bytes(m, n, elem);
@@ -101,6 +108,19 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     // the want, as many as there are slabs a slab at a time.)
     c.routes[1].passes_at = [=](uint64_t work) {
         return 2.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
+    };
+    // The storages past the memory: A read once a slab's columns at a time (rows of a row-major A
+    // in runs of the slab's width); F (the result) on the route past the memory written once and
+    // read P / (2 G) times by the later groups, then read and written once more by the fix-up.
+    const int ops = c.n_operands;
+    const double a_runs = a && m * n ? column_run_factor(w * (a->bytes / (m * n))) : 1.0;
+    c.routes[0].sweeps = [=](int i, uint64_t) {
+        return i < ops ? core::Sweeps{a_runs, 0} : core::Sweeps{0, 1};
+    };
+    c.routes[1].sweeps = [=](int i, uint64_t work) {
+        if (i < ops) return core::Sweeps{a_runs, 0};
+        const double groups = static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
+        return core::Sweeps{1.0 + groups, 2.0};
     };
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
@@ -140,26 +160,39 @@ uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work) {
     return g;
 }
 
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps) {
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
+                           const core::Operand& f) {
     const uint64_t cb = slab_columns(n, nrhs, elem);
     const uint64_t blocks = (nrhs + cb - 1) / std::max<uint64_t>(cb, 1);
     core::Cost c;
     c.op = op;
     c.result_bytes = n * nrhs * elem;
+    c.operands = &f;
+    c.n_operands = 1;
     // A block of X's columns (column-major) and two chunks of the factor (the one in use, the next).
     const uint64_t work = slab_solve_work(n, nrhs, elem, 1);
-    c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 1.0, false};
-    c.routes[0].temps_in_ram = true;  // (the factor the call makes, read once a group)
-    // Past the memory: the blocks a group at a time (solve_group, from the work the plan grants),
-    // the factor read once a group (its lower half forwards, its upper half backwards); every
-    // block at once wanted (one pass: an inverse at n = 54,000 read its 23 GB factor about 95
-    // times a block at a time, catalog 852).
+    // One block at a time (the factor in memory: nothing to save by more), or a group of blocks
+    // (solve_group, from the work the plan grants), up to every block at once: the factor read past
+    // the memory once a group (its lower half forwards, its upper half backwards: an inverse at
+    // n = 54,000 read its 23 GB factor about 95 times a block at a time, catalog 852), X written a
+    // group's columns at a time. The plan weighs both by their bytes (sweeps).
+    c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 2.0, false};
     c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks), temps,
                               1.0 + static_cast<double>(blocks), false};
     c.routes[1].passes_at = [=](uint64_t granted) {
         const uint64_t g = solve_group(n, nrhs, elem, granted);
         return 1.0 + static_cast<double>((blocks + g - 1) / g);
     };
+    // F (operand 0) read once a group; X (the result), row-major, written a group's columns at a
+    // time: each row's run of them starts and ends inside a page.
+    auto sweeps = [=](int i, uint64_t granted) {
+        const uint64_t g = solve_group(n, nrhs, elem, granted), span = std::min(nrhs, g * cb);
+        if (i == 0) return core::Sweeps{static_cast<double>((blocks + g - 1) / g), 0};
+        return core::Sweeps{0, span >= nrhs ? 1.0 : 1.0 + 4096.0 / static_cast<double>(span * elem)};
+    };
+    c.routes[0].passes_at = c.routes[1].passes_at;
+    c.routes[0].sweeps = sweeps;
+    c.routes[1].sweeps = sweeps;
     c.n_routes = 2;
     c.why = "the slab solve holds a block of the solution's columns and two chunks of the factor in memory";
     return c;
