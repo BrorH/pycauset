@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import pinned_room, requires_lazy, to_np
+from tests.engine._own_memory import own_memory_env
 from tests.engine._regress import native
 
 _d2 = pc.spacetime.MinkowskiDiamond(2)  # the region of the sprinkles here
@@ -689,23 +690,29 @@ def test_freed_ram_storage_goes_back_to_the_system():
     # Bug 690: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
     # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
     # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
-    import gc
+    # In a child whose resident memory is PyCauset's own (_own_memory.py: under ASan the
+    # sanitizer's quarantine and fake stacks grew it 5-23 MB here).
+    import subprocess
 
-    psutil = pytest.importorskip("psutil")
-    before = pc.set_memory_pool(0)  # nothing kept by the pool
-    try:
-        big = pc.materialize(pc.zeros((2000, 2000)) + 1.0)  # 32 MB: raised glibc's threshold
-        a = pc.zeros((1600, 1600))
-        del big
-        gc.collect()
-        rss = psutil.Process().memory_info().rss
-        for k in range(3):  # 20 MB results, under the raised threshold
-            r = pc.materialize(a + float(k))
-            del r
-            gc.collect()
-        assert psutil.Process().memory_info().rss - rss < 4 * 2**20
-    finally:
-        pc.set_memory_pool(before)
+    pytest.importorskip("psutil")
+    code = r"""
+import gc
+import psutil, pycauset as pc
+pc.set_memory_pool(0)  # nothing kept by the pool
+big = pc.materialize(pc.zeros((2000, 2000)) + 1.0)  # 32 MB: raised glibc's threshold
+a = pc.zeros((1600, 1600))
+del big
+gc.collect()
+rss = psutil.Process().memory_info().rss
+for k in range(3):  # 20 MB results, under the raised threshold
+    r = pc.materialize(a + float(k))
+    del r
+    gc.collect()
+print(psutil.Process().memory_info().rss - rss)
+"""
+    out = subprocess.run([sys.executable, "-c", code], env=own_memory_env(), check=True, capture_output=True,
+                         text=True, timeout=300)
+    assert int(out.stdout.split()[-1]) < 4 * 2**20
 
 
 @pytest.mark.parametrize("threads", [9, 12, 20])
