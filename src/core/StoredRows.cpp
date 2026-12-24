@@ -90,14 +90,7 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
             debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
         }
     }
-    // A walk made again keeps its first rows in memory on either route (keep_from): on the explicit
-    // one they are its resident part, read through the mapping, whose pages the budget counts as
-    // the process's; the reads past it let their pages go (Cursor). Read whole with every pass,
-    // eigvalsh(S, k=4) of the 8.5 GB packed n = 46,000 on 15 GB read 1,027 GB in 616 s.
-    if (explicit_walk() && passes_ == Passes::again && !pieces_.backward) {
-        const uint64_t keep = keep_from();
-        if (keep != UINT64_MAX) route_->resident = std::max(route_->resident, keep);
-    }
+    choose_kept();
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
@@ -113,16 +106,42 @@ uint64_t StoredRows::widest() const {
     return most;
 }
 
-uint64_t StoredRows::keep_from() const {
+// A walk made again keeps pieces in memory for the next walk, on either route (the explicit one
+// reads them through the mapping, whose pages the budget counts as the process's, and lets go
+// what its reads bring in: Cursor); the rest are read again each walk. Kept: the pieces in
+// bit-reversed order of their index while their bytes fit the plan's keep (core::Plan::keep), so
+// they are spread evenly over the walk and the reads of the others overlap the work on them, and
+// a smaller keep is a part of a larger one (the same pieces stay from walk to walk). The kept
+// part had been the first rows: computed on with the disk idle (S @ X, X 16 wide, of the 8.5 GB
+// packed n = 46,000 on 15 GB with 10 GiB held elsewhere: 1.4 s of a 4.4 s pass), and every piece
+// at its edge faulted in from the disk whenever the keep moved (100-150 ms each, against 20).
+// Read whole with every pass, eigvalsh(S, k=4) of that file read 1,027 GB in 616 s.
+void StoredRows::choose_kept() {
     const auto& s = pieces_.starts;
-    if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
-    const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.front(), s.back());
-    const uint64_t k = core::Plan::keep(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
-    if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
-    // The kept bytes are those the next walk reads first: the first rows, or a backward walk's
-    // last ones. One pass: nothing is read again, all let go.
-    if (passes_ == Passes::once) return pieces_.backward ? b1 : b0;
-    return pieces_.backward ? b1 - k : b0 + k;
+    const size_t np = s.size() - 1;
+    if (!layout_.file || np <= 1) {  // (one piece: nothing to let go before its use)
+        keep_all_ = true;
+        return;
+    }
+    if (passes_ == Passes::once) return;  // (nothing is read again: all let go)
+    const uint64_t b0 = begin_of(s.front()), total = end_of(s.front(), s.back()) - b0;
+    uint64_t room = core::Plan::keep(layout_.base + (b0 - layout_.origin), total, kInFlight);
+    if (room >= total) {  // the walk's rows stay in memory whole
+        keep_all_ = true;
+        return;
+    }
+    kept_.assign(np, 0);
+    unsigned bits = 0;
+    while ((size_t{1} << bits) < np) ++bits;
+    for (size_t q = 0; q < (size_t{1} << bits); ++q) {
+        size_t p = 0;
+        for (unsigned b = 0; b < bits; ++b) p |= (q >> b & 1) << (bits - 1 - b);
+        if (p >= np) continue;
+        const uint64_t bytes = end_of(s[p], s[p + 1]) - begin_of(s[p]);
+        if (bytes > room) break;
+        room -= bytes;
+        kept_[p] = 1;
+    }
 }
 
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run) {
@@ -183,11 +202,10 @@ void StoredRows::ask_first(size_t p) const {
     if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kPieceBytes < z - a) ask(p, 0, 0);
 }
 
-void StoredRows::let_go(size_t p, uint64_t keep) const {
-    if (!layout_.file || keep == UINT64_MAX) return;
+void StoredRows::let_go(size_t p) const {
+    if (!layout_.file || kept(p)) return;
     const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p], pieces_.starts[p + 1]);
-    const uint64_t from = pieces_.backward ? b0 : std::max(b0, keep), to = pieces_.backward ? std::min(b1, keep) : b1;
-    if (to > from) core::read_done(layout_.base + (from - layout_.origin), to - from);
+    if (b1 > b0) core::read_done(layout_.base + (b0 - layout_.origin), b1 - b0);
 }
 
 }  // namespace pycauset::io
