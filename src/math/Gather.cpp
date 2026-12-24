@@ -219,7 +219,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             access::Bands band{0, core::Plan()};
             uint64_t held = kHeld;
             if (s.layout().file && nr * row > kHeld) {
-                band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
+                band.claim = core::Plan::step("gather.transposed_bands", 0, kHeld, nr * row);
                 if (band.claim.claimed()) held = band.claim.claimed();
             }
             band.rows = std::min(nr, std::max(kTile, held / row));
