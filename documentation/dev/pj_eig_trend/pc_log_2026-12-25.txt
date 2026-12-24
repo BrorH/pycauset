@@ -1,0 +1,19 @@
+
+[00:37:14] START n=1,000,000 k=1000 (timeout 30 min)
+[00:38:06] STOPPED n=1,000,000 k=1000 by hand: the PC goes off in 20 min (runs when it is next on)
+[00:38:08] START n=1,000,000 k=30 (timeout 15 min)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000000, seed=1)
+>>> P = c.pauli_jordan()
+>>> Y = P @ X  (X: n x 4, timed 3x after a warm-up)
+product P @ X (4 wide): 1.377 s
+>>> e = pc.eigvals_skew(P, 30)
+TREND n=1000000 k=30: 37.3 s  products 36  product 1.377 s  products' share 133%  device read 0.0 GB written 0.3 GB  peak working set 3.24 GB  plan {'op': 'eigenvalues (skew)', 'route': 'ram.block_krylov', 'claim': 1824184832, 'result_bytes': 0, 'passes': 1.0}
+TREND top pairs: [214337.5191, 79575.8993, 54319.8897, 39777.9591, 32090.5384, 26546.6568, 22821.8244, 19889.1667, 17730.3228, 15932.0089] ... last [12268.2287, 11349.8495, 10618.2851]
+[00:39:56] END n=1,000,000 k=30 rc=0
+[00:40:16] START n=1,000,000 k=300 (timeout 40 min)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000000, seed=1)
+>>> P = c.pauli_jordan()
+>>> Y = P @ X  (X: n x 4, timed 3x after a warm-up)
+product P @ X (4 wide): 0.850 s
+>>> e = pc.eigvals_skew(P, 300)
+[00:51:45] STOPPED n=1,000,000 k=300 by hand after 11 min (residuals 8% of the way in log terms; ETA shown ~2 h): the PC goes off
