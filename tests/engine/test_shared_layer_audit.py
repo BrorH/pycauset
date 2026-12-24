@@ -71,7 +71,7 @@ def test_chain_ranks_are_cached():
     c = pc.synthetic.transitive_percolation(0.2, 200, seed=7)
     first = c.longest_chain()
     before = _hits()
-    assert c.longest_chain() == first
+    np.testing.assert_array_equal(np.asarray(c.longest_chain()), np.asarray(first))
     assert _hits() > before
 
 

@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from .. import ops as _ops
+from . import inplace as _inplace
 from ..context import native as _ctx_native
 
 
