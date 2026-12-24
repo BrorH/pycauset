@@ -4,7 +4,8 @@
 // A run's fraction done rarely grows at one rate: an iterative solve's convergence slows pass
 // after pass, a disk-bound loop slows once the page cache is full. The time left as
 // "time so far x (1 - f) / f" assumes the average rate holds: eigvals_skew at n = 1,000,000 said
-// about 58 min left at 2% and still about 57 min at 73%, after 2 h 29 min, and took 4 h 13 min.
+// about 58 min left at 2% and still about 57 min at 73%, after 2 h 29 min; its solve ended at
+// 3 h 45 min.
 // Here instead:
 // - the rate is the recent one: the fraction gained over the last half of the time so far
 //   (at least 10 s; until 20 s the average, as before). Where nothing was gained in that
@@ -16,9 +17,13 @@
 // - the line shows a smoothed figure: the last one counted down by the time passed, moved
 //   towards the new one by dt / tau, tau = max(5 s, a tenth of the time so far), so it neither
 //   jumps nor lags far behind.
-// On the log above (its percentages, rounded to 1%, replayed) the figure's error is about a
-// factor 1.7 (mean |log(estimate / true)|: 0.56), where the average rate's was 3.2 (1.15); a
-// steady rate gives the same figure as before. tests/engine/test_long_runs.py replays it.
+// Replayed on that run's log (its percentages, rounded to 1%, once a minute; the solve reached
+// 99% at 3 h 45 min), the figure's mean error (|log(estimate / true)|) is 0.65, a factor 1.9,
+// where the average rate's was 0.81 (2.2), and was 2-3 times short through the whole middle of
+// the run (at 50%: 2 h 00 min where 2 h 44 min were left; it said 57 min). It is still long
+// near the end, where the solve's convergence sped up again: no figure from the time alone
+// foresees that. A steady rate gives the same figure as before. tests/engine/test_long_runs.py
+// replays it.
 // Values never depend on any of it.
 
 #include <cstddef>

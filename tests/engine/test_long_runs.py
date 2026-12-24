@@ -98,44 +98,48 @@ def test_set_progress_switches_and_validates(capsys):
         pc.set_progress(1)
 
 
-# eigvals_skew(P, 10) at n = 1,000,000 on the maintainer's PC (2026-12-24): "percent minutes:seconds"
-# of its progress line, about once a minute; the call took 4 h 13 min. The average rate's time
-# left said ~57 min from 10% to 73% (2 h 29 min in).
+# eigvals_skew(P, 10) at n = 1,000,000 on the maintainer's PC (2026-12-24): its progress line
+# ("percent seconds", about once a minute) while the block solver converged, from the start to
+# 99% at 3 h 45 min (the call then ran a 28 min stage of its own bar). The average rate's time
+# left said ~57 min from 10% to 73%, while 3 h 30 min to 1 h 30 min were left.
 _SKEW_LOG = (
-    "2 1:11|4 2:11|6 3:14|8 4:17|10 5:18|12 6:19|14 7:20|16 8:21|17 9:38|18 10:40|21 11:42|22 12:46|"
-    "23 13:47|24 15:08|26 16:11|26 17:14|27 18:19|27 19:25|28 20:29|30 21:29|31 23:06|32 24:07|33 25:10|34 26:53|"
-    "34 28:29|35 30:05|36 31:07|37 32:19|38 34:19|39 35:45|39 36:47|40 37:49|41 39:18|42 40:41|42 42:40|43 44:00|"
-    "43 45:13|43 46:18|44 47:18|44 48:22|45 49:31|46 50:33|47 51:34|48 52:40|49 54:19|49 55:21|50 56:33|50 57:49|"
-    "51 59:34|52 60:00|53 61|54 63|54 64|54 66|54 67|54 70|55 71|56 72|56 74|57 75|"
-    "58 76|58 78|58 79|58 80|58 82|59 84|59 85|60 86|60 88|61 89|61 90|62 92|"
-    "62 94|62 95|62 97|62 99|63 102|63 103|64 104|64 105|65 106|66 108|66 111|66 113|"
-    "66 114|67 116|67 117|67 120|68 122|68 124|68 125|68 126|68 128|69 130|69 132|70 133|"
-    "70 134|70 137|70 139|70 140|71 142|71 143|71 145|72 147|72 148|73 149"
+    "2 71|4 131|6 194|8 257|10 318|12 379|14 440|16 501|17 578|18 640|21 702|22 766|23 827|24 908|"
+    "26 971|26 1034|27 1099|27 1165|28 1229|30 1289|31 1386|32 1447|33 1510|34 1613|34 1709|35 1805|36 1867|37 1939|"
+    "38 2059|39 2145|39 2207|40 2269|41 2358|42 2441|42 2560|43 2640|43 2713|43 2778|44 2838|44 2902|45 2971|46 3033|"
+    "47 3094|48 3160|49 3259|49 3321|50 3393|50 3469|51 3574|52 3600|53 3660|54 3780|54 3840|54 3960|54 4020|54 4200|"
+    "55 4260|56 4320|56 4440|57 4500|58 4560|58 4680|58 4740|58 4800|58 4920|59 5040|59 5100|60 5160|60 5280|61 5340|"
+    "61 5400|62 5520|62 5640|62 5700|62 5820|62 5940|63 6120|63 6180|64 6240|64 6300|65 6360|66 6480|66 6660|66 6780|"
+    "66 6840|67 6960|67 7020|67 7200|68 7320|68 7440|68 7500|68 7560|68 7680|69 7800|69 7920|70 7980|70 8040|70 8220|"
+    "70 8340|70 8400|71 8520|71 8580|71 8700|72 8820|72 8880|73 8940|73 9060|74 9120|75 9240|75 9300|75 9480|75 9660|"
+    "75 9840|76 10020|76 10200|76 10320|76 10440|77 10500|78 10560|78 10620|78 10740|78 10800|79 10860|80 10980|80 11100|81 11160|"
+    "82 11280|82 11580|83 11700|84 11760|85 11940|85 12120|86 12240|87 12660|92 13020|96 13380|99 13440|99 13500"
 )
+_SKEW_END = 13500
 
 
 def _skew_samples():
     out = []
     for item in _SKEW_LOG.split("|"):
         pct, t = item.split()
-        m, _, s = t.partition(":")
-        out.append((int(m) * 60 + int(s or 0), int(pct) / 100))
+        if int(pct) > 0:
+            out.append((float(t), int(pct) / 100))
     return out
 
 
 def test_time_left_follows_a_slowing_run():
     """core/TimeLeft.hpp: the recent rate, a slowing rate extrapolated. Replayed on the log
-    above, the estimate's mean error (|log(estimate / true)| past 5 min) is under 0.65 (a factor
-    1.9); the average rate's is 1.15 (a factor 3.2)."""
+    above, the estimate's mean error (|log(estimate / true)| from 5 min to the last minute) is
+    under 0.7 (about a factor 1.9); the average rate's is 0.81 (2.2), and it was 2-3 times
+    short through the whole middle of the run."""
     samples = _skew_samples()
-    total = (4 * 60 + 13) * 60
     left = native._time_left_trace(samples)
-    errs = [abs(np.log(r / (total - t))) for (t, _), r in zip(samples, left) if t > 300]
-    average = [abs(np.log(t * (1 - f) / f / (total - t))) for t, f in samples if t > 300]
-    assert np.mean(average) > 1.1
-    assert np.mean(errs) < 0.65, np.mean(errs)
-    # Half-way through it says more than 1.5 h left, not under an hour.
-    half = next(r for (t, f), r in zip(samples, left) if f >= 0.5)
+    span = [(t, f, r) for (t, f), r in zip(samples, left) if 300 < t < _SKEW_END - 60]
+    errs = [abs(np.log(r / (_SKEW_END - t))) for t, _, r in span]
+    average = [abs(np.log(t * (1 - f) / f / (_SKEW_END - t))) for t, f, _ in span]
+    assert np.mean(average) > 0.75
+    assert np.mean(errs) < 0.7, np.mean(errs)
+    # Half-way through (2 h 44 min left) it says more than 1.5 h, not under an hour.
+    half = next(r for t, f, r in span if f >= 0.5)
     assert half > 90 * 60, half
 
 
