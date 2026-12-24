@@ -24,6 +24,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -155,6 +156,21 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     const bool bits = is_integer_or_bit(r) && !is_int_dtype(r);
     const DataType c = bits ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     const Store store = bits ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
+    // The plan (core/MemoryPlan.hpp): the result placed by it (refused before anything is written
+    // past the disk), each operand's storage read once (a row of A's against B's rows).
+    uint64_t e = 1;
+    visit_dtype(r, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    const double rows_out = static_cast<double>(m) * static_cast<double>(p);
+    const double row_bytes = bits ? static_cast<double>((n * q + 63) / 64 * 8) : static_cast<double>(n * q) * static_cast<double>(e);
+    core::Cost cost;
+    cost.op = "kron";
+    cost.result_bytes = rows_out * row_bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(rows_out * row_bytes);
+    cost.routes[0] = {.name = "kron.rows", .passes = 1.0};
+    core::Operand operands[2];
+    for (const MatrixBase* x : {&a, &b})
+        if (const auto mp = x->shared_mapper(); mp && !mp->is_pending()) operands[cost.n_operands++] = {mp.get(), mp->get_data_size()};
+    cost.operands = operands;
+    const core::Plan plan(cost);
     std::unique_ptr<MatrixBase> out;
     {
         UninitializedStorage u;  // every element (bool: every word of a row) is written below
