@@ -850,9 +850,10 @@ static bool is_exactly_antisymmetric(const MatrixBase& a) {
     return has_exact_structure(a, Structure::ANTISYMMETRIC, /*by_class=*/true);
 }
 
-// Exact skew-symmetry test (A == -A^T, element by element: a guess may not decide which
-// algorithm's answer is returned). The skew kernels read one triangle, so a symmetric input
-// gave imaginary eigenvalues for a real spectrum.
+// Exact skew-symmetry test (A == -A^T, element by element, or from the class where its values
+// are known finite: has_exact_structure; a guess may not decide which algorithm's answer is
+// returned). The skew kernels read one triangle, so a symmetric input gave imaginary eigenvalues
+// for a real spectrum.
 static void require_skew(const MatrixBase& a, const char* op) {
     if (has_exact_structure(a, Structure::ANTISYMMETRIC)) return;
     // nan is not a skew-symmetry failure (nan != -nan): said as what it is where the pairs match
