@@ -1,6 +1,7 @@
 #include "pycauset/core/RangeWriter.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -400,14 +401,14 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
         }
         release_buffer(st->p, st->bytes);
         delete st;
-        throw pycauset::io_error("explicit write failed (see the first error)");
+        std::rethrow_exception(failed_);  // the first error, its errno included
     }
     held_.fetch_sub(st->bytes);
     queue_.push_back(st);
     ++queued_;
     cv_.notify_one();
     room_.wait(lk, [&] { return queued_ < queue_cap_ || failed_; });
-    if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
+    if (failed_) std::rethrow_exception(failed_);  // the first error, its errno included
 }
 
 void RangeWriter::write(Stripe& st, void* handle) {
@@ -440,15 +441,18 @@ void RangeWriter::write(Stripe& st, void* handle) {
     if (!ok || done != len)
         throw pycauset::io_error("explicit write: WriteFile of " + std::to_string(len) + " bytes at file offset " +
                                  std::to_string(da) + " failed (error " + std::to_string(err) + ", " +
-                                 std::to_string(done) + " written)");
+                                 std::to_string(done) + " written)",
+                                 err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL ? ENOSPC : 0);  // (OSError's errno)
 #else
     const int fd = static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1;
     for (uint64_t off = 0; off < len;) {
         const ssize_t w = pwrite(fd, src + off, static_cast<size_t>(len - off), static_cast<off_t>(da + off));
         if (w < 0 && errno == EINTR) continue;
-        if (w <= 0)
+        if (w <= 0) {
+            const int e = w < 0 ? errno : EIO;
             throw pycauset::io_error("explicit write: pwrite at file offset " + std::to_string(da + off) + " failed (" +
-                                     std::strerror(w < 0 ? errno : EIO) + ")");
+                                     std::strerror(e) + ")", e);
+        }
         off += static_cast<uint64_t>(w);
     }
 #ifdef __linux__
@@ -459,9 +463,11 @@ void RangeWriter::write(Stripe& st, void* handle) {
     // file past the memory ran 13-82 s, 28 of 44 s paused; the clean pages also pushed the
     // operand's out. (The queue already holds the workers to the disk's pace.)
     if (sync_file_range(fd, static_cast<off_t>(da), static_cast<off_t>(len),
-                        SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER) != 0)
+                        SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER) != 0) {
+        const int e = errno;
         throw pycauset::io_error("explicit write: writing " + std::to_string(len) + " bytes at file offset " +
-                                 std::to_string(da) + " to the disk failed (" + std::strerror(errno) + ")");
+                                 std::to_string(da) + " to the disk failed (" + std::strerror(e) + ")", e);
+    }
     posix_fadvise(fd, static_cast<off_t>(da), static_cast<off_t>(len), POSIX_FADV_DONTNEED);
 #endif
 #endif

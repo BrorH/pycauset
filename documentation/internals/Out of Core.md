@@ -285,7 +285,10 @@ call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at
   bytes twice, scattered pieces): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
 - **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
-  destination no operand reads too: `save_npy`'s payload, `out=` into new storage): the pieces
+  destination no operand reads too: `save_npy`'s payload, `out=` into new storage), and for a
+  section being saved (`pc.save`'s payload and sections, which fit or not: synced as soon as written
+  and not read back, so a mapping's page faults buy nothing; 1.15 GB saved in 0.87 s, 1.3-1.8 s
+  mapped or through the old buffered `pwrite`): the pieces
   go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
   have all been put is written in one request by the sink's four writer threads (Windows: a direct,
   write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor

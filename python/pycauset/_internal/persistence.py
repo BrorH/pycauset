@@ -60,7 +60,7 @@ def _engine_stamp(native: Any) -> str:
 
 
 def _os_handle(fd: int) -> int:
-    """A descriptor's OS handle for the engine's positioned writes: the descriptor on POSIX, the
+    """A descriptor's OS handle for the engine's disk-reserve check: the descriptor on POSIX, the
     Windows handle there (the engine and Python need not share a C runtime's descriptor table)."""
     if os.name == "nt":
         import msvcrt
@@ -173,15 +173,15 @@ def _create_staging(path: Path) -> tuple[int, Path]:
     return fd, part
 
 
-def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> tuple[int, str]:
-    """The engine's write of `obj`'s storage into the staging file: (bytes written, their
-    checksum, computed in the same pass). A failed write is NumPy's OSError naming the target
-    (a full disk: "[Errno 28] No space left on device: '<path>'")."""
+def _write_payload(obj: Any, part: Path, offset: int, path: Path) -> tuple[int, str]:
+    """The engine's write of `obj`'s storage into its section of the staging file `part` at
+    `offset`, through the shared writer: (bytes written, their checksum, computed in the same
+    pass). A failed write is an OSError naming the target."""
     try:
-        length, checksum = _native._write_payload(obj, handle, offset)
+        length, checksum = _native._write_payload(obj, str(part), offset)
         return int(length), format(int(checksum), "016x")
     except OSError as e:
-        raise OSError(e.errno, e.strerror, str(path)) from None
+        raise OSError(e.errno, e.strerror or str(e), str(path)) from None
 
 
 def _save_pending(obj: Any, part: Path, offset: int, fd: int, path: Path) -> tuple[int, str] | None:
@@ -340,11 +340,10 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # as zeros first and then patched slot by slot: five writes where two do).
         # A sibling file renamed over `path` (atomic): an object loaded from `path` keeps
         # reading its (copy-on-write) mapping of the old file, and a crash never leaves a
-        # half-written container. The staging file is opened once for the whole write, and the
-        # engine writes through the same handle: each open of it cost ~2.5 ms on Windows.
+        # half-written container. The engine writes each section through the shared writer,
+        # which opens the section of the staging file by name.
         payload_offset = _HEADER_BYTES
         fd, part = _create_staging(path)
-        handle = _os_handle(fd)
         # Identities and unit vectors store nothing (load refuses a payload under them). One
         # loaded from a file mapped that file past its header, and the engine copied those bytes
         # (the old file's metadata block) in as a payload.
@@ -355,9 +354,9 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         elif computed is not None:
             payload_length, payload_checksum = computed
         else:
-            payload_length, payload_checksum = _write_payload(payload_obj, handle, payload_offset, path)
+            payload_length, payload_checksum = _write_payload(payload_obj, part, payload_offset, path)
         if points_obj is not None and payload_obj is not points_obj:
-            meta["points"] = _write_section(points_obj, handle, payload_offset + payload_length, path)
+            meta["points"] = _write_section(points_obj, part, payload_offset + payload_length, path)
         labels = causet_obj._labels if causet_obj is not None else None
         if labels is not None and labels.dtype.kind == "U":  # names (a poset string's): in the metadata
             meta["label_names"] = labels.tolist()
@@ -369,7 +368,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             labels_obj = _pc.vector(np.asarray(labels, dtype=np.int64))
             last = meta["points"] if "points" in meta else None
             after = int(last["offset"]) + int(last["length"]) if last else payload_offset + payload_length
-            meta["labels"] = _write_section(labels_obj, handle, after, path)
+            meta["labels"] = _write_section(labels_obj, part, after, path)
         if "derived_engine" in meta and _native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -388,7 +387,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             for key, sig, objs in derived_objects:
                 parts = []
                 for o in objs:
-                    desc = _write_section(o, handle, end, path)
+                    desc = _write_section(o, part, end, path)
                     parts.append(desc)
                     end = int(desc["offset"]) + int(desc["length"])
                 entries.append({"key": key, "signature": sig, "parts": parts})
@@ -463,7 +462,7 @@ def _abandon(fd: int, part: Path | None) -> None:
             pass
 
 
-def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
+def _write_section(o: Any, part: Path, end: int, path: Path) -> dict[str, Any]:
     """`o` written as a section after `end` (64-byte aligned), in its stored form (stored.py),
     described for `_open_section`."""
     offset = _align_up(end, 64)
@@ -471,7 +470,7 @@ def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
     if rec.stores_nothing:
         length, checksum = 0, format(int(_native._payload_checksum(o)), "016x")
     else:
-        length, checksum = _write_payload(o, handle, offset, path)
+        length, checksum = _write_payload(o, part, offset, path)
     return {**_stored.describe(rec), "offset": offset, "length": length, "checksum": checksum}
 
 
@@ -480,7 +479,6 @@ def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
     too), and the grid (partitions, each leaf's section) in the metadata."""
     fd, part = _create_staging(path)
     try:
-        handle = _os_handle(fd)
         end = _HEADER_BYTES
 
         def describe(g: Any) -> dict[str, Any]:
@@ -492,7 +490,7 @@ def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
                     if isinstance(leaf, _native.BlockMatrix):
                         leaves.append({"block": describe(leaf)})
                         continue
-                    desc = _write_section(leaf, handle, end, path)
+                    desc = _write_section(leaf, part, end, path)
                     end = int(desc["offset"]) + int(desc["length"])
                     leaves.append(desc)
             return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
