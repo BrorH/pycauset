@@ -13,7 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import to_np
+from tests.conftest import pinned_room, to_np
 
 native = pc._native
 
@@ -258,21 +258,19 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
     factor's own claim: the slab LU's buffers, 36 MB, claimed since catalog 676.)"""
     n = 1500
     a = np.random.default_rng(0).standard_normal((n, n))
-    margin = native._get_ram_safety_margin()
     with _Explicit():
         native._set_explicit_writes(1)
         A = pc.matrix(a)
         ref = [np.asarray(x) for x in pc.lu(A)]  # (the values never depend on the route)
-        native._set_ram_safety_margin(16 << 20)
-        native._set_available_override((16 + 36 + 30) << 20)
-        try:
+        # (pinned_room: whatever an earlier test still holds or claims comes on top. The ASan
+        # batch once saw both Explicit, 2026-12-23, with nothing to say why: the ledger is in the
+        # message.)
+        with pinned_room((36 + 30) << 20):
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
             log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
-        finally:
-            native._set_available_override(0)
-            native._set_ram_safety_margin(margin)
-        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], log
+            ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
+        assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], (log, ledger)
         for x, e in zip((P, L, U), ref, strict=True):
             np.testing.assert_array_equal(np.asarray(x), e)
 
