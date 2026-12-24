@@ -14,6 +14,7 @@ namespace {
 thread_local MatrixBase* g_dest = nullptr;
 thread_local bool g_taken = false;
 thread_local int g_open = 0;  // Destinations alive on this thread
+thread_local bool g_fresh = false;  // g_dest is a fresh destination (Destination.hpp)
 
 // Whether a family can write m's values over its own storage: a matrix (a factor or conjugation
 // view too: its storage gets the plain values) that holds its storage alone, in its storage's
@@ -24,18 +25,35 @@ bool writable_in_place(const MatrixBase& m) {
            cls::bit_view(m) == nullptr &&
            s != Structure::IDENTITY && s != Structure::BLOCK && m.write_policy() != PersistentObject::WritePolicy::ReadOnly;
 }
+// The destination is of the result's class, dtype and shape (take and take_new_storage).
+bool same_tag(const MatrixBase& d, uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
+    return d.rows() == rows && d.cols() == cols && d.get_data_type() == dtype && d.get_structure() == structure;
+}
 }  // namespace
 
-Destination::Destination(MatrixBase& m) : prev_(g_dest), prev_taken_(g_taken) {
+Destination::Destination(MatrixBase& m, Fresh fresh) : prev_(g_dest), prev_taken_(g_taken), prev_fresh_(g_fresh) {
     g_dest = writable_in_place(m) ? &m : nullptr;
     g_taken = false;
+    g_fresh = g_dest && fresh == Fresh::Yes;
     ++g_open;
 }
 
 Destination::~Destination() {
     g_dest = prev_;
     g_taken = prev_taken_;
+    g_fresh = prev_fresh_;
     --g_open;
+}
+
+std::shared_ptr<MemoryMapper> Destination::take_new_storage(Structure structure, DataType dtype, uint64_t rows,
+                                                            uint64_t cols, uint64_t bytes) {
+    MatrixBase* d = g_dest;
+    if (!d || !g_fresh || g_taken || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
+    auto storage = d->shared_mapper();
+    // (A triangle's stored diagonal, a symmetric family's kind: the bytes and the class tell them apart.)
+    if (!storage || storage->get_data_size() != bytes || storage->shared_with_fork()) return nullptr;
+    g_taken = true;
+    return storage;
 }
 
 bool Destination::open() { return g_open > 0; }
@@ -46,9 +64,7 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
                                               bool has_diagonal, bool written_whole,
                                               std::span<const MatrixBase* const> operands) {
     MatrixBase* d = g_dest;
-    if (!d || g_taken || !written_whole) return nullptr;
-    if (d->rows() != rows || d->cols() != cols || d->get_data_type() != dtype || d->get_structure() != structure)
-        return nullptr;
+    if (!d || g_taken || !written_whole || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
     // A destination over a file shared across a fork: a new storage, never the file the other
@@ -94,14 +110,22 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
     return out;
 }
 
-Destination::Aside::Aside() : held_(g_dest), held_taken_(g_taken) {
+Destination::Aside::Aside(Keep keep)
+    : held_(g_dest), held_taken_(g_taken), held_fresh_(g_fresh), kept_(keep == Keep::Fresh && g_fresh) {
+    if (kept_) {  // nothing set aside: the fresh destination stays the call's
+        held_ = nullptr;
+        return;
+    }
     g_dest = nullptr;
     g_taken = false;
+    g_fresh = false;
 }
 
 Destination::Aside::~Aside() {
+    if (kept_) return;  // (nothing was set aside)
     g_dest = held_;
     g_taken = held_taken_;
+    g_fresh = held_fresh_;
 }
 
 std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
@@ -114,13 +138,15 @@ std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t col
             return nullptr;
     }
     MatrixBase* inner = g_dest;
-    const bool inner_taken = g_taken;
+    const bool inner_taken = g_taken, inner_fresh = g_fresh;
     g_dest = held_;
     g_taken = false;
+    g_fresh = held_fresh_;
     auto out = Destination::take(rows, cols, dtype, structure, has_diagonal, written_whole, {});
     held_taken_ = g_taken;
     g_dest = inner;
     g_taken = inner_taken;
+    g_fresh = inner_fresh;
     return out;
 }
 

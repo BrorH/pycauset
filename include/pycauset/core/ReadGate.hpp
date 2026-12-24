@@ -32,6 +32,8 @@ struct Counts {
     uint64_t distinct = 0;       // pages read at least once
     uint64_t jumps = 0;          // reads not of the page after the previous read (a run's start)
     bool capped = false;         // faults reached the cap: the gate stopped counting there
+    std::vector<uint64_t> per_region;  // faults per region given to start(), in its order (a
+                                       // region sharing another's pages: that one's count)
 };
 
 bool supported();
