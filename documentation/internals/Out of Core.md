@@ -256,19 +256,25 @@ a vector's values. Its callers: the dense LAPACK kernels (`compute/cpu/CpuLinalg
 QR's Q and R, SVD's U and Vh, lstsq's X, computed in buffers of their own) and the gathers
 (`math/Gather.cpp`: a dense grid `A[p]`, `A[:, p]`, `A.T[p]`, a dense line or point set, any class's
 selected rows read in order, `ravel` and `reshape`). The gathers whose values land in any order (the
-planner's pieces, a bit result's words) keep the mapping. At n = 20,000 (3.2 GB) under a 2 GB limit,
-`A[p]` went from 6.0 to 4.7 s (benchmarks/gather_past_ram.py). A transpose's rows out of order
-(`A.T[p]`, p a permutation) go out in file order in tall bands (at least 64 MB, as tall as the
-plan grants: `gather.transposed_bands`), a band's rows taken by position so that 32 of them read
-one run of each stored row. In selection order each value was its own page walk (n = 40,000:
-920 s on one thread, 150 s on 20, PC); through the mapping in position order the write-behind
-flushed the scattered rows while the call waited (33 s, 85% of it blocked there, against r2's
-17 s). In file order at n = 28,000 under a 2 GB limit (Linux): 8.3-10.6 s, 6.27 GB written for
-6.27 GB (r2 14.4 s).
+planner's pieces: `pieces_into`, `points_pieces`) write a band's rows straight into the writer's
+bytes, its points through scratch in chunks of at most the band's claim, through `io::Stored` (the
+bound below); a bit result's words keep the mapping. Rows or points in another order than the
+result's are **scattered pieces**: the mapped route (stripes would each stay open until spilled),
+past the memory with the random-access hint while the call writes (no read-around beside a fault:
+it read back the pages the write-behind had paged out). At n = 20,000 (3.2 GB) under a 2 GB limit,
+`A[p]` went from 6.0 to 4.7 s, `S[:, p]` of a symmetric file from 9-12 s to 3.4-4.6 s, and `S[p]`,
+its rows in random order, from 8.2-10.9 s to 7.0-9.3 s (reads 2.3 to 1.95 GB;
+benchmarks/gather_past_ram.py, PR 597). A transpose's rows out of order (`A.T[p]`, p a permutation)
+go out in file order in tall bands (at least 64 MB, as tall as the plan grants:
+`gather.transposed_bands`), a band's rows taken by position so that 32 of them read one run of each
+stored row. In selection order each value was its own page walk (n = 40,000: 920 s on one thread,
+150 s on 20, PC); as scattered pieces through the mapping the write-behind flushed them while the
+call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at n = 28,000 under a
+2 GB limit (Linux): 8.3-10.6 s, 6.27 GB written for 6.27 GB (r2 14.4 s).
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination an operand reads (`A += x`:
   written in place, its reads see each write), a call that writes only part of its result or some
-  bytes twice): the piece is the mapping's own bytes, and `put` reports them
+  bytes twice, scattered pieces): the piece is the mapping's own bytes, and `put` reports them
   to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
 - **Explicit**, for a fresh file-backed result past the memory that the call writes whole (a
   destination no operand reads too: `save_npy`'s payload, `out=` into new storage), and for a

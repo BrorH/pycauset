@@ -1,0 +1,150 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 7763 64-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000020605",
+   "image": "win25-vs2026",
+   "run": "51460040913"
+  }
+ },
+ "commit_info": {
+  "id": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "time": "2026-12-24T00:01:22+01:00",
+  "author_time": "2026-12-24T00:01:22+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "wincheck/part3",
+  "subject": "Windows PC benchmark records (r2 vs PR 626 at n = 80,000) and residency cases for the disk fixes (#641)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "3:A@A[30k]",
+   "fullname": "residency::scorecard::3:A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "ValueError: this file has format revision 4, written by a newer PyCauset; this one reads revisions 1-2: upgrade PyCauset to load it"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "6:trace(A@A)",
+   "fullname": "residency::scorecard::6:trace(A@A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "ValueError: this file has format revision 4, written by a newer PyCauset; this one reads revisions 1-2: upgrade PyCauset to load it"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T00:29:14.276695+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "D:/wc_work/sc",
+  "--python",
+  "D:/wc_work/old/python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "54000",
+  "--cases",
+  "scorecard",
+  "--only",
+  "3:A@A[30k]",
+  "6:trace(A@A)"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "measured_python": "D:\\wc_work\\old\\python",
+  "measured_commit": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "platform": "windows",
+  "ram_bytes": 17174360064,
+  "available_bytes_at_start": 14491832320,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004850,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a54k.pycauset",
+   "a30k.pycauset"
+  ],
+  "env": {
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "2488"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 38.3
+}

@@ -1,0 +1,264 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868495360,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "7282eca5b6a2652b7cb0afe74c3389244f01151f",
+  "time": "2026-12-23T14:50:49+00:00",
+  "author_time": "2026-12-23T14:50:49+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-9xdyax",
+  "subject": "Bool masks in RAM: the point reader (the pieces' bands 1.2-2.2x slower there); a file's by pieces, tested by its route"
+ },
+ "benchmarks": [
+  {
+   "group": "bool_mask_ram",
+   "name": "mask_C.T[n=1024]",
+   "fullname": "bool_mask_ram::bool_mask_ram::mask_C.T[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008760680000250431,
+    "max": 0.0015245390000018233,
+    "mean": 0.0010015948889000963,
+    "stddev": 0.00021169967240507087,
+    "rounds": 9,
+    "median": 0.0009157479998975759,
+    "iqr": 5.809799995404319e-05,
+    "q1": 0.0008897459999843704,
+    "q3": 0.0009478439999384136,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.0008760680000250431,
+    "hd15iqr": 0.0009478439999384136,
+    "ops": 998.4076507200953,
+    "total": 0.009014354000100866,
+    "iterations": 1,
+    "data": [
+     0.0008880110001427965,
+     0.000922939000020051,
+     0.0009157479998975759,
+     0.0009098840000660857,
+     0.0008760680000250431,
+     0.0009478439999384136,
+     0.0008897459999843704,
+     0.0015245390000018233,
+     0.0011395750000247062
+    ]
+   }
+  },
+  {
+   "group": "bool_mask_ram",
+   "name": "mask_S[n=1024]",
+   "fullname": "bool_mask_ram::bool_mask_ram::mask_S[n=1024]",
+   "params": {
+    "n": 1024
+   },
+   "param": "1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005410686000004716,
+    "max": 0.0071149630000491015,
+    "mean": 0.00578441433334673,
+    "stddev": 0.0005669750089489917,
+    "rounds": 9,
+    "median": 0.00550153200015302,
+    "iqr": 0.0005641910001941142,
+    "q1": 0.005435873999886098,
+    "q3": 0.0060000650000802125,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.005410686000004716,
+    "hd15iqr": 0.006147639999880994,
+    "ops": 172.87834902058663,
+    "total": 0.05205972900012057,
+    "iterations": 1,
+    "data": [
+     0.005411264000031224,
+     0.006147639999880994,
+     0.0071149630000491015,
+     0.0054921650000778754,
+     0.005435873999886098,
+     0.0060000650000802125,
+     0.00550153200015302,
+     0.005545539999957327,
+     0.005410686000004716
+    ]
+   }
+  },
+  {
+   "group": "bool_mask_ram",
+   "name": "mask_C.T[n=4096]",
+   "fullname": "bool_mask_ram::bool_mask_ram::mask_C.T[n=4096]",
+   "params": {
+    "n": 4096
+   },
+   "param": "4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014557011000079001,
+    "max": 0.019092709000005925,
+    "mean": 0.01598490555556964,
+    "stddev": 0.0014284036105975929,
+    "rounds": 9,
+    "median": 0.015203023999902143,
+    "iqr": 0.001676088999829517,
+    "q1": 0.01513923400011663,
+    "q3": 0.016815322999946147,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.014557011000079001,
+    "hd15iqr": 0.019092709000005925,
+    "ops": 62.559018351632915,
+    "total": 0.14386415000012676,
+    "iterations": 1,
+    "data": [
+     0.019092709000005925,
+     0.016815322999946147,
+     0.01613158600002862,
+     0.01685059999999794,
+     0.015203023999902143,
+     0.015183178000143016,
+     0.01513923400011663,
+     0.014557011000079001,
+     0.014891484999907334
+    ]
+   }
+  },
+  {
+   "group": "bool_mask_ram",
+   "name": "mask_S[n=4096]",
+   "fullname": "bool_mask_ram::bool_mask_ram::mask_S[n=4096]",
+   "params": {
+    "n": 4096
+   },
+   "param": "4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1295213569999305,
+    "max": 0.13586125999995602,
+    "mean": 0.13273056766666336,
+    "stddev": 0.0023962771022662996,
+    "rounds": 9,
+    "median": 0.13275042300006135,
+    "iqr": 0.003483367999933762,
+    "q1": 0.13083963500002938,
+    "q3": 0.13432300299996314,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.1295213569999305,
+    "hd15iqr": 0.13586125999995602,
+    "ops": 7.534059543174547,
+    "total": 1.1945751089999703,
+    "iterations": 1,
+    "data": [
+     0.12983093399998324,
+     0.13083963500002938,
+     0.1295213569999305,
+     0.13586125999995602,
+     0.13567465200003426,
+     0.1340272320001077,
+     0.13174661299990476,
+     0.13275042300006135,
+     0.13432300299996314
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T14:51:31.353420+00:00",
+ "version": "5.1.0",
+ "suite": "bool_mask_ram",
+ "argv": [
+  "/home/user/pycauset"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "note": "x[x] in RAM, best of 9",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "/home/user/pycauset/benchmarks/db",
+   "PYCAUSET_GUARD_PID": "5820"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338220032,
+   "git": "7282eca5b6a2"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 2.056
+}

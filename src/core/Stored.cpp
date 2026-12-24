@@ -50,9 +50,10 @@ access::Layout stored_values_of(const VectorBase& v) {
 
 }  // namespace
 
-Stored::Stored(MatrixBase& m, bool whole, bool read_back)
-    : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, read_back) {}
-Stored::Stored(VectorBase& v, bool whole) : m_(v), L_(stored_values_of(v)), sink_(*v.require_mapper(), whole) {}
+Stored::Stored(MatrixBase& m, bool whole, bool scattered, bool read_back)
+    : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, scattered, read_back) {}
+Stored::Stored(VectorBase& v, bool whole, bool scattered)
+    : m_(v), L_(stored_values_of(v)), sink_(*v.require_mapper(), whole, scattered) {}
 
 Stored::~Stored() {
     for (const auto& [p, bytes] : buffers_) core::pool_release(p, static_cast<size_t>(bytes));

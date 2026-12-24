@@ -56,7 +56,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         const uint64_t spilled = explicit_write_spilled_stripes();
         const uint64_t written = explicit_write_bytes();
         explicit_write_held_peak();
-        RangeWriter w(m, true, read_back);
+        RangeWriter w(m, true, /*scattered=*/false, read_back);
         ASSERT_TRUE(w.explicit_route()) << w.route().reason;
         std::atomic<size_t> next{0};
         std::vector<std::atomic<uint8_t>> done(pieces.size());
