@@ -1,0 +1,167 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 7763 64-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000020605",
+   "image": "win25-vs2026",
+   "run": "51460040913"
+  }
+ },
+ "commit_info": {
+  "id": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "time": "2026-12-24T00:01:22+01:00",
+  "author_time": "2026-12-24T00:01:22+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "wincheck/part3",
+  "subject": "Windows PC benchmark records (r2 vs PR 626 at n = 80,000) and residency cases for the disk fixes (#641)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "3:A@A[30k]",
+   "fullname": "residency::scorecard::3:A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 10832437248,
+    "peak_bytes": 10873618432,
+    "written_bytes": 1291,
+    "read_bytes": 1309056,
+    "device_written_bytes": 40775751168,
+    "device_read_bytes": 25322686976,
+    "temp_files_peak": 1,
+    "write_behind_passes": 2614,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 766.1562002999999,
+    "max": 766.1562002999999,
+    "mean": 766.1562002999999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 766.1562002999999,
+    "iqr": 0.0,
+    "q1": 766.1562002999999,
+    "q3": 766.1562002999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 766.1562002999999,
+    "hd15iqr": 766.1562002999999,
+    "ops": 0.0013052168730194119,
+    "total": 766.1562002999999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "6:trace(A@A)",
+   "fullname": "residency::scorecard::6:trace(A@A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 10095104000,
+    "peak_bytes": 10137223168,
+    "written_bytes": 221,
+    "read_bytes": 1309056,
+    "device_written_bytes": 3604480,
+    "device_read_bytes": 51304636928,
+    "temp_files_peak": 0,
+    "write_behind_passes": 739,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 162.32991609999954,
+    "max": 162.32991609999954,
+    "mean": 162.32991609999954,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 162.32991609999954,
+    "iqr": 0.0,
+    "q1": 162.32991609999954,
+    "q3": 162.32991609999954,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 162.32991609999954,
+    "hd15iqr": 162.32991609999954,
+    "ops": 0.006160293949662202,
+    "total": 162.32991609999954,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T00:12:57.487679+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "D:/wc_work/sc",
+  "--python",
+  "D:/wc_work/new/python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "54000",
+  "--cases",
+  "scorecard",
+  "--only",
+  "3:A@A[30k]",
+  "6:trace(A@A)"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "measured_python": "D:\\wc_work\\new\\python",
+  "measured_commit": "4ebcdd185cf1986c82c61a4d1329301dc3a55e5f",
+  "platform": "windows",
+  "ram_bytes": 17174360064,
+  "available_bytes_at_start": 14350655488,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004850,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a54k.pycauset",
+   "a30k.pycauset"
+  ],
+  "env": {
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "5356"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.5.5"
+ },
+ "duration_s": 976.357
+}

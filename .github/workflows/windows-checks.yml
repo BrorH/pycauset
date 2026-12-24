@@ -39,7 +39,7 @@ jobs:
   run:
     needs: plan
     name: ${{ matrix.name }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os || 'windows-latest' }}  # (a job's "os": windows-2022 has VS 2022)
     timeout-minutes: ${{ matrix.timeout || 340 }}
     strategy:
       fail-fast: false
