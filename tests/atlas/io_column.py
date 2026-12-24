@@ -1,7 +1,13 @@
 """The atlas's I/O column: every operation's reads and writes past the memory, measured by the
 I/O ledger (include/pycauset/core/IoLedger.hpp; design documentation/dev/design/ONE_PASS.md, D5/D6).
 
-    python -m tests.atlas.io_column [op ...] [--dtypes d,d] [--views v,v] [--json PATH]
+    python -m tests.atlas.io_column [op ...] [--dtypes d,d] [--views v,v] [--shard k/N] [--json PATH]
+    python -m tests.atlas.io_column --merge DIR [--against SNAPSHOT] [--write SNAPSHOT] [--ratchet BASE]
+
+CI runs the column in shards, merges them and fails on any cell worse than the committed snapshot
+(documentation/dev/atlas/io.json.gz: every cell's problems today) and on a snapshot holding more
+problems than its base branch's (--ratchet): the known problems can only shrink. A PR that fixes
+cells rewrites the snapshot (--write) and documentation/dev/atlas/IO.md, its readable form.
 
 Every atlas cell (op x dtype x structure x view) runs with its operands in files and past the
 memory (atlas.past_memory: no room, every object a file, the explicit read and write routes on),
@@ -16,14 +22,17 @@ contract every cell is held to unless it declares more (DECLARED, with its reaso
 - operands are read through the stored-rows source (a read through the mapping under the gate's
   conditions bypassed it: the mapped route is the one that stalls past the memory on Windows).
 
-A cell breaking it is a problem; KNOWN lists today's (each with its catalog row), so the gate
-fails on a new one and on a known one that got worse, and KNOWN only shrinks. The operand side is
+A cell breaking it is a problem; the snapshot lists today's, so the gate fails on a new one and on
+a known one that got worse, and the snapshot only shrinks. The operand side is
 the read gate's (reads.py: a line across the stored order touches more pages than the window), so
 a re-read shows. Measurement only: nothing here changes a value.
 """
 from __future__ import annotations
 
+import gzip
 import json
+import os
+import re
 import sys
 import time
 import warnings
@@ -40,8 +49,9 @@ SMALL = 1 << 20  # files under this are not judged (headers, scalars, vectors of
 # (op, structure, view) or op -> (allowed reads per operand, allowed temporaries, reason).
 DECLARED: dict = {}
 
-# Today's problems, by cell key prefix: shrink only (each fix removes its line).
-KNOWN: dict[str, str] = {}
+SNAPSHOT = "documentation/dev/atlas/io.json.gz"
+REPORT = "documentation/dev/atlas/IO.md"
+WORSE = 0.25  # a known problem's factor may grow this much (thread timing) before it is worse
 
 VIEWS = ("plain", "T")
 DTYPES = ("bool", "int32", "float64", "complex128")
@@ -100,6 +110,61 @@ def cells(only=(), dtypes=DTYPES, views=VIEWS):
     return [c for c in R.cells(only, dtypes=dtypes, views=views)]
 
 
+def _kinds(problems: list[str]) -> dict[str, float]:
+    """A cell's problems as {kind: factor}: the text without its numbers, and its last number
+    (a pass count, a write factor, MiB of a raw write or of temporaries)."""
+    out = {}
+    for p in problems:
+        nums = re.findall(r"\d+(?:\.\d+)?", p)
+        kind = re.sub(r"\d+(?:\.\d+)?", "#", p)
+        out[kind] = max(out.get(kind, 0.0), float(nums[-1]) if nums else 0.0)
+    return out
+
+
+def snapshot_of(rows: list[dict]) -> dict[str, list[str]]:
+    return {r["key"]: r["problems"] for r in rows if r["outcome"] == "problem"}
+
+
+def load(path: str) -> dict[str, list[str]]:
+    with gzip.open(path, "rt") as f:
+        return json.load(f)
+
+
+def write(path: str, snap: dict[str, list[str]]) -> None:
+    with gzip.open(path, "wt") as f:
+        json.dump(dict(sorted(snap.items())), f, indent=0)
+
+
+def worse(rows: list[dict], snap: dict[str, list[str]]) -> list[str]:
+    """Cells with a problem the snapshot does not hold, or a known one grown past WORSE."""
+    out = []
+    for r in rows:
+        if r["outcome"] != "problem":
+            continue
+        known = _kinds(snap.get(r["key"], []))
+        for kind, factor in _kinds(r["problems"]).items():
+            if kind not in known:
+                out.append(f"{r['key']}: new: {kind} ({factor:.2f})")
+            elif factor > known[kind] * (1 + WORSE) + 0.05:
+                out.append(f"{r['key']}: worse: {kind} {known[kind]:.2f} -> {factor:.2f}")
+    return out
+
+
+def report(snap: dict[str, list[str]]) -> str:
+    """The snapshot readable: problems by kind, then the ops each holds."""
+    by_kind: dict[str, set] = {}
+    for key, problems in snap.items():
+        for kind in _kinds(problems):
+            by_kind.setdefault(kind.replace("op#", "op").replace("#", "N"), set()).add(key.split("/")[0])
+    lines = ["# The I/O column's known problems (generated: python -m tests.atlas.io_column --merge DIR --write)", "",
+             "Every atlas cell past the memory, held to one read per operand and one write per result through",
+             "the shared reader and writer (tests/atlas/io_column.py). This list may only shrink (CI: --ratchet).",
+             "", f"{len(snap)} cells, {sum(len(v) for v in snap.values())} problems.", ""]
+    for kind, ops in sorted(by_kind.items(), key=lambda kv: -len(kv[1])):
+        lines += [f"## {kind} ({len(ops)} ops)", "", ", ".join(sorted(ops)), ""]
+    return "\n".join(lines)
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
 
@@ -114,22 +179,54 @@ def main(argv=None) -> int:
     dtypes = tuple(take("--dtypes", ",".join(DTYPES)).split(","))
     views = tuple(take("--views", ",".join(VIEWS)).split(","))
     out = take("--json", "")
+    shard = take("--shard", "")
+    merge = take("--merge", "")
+    against = take("--against", "")
+    to = take("--write", "")
+    ratchet = take("--ratchet", "")
+    if merge:  # the shards' rows: the verdict
+        rows = []
+        for name in sorted(os.listdir(merge)):
+            if name.startswith("io_shard") and name.endswith(".json"):
+                with open(os.path.join(merge, name)) as f:
+                    rows += json.load(f)
+        snap, bad = snapshot_of(rows), []
+        print(f"{len(rows)} cells, {len(snap)} with problems")
+        if against:
+            bad = worse(rows, load(against))
+            for b in bad:
+                print(b)
+            print(f"against {against}: {len(bad)} new or worse problems")
+        if ratchet and os.path.exists(ratchet):
+            before, now = sum(len(v) for v in load(ratchet).values()), sum(len(v) for v in load(against or SNAPSHOT).values())
+            print(f"ratchet: the snapshot holds {now} problems, its base {before}")
+            if now > before:
+                bad.append("the snapshot grew: known problems may only shrink")
+        if to:
+            write(to, snap)
+            with open(REPORT, "w") as f:
+                f.write(report(snap))
+        return 1 if bad else 0
     T._OPERANDS.clear()  # (operands made under past_memory: files)
+    todo = cells(tuple(argv), dtypes, views)
+    if shard:
+        k, nshards = (int(v) for v in shard.split("/"))
+        todo = todo[k::nshards]
+        out = out or f"io_shard{k}.json"
     rows, t0 = [], time.time()
-    for c in cells(tuple(argv), dtypes, views):
+    for c in todo:
         r = run_cell(c)
         rows.append(r)
         if r["outcome"] == "problem":
             print(f"{r['key']}: " + "; ".join(r["problems"]), flush=True)
-    bad = [r for r in rows if r["outcome"] == "problem" and not any(r["key"].startswith(k) for k in KNOWN)]
     counts = {}
     for r in rows:
         counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
-    print(f"{len(rows)} cells {counts}, {len(bad)} new problems, {time.time() - t0:.0f} s")
+    print(f"{len(rows)} cells {counts}, {time.time() - t0:.0f} s")
     if out:
         with open(out, "w") as f:
-            json.dump(rows, f, indent=0)
-    return 1 if bad else 0
+            json.dump([{k: v for k, v in r.items() if k != "storages"} for r in rows], f, indent=0)
+    return 0
 
 
 if __name__ == "__main__":

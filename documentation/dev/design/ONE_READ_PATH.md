@@ -1,0 +1,138 @@
+# One read path: every stored byte a call reads comes through the stored-rows source
+
+Status: design, 2026-12-24 (thread "Find why reads and writes repeat, part 3"). Measured by the
+I/O ledger (IO_LEDGER.md). Builds on ONE_PASS.md (D1-D6) and the enforcement plan in
+LAYER_ENFORCEMENT.md (key::RawStorage, the operator registry).
+
+## The problem, measured
+
+(The validation, `analysis/one-pass/VALIDATION.md` in the project files, agrees and sharpens it: a
+mapped read is not extra bytes by itself. The byte overruns are the 219 re-reads and the raw
+writers; the mapped reads are where unplanned re-reads hide, because nothing plans or counts them,
+and how many device reads they cost depends on the free page cache, not on the plan: `trace(A @ A)`
+read 1x, 3.1x or 5.6x at one memory limit. The 7.8 TB was 93% the skew check, a validation walking
+the bits outside any plan with unplanned per-thread scratch of about 2 GB.)
+
+The I/O column ran 2,788 float64 cells past the memory (operands in files, no room, explicit
+routes forced). **1,974 cells read an operand through the file mapping**, past the stored-rows
+source that has the fast route (explicit reads: ~3.45 GB/s on the maintainer's NVMe, against
+~2 GB/s for page faults; on Windows every fault is a synchronous device read). By where:
+
+| reads through the mapping | cells | why |
+|---|---|---|
+| packed classes (triangles, the symmetric family), plain view | 877 | the value reader hands kernels pointers into the mapping, row by row |
+| packed classes, transposed view | 887 | the planner's tiles (`Reader::piece`) read the mapping |
+| dense, transposed | 85 | the same tiles |
+| dense, plain, first operand | 79 | row paths that are not the flat walk (scans, axis reductions, pack_as, getitem) |
+| dense, second operand | 46 | the zip family's other paths (broadcasts, mixed dtypes) |
+
+Only one shape reads on the explicit route: a dense operand stored as one flat span (the flat
+walk, `map::flat_walk`, and the reductions' flat span). Everything else asks `values::Reader` for
+a pointer and gets one into the mapping.
+
+This is why tonight's 7.8 TB was possible and why nothing saw it: a mapped read is invisible to
+every counter except a page-protection gate, and on Linux the page cache hides a repeat.
+
+## Why it happened (the structural gap)
+
+`values::Reader` is the shared reader: one per operand per call, every family reads through it.
+But its interface is **random access** (`segment(i, j0, j1)`, `rows(i0, i1)`, `block(...)`,
+`piece(...)` from any worker, in any order), and random access can only be served by the
+mapping. The stored-rows source is **walk-shaped** (pieces in an order, the next one read while
+this one is computed on), so the two never met: the source served the few routines that own their
+walk, and the reader served everyone else from the mapping. Asking the source is optional, and
+nothing fails when a routine does not.
+
+## The design: the reader reads only what a walk holds
+
+1. **Bands.** Every family's row loop becomes a walk over bands of the result's rows
+   (`values::walk_bands(rows, readers, body)`). A band is a run of whole tiles (values never depend
+   on it: the tiles inside are the same tiles as today). For each band, every operand's reader
+   says which stored bytes the band needs (`Reader::needs(i0, i1)`), and the stored-rows source
+   holds them: on the explicit route read into one of the walk's two buffers (the next band's
+   read in flight while this one is computed on), in RAM or a file that stays in memory the
+   mapping itself (no copy). That is `StoredRows::together`, which already walks several operands
+   piece by piece, each on its own route.
+2. **Held layout.** While a band is held, the reader's layout points into the held bytes
+   (`base = held - first byte`), so every existing accessor (`segment`, `stored_bytes`, `rows`,
+   `scaled_row`, the bit runs, the diagonal) computes the same offsets as today and lands in the
+   held buffer. No kernel's loop changes; only where the bytes are.
+3. **No mapping outside a walk.** A reader on the explicit route has no mapping pointer at all
+   outside a held band: its layout's base is null, so a read outside a walk is a crash in the
+   first test that runs it past the memory, not a slow route at full size. Under the I/O check it
+   is a named error ("read outside a walk").
+4. **Transposed and mirrored reads** (the tiles path: a transposed operand, the symmetric
+   family's lower half). A band of logical rows is a band of stored columns, across stored rows.
+   The planner already cuts it into pieces that read each stored byte about once over all bands
+   (`access::bands`, `access::plan`); on the explicit route a piece's stored rows are read as their
+   runs (`Pieces::run`: the bytes of each row the band uses), coalesced where a run is a page or
+   more, into the walk's buffer, and the piece's layout is held there.
+5. **Passes are declared, not discovered.** A routine that must read an operand twice (an axis-0
+   reduction's two passes of `var`, Krylov products) says so through the plan (D3, PR 775); the
+   band walk then asks `Plan::keep` for a resident share. An undeclared second walk of an operand
+   in one call is a breach at the call boundary (IoLedger.hpp `call_end`).
+
+## How big a change it is
+
+Not a rewrite of the kernels: their per-row and per-tile math stays, and so do their values.
+It is a **rewrite of one layer**, the reader's storage access (`src/math/Values.hpp`, ~1,000
+lines; `ViewRead.hpp` / `ViewReadKernels.hpp`, its bulk row reads), and an **adoption** in the
+families' outer loops: about ten files (MapFamily, ZipFamily, ReduceFamily, ScanFamily, Gather,
+Reductions, StructureChecks, CpuSolverMatvec, the pack routines). Each family has one or two row
+loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger measuring each step.
+
+## Phases (largest group first), each counted by the I/O column
+
+| phase | what | cells it should clear |
+|---|---|---|
+| A | bands + held layout in the row paths (plain view: packed and dense rows, second operands) | ~1,000 |
+| B | the tiles path on the explicit route (transposed, mirrored) | ~970 |
+| C | no mapping outside a walk (explicit-route readers lose their mapping pointer) and the read side of key::RawStorage (with "Audit routines bypassing shared layers") | the rest, and the door closed |
+| D | the 219 re-readers by pattern: axis reductions' second pass, `pack_as` of a transposed triangle, `tensordot_crossed`'s temporary, scans | 219 |
+| S | scratch from the plan (rule 6), checks as declared passes (rule 7), the save's checksum as it writes (rule 8) | the skew check's 93% |
+| M | the routine sweep under a memory cgroup in CI, device bytes per call (the meter above) | the multi-pass routines' byte overruns, seen |
+| E | the raw writers onto `io::Stored` (argwhere / nonzero / flatnonzero / where1 / mask_getitem: one "selection" writer; astype_bool, imag) | 94 |
+
+A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
+its cells: the snapshot may only shrink (CI's `--ratchet`).
+
+## Beyond reads: scratch and checks (from the validation)
+
+6. **Scratch is planned.** A `core::PoolScratch` (or any buffer) of 1 MiB or more inside a call is
+   claimed from the call's plan; under the I/O check one taken with no plan, or past its claim, is a
+   breach, as an unplanned placement already is (`Plan::place`). The skew check's 2 x 64 rows x n x
+   16 B per thread could not pass.
+7. **Checks are operations.** A validation (`require_skew`, `has_structure`, the causal input
+   check) never re-verifies what the class guarantees (`by_class`), and one that must read is a
+   declared pass of the call's plan, through the band walk like any other read.
+8. **The save's checksum is taken as the sink writes**, not by reading the section back.
+
+## The meter that cannot be bypassed
+
+The in-engine ledger attributes (which operand, which route); it only sees what passes through the
+shared layer. The judge must not depend on the code it judges, so the gates measure from outside:
+
+- the I/O column (every atlas cell) under the read gate's page protection, which counts every
+  page read through a mapping, evicting as a page cache under pressure would (the in-process form
+  of a capped machine);
+- the routine sweep (`tools/io_ledger_sweep.py`: products, solves, eigensolvers, save and load,
+  causal sets) in a memory cgroup on the Linux runner (`systemd-run --scope -p MemoryMax=`), its
+  operands' pages evicted before each call (`posix_fadvise(DONTNEED)`), each call's device bytes
+  from `/proc/self/io` and its peak memory from the cgroup, against the same default: each operand
+  once, the result once, scratch within the plan. This is the validation's method, made a CI job.
+- The operations are enumerated from the operator registry ("Audit routines bypassing shared
+  layers"), so a new operation is in both gates from its first commit; a coverage test fails on a
+  public operation no gate ran.
+
+## What stops this coming back
+
+- **Every public call is checked** at its boundary under `PYCAUSET_IO_CHECK` (on for the test
+  suites): each storage read at most once unless a plan declared more, each file the call made
+  written once and through the writer. A new operation is covered without opting in, because the
+  boundary is the outermost operation name, which every public function, method and operator has.
+- **Every atlas cell is measured past the memory on every PR** (the I/O column in CI), against a
+  snapshot that may only shrink.
+- **Planted violations** (a double read, a read past the source, a double write, a raw write;
+  `tests/engine/test_io_gate.py`) must be caught by both gates, so a gate that stops biting fails.
+- After phase C, a read past the source does not compile (key::RawStorage) and, past the memory,
+  has no mapping to read.

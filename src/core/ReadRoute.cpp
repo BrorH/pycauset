@@ -172,6 +172,7 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         return r;  // not logged: RAM storage has no I/O
     }
     r.file_backed = true;
+    io_ledger::sized(r.data, r.size);  // (the call boundary's check: reads per byte of it)
     const ExplicitReads mode = explicit_reads_mode();
     if (mode == ExplicitReads::Off) {
         r.reason = "mapped: explicit reads off";

@@ -230,6 +230,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             bool seen = false;
             for (const State::Watched& w : s.watched) seen |= w.data == d;
             if (!seen) s.watched.push_back({d, o.bytes, io_ledger::totals(d).read});
+            io_ledger::declare(d, s.passes);  // (the call boundary holds it to these passes, not one)
         }
     }
     if (debug_trace::logging()) {

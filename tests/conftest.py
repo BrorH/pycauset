@@ -72,6 +72,24 @@ def _derived_cache_per_suite(request):
     yield
 
 
+# The I/O check (core/IoLedger.hpp; documentation/dev/design/IO_LEDGER.md) is on for every test
+# suite: every public call is held at its boundary to one read per operand (or its plan's declared
+# passes) and one write per file through the shared writer, and every placement of 1 MiB or more
+# needs a plan. PYCAUSET_IO_CHECK=0 turns it off (a local run measuring speed).
+IO_CHECK = os.environ.get("PYCAUSET_IO_CHECK", "1") != "0"
+pc._native._io_ledger_set_checking(IO_CHECK)
+
+
+@pytest.fixture(autouse=True)
+def _io_check():
+    """A test whose calls broke the I/O contract fails, naming the breach (tests that plant one
+    on purpose take the breaches themselves: tests/engine/test_io_gate.py)."""
+    pc._native._io_ledger_breaches()
+    yield
+    got = pc._native._io_ledger_breaches() if IO_CHECK else []
+    assert not got, "I/O check: " + "; ".join(got[:5]) + (f" (+{len(got) - 5} more)" if len(got) > 5 else "")
+
+
 @pytest.fixture(autouse=True)
 def _no_ctrl_c_timer_left_running():
     """A test that sends itself Ctrl-C (a threading.Timer calling _thread.interrupt_main) must not

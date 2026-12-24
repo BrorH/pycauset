@@ -262,6 +262,38 @@ jobs:
           [ $ok = 1 ] || { echo "a read-gate shard failed"; cat "$RUNNER_TEMP"/odd*.log; exit 1; }
           python -m tests.atlas.reads --merge --plus 37 --out "$RUNNER_TEMP/odd" --against "$RUNNER_TEMP/reads_snapshot.json.gz"
 
+      # The I/O column (documentation/dev/design/IO_LEDGER.md): every atlas cell past the memory
+      # (operands in files, no room, the explicit routes forced), held to one read per operand
+      # through the stored-rows source and one write per result through the shared writer, no
+      # temporary file. Fails on a problem the committed snapshot (documentation/dev/atlas/io.json.gz)
+      # does not hold or that grew, and on a snapshot holding more problems than the base branch's
+      # (known problems only shrink). Every PR, not only the full tier: this is the gate that keeps
+      # re-reads and raw writes from passing the RAM-sized suites unseen.
+      - name: I/O column (one read, one write per cell past the memory; Linux, ~4 min)
+        if: runner.os == 'Linux'
+        timeout-minutes: 25
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          cp documentation/dev/atlas/io.json.gz "$RUNNER_TEMP/io_snapshot.json.gz"
+          base=""
+          if [ -n "$BASE_REF" ] && git fetch -q --depth=1 origin "$BASE_REF" &&
+             git show FETCH_HEAD:documentation/dev/atlas/io.json.gz > "$RUNNER_TEMP/io_base.json.gz" 2>/dev/null; then
+            base="--ratchet $RUNNER_TEMP/io_base.json.gz"
+          fi
+          mkdir -p "$RUNNER_TEMP/io"
+          pids=""
+          for k in 0 1 2 3; do
+            python -m tests.atlas.io_column --shard $k/4 --json "$RUNNER_TEMP/io/io_shard$k.json" > "$RUNNER_TEMP/io$k.log" 2>&1 &
+            pids="$pids $!"
+          done
+          ok=1
+          for p in $pids; do wait $p || ok=0; done
+          for k in 0 1 2 3; do tail -n 1 "$RUNNER_TEMP/io$k.log"; done
+          [ $ok = 1 ] || { echo "an I/O column shard failed"; cat "$RUNNER_TEMP"/io*.log; exit 1; }
+          python -m tests.atlas.io_column --merge "$RUNNER_TEMP/io" --against "$RUNNER_TEMP/io_snapshot.json.gz" $base
+
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
         if: needs.scope.outputs.full == 'true'
         env:
