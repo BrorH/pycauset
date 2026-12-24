@@ -213,6 +213,11 @@ included, so `pc.block([[A, None], [None, B]]) @ x` with an `inf` in `x` is `A @
 first rows (NumPy's `np.block` with zeros gives `nan` on every row of that block). A zero block
 from `pc.zeros` is stored and follows NumPy.
 
+The same holds for any identity scaled by 0, which is how a zero block is held:
+`(pc.identity(3) * 0) @ [1, inf, 2]` is `[0, 0, 0]` and `(pc.identity(3) * 0) * np.inf` is all
+0, where NumPy's `np.eye(3) * 0` gives `nan` on the diagonal. Division is not a product and
+follows NumPy: `U / 0` is `nan` on a zero block (`0 / 0`), while `U * np.inf` is 0 there.
+
 ## Linear algebra
 
 * **Single-precision input is solved in single precision**

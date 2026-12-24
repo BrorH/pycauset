@@ -572,27 +572,14 @@ std::unique_ptr<MatrixBase> unary_as_read(const MatrixBase& a, pattern::Algebra 
 // The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the
 // algebra keeps. f(A^T) = f(A)^T: a transposed dense or triangular operand (a lower triangle) is
 // mapped as stored (rows of its storage, not strided columns), the result a transposed view.
-// The zero matrix (a zero block: cls::zero_identity) under an f with f(0) = 0: the zero matrix of
-// the result dtype, O(1) and no storage (the class rule makes an identity a diagonal, a rectangle
-// dense: Z.real of a complex zero block wrote m x n zeros). Not a bool result (no bool factor).
-template <typename F>
-std::unique_ptr<MatrixBase> zero_value(const MatrixBase& a, pattern::Algebra alg, DataType, DataType result, const F&,
-                                           const char* trace) {
-    if (!alg.zero || !rules::holds_factor(result) || !cls::zero_identity(a)) return nullptr;
-    debug_trace::set_last(trace);
-    return ObjectFactory::create_zero(a.rows(), a.cols(), result);
-}
-// A conversion (map::Identity) writes the values out: its callers ask for that (a factor that does
-// not fold), and an identity again would ask again.
-inline std::unique_ptr<MatrixBase> zero_value(const MatrixBase&, pattern::Algebra, DataType, DataType, const Identity&,
-                                                  const char*) {
-    return nullptr;
-}
-
 template <typename F>
 std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                   const F& f, const char* trace) {
-    if (auto r = zero_value(a, alg, compute, result, f, trace)) return r;
+    if (alg.zero)  // the zero matrix (a zero block) stays one: pattern::zero_result
+        if (auto r = pattern::zero_result(a, result)) {
+            debug_trace::set_last(trace);
+            return r;
+        }
     if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
         return unary_as_read(*a.transpose(), alg, compute, result, f, trace)->transpose();
     return unary_as_read(a, alg, compute, result, f, trace);
