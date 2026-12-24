@@ -156,7 +156,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) {
-            T* o = static_cast<DenseMatrix<T>&>(*out).data();
+            T* o = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
                 const core::PoolScratch<int64_t> av_buf((i1 - i0) * k);  // (a block's rows, the pool's)
@@ -290,7 +290,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
         auto z = ObjectFactory::create_matrix(n, n, DataType::UINT64, Structure::DENSE, "");  // zeroed
-        capped_product(words(x), words(y), static_cast<DenseMatrix<uint64_t>&>(*z).data(), n, upper);
+        capped_product(words(x), words(y), static_cast<DenseMatrix<uint64_t>&>(*z).data(PYCAUSET_RAW), n, upper);
         return z;
     };
     // a's logical values (>= 0, below 2^64: exact in uint64) as plain dense storage.
@@ -1123,9 +1123,9 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     bool ok = false;
     visit_matrix(res, [&](auto& typed) {
-        if constexpr (requires { typed.data(); }) {
-            if constexpr (!rules::Rules<std::remove_pointer_t<decltype(typed.data())>>::is_bool)
-                ok = diag_dense_blocks<W>(D, X, left, r, c, typed.data(), res.rows(), res.cols());
+        if constexpr (requires { typed.data(PYCAUSET_RAW); }) {
+            if constexpr (!rules::Rules<std::remove_pointer_t<decltype(typed.data(PYCAUSET_RAW))>>::is_bool)
+                ok = diag_dense_blocks<W>(D, X, left, r, c, typed.data(PYCAUSET_RAW), res.rows(), res.cols());
         }
     });
     return ok;

@@ -330,7 +330,7 @@ void MemoryMapper::bump_version_whole() {
     if (fresh && !pycauset::core::any_resident(get_data(), get_data_size())) fresh_.store(true, std::memory_order_release);
 }
 
-void* MemoryMapper::get_data() {
+void* MemoryMapper::get_data(pycauset::key::Raw) {
     ensure();
     return mapped_ptr_;
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -59,7 +61,7 @@ public:
     void set(uint64_t i, T value) {
         ensure_unique();
         if (i >= n_) throw std::out_of_range("Index out of bounds");
-        data()[i] = value;
+        data(PYCAUSET_RAW)[i] = value;
     }
 
     T get(uint64_t i) const {
@@ -78,7 +80,7 @@ public:
         return view_value(get(i), scalar_, is_conjugated());  // the one view rule (ViewValue.hpp)
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
 
@@ -104,7 +106,7 @@ public:
     double element_as_double(uint64_t i) const override;
 
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
-    uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
+    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     
 };

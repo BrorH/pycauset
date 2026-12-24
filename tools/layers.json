@@ -1,0 +1,135 @@
+{
+  "_about": "How each shared layer (tools/check_engine_map.py LAYERS) is locked: what going around it looks like and what stops that. Kinds: key (the bypass does not compile: core/Keys.hpp), ratchet (the bypass is counted per file and the count only goes down), tracker (the entry lists a bypass of another layer), open (not locked yet: the reason and the phase of LAYER_ENFORCEMENT.md that locks it). A new layer may not be open, and a locked one may not become open (tools/check_pr_rules.py). Procedure: documentation/project/protocols/Adding Shared Layers.md.",
+  "dtype.promotion": [
+    {"how": "open", "bypass": "a routine decides its result or compute dtype itself (about 45 rules outside the resolver: the audit's D list)",
+     "reason": "phase 3: a ResultDType only the resolver makes, taken by the factories; the rules are being moved into one table first (thread: Move result dtype rules into one table)"}
+  ],
+  "dtype.dispatch": [
+    {"how": "ratchet", "bypass": "a hand-written dtype switch, class question or compile-time type branch",
+     "counts": [["tools/dispatch_baseline.json", "dtype_switches"], ["tools/dispatch_baseline.json", "class_questions"],
+                ["tools/dispatch_baseline.json", "type_branches"], ["tools/dispatch_ratchet.json", "class_named"],
+                ["tools/dispatch_ratchet.json", "dtype_tests"]]}
+  ],
+  "dtype.bounds": [
+    {"how": "open", "bypass": "an integer result's dtype widened by a rule of the routine's own",
+     "reason": "phase 3, with dtype.promotion: the bounded dtype is part of the ResultDType the resolver makes"}
+  ],
+  "op.structure": [
+    {"how": "ratchet", "bypass": "a per-operation structure rule (get_structure() compared or switched on outside the resolver)",
+     "counts": [["tools/dispatch_ratchet.json", "structure_tests"]]}
+  ],
+  "op.map": [
+    {"how": "open", "bypass": "an element-wise operation written outside its family, or one that uses the family for part of its work",
+     "reason": "phase 4: the operator registry (every public operation names its family; the completeness test fails on one that does not)"}
+  ],
+  "op.zip": [
+    {"how": "open", "bypass": "a binary operation written outside its family", "reason": "phase 4: the operator registry"}
+  ],
+  "op.reduce": [
+    {"how": "open", "bypass": "a reduction written outside its family", "reason": "phase 4: the operator registry"}
+  ],
+  "op.scan": [
+    {"how": "open", "bypass": "a cumulative operation written outside its family", "reason": "phase 4: the operator registry"}
+  ],
+  "op.grid": [
+    {"how": "open", "bypass": "a block-matrix operation that lowers its tiles itself", "reason": "phase 4: the operator registry"}
+  ],
+  "read.values": [
+    {"how": "open", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",
+     "reason": "phase 1b: the read key (the const pointers locked; the value reader and the source hand rows out)"}
+  ],
+  "read.access": [
+    {"how": "ratchet", "bypass": "stored offsets of a packed or windowed storage computed by hand",
+     "counts": [["tools/dispatch_baseline.json", "packed_offsets"], ["tools/dispatch_baseline.json", "dense_origin"]]}
+  ],
+  "read.stored_rows": [
+    {"how": "ratchet", "bypass": "a private read loop with I/O hints of its own, or file I/O outside core",
+     "counts": [["tools/memory_ratchet.json", "read_loops"], ["tools/memory_ratchet.json", "raw_io"]]},
+    {"how": "ratchet", "bypass": "a call that reads an operand more often than its class allows, writes a result twice or past the writer, or makes a temporary file, let through by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the operator registry replaces it)",
+     "counts": [["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]},
+    {"how": "open", "bypass": "a kernel reads the mapped bytes through the const pointer (about 200 sites in 26 files: VALIDATION.md)",
+     "reason": "phase 1b: the read key, its legacy list shrinking with the reader rewrite (thread: Find why reads and writes repeat, part 3)"}
+  ],
+  "read.route_direct": [
+    {"how": "tracker", "of": "read.stored_rows", "bypass": "the read route asked beside the source"}
+  ],
+  "plan.entry": [
+    {"how": "ratchet", "bypass": "a memory or placement decision made below the entry",
+     "counts": [["tools/memory_ratchet.json", "fit_questions"], ["tools/memory_ratchet.json", "placement_questions"],
+                ["tools/memory_ratchet.json", "python_fit"]]},
+    {"how": "open", "bypass": "storage made with no plan governing the call",
+     "reason": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"}
+  ],
+  "plan.sizes": [
+    {"how": "open", "bypass": "a pass, panel or band size fixed in the kernel instead of read from the plan's grant",
+     "reason": "phase 4: the registry's passes column, held by the CI meter (each operand once unless declared)"}
+  ],
+  "plan.questions": [
+    {"how": "tracker", "of": "plan.entry", "bypass": "the plan's static questions asked below the entry"}
+  ],
+  "write.sink": [
+    {"how": "key", "bypass": "a kernel takes a writable pointer into a result's storage",
+     "key": "Raw", "macro": "PYCAUSET_RAW", "legacy": "include/pycauset/core/LegacyRawGrants.inc",
+     "counts": [["tools/memory_ratchet.json", "raw_keys"]],
+     "planted": ["raw_key_outside_grant", "write_through_read_pointer", "forged_grant", "keyless_raw", "mapper_without_key",
+                 "root/src/math/ungranted_write", "root/src/core_extra/lookalike_directory"]},
+    {"how": "ratchet", "bypass": "file I/O outside core", "counts": [["tools/memory_ratchet.json", "raw_io"]]},
+    {"how": "ratchet", "bypass": "a call that reads an operand more often than its class allows, writes a result twice or past the writer, or makes a temporary file, let through by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the operator registry replaces it)",
+     "counts": [["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]}
+  ],
+  "write.private": [
+    {"how": "tracker", "of": "write.sink", "bypass": "a private writer reporting to the write-behind",
+     "counts": [["tools/memory_ratchet.json", "write_loops"]]}
+  ],
+  "write.destination": [
+    {"how": "open", "bypass": "an operation that takes out= or works in place with a destination rule of its own",
+     "reason": "phase 4: the registry's out= column, checked against the Python signatures"}
+  ],
+  "eval.lazy": [
+    {"how": "open", "bypass": "an operation that computes a lazy operand itself or returns a pending result outside the recipes",
+     "reason": "phase 4: the registry's lazy column, run by the atlas with PYCAUSET_LAZY on and off"},
+    {"how": "open", "bypass": "a build, a save or a realization drops a value's cheaper form (its recipe: points and a chart, factors, a generator), so later calls read the stored bytes",
+     "reason": "phase 4: the meter's relation (materializing never raises a later call's bytes: LAYER_ENFORCEMENT.md 4.8); a recipe answers `realized` with no default; a form is dropped only by a write"}
+  ],
+  "eval.derived": [
+    {"how": "open", "bypass": "a result kept between calls outside the derived-value cache",
+     "reason": "phase 5: the AST checker (no static or member cache of values outside DerivedCache.hpp)"},
+    {"how": "open", "bypass": "a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers",
+     "reason": "phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8)"}
+  ],
+  "run.scratch": [
+    {"how": "open", "bypass": "large working memory taken from the heap or the pool with no claim (40 GB in a structure check at n = 10^6: VALIDATION.md)",
+     "reason": "phase 1c: the scratch key (PoolScratch only through the plan's claim) and the ledger's count of acquisitions against the claim"}
+  ],
+  "run.long": [
+    {"how": "open", "bypass": "a long loop or LAPACK call that Ctrl-C cannot stop and the progress line does not see",
+     "reason": "phase 4: the registry's watched column, held by a test that interrupts each long operation"}
+  ],
+  "run.threads": [
+    {"how": "open", "bypass": "a thread, an OpenMP region or a thread count of the routine's own",
+     "reason": "phase 5: the AST checker (std::thread, omp parallel and openblas_set_num_threads outside core)"}
+  ],
+  "run.blas_turn": [
+    {"how": "open", "bypass": "cubic BLAS work started beside the turn",
+     "reason": "phase 5: the AST checker (level-3 BLAS and LAPACK calls only under cpu::blocking or a BlasTurn)"}
+  ],
+  "run.trace": [
+    {"how": "open", "bypass": "none that changes a result: a routine without a trace is invisible to the atlas's kernel column",
+     "reason": "phase 4: the atlas fails a cell whose kernel names no route (tests/atlas)"}
+  ],
+  "order.layer": [
+    {"how": "open", "bypass": "a kernel per representation and question, or a product of causal matrices that does not go through relation_of",
+     "reason": "the order layer's own procedure (Order Layer.md, Extending it); its plans and walks are with the thread Move the order layer onto shared plans; its key follows the read key"}
+  ],
+  "py.import_operand": [
+    {"how": "open", "bypass": "a public function that converts an array-like itself",
+     "reason": "phase 5: the Python AST rules (every public function's operands pass through ops._import_operand)"}
+  ],
+  "py.native": [
+    {"how": "open", "bypass": "none: the listing of which package file calls the extension",
+     "reason": "phase 4: the registry names the binding each public operation calls"}
+  ],
+  "py.numpy_values": [
+    {"how": "tracker", "of": "py.native", "bypass": "values or dtypes computed with NumPy behind a PyCauset call"}
+  ]
+}

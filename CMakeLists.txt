@@ -14,6 +14,10 @@ project(pycauset LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Layer enforcement (documentation/dev/design/LAYER_ENFORCEMENT.md): the keys' file grants and the
+# planted violations that must not compile. tools/check_layers.py fails if this line goes.
+include(cmake/enforcement/Enforcement.cmake)
+
 # Unity (jumbo) builds stay off: a translation unit should need no more than ~2.5 GB RAM to compile, and a unity build would sum them.
 set(CMAKE_UNITY_BUILD OFF)
 

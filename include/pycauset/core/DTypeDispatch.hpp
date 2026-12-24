@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/core/Keys.hpp"
 // One place that turns a runtime (Structure, DataType) pair into the concrete C++ type.
 //
 // Replaces the per-dtype dynamic_cast ladders that used to be copy-pasted through the
@@ -362,16 +364,16 @@ decltype(auto) visit_dense_vector(V& v, F&& f) {
 
 // f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK
 // type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
-// called, for another dtype or class.
+// called, for another dtype or class. The caller's key (PYCAUSET_RAW): the pointer is writable.
 template <typename B, typename F>
-bool with_blas_data(B& o, F&& f) {
+bool with_blas_data(B& o, key::Raw k, F&& f) {
     if (o.get_structure() != Structure::DENSE && o.get_structure() != Structure::VECTOR) return false;
     bool done = false;
     visit_dtype(o.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
-            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data());
-            else f(cls::expect<DenseMatrix<T>>(o).data());
+            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data(k));
+            else f(cls::expect<DenseMatrix<T>>(o).data(k));
             done = true;
         }
     });

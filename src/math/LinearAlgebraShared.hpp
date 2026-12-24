@@ -204,7 +204,7 @@ inline void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
         if constexpr (rules::Rules<T>::is_int) {
             if (bounded_int_dtype(IntRange{v, v}, out.get_data_type()) != out.get_data_type())
                 throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-            static_cast<DenseMatrix<T>&>(out).data()[idx] = static_cast<T>(v);
+            static_cast<DenseMatrix<T>&>(out).data(PYCAUSET_RAW)[idx] = static_cast<T>(v);
         }
     });
 }

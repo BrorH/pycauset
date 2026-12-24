@@ -11,6 +11,8 @@ If you are adding or changing behavior, start with:
   atlas, read and speed gates).
 - [[internals/Order Layer|Order Layer]], "Extending it": the procedure for causal-set code
   (spaces, questions, representations, faster routes).
+- [[project/protocols/Adding Shared Layers|Adding Shared Layers]]: the required procedure for a
+  new shared layer or a new ability of one (how it is locked so that no routine goes around it).
 
 ## Protocols
 
@@ -20,5 +22,6 @@ If you are adding or changing behavior, start with:
   thing from the documents alone and logs every guess; the same PR fixes the documents.
 - [[project/protocols/Adding Operations|Adding Matrix/Vector Operations]]
 - [[project/protocols/Adding Types|Adding Matrix/Vector Types]]
+- [[project/protocols/Adding Shared Layers|Adding Shared Layers]]
 - [[project/protocols/Release Process|Release Process]]
 - [[project/protocols/Testing and Bug Tracking|Testing and Bug Tracking]]

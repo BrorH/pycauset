@@ -47,7 +47,7 @@ void DenseVector<bool>::set(uint64_t i, bool value) {
     uint64_t word_index = i / 64;
     uint64_t bit_index = i % 64;
 
-    uint64_t* ptr = data();
+    uint64_t* ptr = data(PYCAUSET_RAW);
     if (value) {
         ptr[word_index] |= (1ULL << bit_index);
     } else {

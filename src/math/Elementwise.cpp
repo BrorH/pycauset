@@ -237,8 +237,8 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     };
     const bool fits = range.lo >= lo && range.hi <= hi;
     // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants may alias).
-    uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data())
-                              : static_cast<DenseMatrix<uint64_t>&>(*out).data();
+    uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data(PYCAUSET_RAW))
+                              : static_cast<DenseMatrix<uint64_t>&>(*out).data(PYCAUSET_RAW);
     const uint64_t spans = rows >= 32 ? 1 : std::clamp<uint64_t>(cols >> 14, 1, 64);
     const uint64_t span = (cols + spans - 1) / spans;
     ParallelFor(0, rows * spans, [&](size_t t) {
@@ -310,8 +310,8 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
         auto diag_row = [n](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
             const DataType dt = m.get_data_type() == DataType::UINT64 ? DataType::UINT64 : DataType::INT64;
             auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
-            int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data())
-                                                  : static_cast<DenseMatrix<int64_t>&>(*row).data();
+            int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data(PYCAUSET_RAW))
+                                                  : static_cast<DenseMatrix<int64_t>&>(*row).data(PYCAUSET_RAW);
             read_diagonal(m, dst);
             return row;
         };

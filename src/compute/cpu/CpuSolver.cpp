@@ -92,7 +92,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
             UninitializedStorage u;
             mm = std::make_unique<DenseMatrix<double>>(n, n, std::string());
         }
-        double* const m = mm->data();
+        double* const m = mm->data(PYCAUSET_RAW);
         ParallelFor(0, n, [&](size_t i) {
             double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read
@@ -106,7 +106,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
                                               [&] { return LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln); });
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
         ParallelFor(0, n, [&](size_t i) {
-            double* k = reinterpret_cast<double*>(Lk.writable_row(i));
+            double* k = reinterpret_cast<double*>(Lk.writable_row(i, PYCAUSET_RAW));
             const double* r = m + i * n;
             for (uint64_t j = i + 1; j < n; ++j) k[j - i - 1] = -a * r[j];
         });
@@ -158,7 +158,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
             col_j[static_cast<uint64_t>(i)] = val;
 
             const uint64_t k_col_idx = j - (static_cast<uint64_t>(i) + 1);
-            double* k_row_ptr = reinterpret_cast<double*>(Lk.writable_row(static_cast<uint64_t>(i)));
+            double* k_row_ptr = reinterpret_cast<double*>(Lk.writable_row(static_cast<uint64_t>(i), PYCAUSET_RAW));
             k_row_ptr[k_col_idx] = val;
         }
     });

@@ -10,6 +10,10 @@ name: PR rules
 # BENCHMARKS.md, "The database"), and the bug catalog's files are valid and BUG_CATALOG.md is not edited by hand
 # (tools/catalog.py; the page is rebuilt on r2 by catalog.yml). It diagnoses and alerts, never fixes: a failure fails this check and
 # opens (or comments on) an issue labelled `rule-violation` that names the PR.
+# The shared layers' locks (tools/check_layers.py: every layer of the engine map says how it cannot be
+# bypassed, every lock is real, no key is forged; LAYER_ENFORCEMENT.md) are checked here too; the rules
+# about the guards themselves run from the base branch's copy in layer-guards.yml, which a PR cannot change
+# for itself.
 
 on:
   pull_request:
@@ -47,6 +51,8 @@ jobs:
           python tools/check_dispatch.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_memory.py'; echo '```'; } >> report.md
           python tools/check_memory.py >> report.md 2>&1 || rc=1
+          { echo '```'; echo '### check_layers.py'; echo '```'; } >> report.md
+          python tools/check_layers.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_pr_rules.py'; echo '```'; } >> report.md
           python tools/check_pr_rules.py "$BASE" "$HEAD" --title "$TITLE" --labels "$LABELS" >> report.md 2>&1 || rc=1
           { echo '```'; echo '### catalog.py check'; echo '```'; } >> report.md

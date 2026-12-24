@@ -50,7 +50,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     if (!b) return false;
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
-    R* y = out->data();
+    R* y = out->data(PYCAUSET_RAW);
     if constexpr (!rules::Rules<R>::is_float) {
         const uint64_t* xb = cls::data<bool>(v);  // the packed words of a bool vector
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
@@ -133,7 +133,7 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
     const core::PoolScratch<W> xs(n);
     read_rows(*as_row_matrix(v), 0, 1, xs.get());
     const W* x = xs.get();
-    W* y = out->data();
+    W* y = out->data(PYCAUSET_RAW);
     const bool real_d = !is_complex_dtype(m.get_data_type()) && m.get_scalar().imag() == 0.0;
     if (real_d || !rules::Rules<W>::is_complex) {
         const core::PoolScratch<double> ds(n);
@@ -215,7 +215,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             read_rows(*as_row_matrix(v), 0, 1, x.data());
             // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
             // summed exactly and rounded once; then the factor.
-            double* y = out->data();
+            double* y = out->data(PYCAUSET_RAW);
             order::closure_product(*b, cl->sign(), x.data(), 1, y);
             for (uint64_t i = 0; i < n; ++i) y[i] *= k;
             out->set_scalar(1.0);
@@ -250,7 +250,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             read_rows(*as_row_matrix(v), 0, 1, x.data());
             debug_trace::set_last("cpu.matvec.bit_scaled");
             order::product<double>(*b, tr, x.data(), 1, acc.data());
-            double* y = out->data();
+            double* y = out->data(PYCAUSET_RAW);
             if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
             else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];
             out->set_scalar(1.0);
@@ -287,7 +287,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
-        W* y = out->data();
+        W* y = out->data(PYCAUSET_RAW);
         if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
         else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if constexpr (kParts)

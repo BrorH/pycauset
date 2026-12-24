@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/core/Targets.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
@@ -154,7 +156,7 @@ public:
         });
         if (inside == 0) return;
         ensure_unique();
-        char* base = static_cast<char*>(require_mapper()->get_data());
+        char* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (outside(i, j)) return;
             if (t) std::swap(i, j);
@@ -214,7 +216,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {

@@ -16,6 +16,16 @@ than DOCS_AT lines net, also changes a page under documentation/ (Architecture.m
 note, an API page), unless it carries the label `docs-unchanged` (nothing a reader relies on
 changed).
 
+The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged from the diff alone
+(the table and the lists are read as data at both commits; nothing of the PR is run, so
+.github/workflows/layer-guards.yml runs this part from the base branch's copy: `--only layers`):
+* a PR that changes a guard file (check_layers.GUARDS: the keys, the planted cases, the table of
+  locks, the checks themselves) carries the label `layer-guards`;
+* without the label `layer-exception`: no file is added to a key's legacy list, no bypass count
+  of tools/layers.json rises in total, no new shared layer is added with an open lock, and no lock
+  of an existing layer is opened or removed.
+Both labels are the maintainer's to give: a thread asks for one with its reason, it does not add it.
+
 Benchmark database (BENCHMARKS.md, "The database"):
 * it is append-only: a PR adds run files under benchmarks/db/, never changes or removes one;
 * every added run file is a valid run (benchdb.validate: its name, place and fields);
@@ -25,6 +35,7 @@ Benchmark database (BENCHMARKS.md, "The database"):
   tests/atlas/timing.py and tools/speed_gate.py goes through benchdb (`Run(...)` and `.save()`)."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -33,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benchmarks"))
 import benchdb  # noqa: E402
+import check_layers  # noqa: E402
 
 ENGINE = ("src", "include")
 EXCEPTION = "net-positive-ok"
@@ -43,6 +55,9 @@ DB = "benchmarks/db"
 NUMBERS = ("BENCHMARKS.md", "documentation/dev/atlas/TIMING")  # files whose numbers come from runs
 NO_RUN = "no-benchmark-run"
 RECORDERS = ("tests/atlas/timing.py", "tools/speed_gate.py")  # besides benchmarks/*.py
+GUARDS_LABEL = "layer-guards"
+LAYER_EXCEPTION = "layer-exception"
+LAYERS_TABLE = "tools/layers.json"
 
 
 def delta(base: str, head: str) -> tuple[int, int]:
@@ -99,18 +114,89 @@ def docs_rule(base: str, head: str, net: int, labels: set[str]) -> list[str]:
             f"relies on changed"]
 
 
+def _at(sha: str, path: str) -> str | None:
+    """`path` as it is at commit `sha` (None: not there)."""
+    r = subprocess.run(["git", "show", f"{sha}:{path}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def _table_at(sha: str) -> dict[str, list[dict]]:
+    text = _at(sha, LAYERS_TABLE)
+    return {k: v for k, v in json.loads(text).items() if not k.startswith("_")} if text else {}
+
+
+
+
+def layer_rules(base: str, head: str, labels: set[str]) -> list[str]:
+    merge_base = subprocess.run(["git", "merge-base", base, head], capture_output=True, text=True,
+                                check=True).stdout.strip()
+    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{merge_base}", head],
+                         capture_output=True, text=True, check=True).stdout
+    changed = out.splitlines()
+    msgs = []
+    if _at(base, "tools/check_layers.py") is None:
+        print("layer guards: the base branch has none yet (they arrive with this PR)")
+        return msgs
+    guards = [p for p in changed if any(p.startswith(g) if g.endswith("/") else p == g for g in check_layers.GUARDS)]
+    if guards and GUARDS_LABEL not in labels:
+        msgs.append(f"this PR changes the layers' guards ({', '.join(guards)}): they change only with the label "
+                    f"`{GUARDS_LABEL}`, which the maintainer gives (LAYER_ENFORCEMENT.md, Guarding the guards). Say in "
+                    f"the description what changes and why, and ask for it")
+    old, new = _table_at(merge_base), _table_at(head)
+    grew = []
+    count = lambda locks, how: sum(1 for lock in locks if lock.get("how") == how)  # noqa: E731
+    for key, locks in new.items():
+        if old and key not in old and count(locks, "open"):
+            grew.append(f"{key}: a new shared layer with an open lock: a layer arrives locked "
+                        f"(Adding Shared Layers.md)")
+        if key in old and count(locks, "open") > count(old[key], "open"):
+            grew.append(f"{key}: a lock was opened")
+        for how in ("key", "ratchet"):
+            if key in old and count(locks, how) < count(old[key], how):
+                grew.append(f"{key}: a {how} lock was removed")
+    for key in old:
+        if key not in new:
+            grew.append(f"{key}: the layer left tools/layers.json")
+    for path in sorted(set(check_layers.legacy_lists(old)) | set(check_layers.legacy_lists(new))):
+        was, now = _at(merge_base, path), _at(head, path)
+        if was is None:
+            continue  # (a new key's list: the guards label covers its PR)
+        added = sorted(set(check_layers.quoted(now or "")) - set(check_layers.quoted(was)))
+        if added:
+            grew.append(f"{path}: {', '.join(added)} added: a legacy list only shrinks (move the code onto the layer)")
+    counts = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
+                     for f, n in lock.get("counts", ())})
+    for path, name in counts:
+        was, now = (None if (text := _at(sha, path)) is None else check_layers.total(text, path, name)
+                    for sha in (merge_base, head))
+        if was is not None and now is not None and now > was:
+            grew.append(f"{path}: {name} rose from {was} to {now}: a bypass count only goes down")
+    if grew and LAYER_EXCEPTION not in labels:
+        msgs.append("this PR lets more go around a shared layer:\n  " + "\n  ".join(grew) + f"\nThat needs the label "
+                    f"`{LAYER_EXCEPTION}`, which the maintainer gives. Move the new code onto the layer instead, or "
+                    f"say in the description why it cannot be and ask for it")
+    elif grew:
+        print(f"allowed by the `{LAYER_EXCEPTION}` label (the description says why):\n  " + "\n  ".join(grew))
+    return msgs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("base")
     ap.add_argument("head")
     ap.add_argument("--title", default="")
     ap.add_argument("--labels", default="")
+    ap.add_argument("--only", default="", choices=("", "layers"))
     args = ap.parse_args()
     labels = {s.strip() for s in args.labels.split(",") if s.strip()}
+    layers = layer_rules(args.base, args.head, labels)
+    print("\n".join(layers) if layers else "layers' guards: unchanged, or changed with their labels")
+    if args.only == "layers":
+        return 1 if layers else 0
     added, removed = delta(args.base, args.head)
     net = added - removed
     print(f"src + include: +{added} -{removed}, net {net:+d}")
-    rc = 1 if benchmark_rules(args.base, args.head, labels) else 0
+    rc = 1 if benchmark_rules(args.base, args.head, labels) or layers else 0
     for msg in docs_rule(args.base, args.head, net, labels):
         print(msg)
         rc = 1
