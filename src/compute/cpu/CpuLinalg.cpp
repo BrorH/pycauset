@@ -164,60 +164,64 @@ bool cpu::lapack_reads_in_place(const MatrixBase& m, DataType dt) {
 
 core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
                             std::initializer_list<const MatrixBase*> written) {
-    // Copies of the m x n operand each routine holds in RAM: the copy itself and its workspace
-    // (?heevd with vectors: lwork n^2 and lrwork 2 n^2 besides the copy, measured peak of
-    // eigvalsh about 2.1-2.3x its input; ?gesdd with vectors about 4 n^2 with the factors).
-    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
     const double mn = static_cast<double>(m) * static_cast<double>(n);
-    // Measured peaks at n = 3,000 float64 (anonymous memory less the outputs, catalog 810): qr 2.5
-    // copies, svdvals / eigvalsh 1.4, eigvals 2.0, expm 9.7; it was 2.0, 1.1, 1.1, 9 (a bool
-    // pinv of 3,000 in a 400 MB container was OOM-killed inside its claim).
+    const double k = static_cast<double>(std::min(m, n));
+    // The routines not sized by a query: copies of the m x n operand they hold in RAM, measured.
+    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
+    // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the input,
+    // Z, their complex forms, the product's scratch and the result, in complex (a real operand's
+    // Schur form is taken in complex: twice its width).
     double copies = 1.1;
-    switch (w) {
-        case LapackWork::Eigh: copies = 3.0; break;
-        case LapackWork::Eig: case LapackWork::Eigvals: copies = 2.2; break;
-        case LapackWork::Qr: copies = 2.6; break;
-        case LapackWork::Eigvalsh: copies = 1.4; break;
-        // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
-        // input, Z, their complex forms, the product's scratch and the result, in complex (a
-        // real operand's Schur form is taken in complex: twice its width).
-        case LapackWork::Expm: copies = 10.0; break;
-        case LapackWork::Sqrtm: case LapackWork::Logm: copies = is_complex_dtype(dt) ? 6.0 : 12.0; break;
-        default: break;
-    }
+    if (w == LapackWork::Expm) copies = 10.0;
+    if (w == LapackWork::Sqrtm || w == LapackWork::Logm) copies = is_complex_dtype(dt) ? 6.0 : 12.0;
     double bytes = copies * mn;
     if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
     if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
-    // ?gesdd (svd, svdvals, pinv): what svd_dense holds while it runs, from LAPACK's own workspace
-    // query (blas::gesdd_lwork): the input's copy, the factors' buffers (m x k and k x n), the work
-    // array LAPACKE allocates, iwork (8k) and a complex routine's rwork (its documented length).
-    // (Copies measured at 3,000 claimed 4.0 then 5.4: the routine used 387 MB, its outputs in files.)
-    const bool sdd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
-    const double k = static_cast<double>(std::min(m, n));
-    // The factors' shapes: U m x uc, V^H vr x n (full_matrices: uc = m, vr = n; ?gesdd job 'A').
-    const bool full = w == LapackWork::SvdFull && m != n;
-    const double uc = full ? static_cast<double>(m) : k, vr = full ? static_cast<double>(n) : k;
-    double width = 0.0, sdd_bytes = 0.0;
+    // The factors' shapes: svd's U m x uc and V^H vr x n, qr's Q m x uc and R vr x n
+    // (full_matrices: U m x m, V^H n x n, ?gesdd job 'A'; mode='complete': Q m x m, R m x n).
+    const bool svd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
+    const bool qr = w == LapackWork::Qr || w == LapackWork::QrComplete;
+    const bool full = (w == LapackWork::SvdFull || w == LapackWork::QrComplete) && m != n;
+    const double uc = full ? static_cast<double>(m) : k;
+    const double vr = !full ? k : w == LapackWork::SvdFull ? static_cast<double>(n) : static_cast<double>(m);
+    const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
+                       w == LapackWork::Eig;
+    // The dense factorizations: what the kernel holds while the routine runs, its own buffers (in
+    // elements of T) and the workspace LAPACK's query asks for (blas::*_workspace, which LAPACKE
+    // allocates around the call). ?heevd: the column-major copy. ?geev: the copy, the right
+    // vectors and a real routine's wr, wi. ?geqrf + ?orgqr: the m x max(n, uc) column-major buffer
+    // and tau. ?gesdd: the copy and the factors' buffers. (They were copies of the operand,
+    // measured at 3,000: eig 2.2 for 4.0 used, as LAPACKE transposed the row-major operand and
+    // vectors; svd 5.4.)
+    double width = 0.0;
     if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
             using T = typename decltype(t)::type;
             width = sizeof(T);
-            if (!sdd || m == 0 || n == 0) return;
-            const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
-            const lapack_int lwork = blas::gesdd_lwork(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n),
-                                                       static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
-            // (a failed query: ?gesdd's documented largest minimum, 4k^2 + 6k + max(m, n))
-            const double work = lwork > 0 ? double(lwork) : 4.0 * k * k + 6.0 * k + double(std::max(m, n));
-            const double rwork = !is_complex_dtype(dt) ? 0.0
-                                 : job == 'N' ? 7.0 * k : k * std::max(5.0 * k + 7.0, 2.0 * double(std::max(m, n)) + 2.0 * k + 1.0);
-            const double factors = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
-            sdd_bytes = (mn + factors + work) * width + 8.0 * k * sizeof(lapack_int) + rwork * (width / (is_complex_dtype(dt) ? 2 : 1));
+            if (!(eigen || qr || svd) || m == 0 || n == 0) return;
+            const auto lm = static_cast<lapack_int>(m), ln = static_cast<lapack_int>(n);
+            const bool vectors = w == LapackWork::Eigh || w == LapackWork::Eig;
+            double held = mn;
+            blas::Workspace ws;
+            if (w == LapackWork::Eigvalsh || w == LapackWork::Eigh) {
+                ws = blas::heevd_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
+            } else if (eigen) {
+                held += (vectors ? mn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * n);
+                ws = blas::geev_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
+            } else if (qr) {
+                held = static_cast<double>(m) * std::max(static_cast<double>(n), uc) + k;
+                ws = blas::qr_workspace(lm, ln, static_cast<lapack_int>(uc), static_cast<T*>(nullptr));
+            } else {
+                const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
+                held += job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
+                ws = blas::gesdd_workspace(job, lm, ln, static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
+            }
+            const double real = width / (is_complex_dtype(dt) ? 2 : 1);
+            bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
         }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
-    bytes = sdd ? sdd_bytes : bytes * width;
+    if (!(eigen || qr || svd)) bytes *= width;
     static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
-                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd"};
-    const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
-                       w == LapackWork::Eig;
+                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd", "qr"};
     // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
     // while the routine runs (it is the routine's input): part of what the call needs, not of what
     // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
@@ -237,7 +241,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
     // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
     // counting both stages at once claimed 618).
-    if (w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Qr || w == LapackWork::Pinv)
+    if (w == LapackWork::Svd || w == LapackWork::SvdFull || qr || w == LapackWork::Pinv)
         out = static_cast<double>(m) * uc + vr * static_cast<double>(n) + k;
     if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
@@ -297,18 +301,20 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
         });
 }
 
-// --- General eigen decomposition (?geev), right eigenvectors.
-// One ?geev call, row-major: complex T fills w (wi unused); real T fills wr, wi.
+// --- General eigen decomposition (?geev), right eigenvectors, on NumPy's layout: A copied
+// column-major, its vectors column-major (the row-major LAPACKE call transposed both into
+// copies of its own: 4 matrices held where 2 do, the same LAPACK input bit for bit).
+// One ?geev call: complex T fills w (wi unused); real T fills wr, wi.
 template <typename T>
 lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_int ldvr) {
-    return blas::geev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
+    return blas::geev(LAPACK_COL_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
 }
 
 template <typename T>
 void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
     std::vector<T> a;
-    copy_input<T>(in, a);
+    copy_input<T>(in, a, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w);
     if (n == 0) return;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
@@ -321,17 +327,21 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
-        if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { std::copy(vr.data() + i0 * n, vr.data() + i1 * n, dst); });
+        std::vector<T>().swap(a);
+        if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { transpose_rows<false, T>(vr.data(), n, n, i0, i1, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
         C* wp = wv.data();
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
-        // A complex pair (j, j+1) stores v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
-        if (v)
+        // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
+        // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
+        if (v) {
+            transpose_into<false, T>(vr.data(), static_cast<size_t>(n), static_cast<size_t>(n), a.data());
+            std::vector<T>().swap(vr);
             write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) {
                 for (uint64_t r = i0; r < i1; ++r) {
-                    const T* src = vr.data() + r * n;
+                    const T* src = a.data() + r * n;
                     C* o = dst + (r - i0) * n;
                     for (lapack_int j = 0; j < n; ++j) {
                         if (wi[j] != 0 && j + 1 < n) {
@@ -344,6 +354,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
                     }
                 }
             });
+        }
     }
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eig: illegal argument to ?geev");
@@ -357,8 +368,6 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
 // a column of Q of a full-rank matrix are -1 times NumPy's.)
 template <typename T>
 void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
-    std::vector<T> a;
-    copy_input<T>(in, a);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
@@ -366,7 +375,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
     const lapack_int w = std::max(n, qc);
     std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
-    transpose_into<false, T>(a.data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
+    transpose_into<false, T>(cls::expect<DenseMatrix<T>>(in).data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.qr.geqrf");

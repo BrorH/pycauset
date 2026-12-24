@@ -42,3 +42,27 @@ def test_a_tall_svd_claims_its_factors_shapes(full):
         # with room, its claim covers U's m x m (and V^H's n x n)
         claims = _claims(lambda: pc.svd(A, full_matrices=True))
         assert max(claims) >= (m * m + n * n) * 8
+
+
+def test_a_tall_complete_qr_claims_its_q():
+    # qr(mode="complete") of a tall matrix makes Q m x m: the plan counted m x k, as svd's
+    # full_matrices did. With room, its claim covers Q's m x m and R's m x n.
+    m, n = 6000, 200
+    A = pc.matrix(np.random.default_rng(0).standard_normal((m, n)))
+    claims = _claims(lambda: pc.qr(A, mode="complete"))
+    assert max(claims) >= (m * m + m * n) * 8
+    assert max(_claims(lambda: pc.qr(A))) < 3 * m * n * 8 + (64 << 20)  # reduced: m x k, k x n
+
+
+@pytest.mark.parametrize("op", ["eig", "eigvals", "eigh", "eigvalsh", "qr"])
+def test_the_claim_covers_the_routine_and_its_queried_workspace(op):
+    # The claim is the kernel's buffers, LAPACK's own workspace query and the outputs: ?syevd's
+    # work array with vectors is 2 n^2 (it was read as 0 when the query's result was copied
+    # before the query ran), eig holds the copy and the vectors and makes complex vectors.
+    n = 600
+    x = np.random.default_rng(1).standard_normal((n, n))
+    A = pc.matrix(x + x.T if op.startswith("eigh") or op == "eigvalsh" else x)
+    claims = _claims(lambda: getattr(pc, op)(A))
+    copy = n * n * 8
+    copies = {"eig": 4, "eigh": 4, "qr": 3, "eigvals": 1, "eigvalsh": 1}[op]
+    assert claims and max(claims) >= copies * copy
