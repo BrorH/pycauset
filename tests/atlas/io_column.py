@@ -1,7 +1,7 @@
 """The atlas's I/O column: every operation's reads and writes past the memory, measured by the
 I/O ledger (include/pycauset/core/IoLedger.hpp; design documentation/dev/design/ONE_PASS.md, D5/D6).
 
-    python -m tests.atlas.io_column [op ...] [--dtypes d,d] [--views v,v] [--shard k/N] [--json PATH]
+    python -m tests.atlas.io_column [op ...] [--dtypes d,d] [--views v,v] [--shard k/N] [--threads N] [--json PATH]
     python -m tests.atlas.io_column --merge DIR [--against SNAPSHOT] [--write SNAPSHOT] [--ratchet BASE]
 
 CI runs the column in shards, merges them and fails on any cell worse than the committed snapshot
@@ -37,6 +37,7 @@ import sys
 import time
 import warnings
 
+import pycauset as pc  # noqa: E402
 from pycauset import _ledger as L  # noqa: E402
 
 from tests.atlas import atlas as A  # noqa: E402
@@ -184,6 +185,9 @@ def main(argv=None) -> int:
     against = take("--against", "")
     to = take("--write", "")
     ratchet = take("--ratchet", "")
+    # One engine thread, as the read gate (reads.py): on several the gate's counts follow the
+    # threads' timing (a band of 1.2 reads beside three other shards, 1.0 alone).
+    pc.set_num_threads(int(take("--threads", "1")))
     if merge:  # the shards' rows: the verdict
         rows = []
         for name in sorted(os.listdir(merge)):

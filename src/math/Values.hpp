@@ -16,7 +16,9 @@
 // forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <complex>
 #include <memory>
 #include <optional>
@@ -321,6 +323,15 @@ public:
     // otherwise.
     const void* stored_bytes(uint64_t i, uint64_t j0, uint64_t j1) const { return raw_fn_ ? raw_fn_(*this, i, j0, j1) : nullptr; }
 
+    // The band walk (walk_bands; documentation/dev/design/ONE_READ_PATH.md). band_storage(): the
+    // operand whose stored row i holds logical row i (plain dense, a plain triangle or symmetric
+    // storage, a file), so a band of logical rows is a run of stored bytes; null otherwise.
+    // hold(L): while a band is held, every stored read (segment, stored_bytes, scaled_row) is
+    // served from L (band_layout() rebased onto the held bytes); hold(nullptr) lets it go.
+    const MatrixBase* band_storage() const { return band_storage_; }
+    const access::Layout& band_layout() const { return layout_; }
+    void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }
+
     // Whether segments are read from storage (not the whole row): a kernel may split a long row.
     bool segments_cheap() const { return cheap_; }
 
@@ -394,7 +405,10 @@ public:
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
     // factor in its own loop instead of through a buffer. Null otherwise.
-    const C* scaled_row(uint64_t i, uint64_t j0) const { return scaled_ ? scaled_ + i * scaled_stride_ + j0 : nullptr; }
+    const C* scaled_row(uint64_t i, uint64_t j0) const {
+        if (scaled_ && held_.base) return reinterpret_cast<const C*>(held_.at(i, j0));  // (a band walk's)
+        return scaled_ ? scaled_ + i * scaled_stride_ + j0 : nullptr;
+    }
     double scale() const { return s_.real(); }
 
     // An upper triangle or a diagonal (no window, not transposed): row i holds its structural
@@ -559,6 +573,9 @@ private:
                 io::Pieces pieces{{0}, 0, false};
                 for (uint64_t r = 0; r < layout_.stored_rows();) pieces.starts.push_back(r = std::min(layout_.stored_rows(), r + ahead_));
                 ahead_rows_.emplace(layout_, std::move(pieces), io::Passes::once);
+                // Its stored rows in order, row i's bytes those of stored row i: a band walk
+                // (walk_bands) holds them, on the storage's read route.
+                if (!a_.is_subview() && !runs_file_) band_storage_ = &a_;
             }
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
@@ -774,6 +791,7 @@ private:
             const uint64_t bc = m.base_cols();
             const In* base = m.data() + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
+                if (held_.base) return reinterpret_cast<const In*>(held_.at(i, j0));  // (a band walk's)
                 if (ahead_ && i % ahead_ == 0 && (runs_file_ || j0 == 0))
                     ahead_rows_->reached(i / ahead_, runs_file_ ? j0 * sizeof(In) : 0, runs_file_ ? j1 * sizeof(In) : 0);
                 return base + i * bc + j0;
@@ -783,14 +801,14 @@ private:
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                              std::is_same_v<Src, SymmetricMatrix<In>>) {
             if (m.is_subview()) return nullptr;
-            const access::Layout& L = layout_;  // (set for every source stored() reads)
+            const access::Layout& L = held_.base ? held_ : layout_;  // (set for every source stored() reads; a band walk's)
             if (m.is_transposed()) {  // (i, j0) is stored (j0, i): one element, where row j0 stores it
                 if (j1 != j0 + 1 || i < L.first(j0) || i >= L.cols) return nullptr;
                 return reinterpret_cast<const In*>(L.at(j0, i));
             }
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
-            if (ahead_ && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
+            if (ahead_ && !held_.base && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
             return reinterpret_cast<const In*>(L.at(i, j0));
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
@@ -892,6 +910,8 @@ private:
     bool runs_file_ = false;  // a narrow window of a file (stored(): the runs of its read columns asked for)
     uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows a piece of ahead_rows_
     std::optional<io::StoredRows> ahead_rows_;
+    const MatrixBase* band_storage_ = nullptr;  // (walk_bands: its rows can be held)
+    mutable access::Layout held_;               // the band a walk holds (base null: none)
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
@@ -980,6 +1000,64 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
 }
 
 // Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.
+// The band walk (documentation/dev/design/ONE_READ_PATH.md): a family's row loop over tiles of
+// `tile` rows ([0, rows), the last tile may be short), in bands of whole tiles, body(t0, t1) running
+// tiles [t0, t1) (its own parallel loop). Every operand whose reader can hold bands (band_storage)
+// and whose storage is on the explicit read route (a file past the memory) has each band's stored
+// rows read by the stored-rows source, the next band's read in flight while body runs, and its
+// reader serves every stored read from them. Values never depend on the bands: the tiles are the
+// same tiles. With no such operand, one band: the loop as it was (RAM, a file that stays).
+template <typename Body, typename... R>
+void walk_bands(uint64_t rows, uint64_t tile, const Body& body, const R&... readers) {
+    constexpr size_t N = sizeof...(R);
+    const uint64_t ntiles = tile ? (rows + tile - 1) / tile : 0;
+    const std::array<const access::Layout*, N> L{&readers.band_layout()...};
+    const std::array<const MatrixBase*, N> m{readers.band_storage()...};
+    const std::array<std::function<void(const access::Layout*)>, N> hold{[&readers](const access::Layout* h) { readers.hold(h); }...};
+    std::array<std::optional<core::ReadRoute>, N> route;
+    uint64_t widest = 0;  // the widest explicit operand's bytes per row
+    for (size_t q = 0; q < N; ++q) {
+        if (!m[q] || L[q]->stored_rows() != rows || !rows) continue;
+        if ((route[q] = io::explicit_route(m[q], L[q]->base))) widest = std::max<uint64_t>(widest, std::max<uint64_t>(L[q]->bytes / rows, 1));
+    }
+    if (!widest || ntiles == 0) return body(uint64_t{0}, ntiles);
+    // Bands of about a 32nd of the operand, at most 64 MB of its stored rows (one read each; the
+    // walk's two buffers a 16th of it), whole tiles.
+    const uint64_t target = std::min<uint64_t>(widest * rows / 32, uint64_t{64} << 20);
+    const uint64_t per = std::max<uint64_t>(1, target / std::max<uint64_t>(1, widest * tile));
+    io::Pieces pieces{{0}};
+    for (uint64_t t = per; t < ntiles; t += per) pieces.starts.push_back(t * tile);
+    pieces.starts.push_back(rows);
+    std::vector<io::StoredRows> walk;
+    std::array<size_t, N> slot;
+    slot.fill(SIZE_MAX);
+    walk.reserve(N);
+    for (size_t q = 0; q < N; ++q) {
+        if (!route[q]) continue;
+        for (size_t k = 0; k < q && slot[q] == SIZE_MAX; ++k)  // (an operand given twice is walked once)
+            if (route[k] && L[k]->base == L[q]->base) slot[q] = slot[k];
+        if (slot[q] != SIZE_MAX) continue;
+        slot[q] = walk.size();
+        walk.emplace_back(*L[q], pieces, io::Passes::once, io::MadeRows{}, &*route[q]);
+    }
+    std::vector<const io::StoredRows*> walks;
+    for (const io::StoredRows& w : walk) walks.push_back(&w);
+    struct Release {
+        const std::array<std::function<void(const access::Layout*)>, N>& hold;
+        ~Release() {
+            for (const auto& h : hold) h(nullptr);
+        }
+    } release{hold};
+    std::array<access::Layout, N> held;
+    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
+        const uint64_t r0 = pieces.starts[p], r1 = pieces.starts[p + 1];
+        for (size_t q = 0; q < N; ++q)
+            if (slot[q] != SIZE_MAX) held[q] = L[q]->rebased(at[slot[q]], r0), hold[q](&held[q]);
+        body(r0 / tile, (r1 + tile - 1) / tile);
+        return true;
+    });
+}
+
 extern template class Reader<int8_t>;
 extern template class Reader<int16_t>;
 extern template class Reader<int32_t>;

@@ -1,5 +1,6 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
+#include "pycauset/core/IoLedger.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -88,6 +89,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
             core::explicit_reads_mode() != core::ExplicitReads::Always) {
             claim_.reset(), route_.reset();
             debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
+            // Under the I/O check the fallback is a breach, never silent: the walk's reads leave the
+            // fast route without its plan deciding so (ONE_READ_PATH.md, phase C: the buffers join
+            // the plan's floor and the fallback goes).
+            if (core::io_ledger::checking()) core::io_ledger::breach("io check: a walk's read buffers found no room: read through the mapping");
         }
     }
     // A walk made again keeps its first rows in memory on either route (keep_from): on the explicit

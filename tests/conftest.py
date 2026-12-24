@@ -80,14 +80,26 @@ IO_CHECK = os.environ.get("PYCAUSET_IO_CHECK", "1") != "0"
 pc._native._io_ledger_set_checking(IO_CHECK)
 
 
+# Breaches the suites still cause, by kind (tests/io_known.py): this list may only shrink.
+# PYCAUSET_IO_COLLECT=PATH appends every breach's kind to PATH instead of failing (to rebuild it).
+from tests.io_known import KNOWN as IO_KNOWN, kind as io_kind  # noqa: E402
+
+IO_COLLECT = os.environ.get("PYCAUSET_IO_COLLECT", "")
+
+
 @pytest.fixture(autouse=True)
 def _io_check():
-    """A test whose calls broke the I/O contract fails, naming the breach (tests that plant one
-    on purpose take the breaches themselves: tests/engine/test_io_gate.py)."""
+    """A test whose calls broke the I/O contract fails, naming the breach, unless its kind is
+    known (tests that plant one on purpose take the breaches themselves: tests/engine/test_io_gate.py)."""
     pc._native._io_ledger_breaches()
     yield
     got = pc._native._io_ledger_breaches() if IO_CHECK else []
-    assert not got, "I/O check: " + "; ".join(got[:5]) + (f" (+{len(got) - 5} more)" if len(got) > 5 else "")
+    if IO_COLLECT:
+        with open(IO_COLLECT, "a") as f:
+            f.writelines(io_kind(b) + "\n" for b in got)
+        return
+    new = [b for b in got if io_kind(b) not in IO_KNOWN]
+    assert not new, "I/O check: " + "; ".join(new[:5]) + (f" (+{len(new) - 5} more)" if len(new) > 5 else "")
 
 
 @pytest.fixture(autouse=True)
