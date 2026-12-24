@@ -118,6 +118,10 @@ void copy_into(MemoryMapper& m, const void* src, size_t bytes);
 class RangeWriter {
 public:
     static constexpr uint64_t kStripe = uint64_t{8} << 20;
+    // The stripes a sink holds however little room it is granted, for a result of `bytes`: one
+    // open per worker (the slack it claims) and the queue's least two. What a call whose result
+    // goes to a file holds beside its work (core::Plan).
+    static uint64_t least_held(uint64_t bytes);
     // `read_back`: the caller reads bytes it has put (read()); the stripes are then written through
     // the file cache (Windows: the file's own handle, as a spill), coherent with the mapping.
     RangeWriter(MemoryMapper& m, bool whole, bool read_back = false);

@@ -337,7 +337,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
     }
     DataType dt;
     core::Plan plan;
-    auto h = lapack_input(a, dt, cpu::LapackWork::Qr, plan);
+    auto h = lapack_input(a, dt, complete ? cpu::LapackWork::QrComplete : cpu::LapackWork::Qr, plan);
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
     auto q = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");

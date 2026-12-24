@@ -73,6 +73,11 @@ void release_buffer(char* p, size_t bytes) {
 
 }  // namespace
 
+uint64_t RangeWriter::least_held(uint64_t bytes) {
+    const uint64_t stripes = (bytes + kStripe - 1) / kStripe;
+    return std::min<uint64_t>(stripes, std::max<size_t>(ThreadPool::get_num_threads(), 1) + 2) * kStripe;
+}
+
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
 ExplicitWrites explicit_writes_mode() { return static_cast<ExplicitWrites>(g_mode.load()); }
 uint64_t explicit_write_bytes() { return g_written.load(std::memory_order_relaxed); }

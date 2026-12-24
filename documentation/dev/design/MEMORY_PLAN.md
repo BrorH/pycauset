@@ -366,8 +366,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    LongRun's watched step: E4 step 1), and with `bound_storage` it is refused
    past the larger of the declared result + temporaries and the room at the plan (TempBudget's
    bound, the free-memory share now all of the room: decision 3). The matvec entries and the
-   LAPACK entries plan (`cpu::lapack_cost` keeps the copies table, as the routines' declared
-   cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
+   LAPACK entries plan (`cpu::lapack_cost`: the factorizations from LAPACK's workspace queries,
+   the rest a copies table, as the routines' declared cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
    second route exists to choose. 472 stays with step 4 (the block Krylov basis's claim).
    `pc.last_io_trace(op)["plan"]`.
 4. **The panel source and the panel product.** Panels.hpp over the value reader and RangeReader;
