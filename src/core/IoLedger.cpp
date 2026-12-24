@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <utility>
 
@@ -12,13 +13,22 @@ namespace pycauset::core::io_ledger {
 namespace {
 // The counts per storage, kept for the process while the ledger is on (an entry's address is
 // stable: a deque). Lookups take the mutex; explicit reads and puts are pieces of KB to MB.
+// A window records the entries first touched while it is open, with their counts before that
+// touch, so opening one costs nothing however many storages the process has touched.
+constexpr int kDepth = 8;  // windows open at once (deeper ones count into the outer ones only)
 struct Counts {
     std::atomic<uint64_t> c[4] = {};
+    uint64_t seen[kDepth] = {};  // the epoch of the window at each depth that last recorded it
+};
+struct Window {
+    uint64_t epoch = 0;
+    std::vector<std::pair<Counts*, Entry>> touched;  // (its counts before the window's first touch)
 };
 std::mutex g_m;
 std::unordered_map<const void*, Counts*> g_index;
 std::deque<Counts> g_store;
-std::deque<std::unordered_map<const void*, Entry>> g_windows;  // each open window's baseline
+std::vector<Window> g_windows;
+uint64_t g_epoch = 0;
 std::atomic<bool> g_check{false};
 std::vector<std::string> g_breaches;
 
@@ -47,14 +57,17 @@ void add(Kind k, const void* storage, uint64_t bytes) {
     std::lock_guard<std::mutex> lk(g_m);
     Counts*& c = g_index[storage];
     if (!c) c = &g_store.emplace_back();
+    for (size_t d = 0; d < g_windows.size() && d < kDepth; ++d)
+        if (c->seen[d] != g_windows[d].epoch) {
+            c->seen[d] = g_windows[d].epoch;
+            g_windows[d].touched.emplace_back(c, entry_of(storage, *c));
+        }
     c->c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
 }
 
 void start() {
     std::lock_guard<std::mutex> lk(g_m);
-    std::unordered_map<const void*, Entry> base;
-    for (const auto& [s, c] : g_index) base[s] = entry_of(s, *c);
-    g_windows.push_back(std::move(base));
+    g_windows.push_back(Window{++g_epoch, {}});
     g_on = true;
 }
 
@@ -62,13 +75,11 @@ std::vector<Entry> stop() {
     std::lock_guard<std::mutex> lk(g_m);
     std::vector<Entry> out;
     if (g_windows.empty()) return out;
-    const auto base = std::move(g_windows.back());
+    const Window w = std::move(g_windows.back());
     g_windows.pop_back();
-    for (const auto& [s, c] : g_index) {
-        Entry e = entry_of(s, *c);
-        if (const auto it = base.find(s); it != base.end())
-            e.read -= it->second.read, e.put -= it->second.put, e.written -= it->second.written,
-                e.created -= it->second.created;
+    for (const auto& [c, before] : w.touched) {
+        Entry e = entry_of(before.storage, *c);
+        e.read -= before.read, e.put -= before.put, e.written -= before.written, e.created -= before.created;
         if (e.read || e.put || e.written || e.created) out.push_back(e);
     }
     if (g_windows.empty() && !g_check) {  // nothing counts any more: forget the storages
@@ -83,6 +94,22 @@ Entry totals(const void* storage) {
     std::lock_guard<std::mutex> lk(g_m);
     const auto it = g_index.find(storage);
     return it == g_index.end() ? Entry{storage} : entry_of(storage, *it->second);
+}
+
+namespace {
+std::set<std::string> g_seen;
+}
+
+void seen(const char* operation) {
+    std::lock_guard<std::mutex> lk(g_m);
+    g_seen.insert(operation);
+}
+
+std::vector<std::string> take_seen() {
+    std::lock_guard<std::mutex> lk(g_m);
+    std::vector<std::string> out(g_seen.begin(), g_seen.end());
+    g_seen.clear();
+    return out;
 }
 
 bool checking() { return g_check.load(std::memory_order_relaxed); }

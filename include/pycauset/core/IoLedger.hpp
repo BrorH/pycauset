@@ -57,6 +57,11 @@ std::vector<Entry> stop();
 // The counts so far of one storage (a plan's baseline).
 Entry totals(const void* storage);
 
+// The operation names entered (core::OperationName, outermost) while the ledger is on, since the
+// last take: which public operations a measured run exercised (the coverage test).
+void seen(const char* operation);
+std::vector<std::string> take_seen();
+
 // PYCAUSET_IO_CHECK=1 (read once): the ledger is on for the process and plans are checked.
 bool checking();
 void set_checking(bool on);  // (tests: the same switch at run time)

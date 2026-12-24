@@ -295,9 +295,23 @@ bool charge(Plan::State& s, uint64_t bytes) {
 }
 }  // namespace
 
+namespace {
+thread_local int t_outside_depth = 0;  // (Plan::Outside's)
+thread_local Plan::State* t_outside_saved = nullptr;
+}  // namespace
+
 bool Plan::place(uint64_t bytes) {
     assert(!t_serves && "a placement asked on a thread that runs no operation");
     State* const s = t_governing;
+    // The I/O check: storage of 1 MiB or more placed inside an operation with no governing plan
+    // (and not the user's: Outside) is a result or temporary nobody planned (core/IoLedger.hpp).
+    if (!s && bytes >= (uint64_t{1} << 20) && t_outside_depth == 0 && io_ledger::checking())
+        if (const char* op = operation_name()) {
+            char line[200];
+            std::snprintf(line, sizeof line, "unplanned: %s placed %llu bytes with no plan", op,
+                          static_cast<unsigned long long>(bytes));
+            io_ledger::breach(line);
+        }
     const bool covered = s && charge(*s, bytes);
     if (s && !covered && s->spill && bytes >= budget::kSmallBytes && budget::thread_request() != budget::kInRam)
         return false;  // (the call's storage past its claim: a file, see the constructor)
@@ -378,10 +392,6 @@ Plan::State* Plan::governing_state() { return t_governing; }
 Plan::OnWorker::OnWorker(State* s) : saved_(t_governing) { t_governing = s; }
 Plan::OnWorker::~OnWorker() { t_governing = saved_; }
 
-namespace {
-thread_local int t_outside_depth = 0;
-thread_local Plan::State* t_outside_saved = nullptr;
-}  // namespace
 
 Plan::Outside::Outside() {
     if (t_outside_depth++ == 0) {

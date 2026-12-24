@@ -232,6 +232,7 @@ void bind_diagnostics(py::module_& m) {
     });
     m.def("_io_ledger_checking", []() { return pycauset::core::io_ledger::checking(); });
     m.def("_io_ledger_set_checking", [](bool on) { pycauset::core::io_ledger::set_checking(on); }, py::arg("on"));
+    m.def("_io_ledger_seen", []() { return pycauset::core::io_ledger::take_seen(); });
     m.def("_io_ledger_breaches", []() { return pycauset::core::io_ledger::take_breaches(); });
     m.def("_storage_key", [](const py::handle& h) -> py::object {
         const PersistentObject* o = nullptr;

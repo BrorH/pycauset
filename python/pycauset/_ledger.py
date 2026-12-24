@@ -98,10 +98,17 @@ class Measure:
         return "\n".join(rows)
 
 
-def _evaluate(r) -> None:
+def _evaluate(r) -> list:
+    """The result's objects, each computed (a lazy or pending result materialized: the object
+    that holds its values, which may be a new one)."""
+    out = []
     for x in (r if isinstance(r, tuple) else (r,)):
         if isinstance(x, (_native.MatrixBase, _native.VectorBase)):
-            _native.materialize(x)
+            y = _native.materialize(x)
+            out.append(x)
+            if y is not None and y is not x:
+                out.append(y)
+    return out
 
 
 def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0, **operands) -> Measure:
@@ -120,7 +127,7 @@ def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0,
     g = None
     try:
         r = fn()
-        _evaluate(r)
+        made = _evaluate(r)
     finally:
         seconds = time.perf_counter() - t0
         entries = _native._io_ledger_stop()
@@ -136,8 +143,8 @@ def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0,
         for s, faults in zip(out, g["per_region"]):  # (one region per operand, in order)
             s.mapped = faults * PAGE
     results = {}
-    for x in (r if isinstance(r, tuple) else (r,)):
-        k = _native._storage_key(x) if isinstance(x, (_native.MatrixBase, _native.VectorBase)) else None
+    for x in made:
+        k = _native._storage_key(x)
         if k is not None:
             results[k[0]] = "result" if not results else f"result {len(results)}"
     temps = 0
@@ -153,18 +160,30 @@ def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0,
 
 
 @contextlib.contextmanager
-def squeeze(limit: int = 1, explicit_min: int = 1 << 20, mode: int = 2):
-    """The gate's conditions: the memory limit below every operand (each file streamed), explicit
-    reads from `explicit_min` bytes, for every walk that can take them (mode 2: the explicit
-    route even where its two buffers find no room, so a past-the-memory run's route is the one
-    measured; reads the code makes through the mapping are the gate's faults)."""
-    from . import get_memory_limit, set_memory_limit
-
-    old, reads = get_memory_limit(), _native._explicit_reads()
-    set_memory_limit(limit)
-    _native._set_explicit_reads(mode, explicit_min)
+def squeeze(limit: int = 1, explicit_min: int = 0):
+    """The gate's conditions, the atlas's past-memory ones (tests/atlas/atlas.py past_memory):
+    every new object a file, no room (the memory limit and the machine's available figure below
+    what the process holds), the explicit read route for every walk that can take it (even where
+    its buffers find no room) and explicit writes for every fresh file. So a past-the-memory
+    run's routes are the ones measured; reads the code makes through the mapping are the gate's
+    faults. Restored on exit."""
+    threshold = _native._set_thread_placement(0)
+    old, reads = _native._memory_limit(), _native._explicit_reads()
+    _native._set_memory_limit(limit)
+    _native._set_available_override(limit)
+    _native._set_explicit_reads(2, explicit_min)
+    _native._set_explicit_writes(2)
     try:
         yield
     finally:
+        _native._set_explicit_writes(1)
         _native._set_explicit_reads(*reads)
-        set_memory_limit(old)
+        _native._set_available_override(0)
+        _native._set_memory_limit(old)
+        _native._set_thread_placement(threshold)
+
+
+def breaches() -> list[str]:
+    """The engine's I/O-check breaches since the last call (PYCAUSET_IO_CHECK=1): operands read
+    past their plan's declared passes, storage placed with no plan."""
+    return list(_native._io_ledger_breaches())
