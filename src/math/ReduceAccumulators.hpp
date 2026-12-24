@@ -892,14 +892,24 @@ struct RealExt {
 template <typename C, bool kNan = false>
 struct ComplexExt {
     static constexpr bool kCounts = false, kNegates = true, kConjugates = true;
+    // Its nan is the first by position: read out of order (reduce::Transposed's stored order), at()
+    // gives each span's logical position and the nan with the smallest one is kept.
+    static constexpr bool kFirstByPosition = !kNan;
     using W = rules::Rules<std::complex<double>>;
     Ext<std::complex<double>> e;
+    uint64_t p = 0, d = 1, nan_at = ~uint64_t{0};
+    bool placed = false;
+    void at(uint64_t k, uint64_t step) { p = k, d = step, placed = true; }
     void values(const C* x, uint64_t len, Mirror m) {
-        for (uint64_t q = 0; q < len; ++q) repeat(x[q], 1, m);
+        for (uint64_t q = 0; q < len; ++q) one(x[q], q, m);
     }
-    void repeat(C v, uint64_t, Mirror m) {
+    void repeat(C v, uint64_t, Mirror m) { one(v, 0, m); }
+    void one(C v, uint64_t q, Mirror m) {
         const std::complex<double> z(v);
-        if (kNan && W::isnan(z)) return;
+        if (W::isnan(z)) {
+            if (kNan) return;
+            if (placed && (!e.nan || p + q * d < nan_at)) e.nan = false, nan_at = p + q * d;
+        }
         take(e, z);
         if (m == Mirror::Negated) take(e, -z);
         if (m == Mirror::Conjugated) take(e, std::conj(z));
@@ -912,7 +922,11 @@ struct ComplexExt {
         // (Not once a nan is in: an earlier part may hold the first one.)
         return e.any && !e.nan && !W::isnan(z) && !W::less_no_nan(z, e.lo) && !W::less_no_nan(e.hi, z);
     }
-    void merge(const ComplexExt& o) { pycauset::merge(e, o.e); }
+    void merge(const ComplexExt& o) {
+        if (o.placed && o.e.nan && (!e.nan || o.nan_at < nan_at)) e.nan = false, nan_at = o.nan_at;  // (o's is first)
+        placed = placed || o.placed;
+        pycauset::merge(e, o.e);
+    }
     bool done() const { return false; }
     // (None but nans, kNan: nan, as NumPy's nan + 0j.)
     std::complex<double> none() const { return {std::numeric_limits<double>::quiet_NaN(), 0.0}; }
