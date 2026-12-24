@@ -81,6 +81,13 @@ void read_done(const void* p, size_t bytes);
 // mincore; Windows the range's pages in the process's working set (its standby pages are counted
 // as available already), sampled.
 uint64_t resident_bytes(const void* p, size_t bytes);
+// Any whole page inside [p, p + bytes) in memory now, every page asked (not sampled; a partial
+// first or last page, shared with a header or a neighbour, is left out: the sink writes those
+// through the mapping on every route): Linux and macOS
+// mincore (the file's cached pages), Windows the process's working set. A storage's mapping that
+// was written has its written pages here until they are written back and dropped
+// (MemoryMapper::bump_version_whole).
+bool any_resident(const void* p, size_t bytes);
 
 class IOAccelerator {
 public:

@@ -645,6 +645,19 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
         "A*=A": (full, "A *= A; A[5, 5]", None),
     }, 1)
+    # Producers with no operand (W9, week-plan/shared-writer.md): a new matrix written whole by a
+    # fill, past the RAM (the 17 GB float64 n = big_n; a 10.5 GB bool n = 300,000, 2.1x at
+    # --balloon 10) and in RAM (n = 8,000, 512 MB).
+    out["producers"] = ({
+        "full": (f"N = {big_n}\n", "A = pc.full((N, N), 0.5); A[5, 5]", None),
+        "full[mapped]": (f"N = {big_n}\npc._native._set_explicit_writes(0)\n",
+                         "A = pc.full((N, N), 0.5); A[5, 5]", None),
+        "ones": (f"N = {big_n}\n", "A = pc.ones((N, N)); A[5, 5]", None),
+        "fill": (f"N = {big_n}\nA = pc.zeros((N, N)); A[0, 0]\n", "A.fill(2.0); A[5, 5]", None),
+        "full_bool[300k]": ("N = 300000\n", "B = pc.full((N, N), True); B[5, 5]", None),
+        "full[ram,8k]": ("N = 8000\n", "for _ in range(5):\n    A = pc.full((N, N), 0.5); A[5, 5]\n", None),
+        "full_bool[ram,40k]": ("N = 40000\n", "for _ in range(5):\n    B = pc.full((N, N), True); B[5, 5]\n", None),
+    }, 1)
     # A lazy product saved (catalog 530): computed straight into the file's payload section, not
     # into a temporary first. X @ Y of 64-wide operands, so the result's write is the cost: n =
     # 12,000 (1.15 GB) with the memory free, and the 17 GB result (n = big_n) past the RAM.
@@ -1571,7 +1584,7 @@ def main(argv=None) -> int:
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
                 "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
                 "write_beside_view", "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes",
-                "triangle_transpose", "win_sparse", "win_disk_fixes")
+                "triangle_transpose", "win_sparse", "win_disk_fixes", "producers")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

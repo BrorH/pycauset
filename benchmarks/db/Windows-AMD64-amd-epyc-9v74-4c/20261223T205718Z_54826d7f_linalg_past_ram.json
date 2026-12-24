@@ -1,0 +1,213 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 9V74 80-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000020170",
+   "image": "win25-vs2026",
+   "run": "51424925400"
+  }
+ },
+ "commit_info": {
+  "id": "54826d7fcac234598b7b442a43f651a6fd051709",
+  "time": "2026-12-23T19:56:38Z",
+  "author_time": "2026-12-23T19:56:38Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-r2dd12",
+  "subject": "Windows: a refused call gets the write-behind's resident parts back first, and they regrow within their share (catalog 831)"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "solve (nrhs 1)[n=16000]",
+   "fullname": "linalg_past_ram::dense::solve (nrhs 1)[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 899739648,
+    "files_bytes": 2048128000,
+    "read_bytes": 102400,
+    "written_bytes": 4217891328,
+    "passes": 0.0,
+    "result": "error 9.10e-16, residual 7.13e-18 (checked in 0.5 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 41.3031089000001,
+    "max": 41.3031089000001,
+    "mean": 41.3031089000001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 41.3031089000001,
+    "iqr": 0.0,
+    "q1": 41.3031089000001,
+    "q3": 41.3031089000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 41.3031089000001,
+    "hd15iqr": 41.3031089000001,
+    "ops": 0.024211252533583437,
+    "total": 41.3031089000001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "slogdet[n=16000]",
+   "fullname": "linalg_past_ram::dense::slogdet[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 546893824,
+    "files_bytes": 2048000000,
+    "read_bytes": 0,
+    "written_bytes": 1973345280,
+    "passes": 0.0,
+    "result": "sign 1.0, log|det| 8.853310485168e+04 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 32.12078549999978,
+    "max": 32.12078549999978,
+    "mean": 32.12078549999978,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32.12078549999978,
+    "iqr": 0.0,
+    "q1": 32.12078549999978,
+    "q3": 32.12078549999978,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32.12078549999978,
+    "hd15iqr": 32.12078549999978,
+    "ops": 0.03113248896108119,
+    "total": 32.12078549999978,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "cholesky[n=16000]",
+   "fullname": "linalg_past_ram::dense::cholesky[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 277565440,
+    "files_bytes": 1024064000,
+    "read_bytes": 1838592,
+    "written_bytes": 1021919744,
+    "passes": 0.001,
+    "result": "|L L^T v - S v| / |S v| = 8.06e-16 (checked in 0.7 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 15.908178399999997,
+    "max": 15.908178399999997,
+    "mean": 15.908178399999997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 15.908178399999997,
+    "iqr": 0.0,
+    "q1": 15.908178399999997,
+    "q3": 15.908178399999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 15.908178399999997,
+    "hd15iqr": 15.908178399999997,
+    "ops": 0.06286074840598972,
+    "total": 15.908178399999997,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T20:57:18.277997+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "16000",
+  "--engine-limit",
+  "1G",
+  "--ops",
+  "solve",
+  "slogdet",
+  "cholesky",
+  "--dir",
+  "D:/wc_work/la"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "n": 16000,
+  "nrhs": 1,
+  "memory_limit_bytes": null,
+  "ram_bytes": 17174360064,
+  "slab_bytes": "default",
+  "engine_limit": "1G",
+  "backing_dir_free_bytes": 232951107584,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "7268"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.5.5",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=24",
+   "threads": 2
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-2025Server-10.0.26100-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.5.5",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 17174360064,
+   "git": "review-archive-989-g54826d7fcac2"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 100.687
+}

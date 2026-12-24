@@ -7,7 +7,6 @@
     "include/pycauset/math/RawRows.hpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 2,
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
-    "src/compute/cpu/CpuSolverMatvec.cpp": 1,
     "src/compute/ooc/PanelProduct.cpp": 2,
     "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 1,

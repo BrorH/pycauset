@@ -82,7 +82,8 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
 // (lu_factor, lu and cholesky are planned by their slabs: compute/ooc/SlabLu.hpp.)
-enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm, Pinv };
+// (SvdFull: svd with full_matrices, its U m x m and V^H n x n; Svd: the reduced factors.)
+enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm, Pinv, SvdFull };
 // The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
 // Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
 // LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
