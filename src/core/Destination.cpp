@@ -25,6 +25,10 @@ bool writable_in_place(const MatrixBase& m) {
            cls::bit_view(m) == nullptr &&
            s != Structure::IDENTITY && s != Structure::BLOCK && m.write_policy() != PersistentObject::WritePolicy::ReadOnly;
 }
+// The destination is of the result's class, dtype and shape (take and take_new_storage).
+bool same_tag(const MatrixBase& d, uint64_t rows, uint64_t cols, DataType dtype, Structure structure) {
+    return d.rows() == rows && d.cols() == cols && d.get_data_type() == dtype && d.get_structure() == structure;
+}
 }  // namespace
 
 Destination::Destination(MatrixBase& m, Fresh fresh) : prev_(g_dest), prev_taken_(g_taken), prev_fresh_(g_fresh) {
@@ -44,9 +48,7 @@ Destination::~Destination() {
 std::shared_ptr<MemoryMapper> Destination::take_new_storage(Structure structure, DataType dtype, uint64_t rows,
                                                             uint64_t cols, uint64_t bytes) {
     MatrixBase* d = g_dest;
-    if (!d || !g_fresh || g_taken) return nullptr;
-    if (d->rows() != rows || d->cols() != cols || d->get_data_type() != dtype || d->get_structure() != structure)
-        return nullptr;
+    if (!d || !g_fresh || g_taken || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
     auto storage = d->shared_mapper();
     // (A triangle's stored diagonal, a symmetric family's kind: the bytes and the class tell them apart.)
     if (!storage || storage->get_data_size() != bytes || storage->shared_with_fork()) return nullptr;
@@ -62,9 +64,7 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
                                               bool has_diagonal, bool written_whole,
                                               std::span<const MatrixBase* const> operands) {
     MatrixBase* d = g_dest;
-    if (!d || g_taken || !written_whole) return nullptr;
-    if (d->rows() != rows || d->cols() != cols || d->get_data_type() != dtype || d->get_structure() != structure)
-        return nullptr;
+    if (!d || g_taken || !written_whole || !same_tag(*d, rows, cols, dtype, structure)) return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
     // A destination over a file shared across a fork: a new storage, never the file the other
