@@ -1,0 +1,260 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f706ed6a304dd0a4070389b13ffa6223511a1d40",
+  "time": "2026-12-23T13:37:28+00:00",
+  "author_time": "2026-12-23T13:37:28+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-9xdyax",
+  "subject": "Transposed bit blocks past the memory: output rows in bands, each group's runs of its stored rows asked for first"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "bool_sym_flatten[n=80000]",
+   "fullname": "gather_past_ram::gather::bool_sym_flatten[n=80000]",
+   "params": {
+    "n": 80000
+   },
+   "param": "80000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1604517888,
+    "files_bytes": 0,
+    "read_bytes": 3201740800,
+    "written_bytes": 0,
+    "passes": 1.001,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.4596481829994445,
+    "max": 2.4596481829994445,
+    "mean": 2.4596481829994445,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.4596481829994445,
+    "iqr": 0.0,
+    "q1": 2.4596481829994445,
+    "q3": 2.4596481829994445,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.4596481829994445,
+    "hd15iqr": 2.4596481829994445,
+    "ops": 0.40656220955166816,
+    "total": 2.4596481829994445,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "bool_sym_flip[n=80000]",
+   "fullname": "gather_past_ram::gather::bool_sym_flip[n=80000]",
+   "params": {
+    "n": 80000
+   },
+   "param": "80000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 33562624,
+    "files_bytes": 1607680000,
+    "read_bytes": 5023158272,
+    "written_bytes": 2428043264,
+    "passes": 1.57,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.2129622799984645,
+    "max": 6.2129622799984645,
+    "mean": 6.2129622799984645,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.2129622799984645,
+    "iqr": 0.0,
+    "q1": 6.2129622799984645,
+    "q3": 6.2129622799984645,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.2129622799984645,
+    "hd15iqr": 6.2129622799984645,
+    "ops": 0.16095381799102879,
+    "total": 6.2129622799984645,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "bool_bits_flatten[n=150000]",
+   "fullname": "gather_past_ram::gather::bool_bits_flatten[n=150000]",
+   "params": {
+    "n": 150000
+   },
+   "param": "150000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 36864,
+    "files_bytes": 2812500032,
+    "read_bytes": 5332111360,
+    "written_bytes": 4281847808,
+    "passes": 1.896,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 48.45092354299959,
+    "max": 48.45092354299959,
+    "mean": 48.45092354299959,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 48.45092354299959,
+    "iqr": 0.0,
+    "q1": 48.45092354299959,
+    "q3": 48.45092354299959,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 48.45092354299959,
+    "hd15iqr": 48.45092354299959,
+    "ops": 0.020639441456931414,
+    "total": 48.45092354299959,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "bool_bits_flip[n=150000]",
+   "fullname": "gather_past_ram::gather::bool_bits_flip[n=150000]",
+   "params": {
+    "n": 150000
+   },
+   "param": "150000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "files_bytes": 2812800000,
+    "read_bytes": 2809212928,
+    "written_bytes": 3162943488,
+    "passes": 0.999,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.51964135399976,
+    "max": 19.51964135399976,
+    "mean": 19.51964135399976,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.51964135399976,
+    "iqr": 0.0,
+    "q1": 19.51964135399976,
+    "q3": 19.51964135399976,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.51964135399976,
+    "hd15iqr": 19.51964135399976,
+    "ops": 0.051230449466997535,
+    "total": 19.51964135399976,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T13:37:34.742274+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram",
+ "argv": [
+  "--ops",
+  "bool_sym_flatten",
+  "bool_sym_flip",
+  "bool_bits_flatten",
+  "bool_bits_flip",
+  "--keep",
+  "/home/user/gwork/keep",
+  "--mem-limit",
+  "2G",
+  "--dir",
+  "/home/user/gwork/new"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 20000,
+  "memory_limit_bytes": 2147483648,
+  "ram_bytes": 16868499456,
+  "engine_limit": null,
+  "bool_n": 80000,
+  "bits_n": 150000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "25492",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a2a29a-2772-7655-8f67-95557fedf763/claude-code-bash/pycauset-memtest-25490/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "2147483648"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 2147483648,
+   "git": "f706ed6a304d"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 77.393
+}
