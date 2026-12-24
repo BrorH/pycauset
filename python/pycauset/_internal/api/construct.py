@@ -1237,9 +1237,9 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     [[guides/Matrix Guide.md|Matrix Guide]]
     """
     m = _square_source(data, name="hermitian")
-    dt = str(m.dtype)
-    if not dt.startswith("complex"):
-        m = _native._cast(m, "complex64" if dt in ("float16", "float32") else "complex128")
+    dt = _native._resolve_dtype("complex", str(m.dtype))
+    if dt != str(m.dtype):
+        m = _native._cast(m, dt)
     r, a = (1e-5 if rtol is None else rtol), (1e-8 if atol is None else atol)
     if not _native._has_structure(m, "hermitian", r, a):
         raise ValueError("hermitian() input is not Hermitian: A != A.conj().T (within tolerance)")

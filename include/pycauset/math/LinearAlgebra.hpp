@@ -136,10 +136,6 @@ std::optional<SelectionView> pending_selection_view(const MatrixBase& m);
 // vector, a conjugated complex vector, an integer vector with a non-integer factor).
 std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s);
 
-// NumPy's LAPACK dtype for operands of dtypes a and b: integers and bit in float64, float16 /
-// float32 in float32, complex stays complex (complex64 when nothing needs double precision).
-DataType lapack_dtype(DataType a, DataType b);
-
 // --- Matrix Operations ---
 
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b);

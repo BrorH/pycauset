@@ -8,6 +8,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
@@ -33,16 +34,10 @@ enum class Fn { Exp, Sqrt, Log };
 
 MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn::Sqrt : MathFn::Log; }
 
-DataType complex_of(DataType d) {
-    return d == DataType::FLOAT32 ? DataType::COMPLEX64 : d == DataType::FLOAT64 ? DataType::COMPLEX128 : d;
-}
-
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
 // precision for logm (scipy's logm returns float64 / complex128 for every input).
 DataType compute_dtype(Fn f, DataType in) {
-    const DataType d = lapack_dtype(in, in);
-    if (f != Fn::Log) return d;
-    return is_complex_dtype(d) ? DataType::COMPLEX128 : DataType::FLOAT64;
+    return promotion::resolve_linalg(in, f == Fn::Log ? DataType::FLOAT64 : in);
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative
@@ -72,7 +67,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     if (a.get_structure() == Structure::IDENTITY) {
         const std::complex<double> s = view_value(1.0, a.get_scalar(), a.is_conjugated());
         const bool cplx = needs_complex(f, real, {s});
-        auto out = make_matrix(Structure::IDENTITY, cplx ? complex_of(cd) : cd, n, n);
+        auto out = make_matrix(Structure::IDENTITY, cplx ? promotion::resolve_complex(cd) : cd, n, n);
         out->set_scalar(scalar_fn(f, s, cplx || !real));
         debug_trace::set_last("matfn.identity");
         return out;
@@ -80,7 +75,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     std::vector<std::complex<double>> d(n);
     read_diagonal(a, d.data());
     const bool cplx = needs_complex(f, real, d);
-    auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? complex_of(cd) : cd);
+    auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? promotion::resolve_complex(cd) : cd);
     auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     debug_trace::set_last("matfn.diagonal");
     return out;
@@ -100,14 +95,14 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const DataType cd = compute_dtype(f, a.get_data_type());
     // (eigh computes in the LAPACK dtype; logm's double precision is asked for first.)
     std::unique_ptr<MatrixBase> widened;
-    if (lapack_dtype(a.get_data_type(), a.get_data_type()) != cd) widened = convert(a, cd, Keep::Structure);
+    if (promotion::resolve_linalg(a.get_data_type()) != cd) widened = convert(a, cd, Keep::Structure);
     auto [w, v] = eigh(widened ? *widened : a);
     const uint64_t n = a.rows();
     std::vector<std::complex<double>> ev(n);
     if (n > 0) read_rows(*as_row_matrix(*w), 0, 1, ev.data());
     const bool cplx = needs_complex(f, true, ev);
     auto row = as_row_matrix(*w);
-    if (cplx) row = convert(*row, complex_of(w->get_data_type()));
+    if (cplx) row = convert(*row, promotion::resolve_complex(w->get_data_type()));
     auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     auto vd = dispatch_matmul(*v, *d);
     auto vh = v->transposed_clone();

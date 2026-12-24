@@ -279,14 +279,9 @@ def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> An
     p = 2.0 if ord is None else float(ord)
 
     def lines(_: Any, m: Any, ax: int) -> Any:
-        return _as_dtype(_native._norm_axis(m, p, ax), _NORM_DTYPE.get(str(m.dtype), "float64"))
+        return _as_dtype(_native._norm_axis(m, p, ax), _native._resolve_dtype("real", str(m.dtype)))
 
     return _along(x, axis, keepdims, "norm", lambda a: _ops.norm(a, ord=ord), None, lines)
-
-
-# NumPy's dtype of a vector norm: a real float of a float or complex input's precision, float64
-# for integers and bool.
-_NORM_DTYPE = {"float16": "float16", "float32": "float32", "complex64": "float32"}
 
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
@@ -368,7 +363,7 @@ def _sum_post(out: Any, a: Any, axis: int) -> Any:
         return out
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    dt = _native._accumulate_dtype(str(a.dtype))  # (NumPy's: int64 / uint64 for integers and bool)
+    dt = _native._resolve_dtype("accumulate", str(a.dtype))  # (NumPy's: int64 / uint64 for integers and bool)
     rows, cols = a.shape
     if axis == 1:
         out = a @ vector(_np.ones(cols), dtype=dt)
@@ -654,11 +649,6 @@ def argmin(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
     return _argextreme(a, axis, keepdims, "argmin", False)
 
 
-# NumPy's dtype of var / std along an axis: a float input's own precision (complex: its real
-# part's), float64 otherwise.
-_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex64": "float32"}
-
-
 def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool) -> Any:
     if isinstance(ddof, (bool, _np.bool_)) or not isinstance(ddof, (int, float, _np.integer, _np.floating)):
         raise TypeError(f"{name}: ddof must be a number, not {type(ddof).__name__}")
@@ -682,7 +672,7 @@ def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool
             from .ufuncs import sqrt
 
             v = sqrt(v)
-        return _as_dtype(v, _VAR_DTYPE.get(str(m.dtype), "float64"))
+        return _as_dtype(v, _native._resolve_dtype("real", str(m.dtype)))
 
     return _along(a, axis, keepdims, name, whole, "sqdev", post)
 

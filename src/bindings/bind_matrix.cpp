@@ -951,7 +951,7 @@ void bind_matrix_classes(py::module_& m) {
         if (static_cast<uint64_t>(a.shape(0)) != rows || static_cast<uint64_t>(a.shape(1)) != cols) {
             throw py::value_error("_debug_fill: shape mismatch");
         }
-        const bool diag = st == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(mat).has_diagonal();
+        const bool diag = st == Structure::TRIANGULAR && cls::stored_diagonal(mat);
         pycauset::visit_matrix(mat, [&](auto& typed) {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (requires { typed.set(0, 0, T{}); }) {

@@ -264,8 +264,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
         out = std::move(res);
     };
-    if (r == DataType::COMPLEX128) run(type_tag<std::complex<double>>{});
-    else if (r == DataType::COMPLEX64) run(type_tag<std::complex<float>>{});
+    visit_dtype_in<std::complex<double>, std::complex<float>>(r, run);
     if (out) debug_trace::set_last("cpu.dot.complex");
     return out;
 }
@@ -336,7 +335,7 @@ double norm(const MatrixBase& m) { return frobenius_norm(m); }
 std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase& b) {
     if (a.size() != 3 || b.size() != 3) throw std::invalid_argument("cross: vectors must have 3 elements");
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    const bool mixed = uint64_with_signed(da, db);
     const DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     if (r == DataType::BIT) throw dtype_error("cross: not defined for bool vectors (NumPy's subtract rejects bool)");
     if (const auto plan = int_plan(a, b, r, [](IntRange x, IntRange y) { return range_sub(range_mul(x, y), range_mul(x, y)); })) {
