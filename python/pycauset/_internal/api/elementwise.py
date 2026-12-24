@@ -14,8 +14,8 @@ from typing import Any
 import numpy as np
 
 from .. import ops as _ops
-from . import inplace as _inplace
 from ..context import native as _ctx_native
+from . import inplace as _inplace
 
 
 def _on_rows(x: Any, run: Any) -> Any:
@@ -62,7 +62,8 @@ def round(a: Any, decimals: int = 0, out: Any = None) -> Any:  # noqa: A001 (Num
         class or dtype than the result.
     """
     d = int(decimals)
-    return _inplace.maybe_into(out, lambda: _on_rows(a, lambda m: _ctx_native._elementwise_params("round", m, (d,))), "round")
+    return _inplace.maybe_into(
+        out, lambda: _on_rows(a, lambda m: _ctx_native._elementwise_params("round", m, (d,))), "round")
 
 
 around = round
@@ -108,7 +109,8 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
     TypeError
         An `out` of another class or dtype than the result.
     """
-    return _inplace.maybe_into(out, lambda: _clip(a, a_min if min is None else min, a_max if max is None else max), "clip")
+    lo, hi = a_min if min is None else min, a_max if max is None else max
+    return _inplace.maybe_into(out, lambda: _clip(a, lo, hi), "clip")
 
 
 def _clip(a: Any, lo: Any, hi: Any) -> Any:

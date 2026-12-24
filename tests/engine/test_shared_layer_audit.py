@@ -4,10 +4,10 @@ chain ranks and pinv; out= for round and clip through the one destination rule; 
 for pc.synthetic and Spacetime.sprinkle."""
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 native = pc._native
 
