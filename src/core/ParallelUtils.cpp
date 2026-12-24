@@ -341,12 +341,18 @@ void run_chunks(Shared& st, bool* reported) {
 }
 }  // namespace
 
+// Loops handed to the pool's workers (more than one thread) so far: _pool_loops, a test that a
+// call with microseconds of work runs inline, never waking the pool.
+std::atomic<uint64_t> g_pool_loops{0};
+uint64_t pool_loops() { return g_pool_loops.load(std::memory_order_relaxed); }
+
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
     pycauset::core::gil_audit_point("parallel loop");
     if (num_threads == 1) {
         one_thread(start, end, chunk, ctx);
         return;
     }
+    g_pool_loops.fetch_add(1, std::memory_order_relaxed);
     // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
     // does not stall the rest). The calling thread takes chunks too and waits only for chunks
     // in flight, not for every worker: a worker wakes ~25-35 us after the hand-off, and
