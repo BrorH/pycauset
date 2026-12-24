@@ -196,7 +196,7 @@ flowchart LR
 
 | Layer | What it decides, once | Files | Key entry points | Chapter, deeper doc |
 |---|---|---|---|---|
-| **Dtype: promotion** | every result dtype and the dtype a loop computes in | `core/PromotionResolver.hpp/.cpp` | `promotion::resolve`, `scalar_dtype`, `resolve_scalar`, `resolve_power`, `resolve_float`, `resolve_accumulate`, `resolve_compare`, `compute_dtype_for` | [[internals/DType System|DType System]], `TIERS.md` |
+| **Dtype: promotion** | every result dtype and the dtype a loop computes in | `core/PromotionResolver.hpp/.cpp` | `promotion::resolve`, `scalar_dtype`, `resolve_scalar`, `resolve_power`, `resolve_float`, `resolve_accumulate`, `resolve_compare`, `resolve_linalg`, `resolve_real`, `resolve_complex`, `resolve_int_loop`, `resolve_binary_fn`, `compute_dtype_for` (Python: `_native._resolve_dtype(rule, dtype)`) | [[internals/DType System|DType System]], `TIERS.md` |
 | **Dtype: rulebook** | per-type answers inside kernels (kind, wide type, wrapping, complex order, isnan) | `math/DtypeRules.hpp` | `rules::Rules<T>`, `float_dtype`, `float_part_bits`, `compute_dtype` | [[internals/DType System|DType System]], `documentation/dev/Dtype Exceptions.md` |
 | **Dtype: value bounds** | an integer result widened by its operands' exact range: kept extremes, or measured on the operation's own read (`measured`, `ReadProbe`); a full reduction pass first where neither is there | `math/ValueBounds.hpp/.cpp`, `math/Reductions.hpp` | `int_range`, `bounded_int_dtype`, `pending_int_bound`, `widen`, `measured` | [[internals/DType System|DType System]] §5.1 |
 | **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
@@ -311,10 +311,10 @@ progress ticks), **Lazy** (deferred or cached).
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
-| `lu`, `cholesky`, `det`, `slogdet` (LA) | part: `lapack_dtype` | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes | part: `claimed()` (0 when nested) | private writer | yes | cached |
-| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's grant or a step) | private writer | yes | `inv` cached |
+| `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
+| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`, `temps_in_ram`) | yes (`solve_group`: X's blocks a group per pass, from the plan's grant or a step) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | **no** | own (512-wide blocks) | raw | part | no |
-| LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | part: `lapack_dtype` | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (not `pinv`) |
+| LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (not `pinv`) |
 | top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | not cached |
 | matrix functions `expm`, `sqrtm`, `logm` (LA) | yes | yes | `CpuMatrixFunctions.cpp` | `convert` | yes (`lapack_cost`) | own (`panel_count`) | raw | yes | not cached |
 | order families: products, counts ([[internals/engine-map/Order layer and causal sets|OL]]) | part: `exact::to_integer` | yes | `lanes_product`, `count_product` | row pass through StoredRows; else the mapping | part: only the scatter row pass | part: waves from `working()` | caller's buffer | yes | relations pending |
@@ -681,7 +681,10 @@ Under `A += x` or `out=` (`_internal/api/inplace.py`, matrices only) the call ha
 (`core/Destination.hpp`, thread-local): a family's result is the destination's own storage when its
 class, dtype and shape are the result's, and otherwise the destination takes the result's storage.
 A product's dense kernel result is one too (its operand copies never are: `Destination::Aside`),
-and so is a pending result's payload section when `save` computes it into its file. A lazy result
+and so is a pending result's payload section when `save` computes it into its file. That section
+(and `save_npy`'s) is a fresh destination: `PersistentObject::initialize_storage`, where every new
+storage is made, gives it to the first new storage of its class, dtype, shape and size made outside
+an `Aside`, so the routine does not have to ask (`dev/design/ONE_PASS.md`). A lazy result
 computed inside another call is never that call's, nor is an operand's preparation. A packed bool
 result is written word for word into the destination only when every operand is bits in the
 result's own layout. A pending product handed to a destination is realized when it is taken.
@@ -712,7 +715,9 @@ From `watch_from_elements()` (2^18 operand elements, or the equivalent work) the
 engine call under `run_watched` (`core/LongRun.hpp`), on the calling thread: it polls Ctrl-C,
 sets the stop flag that loops (`ParallelFor` pieces, `throw_if_stopped`) and panelled BLAS calls
 read, and draws the progress line after 5 s, named by the outermost `core::OperationName`
-(`_internal/operation_names.py` names every public function; the bindings name the operators).
+(`_internal/operation_names.py` names every public function; the bindings name the operators),
+its time left from `core/TimeLeft` (the recent rate, a slowing one extrapolated; an iterative
+solver reports units of work, `core::report_work`).
 Below the threshold the call is not watched and only `ParallelFor`'s own ticks poll Ctrl-C. A
 blocking step estimated at 0.5 s or more (a single LAPACK routine: `cpu::blocking`) runs on a
 thread of its own while the calling thread watches it; `compute/cpu/WorkEstimate` estimates its
@@ -776,6 +781,7 @@ chapter); the chapters name each file again where it plugs in.
 | `StoredRows.hpp` / `StoredRows.cpp` | `io::StoredRows`: the one source of the next stored rows |
 | `ReadRoute.hpp` / `ReadRoute.cpp` | explicit or mapped reads per operand per call; the cursor |
 | `ReadGate.hpp` / `ReadGate.cpp` | test-only: counts how often an operation reads its operands' pages |
+| `IoLedger.hpp` / `IoLedger.cpp` | the I/O ledger: per-storage explicit reads, sink puts, explicit writes and files created, for measuring windows and the `PYCAUSET_IO_CHECK` plan check (design/IO_LEDGER.md) |
 | `AccessCounter.hpp` | counts per-element virtual calls (the atlas's "generic" class) |
 | `WriteBehind.hpp` / `WriteBehind.cpp` | dirty-page budget, flush and throttle of writers through a mapping |
 | `IOAccelerator.hpp` / `IOAccelerator.cpp` | the read hints every reader uses (`read_soon`, `read_soon_runs`, `runs_ahead`, `read_done`, `resident_bytes`) and the `IOAccelerator` class (test hooks `_io_prefetch` / `_io_discard`, the Windows prefetch of a mapped new file) |
@@ -784,6 +790,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Destination.hpp` / `Destination.cpp` | `out=` and in-place results |
 | `LazyRecipe.hpp` | the recipe interface of pending storage |
 | `LongRun.hpp` / `LongRun.cpp` | Ctrl-C, progress line, watched steps |
+| `TimeLeft.hpp` | the progress line's time left (one estimator for every operation) |
 | `ParallelUtils.hpp` / `ParallelUtils.cpp` | the thread pool, `ParallelFor`, the plan carried into workers |
 | `DebugTrace.hpp` / `DebugTrace.cpp` | kernel and IO traces, debug events |
 | `Targets.hpp` | the elements a block write selects |
@@ -938,17 +945,20 @@ date.
 
 <!-- engine-map:wiring:begin (generated by tools/check_engine_map.py --update; do not edit) -->
 
-**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 25 files outside its own.
+**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 29 files outside its own.
 
 - `src/bindings/bind_core.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
 - `src/bindings/numpy_import.hpp`
+- `src/bindings/operand.hpp`
 - `src/bindings/scalar_args.hpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Bitwise.cpp`
 - `src/math/BlockOps.cpp`
 - `src/math/Compare.cpp`
+- `src/math/Decompositions.cpp`
+- `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/ElementwiseMath.cpp`
 - `src/math/ElementwiseParams.cpp`
@@ -956,6 +966,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MatVec.cpp`
+- `src/math/MatrixFunctions.cpp`
 - `src/math/Pattern.hpp`
 - `src/math/ReduceAccumulators.hpp`
 - `src/math/Reductions.cpp`
@@ -1252,12 +1263,13 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
-**`write.destination`**: out= and in-place results (core/Destination); 15 files outside its own.
+**`write.destination`**: out= and in-place results (core/Destination); 16 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/core/MemoryMapper.cpp`
 - `src/core/MemoryPlan.cpp`
+- `src/core/PersistentObject.cpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/BlockOps.cpp`
 - `src/math/Conversions.cpp`
@@ -1473,7 +1485,7 @@ date.
 - `python/_internal/api/ufuncs.py`
 - `python/_internal/ops.py`
 
-**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 27 files outside its own.
+**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 28 files outside its own.
 
 - `python/__init__.py`
 - `python/_internal/api/arithmetic.py`
@@ -1499,6 +1511,7 @@ date.
 - `python/_internal/persistence.py`
 - `python/_internal/provenance.py`
 - `python/_internal/stored.py`
+- `python/_ledger.py`
 - `python/causet.py`
 - `python/spacetime.py`
 - `python/synthetic.py`
@@ -1526,12 +1539,11 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Dtype layer
 
-- **Local result-dtype rules.** About 45 rules sit outside the promotion table in 15 files:
-  `lapack_dtype` (`Decompositions.cpp:65`) and its callers, real-of and complex-of helpers, the
-  uint64-with-signed and bool-to-int8 rules; BinaryFunctions' own `result_dtype` table
-  (`BinaryFunctions.cpp:241-251`); Compare's narrowed compute dtype (`value_dtype`,
-  `Compare.cpp:61-74`); `kron_dtype` (`Kron.cpp:49`); `common_dtype` of `where` / `clip`
-  (`Select.cpp:84`); the local mixed rule of `cross` (`VectorProducts.cpp:339-345`).
+- **Local result-dtype rules.** The integer-bounds composition (resolve, then `int_range`, then
+  `bounded_int_dtype`, then uint64 / int64 by sign) is still written per entry: Elementwise
+  `bounded_elementwise`, `kron_dtype` (`Kron.cpp:49`), `binary_function`, ScalarOps, `int_plan`,
+  `cross` (`VectorProducts.cpp`), MatVec; Compare's narrowed compute dtype (`value_dtype`,
+  `Compare.cpp:61-74`); `common_dtype` of `where` / `clip` (`Select.cpp:84`).
 - **Two grid-dtype rules.** `promote_dtypes` / `block_dtype` at construction
   (`BlockMatrix.cpp:48-59`) and `result_dtype` with a uint64 leaf scan for results
   (`BlockOps.cpp:82-94`).
@@ -1540,14 +1552,12 @@ its line (and the matching cell of its chapter's adoption table).
   `binary_function`, `kron_dtype`, `where` / `clip` and `compare` with uint64, the uint64 exact
   path (`Elementwise.cpp:451`), `int_dot` (`VectorProducts.cpp:129`), the grid dtype
   (`BlockOps.cpp:90`).
-- **Dtype rules in the bindings.** `bitwise_operand` decides a weak int's dtype for `& | ^`
-  (`operand.hpp:156-171`), where `promotion::scalar_dtype` would answer; `bind_math.cpp:151-166`
+- **Dtype rules in the bindings.** `bind_math.cpp:151-166`
   decides which operands set a `where` / `clip` scalar's dtype.
 - **Dtype rules in Python.** Python ints are int32 for the constructors
   (`dtypes.python_int_dtype`, `dtypes.py:140`) and int64 for `_import_operand`, `pc.asarray` and
   `pc.full` (`shapes.py:512`); `arange` / `linspace` take `np.result_type` (`shapes.py:568, 636`);
-  the scans' `dtype=` is `np.can_cast` (`reductions.py:1014`); `_VAR_DTYPE`
-  (`reductions.py:659`) and `_NORM_DTYPE` (`:289`) are Python tables.
+  the scans' `dtype=` is `np.can_cast` (`reductions.py:1014`).
 - **Import casts in NumPy.** `matrix_api.from_array` converts with `ndarray.astype` before the
   import (`matrix_api.py:92-99`): `pc.matrix(float_array, dtype="int8")` wraps by NumPy's rules.
 - **Order-layer lowering.** `product_int` converts by `exact::to_integer` beside the promotion and

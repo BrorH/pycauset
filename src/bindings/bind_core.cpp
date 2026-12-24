@@ -133,9 +133,18 @@ void bind_core(py::module_& m) {
         throw py::value_error("_scan: unknown operation " + op);
     };
     const auto scan_dtype = [](const py::object& dtype) { return dtype.is_none() ? pycauset::DataType::UNKNOWN : dtype_arg(dtype); };
-    m.def("_accumulate_dtype", [](const py::object& dtype) {
-        return std::string(pycauset::dtype_name(pycauset::promotion::resolve_accumulate(dtype_arg(dtype))));
-    }, py::arg("dtype"), "Internal: a running sum's or product's dtype, and a sum's along an axis (promotion::resolve_accumulate).");
+    m.def("_resolve_dtype", [](const std::string& rule, const py::object& dtype) {
+        namespace pr = pycauset::promotion;
+        const auto d = dtype_arg(dtype);
+        const pycauset::DataType r = rule == "accumulate" ? pr::resolve_accumulate(d)
+                                   : rule == "real"       ? pr::resolve_real(d)
+                                   : rule == "complex"    ? pr::resolve_complex(d)
+                                   : rule == "int_loop"   ? pr::resolve_int_loop(d)
+                                                          : throw py::value_error("_resolve_dtype: unknown rule " + rule);
+        return std::string(pycauset::dtype_name(r));
+    }, py::arg("rule"), py::arg("dtype"),
+          "Internal: a result dtype from the one promotion table (promotion::resolve_accumulate, resolve_real, "
+          "resolve_complex, resolve_int_loop), by rule name.");
     m.def("_scan", [scan_op, scan_dtype](const pycauset::MatrixBase& mat, const std::string& op, int axis, const py::object& dtype) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);

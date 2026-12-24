@@ -37,6 +37,8 @@ struct Counts {
     // A routine whose reads (faults / stored_pages) exceed it decides its passes itself, outside
     // the plan (tests/engine/test_declared_passes.py fails on it).
     double declared = 0;
+    std::vector<uint64_t> per_region;  // faults per region given to start(), in its order (a
+                                       // region sharing another's pages: that one's count)
 };
 
 bool supported();

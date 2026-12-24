@@ -235,7 +235,7 @@ reader, the declarations and the map family before any existing operation moves.
    reader in the dtype's compute type (dense storage in 64 x 64 tiles against their mirrors,
    other classes whole rows of the operand and of its transpose; bits whose values are 0 and 1
    as words). The class questions asked of an operand
-   are one helper each: `values::bit_view` (Values.hpp) and `pattern::has_diagonal` (Pattern.hpp).
+   are one helper each: `cls::bit_view` (ClassQuestions.hpp) and `pattern::has_diagonal` (Pattern.hpp).
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons

@@ -457,7 +457,7 @@ std::optional<Extremes> relation_extremes(const MatrixBase& m) {
     if (dt != DataType::BIT && !bv) return std::nullopt;
     const MatrixBase& bits = bv ? static_cast<const MatrixBase&>(bv->bits()) : m;
     const auto rel = order::pending_relation(bits);
-    if (!rel || static_cast<const TriangularMatrixBase&>(bits).has_diagonal()) return std::nullopt;
+    if (!rel || cls::stored_diagonal(bits)) return std::nullopt;
     int128 one = 1, zero = 0;
     if (bv) {
         const BitView::Cells c = bv->cells();
@@ -535,11 +535,11 @@ struct ExtremesSlot {
 };
 std::optional<ExtremesSlot> extremes_slot(const MatrixBase& m) {
     if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
-    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
+    if (const auto* bv = cls::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
     auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;
     const DataType dt = m.get_data_type();
-    if (m.is_transposed() && (is_int_dtype(dt) || dt == DataType::BIT))
+    if (m.is_transposed() && is_integer_or_bit(dt))
         return ExtremesSlot{std::move(mapper), derived_cache::view_key(*m.transpose(), "extremes", "")};
     return ExtremesSlot{std::move(mapper), derived_cache::view_key(m, "extremes", "")};
 }
@@ -744,7 +744,7 @@ void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagn
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
     if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
-    if (const auto* bv = values::bit_view(m)) {
+    if (const auto* bv = cls::bit_view(m)) {
         if (bv->is_materialized()) return std::nullopt;
         // Its values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
         // shift diagonal and structural zero): no storage scan.
@@ -779,7 +779,7 @@ bool unit_factor(std::complex<double> f) {
 
 bool view_range_unknown(const MatrixBase& m) {
     const DataType dt = m.get_data_type();
-    return !unit_factor(view_factor(m)) && !m.is_subview() && !values::bit_view(m) &&
+    return !unit_factor(view_factor(m)) && !m.is_subview() && !cls::bit_view(m) &&
            (is_real_float_dtype(dt) || is_complex_dtype(dt)) && m.shared_mapper() && !stored_magnitudes(m, false);
 }
 
