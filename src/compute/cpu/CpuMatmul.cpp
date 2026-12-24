@@ -283,7 +283,7 @@ namespace {
 }  // namespace
 
 namespace {
-    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {a.is_file_backed(), b.is_file_backed()}; }
+    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b, a.is_file_backed(), b.is_file_backed()}; }
     // A dense result's C at `c` (leading dimension ldc): its whole storage, written through its
     // object (ooc::GemmOut), unless it is a window or a transposed view (C's own bytes). The call
     // made it unless it adds into it.

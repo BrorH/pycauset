@@ -107,4 +107,8 @@ access::Bands Stored::held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t 
     return b;
 }
 
+void fill_whole(MatrixBase& m, const void* value, size_t width, void (*put)(char*, uint64_t, const void*)) {
+    write_whole(m, width, [&](char* p, uint64_t, uint64_t len) { put(p, len, value); });
+}
+
 }  // namespace pycauset::io

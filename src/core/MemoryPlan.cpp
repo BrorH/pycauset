@@ -122,8 +122,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     uint64_t room = 0, avail = 0;
     double passes[4];
     int pick = -1;
-    for (int attempt = 0; attempt < 2 && pick < 0; ++attempt) {
-        if (attempt && !budget::give_back()) break;
+    for (int attempt = 0; attempt < 3 && pick < 0; ++attempt) {  // (then what is held by choice, then file pages)
+        if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
         room = budget::room();
         avail = sat_add(room, outer_claim);
         for (int i = 0; i < cost.n_routes; ++i) {
@@ -155,7 +155,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // temporaries too while all of it fits. When they do not, the call's storage past the claim
     // goes to files (spill): placed one by one on the room, each new storage's pages untouched
     // until written, every one saw the same room (an int64 split product's nine buffers, all in
-    // RAM, OOM-killed in a 300 MB container: catalog 696).
+    // RAM, OOM-killed in a 300 MB container: catalog 696; an svd's U and V^H, placed in RAM
+    // beside gesdd's workspace on the room read before it: catalog 810).
     const uint64_t storage = sat_add(cost.result_bytes, s.route.temp_bytes);
     const bool all_in = pick == 0 && sat_add(s.route.work_want, storage) <= room;
     const uint64_t result_in = all_in ? storage
@@ -172,15 +173,16 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     // scan), with no destination (A += x, out=). Not its declared temporaries: they bound what the
     // route may write (a matvec allows twice its operands), not what it writes, and a bound
     // checked against the disk refused calls that write nothing (a lazy 33,000-wide closure's
-    // matvec, on a 26 GB disk).
+    // matvec, on a 26 GB disk); only those the call declares it writes for sure (temps_written).
     if (!outer && cost.result_file && !Destination::open()) {
-        const uint64_t files = result_in ? 0 : cost.result_bytes;
+        const uint64_t files = result_in ? 0 : sat_add(cost.result_bytes, cost.temps_written);
         if (files >= budget::kSmallBytes) pycauset::require_storage_room(files, s.op);
     }
     if (!outer) {
         s.governs = true;
+        budget::plan_governs(1);
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
-        s.spill = known && s.route.temp_bytes > 0 && !all_in;
+        s.spill = known && !all_in;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
         s.file_room->store(room > claimed() ? room - claimed() : 0);
@@ -209,6 +211,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
 }
 
 Plan::~Plan() {
+    if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
 }
 
@@ -280,7 +283,7 @@ Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
 
 void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
-    if (!fits() && !(budget::give_back() && fits()))  // (once: what is held by choice back first)
+    if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 

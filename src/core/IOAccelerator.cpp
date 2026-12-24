@@ -175,6 +175,22 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
     return std::min<uint64_t>(valid * step * kPage, bytes);
 }
 
+bool any_resident(const void* p, size_t bytes) {
+    if (!bytes) return false;
+    constexpr uint64_t kPage = 4096, kAsk = 65536;
+    const auto r = pages_inside(p, bytes);
+    const uint64_t a0 = reinterpret_cast<uintptr_t>(r.addr), pages = r.len / kPage;
+    thread_local std::vector<PSAPI_WORKING_SET_EX_INFORMATION> q;
+    for (uint64_t k0 = 0; k0 < pages; k0 += kAsk) {
+        q.resize(std::min(kAsk, pages - k0));
+        for (size_t i = 0; i < q.size(); ++i) q[i].VirtualAddress = reinterpret_cast<void*>(a0 + (k0 + i) * kPage);
+        if (!QueryWorkingSetEx(GetCurrentProcess(), q.data(), static_cast<DWORD>(q.size() * sizeof q[0]))) return true;
+        for (const auto& e : q)
+            if (e.VirtualAttributes.Valid) return true;
+    }
+    return false;
+}
+
 void IOAccelerator::discard_impl(void* addr, size_t len) {
     // Shared file pages only (discard() checks), whole pages inside the range only, as on
     // Linux: written to the file, then taken out of the working set (to the file cache), so a
@@ -247,6 +263,25 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
     uint64_t pages = 0;
     for (const unsigned char c : in) pages += c & 1;
     return std::min<uint64_t>(pages * page, bytes);
+}
+
+bool any_resident(const void* p, size_t bytes) {
+    if (!bytes) return false;
+    const auto r = pages_inside(p, bytes);
+    const size_t page = page_size(), kAsk = size_t{1} << 16;
+    std::vector<unsigned char> in;
+    for (size_t off = 0; off < r.len; off += kAsk * page) {
+        const size_t len = std::min(r.len - off, kAsk * page);
+        in.resize((len + page - 1) / page);
+#ifdef __APPLE__
+        if (mincore(static_cast<char*>(r.addr) + off, len, reinterpret_cast<char*>(in.data())) != 0) return true;
+#else
+        if (mincore(static_cast<char*>(r.addr) + off, len, in.data()) != 0) return true;
+#endif
+        for (const unsigned char c : in)
+            if (c & 1) return true;
+    }
+    return false;
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {

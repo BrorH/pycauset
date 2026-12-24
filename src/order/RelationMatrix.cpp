@@ -2,6 +2,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <complex>
@@ -13,6 +14,8 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
@@ -203,18 +206,35 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::invalid_argument("moved_matrix: a strict upper triangle (natural labelling) only");
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");  // (rows laid out as L's and t's: one formula)
-    char* base = reinterpret_cast<char*>(out->data());
-    std::memcpy(base, t->data(), bits_bytes(*moved));
-    const auto cur = moved->cursor();
-    for (const uint64_t m : changed) {
-        if (m + 1 < n) std::memcpy(base + L.offset(m), cur->words(m), L.row_end(m) - L.offset(m));  // row m
-        for (uint64_t k = 0; k < m; ++k) {  // column m: bit m - k - 1 of row k
-            const uint64_t b = m - k - 1;
-            uint64_t& w = reinterpret_cast<uint64_t*>(base + L.offset(k))[b / 64];
-            const uint64_t bit = uint64_t{1} << (b % 64);
-            w = moved->pair(k, m) ? (w | bit) : (w & ~bit);
+    std::vector<uint64_t> moved_ones(changed);
+    std::sort(moved_ones.begin(), moved_ones.end());
+    moved_ones.erase(std::unique(moved_ones.begin(), moved_ones.end()), moved_ones.end());
+    // Each row whole, once, through the result's stored-data object (core/Stored.hpp; explicit
+    // writes past the memory): row k is the moved relation's own row where k moved, else the old
+    // matrix's row with its bits at the moved columns m > k (column m: bit m - k - 1) set from the
+    // moved relation. The old copy (the whole matrix through the mapping, then the moved rows and
+    // columns patched over it) wrote the result's pages twice, out of order on Windows.
+    const char* before_bytes = reinterpret_cast<const char*>(t->data());
+    io::Stored res(*out, true);
+    ParallelForRange(0, n, [&](size_t k0, size_t k1) {
+        const std::unique_ptr<RowCursor> cur = moved->cursor();
+        for (size_t k = k0; k < k1; ++k) {
+            const io::Span row = res.write({k, k + 1});
+            if (std::binary_search(moved_ones.begin(), moved_ones.end(), k)) {
+                std::memset(row.p, 0, static_cast<size_t>(row.bytes));
+                if (k + 1 < n) std::memcpy(row.p, cur->words(k), L.row_end(k) - L.offset(k));
+            } else {
+                std::memcpy(row.p, before_bytes + L.offset(k), static_cast<size_t>(row.bytes));
+                auto* w = reinterpret_cast<uint64_t*>(row.p);
+                for (auto m = std::upper_bound(moved_ones.begin(), moved_ones.end(), k); m != moved_ones.end(); ++m) {
+                    const uint64_t b = *m - k - 1, bit = uint64_t{1} << (b % 64);
+                    w[b / 64] = moved->pair(k, *m) ? (w[b / 64] | bit) : (w[b / 64] & ~bit);
+                }
+            }
+            res.done(row);
         }
-    }
+    }, 16);
+    res.finish();
     out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);
     return out;
 }

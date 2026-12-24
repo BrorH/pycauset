@@ -1,0 +1,519 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "991a6206a279d3dd06d5340aa96bf90db0daecb9",
+  "time": "2026-12-23T11:27:00+00:00",
+  "author_time": "2026-12-23T11:27:00+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "t633",
+  "subject": "Explicit reads keep a walk's kept part in memory: pages let go past it, the kept part read through the mapping (row 5)"
+ },
+ "datetime": "2026-12-23T12:31:29.002813+00:00",
+ "version": "5.1.0",
+ "suite": "explicit_reads_shared_cache",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "rounds": 1,
+  "file_bytes": 1600084857,
+  "old": "PR 595 (b2408118, below 608: no change to the read route)",
+  "n633": "PR 633 at 991a6206",
+  "new": "PR 633 + let go only the pages a read brought in (mincore before each pread)",
+  "file": "packed symmetric float64 n = 20,000 (A + A.T), 1 GB memory cgroup (explicit route)",
+  "script": "handoff/review-part10/w633.py, catloop.py; handoff/slot9-kernels-13/two.sh, one.sh",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_two_readers[build=old]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_two_readers[build=old]",
+   "params": {
+    "build": "old"
+   },
+   "param": "old",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "walk_disk_gb": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "other_reader_disk_gb": [
+     0,
+     0,
+     0
+    ],
+    "op": "S @ X16, 4 calls, file cached, another process reading it through the page cache"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.33,
+    "max": 0.39,
+    "mean": 0.375,
+    "stddev": 0.03,
+    "rounds": 4,
+    "median": 0.39,
+    "iqr": 0.015000000000000013,
+    "q1": 0.375,
+    "q3": 0.39,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.39,
+    "hd15iqr": 0.39,
+    "ops": 2.6666666666666665,
+    "total": 1.5,
+    "iterations": 1,
+    "data": [
+     0.39,
+     0.33,
+     0.39,
+     0.39
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_two_readers[build=n633]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_two_readers[build=n633]",
+   "params": {
+    "build": "n633"
+   },
+   "param": "n633",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "walk_disk_gb": [
+     0,
+     0.89,
+     0.92,
+     0
+    ],
+    "other_reader_disk_gb": [
+     0.92,
+     0.92,
+     0
+    ],
+    "op": "S @ X16, 4 calls, file cached, another process reading it through the page cache"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.31,
+    "max": 0.61,
+    "mean": 0.4375,
+    "stddev": 0.13047988350699888,
+    "rounds": 4,
+    "median": 0.41500000000000004,
+    "iqr": 0.14250000000000007,
+    "q1": 0.355,
+    "q3": 0.49750000000000005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.31,
+    "hd15iqr": 0.61,
+    "ops": 2.2857142857142856,
+    "total": 1.75,
+    "iterations": 1,
+    "data": [
+     0.31,
+     0.46,
+     0.61,
+     0.37
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_two_readers[build=new]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_two_readers[build=new]",
+   "params": {
+    "build": "new"
+   },
+   "param": "new",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "walk_disk_gb": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "other_reader_disk_gb": [
+     0,
+     0,
+     0
+    ],
+    "op": "S @ X16, 4 calls, file cached, another process reading it through the page cache"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.32,
+    "max": 0.4,
+    "mean": 0.355,
+    "stddev": 0.03696845502136473,
+    "rounds": 4,
+    "median": 0.35,
+    "iqr": 0.04999999999999993,
+    "q1": 0.3275,
+    "q3": 0.37749999999999995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.32,
+    "hd15iqr": 0.4,
+    "ops": 2.8169014084507045,
+    "total": 1.42,
+    "iterations": 1,
+    "data": [
+     0.32,
+     0.33,
+     0.37,
+     0.4
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=old,round=1]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=old,round=1]",
+   "params": {
+    "build": "old",
+    "round": 1
+   },
+   "param": "old,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.61,
+     1.57,
+     1.56,
+     1.56,
+     1.55
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.58,
+    "max": 0.61,
+    "mean": 0.596,
+    "stddev": 0.01341640786499875,
+    "rounds": 5,
+    "median": 0.59,
+    "iqr": 0.020000000000000018,
+    "q1": 0.59,
+    "q3": 0.61,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.58,
+    "hd15iqr": 0.61,
+    "ops": 1.6778523489932886,
+    "total": 2.98,
+    "iterations": 1,
+    "data": [
+     0.58,
+     0.59,
+     0.59,
+     0.61,
+     0.61
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=n633,round=1]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=n633,round=1]",
+   "params": {
+    "build": "n633",
+    "round": 1
+   },
+   "param": "n633,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.6,
+     0.99,
+     1.03,
+     1.03,
+     1.03
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5,
+    "max": 0.71,
+    "mean": 0.554,
+    "stddev": 0.08763560920082655,
+    "rounds": 5,
+    "median": 0.52,
+    "iqr": 0.0,
+    "q1": 0.52,
+    "q3": 0.52,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.52,
+    "hd15iqr": 0.52,
+    "ops": 1.8050541516245486,
+    "total": 2.77,
+    "iterations": 1,
+    "data": [
+     0.71,
+     0.52,
+     0.52,
+     0.5,
+     0.52
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=new,round=1]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=new,round=1]",
+   "params": {
+    "build": "new",
+    "round": 1
+   },
+   "param": "new,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.6,
+     0.95,
+     0.96,
+     0.95,
+     0.93
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.51,
+    "max": 0.7,
+    "mean": 0.5720000000000001,
+    "stddev": 0.07395944834840236,
+    "rounds": 5,
+    "median": 0.55,
+    "iqr": 0.020000000000000018,
+    "q1": 0.54,
+    "q3": 0.56,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.51,
+    "hd15iqr": 0.56,
+    "ops": 1.7482517482517481,
+    "total": 2.8600000000000003,
+    "iterations": 1,
+    "data": [
+     0.7,
+     0.55,
+     0.51,
+     0.56,
+     0.54
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=old,round=2]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=old,round=2]",
+   "params": {
+    "build": "old",
+    "round": 2
+   },
+   "param": "old,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.61,
+     1.58,
+     1.56,
+     1.56,
+     1.56
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6,
+    "max": 0.62,
+    "mean": 0.604,
+    "stddev": 0.008944271909999166,
+    "rounds": 5,
+    "median": 0.6,
+    "iqr": 0.0,
+    "q1": 0.6,
+    "q3": 0.6,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.6,
+    "hd15iqr": 0.6,
+    "ops": 1.6556291390728477,
+    "total": 3.02,
+    "iterations": 1,
+    "data": [
+     0.62,
+     0.6,
+     0.6,
+     0.6,
+     0.6
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=n633,round=2]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=n633,round=2]",
+   "params": {
+    "build": "n633",
+    "round": 2
+   },
+   "param": "n633,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.6,
+     1.0,
+     1.04,
+     1.04,
+     1.04
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.52,
+    "max": 0.68,
+    "mean": 0.556,
+    "stddev": 0.06949820141557622,
+    "rounds": 5,
+    "median": 0.53,
+    "iqr": 0.010000000000000009,
+    "q1": 0.52,
+    "q3": 0.53,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.52,
+    "hd15iqr": 0.53,
+    "ops": 1.7985611510791366,
+    "total": 2.7800000000000002,
+    "iterations": 1,
+    "data": [
+     0.68,
+     0.53,
+     0.52,
+     0.53,
+     0.52
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads_shared_cache",
+   "name": "S@X16_x5[build=new,round=2]",
+   "fullname": "explicit_reads_shared_cache::explicit_reads_shared_cache::S@X16_x5[build=new,round=2]",
+   "params": {
+    "build": "new",
+    "round": 2
+   },
+   "param": "new,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "disk_gb": [
+     1.6,
+     0.95,
+     0.97,
+     0.95,
+     0.94
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.53,
+    "max": 0.71,
+    "mean": 0.584,
+    "stddev": 0.07266360849833976,
+    "rounds": 5,
+    "median": 0.55,
+    "iqr": 0.029999999999999916,
+    "q1": 0.55,
+    "q3": 0.58,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.53,
+    "hd15iqr": 0.58,
+    "ops": 1.7123287671232879,
+    "total": 2.92,
+    "iterations": 1,
+    "data": [
+     0.71,
+     0.53,
+     0.58,
+     0.55,
+     0.55
+    ]
+   }
+  }
+ ]
+}
