@@ -14,6 +14,7 @@ The jobs are the list in `jobs.json`, one object each:
 | `old` | optional second build: `$OLD` |
 | `tests` | `true`: configure with `-DBUILD_TESTS=ON` and build every target (ctest's binaries) |
 | `timeout` | job minutes (GitHub's cap is 360) |
+| `os` | optional runner image (default `windows-latest`, VS 18; `windows-2022` for VS 2022) |
 | `run` | a bash command, run in `$NEW` |
 
 The command sees `$NEW` / `$OLD` (worktrees, each with `python/pycauset/_pycauset.pyd`, and its
