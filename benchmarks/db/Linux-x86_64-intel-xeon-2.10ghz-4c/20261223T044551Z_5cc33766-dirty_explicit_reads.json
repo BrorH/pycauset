@@ -1,0 +1,191 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5cc33766dd502dd6396332b43018b763e7f63efb",
+  "time": "2026-12-23T04:27:24+00:00",
+  "author_time": "2026-12-23T04:27:24+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-mwhjs3",
+  "subject": "Merge branch 'claude/project-thread-wnq2eh' into claude/project-thread-mwhjs3"
+ },
+ "benchmarks": [
+  {
+   "group": "explicit_reads",
+   "name": "vecmat32[route=mapped,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::vecmat32[route=mapped,n=48000]",
+   "params": {
+    "route": "mapped",
+    "n": 48000
+   },
+   "param": "mapped,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     8.024120685,
+     7.955542666
+    ],
+    "disk_read_bytes": [
+     18435534848,
+     18431987712
+    ],
+    "routes": [
+     "io.mapped: explicit reads off"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     2.8630771762696856,
+     2.969900336795441
+    ],
+    "disk_gbps_after": [
+     2.907739667019522,
+     2.6333763766046316
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.705769412000336,
+    "max": 12.741791691999424,
+    "mean": 12.72378055199988,
+    "stddev": 0.025471598461155605,
+    "rounds": 2,
+    "median": 12.72378055199988,
+    "iqr": 0.018011139999543957,
+    "q1": 12.714774982000108,
+    "q3": 12.732786121999652,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.705769412000336,
+    "hd15iqr": 12.741791691999424,
+    "ops": 0.07859299332562156,
+    "total": 25.44756110399976,
+    "iterations": 1,
+    "data": [
+     12.741791691999424,
+     12.705769412000336
+    ]
+   }
+  },
+  {
+   "group": "explicit_reads",
+   "name": "vecmat32[route=explicit,n=48000]",
+   "fullname": "explicit_reads::explicit_reads::vecmat32[route=explicit,n=48000]",
+   "params": {
+    "route": "explicit",
+    "n": 48000
+   },
+   "param": "explicit,48000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     8.519165663999999,
+     8.356638280999999
+    ],
+    "disk_read_bytes": [
+     18431991808,
+     18431991808
+    ],
+    "routes": [
+     "io.explicit"
+    ],
+    "file_bytes": 18432004775,
+    "disk_gbps_before": [
+     2.907739667019522,
+     2.6333763766046316
+    ],
+    "disk_gbps_after": [
+     2.969900336795441,
+     2.7702751916738353
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.419893872999637,
+    "max": 7.784782396000082,
+    "mean": 7.60233813449986,
+    "stddev": 0.2580151489907584,
+    "rounds": 2,
+    "median": 7.60233813449986,
+    "iqr": 0.18244426150022264,
+    "q1": 7.511116003749748,
+    "q3": 7.693560265249971,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.419893872999637,
+    "hd15iqr": 7.784782396000082,
+    "ops": 0.13153847965035137,
+    "total": 15.20467626899972,
+    "iterations": 1,
+    "data": [
+     7.784782396000082,
+     7.419893872999637
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:45:51.381670+00:00",
+ "version": "5.1.0",
+ "suite": "explicit_reads",
+ "argv": [
+  "--file",
+  "/home/user/data/dense_f64_48000.pycauset",
+  "--dir",
+  "/home/user/data",
+  "--rounds",
+  "2",
+  "--ops",
+  "vecmat32",
+  "--profile",
+  "slot9-p5-new",
+  "--db",
+  "/home/user/pycauset/benchmarks/db"
+ ],
+ "profile": {
+  "name": "slot9-p5-new",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004775,
+  "ram_bytes": 16868503552,
+  "rounds": 2,
+  "env": {
+   "PYCAUSET_GUARD_PID": "3986"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 46.144
+}
