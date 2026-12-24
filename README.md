@@ -71,7 +71,8 @@ clone (a C++20 compiler and CMake; see the
 
 The documentation is at [brorh.github.io/pycauset](https://brorh.github.io/pycauset/); start
 with the [Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/). Measurements against NumPy
-and SciPy are in [BENCHMARKS.md](BENCHMARKS.md).
+and SciPy are in [BENCHMARKS.md](BENCHMARKS.md). Contributors start with the engine map,
+[documentation/internals/Architecture.md](documentation/internals/Architecture.md): every component, how they fit together, and where to read more.
 
 ## Status
 

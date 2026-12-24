@@ -1,5 +1,7 @@
 # Build System (Canonical Workflow)
 
+Box in the engine map: [[internals/engine-map/Runtime and verification|Runtime and verification]] ("Build").
+
 This page documents **how PyCauset is built** and where build configuration lives.
 
 ## Canonical build: pip + scikit-build-core
@@ -116,7 +118,7 @@ compiled for every compute type with the value reader, `Values*.cpp`: 1.35 GB). 
 |---|---|---|
 | clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
 | `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
-| `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
+| the comparisons' kernel header (now `ZipCompare.cpp`) | ~6.5 min | 2.6 min |
 
 A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: keep every unit
 under ~2.5 GB; when one grows past it, split it the same way (or cut instantiations: an operator

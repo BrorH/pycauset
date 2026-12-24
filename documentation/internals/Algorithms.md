@@ -1,6 +1,8 @@
 # Algorithms
 
-The algorithms behind the operations, as they run in R1 (CPU only; see
+Box in the engine map: [[internals/engine-map/Linear algebra|Linear algebra]] ([[internals/Architecture|Architecture]], section 5.3).
+
+The algorithms behind the operations, as they run (CPU only; see
 [[internals/Compute Architecture|Compute Architecture]] for the dispatch and the file map).
 
 ## Matrix multiplication
@@ -11,7 +13,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   every partial sum is an integer below 2^53 (F-055); past that, each operand split into
   balanced base-2^w digits (|digit| <= 2^(w-1), k 2^(2w-2) < 2^53), one exact `dgemm` per
   digit pair, summed in 128 bits (`int_matmul_via_split_dgemm`: int64 n = 1537 52 s -> 0.27 s);
-  the 128-bit loop when a partial sum leaves 128 bits or the buffers do not fit in RAM.
+  the 128-bit loop when a partial sum leaves 128 bits (the split makes no RAM check: its buffers
+  are storage).
   Overflow of the result dtype raises.
 - **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
   of row i of the left operand, the right operand's bit row into row i of the result
@@ -106,9 +109,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   for a stored matrix and k >= n^2 / 12,500 for a causal closure (an iterative solve pays per
   expansion for its projected problem and residuals). There `eigvalsh(a, k)` and `eigh(a, k)` agree
   to rounding (LAPACK's values-only mode), on the iterative routes bit for bit.
-- **Skew matrices:** `eigvals_skew` / `eig_skew` are dense: one Hermitian solve of -iA in
-  complex128 (`skew_hermitian_solve`, O(n^3) time and 16 n^2 bytes, whatever k), giving exact
-  +- pairs of purely imaginary values.
+- **Skew matrices:** `eigvals_skew` / `eig_skew` go through `eig_topk` and the block solver
+  (`Decompositions.cpp`); a dense Hermitian solve of -iA in complex128 (`skew_hermitian_solve`,
+  O(n^3) time and 16 n^2 bytes) where that route is dense, giving exact +- pairs of purely
+  imaginary values.
 - **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
   order; an inf or nan element still raises, as NumPy).
 
@@ -127,7 +131,7 @@ inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
 Hermitian or skew-Hermitian `A` (complex symmetric too) is inverted by LAPACK's Bunch-Kaufman
 `?sytrf` / `?sytri` (`?hetrf` / `?hetri`; skew-Hermitian through the Hermitian iA), symmetric by
 construction with a residual small on both sides (`symmetric_inverse` in CpuLinalg.cpp; keeping
-one half of the LU inverse was kappa eps: bug catalog 622). An antisymmetric `A` takes the LU
+one half of the LU inverse was kappa eps). An antisymmetric `A` takes the LU
 inverse's antisymmetric part (no LAPACK routine), and an odd one raises "Singular matrix" (singular
 by its class). An inf or nan element takes the LU solve in every class (NumPy's values).
 `solve` with a triangular or diagonal `A` is one
@@ -193,7 +197,8 @@ drawn by another version keeps its points but not its seed (`c.seed` is `None`),
 
 ## Chain ranks, layers and a longest chain
 
-`CausalSet.layers()` and `longest_chain()` (`src/math/CausalMatrix.cpp`) need, for each element
+`CausalSet.layers()` and `longest_chain()` (`src/math/CausalMatrix.cpp`, which hands a causal
+matrix to `order::chain_ranks` in `src/order/families/Ranks.cpp`) need, for each element
 j, the length of the longest chain ending at j. On a causal matrix (time-labelled, packed
 triangle) the elements push in index order: blocks of 256 rows push within the block, then to
 every later column, the columns split into ranges on the pool (each range's ranks written by
