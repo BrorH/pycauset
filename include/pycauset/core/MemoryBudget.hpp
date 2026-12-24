@@ -139,22 +139,36 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
 // `min` the claim throws pycauset::storage_error naming `what` before anything is allocated.
 // `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
+// Min::overdraft: `min` is granted past the room, never refused (Plan::step's floor: the memory
+// below which a step reads its operand several times over; counted in claimed() like any claim).
 struct Pages {
     const void* p = nullptr;
     uint64_t bytes = 0;
 };
+// The memory a step reading `own` may take by giving back PyCauset's file pages in memory: the
+// larger of room_for_files() and the range's own pages (the step's reads replace them) with the
+// pages the write-behind holds (Held::dirty, Held::resident). Past the memory they are all the
+// cache there is (3.4 GB beside 8 MB available; Plan::step's floor, catalog 487). Not every file
+// page of the process: on Windows that is the working set's shared part, a live result's pages
+// too, and it let a 196 MB floor through with 120 MB available (PR 592, Windows). Never past what
+// set_memory_limit leaves: the limit caps what PyCauset holds, and the clean pages given back were
+// not held (a tall A.T.copy()'s floor of 400 MB under a 300 MB limit: catalog 712).
+uint64_t room_giving_back_files(Pages own);
+enum class Min { refused, overdraft };
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {});
+    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {}, Min floor = Min::refused);
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
     uint64_t bytes() const { return bytes_; }
+    uint64_t min() const { return min_; }
     Pages pages() const { return pages_; }
 
 private:
     uint64_t bytes_;
     Pages pages_;
+    uint64_t min_;
 };
 
 }  // namespace pycauset::core::budget

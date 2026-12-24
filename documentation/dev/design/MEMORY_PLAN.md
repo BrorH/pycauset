@@ -136,7 +136,9 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   all below 1 MiB keeps the trivial plan, whose answers are the same.
 - **A step's working memory is the plan's too.** A band of rows past 64 MB of a file
   (`access::bands`: the element-wise, map and reduce families' band loops and the gathers') holds
-  `Plan::step`: up to half the room, claimed, and taken off the room the governing plan's Resident
+  `Plan::step`: its floor always (`min`, granted past the room and recorded on the claim as an
+  overdraft: two pages of each stored row, catalog 487; within half of the larger of the free memory and
+  PyCauset's own file pages in memory, which it replaces, and never past what `set_memory_limit` leaves: catalog 712), up to half the room past it, claimed, and taken off the room the governing plan's Resident
   records still have; the caller keeps it for the loop (E4 sites 34-35: it was a claim beside the
   plan, and a gather's was dropped before its first band).
 - **One record per storage (`Plan::of`: Resident or Streamed).** The plan classifies each

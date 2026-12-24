@@ -1,10 +1,12 @@
 """A file read across its stored order in bands (math/Access.hpp bands): a band's run of each
 stored row is its rows' values, so in a band that holds at most 64 MB of a wide result every band
 read every page of the storage (an int8 operand into a float64 result at n = 4133: 3 reads of each
-page; about 9 at n = 100 000, where RAM's bands keep their floor of 512 rows). A file can page:
-its bands are as tall as the runs ask where the memory budget has room, and no taller than what
-they hold where it has not (catalog 712). RAM keeps the 64 MB bands (taller ones are slower there;
-the read gate's budget, tests/atlas/reads.py), or the floor's 512 rows where its claim is granted."""
+page). A file can page: its bands are as tall as the runs ask where the memory budget has room.
+Every band is as tall as the memory it holds, never taller (catalog 712), and its floor is two
+pages of each stored row: a file's is granted past the room, within what giving back PyCauset's own
+file pages leaves and under the memory limit (past the memory the room is near zero: catalog 487).
+RAM keeps the 64 MB bands (taller ones are slower there; the read gate's budget,
+tests/atlas/reads.py), or its floor's 512 rows where its claim is granted."""
 
 import pycauset as pc
 
@@ -41,6 +43,10 @@ def _in_ram(make):
     return m
 
 
+def _banded(log):
+    return any(e.startswith("access.bands: a file's") for e in log)
+
+
 def _logged(f):
     nat._set_derived_cache(False)
     nat._debug_kernel_log_start()
@@ -74,31 +80,70 @@ def test_a_file_reads_in_bands_as_tall_as_its_runs(operands, case):
     ram, file = ms[kind]
     with pinned_room(1 << 30):  # (a band past 64 MB needs a room past twice that)
         got, log = _logged(lambda: op(file))
-    assert "access.bands: a file's" in log, log
+    assert _banded(log), log
     np.testing.assert_array_equal(got, want)
     got, log = _logged(lambda: op(ram))
-    assert "access.bands: a file's" not in log, log
+    assert not _banded(log), log
     np.testing.assert_array_equal(got, want)
 
 
-def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(operands):
-    # The band's memory past 64 MB is a budget claim ("access.bands", at most half the room), held
-    # while the bands are read: with the room short of it the bands keep 64 MB (no log), with the
-    # same values.
-    b, _, ms = operands
-    want = b.T.astype(np.float64)
-    file = ms["dense"][1]
-    with pinned_room(100 << 20):  # (half of it under 64 MB: no taller band)
-        nat._set_derived_cache(False)
-        nat._debug_kernel_log_start()
+def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
+    # Past the memory the room is near zero (what the machine has is the files' pages, held or
+    # claimed) and the bands fell to the kTile floor of 512 rows: a 6.4 GB int8 file's transposed
+    # copy read a 512-byte run of each stored row per band, 65 GB (catalog 487; here 1 GB held, as
+    # the write-behind holds its dirty pages, and no room). The bands' claim
+    # has a floor, granted past the room and counted: two pages of each stored row (8192 int8 rows:
+    # 197 MB of int16 at n = 12,000, a band past 64 MB). Never past the machine: with 120 MB
+    # available, at most half of that or of PyCauset's file pages in memory (an 786 MB floor took
+    # 972 MB there). RAM keeps its 64 MB bands.
+    n = 12000
+    b = np.random.default_rng(6).integers(-50, 50, (n, n)).astype(np.int8)
+    file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
+    floor = f"access.bands: a file's, floor {8192 * n * 2}"
+    for m, machine, tall in ((file, None, True), (file, 120 << 20, False), (ram, None, False)):
+        held = nat._set_held_resident(0 if machine else 1 << 30)
+        with pinned_room(0):
+            if machine:
+                margin = nat._get_ram_safety_margin()
+                nat._set_ram_safety_margin(16 << 20)
+                nat._set_available_override(machine)
+            try:
+                nat._set_derived_cache(False)
+                nat._debug_kernel_log_start()
+                try:
+                    r = pc.materialize(m.T.astype(pc.int16))
+                finally:
+                    log = nat._debug_kernel_log_stop()
+                    nat._set_derived_cache(True)
+            finally:
+                if machine:
+                    nat._set_ram_safety_margin(margin)
+                nat._set_held_resident(held)
+        floors = [int(e.rsplit(" ", 1)[1]) for e in log if e.startswith("access.bands: a file's, floor ")]
+        if machine:
+            assert all(f < 8192 * n * 2 for f in floors), (machine, log)  # (bounded: half its files' pages)
+        else:
+            assert (floor in log) == tall, log
+        assert np.array_equal(pc.to_numpy(r, allow_huge=True), b.T.astype(np.int16))
+    # Nor past the memory limit: it caps what PyCauset holds, and the pages given back were not held
+    # (the floor of a tall A.T.copy() under set_memory_limit would go past it again: catalog 712).
+    held = nat._set_held_resident(1 << 30)
+    with pinned_room(0):
+        pc.set_memory_limit(64 << 20)
         try:
-            r = pc.materialize(file.T.astype(pc.float64))
+            nat._set_derived_cache(False)
+            nat._debug_kernel_log_start()
+            try:
+                r = pc.materialize(file.T.astype(pc.int16))
+            finally:
+                log = nat._debug_kernel_log_stop()
+                nat._set_derived_cache(True)
         finally:
-            log = nat._debug_kernel_log_stop()
-            nat._set_derived_cache(True)
-    assert "access.bands: a file's" not in log, log
-    np.testing.assert_array_equal(np.asarray(r), want)  # (exported outside the pinned room)
-    del r
+            pc.set_memory_limit(None)
+            nat._set_held_resident(held)
+    assert not any(e.startswith("access.bands: a file's") for e in log), log
+    assert "access.bands: below the floor" in log, log
+    assert np.array_equal(pc.to_numpy(r, allow_huge=True), b.T.astype(np.int16))
 
 
 @pytest.mark.parametrize("place", [_in_file, _in_ram])

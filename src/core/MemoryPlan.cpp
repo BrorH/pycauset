@@ -221,6 +221,7 @@ const Route& Plan::route() const {
 }
 
 uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
+uint64_t Plan::floor() const { return s_ && s_->claim ? s_->claim->min() : 0; }
 
 uint64_t Plan::working() const { return !s_ ? 0 : s_->claim ? s_->claim->bytes() : s_->route.work_want; }
 
@@ -300,12 +301,19 @@ uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     return keep;
 }
 
-Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
+Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want, const void* reads,
+                uint64_t read_bytes) {
     Plan p;
+    // The floor is granted past the room (other claims), never past the machine: at most half of
+    // what giving back PyCauset's own file pages leaves (with 120 MB available an 786 MB floor took
+    // 972 MB: m523; past the memory 8 MB is available beside 3.4 GB of those pages).
+    if (min) min = std::min({min, want, budget::room_giving_back_files({reads, read_bytes}) / 2});
+    if (min <= useful) min = 0;
     const uint64_t more = std::min(want, budget::room() / 2);
-    if (more <= useful) return p;
-    auto claim = std::make_unique<budget::Claim>(0, more, op);
-    if (claim->bytes() <= useful) return p;
+    if (more <= useful && !min) return p;
+    auto claim = std::make_unique<budget::Claim>(min, more > useful ? more : min, op, budget::Pages{},
+                                                 budget::Min::overdraft);
+    if (claim->bytes() <= useful && !min) return p;
     if (State* gov = t_governing) {
         const std::lock_guard<std::mutex> lock(gov->records_m);
         gov->resident_room -= std::min(gov->resident_room, claim->bytes());

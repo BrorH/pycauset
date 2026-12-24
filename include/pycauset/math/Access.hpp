@@ -216,28 +216,45 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // most half the room: the write-behind, the derived cache, the result's placement and the plan's
 // Resident records see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
-// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
-// 512 (about 9 reads). Every band past 64 MB is claimed, file or RAM, the floor's too, and is as
-// tall as was granted: an unclaimed floor of 512 rows of 400 KB went past the memory limit
-// (A.T.copy() of a 100,000 x 1,000 float32 file +265 MB under set_memory_limit(300 MB), of a
-// 60,000 x 1,000 one in RAM +231 MB: catalog 712).
-inline Bands bands(const Layout& L, uint64_t out_bytes) {
-    const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
+// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 a floor of kTile
+// rows (about 9 reads).
+//
+// One rule (catalogs 487 and 712): a band is as tall as the memory it holds, 64 MB or what its
+// claim was granted, never taller (an unclaimed floor of 512 rows of 400 KB went past the memory
+// limit: A.T.copy() of a 100,000 x 1,000 float32 file +265 MB under set_memory_limit(300 MB), of
+// a 60,000 x 1,000 one in RAM +231 MB). Its floor is two pages of each stored row (8192 / elem
+// rows, at least kTile, at most what it wants): a run straddles a page more often than not (no row
+// is a whole number of pages), so at one page each was read twice. A file's claim takes the floor
+// as its min, granted past the room (Plan::step: an overdraft the plan counts, within half of what
+// giving back PyCauset's own file pages leaves, under the memory limit): past the memory the room
+// is near zero (those pages are all the cache there is) and a 6.4 GB int8 file's transposed copy
+// read a 512-byte run of each stored row per band, 59 GB in 84 s; with the floor 32 GB, 54 s. RAM
+// asks its floor and gets what fits. The floor is memory a band holds (the write sink's rows, a
+// reduction's scratch): Floor::none for a reader that writes straight into its result (the
+// selections' pieces, Gather.cpp), where taller bands only crowd the cache (S[::3] / S[:, ::3] of a
+// 4.2 GB packed int8 file at --balloon 11.5: 6.5 -> 7.4 GB read with them).
+enum class Floor { pages, none };
+inline Bands bands(const Layout& L, uint64_t out_bytes, Floor with = Floor::pages) {
+    const uint64_t elem = std::max<uint64_t>(L.elem, 1);
+    const uint64_t run = std::max(kTile, kRunBytes / elem);
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
     constexpr uint64_t kHeld = uint64_t{64} << 20;
-    const uint64_t floor = std::min(kTile, L.rows);
     const uint64_t want = std::min({run, L.rows, L.file ? run : std::max(kTile, kHeld / row)});  // (rows)
+    const uint64_t floor = std::min(want, std::max<uint64_t>(kTile, 8192 / elem));             // (rows)
     Bands out{0, core::Plan()};
     uint64_t held = kHeld;
     if (want * row > kHeld) {
-        out.claim = core::Plan::step("access.bands", kHeld, want * row);
+        const bool overdraft = L.file && with == Floor::pages;
+        out.claim = overdraft ? core::Plan::step("access.bands", floor * row, kHeld, want * row, L.base, L.bytes)
+                              : core::Plan::step("access.bands", 0, kHeld, want * row);
         if (out.claim.claimed()) {
             held = out.claim.claimed();
-            if (L.file) debug_trace::log_only("access.bands: a file's");
+            if (L.file && debug_trace::logging())
+                debug_trace::log_only(("access.bands: a file's, floor " + std::to_string(out.claim.floor())).c_str());
         }
     }
     out.rows = std::max<uint64_t>(1, std::min(want, held / row));
-    if (out.rows < floor) debug_trace::log_only("access.bands: below the floor");
+    if (out.rows < floor && with == Floor::pages) debug_trace::log_only("access.bands: below the floor");
     return out;
 }
 

@@ -94,6 +94,7 @@ public:
 
     const Route& route() const;
     uint64_t claimed() const;  // the working memory this plan holds
+    uint64_t floor() const;    // of it, granted past the room (a step's min: step())
     // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
     // the route (no claim of its own), the route's want.
     uint64_t working() const;
@@ -136,8 +137,14 @@ public:
     // named `op`: the write-behind, the derived cache and placements see it) and taken off the
     // room the governing plan's Resident records still have (E4 sites 34-35: it was claimed
     // outside the plan, and a gather's dropped at once). A plan of that claim alone, held for the
-    // step (never governing); claimed() 0 when no more than `useful` is granted.
-    static Plan step(const char* op, uint64_t useful, uint64_t want);
+    // step (never governing). `min` is granted past the room if need be, within half of
+    // budget::room_giving_back_files (what the machine has, or the pages in memory of the range
+    // [reads, reads + read_bytes) the step reads, other claims not taken off: an overdraft the claim records as its min:
+    // claimed() and the Resident records see it; below it the step would read its operand several
+    // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
+    // neither is granted.
+    static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want, const void* reads = nullptr,
+                     uint64_t read_bytes = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).

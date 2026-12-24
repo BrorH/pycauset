@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -43,12 +44,16 @@ uint64_t claimed_untaken();
 // that fits evict it and read it again). The machine's figure (a container's limit included,
 // MemoryGovernor) still does; tests imitate a full machine with _set_available_override.
 enum class For { allocations, file_pages, clean_pages };
+// What the memory limit leaves PyCauset to take (no limit: everything).
+uint64_t under_limit() {
+    const uint64_t cap = g_limit.load(std::memory_order_relaxed);
+    if (cap == 0) return UINT64_MAX;
+    return less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed_untaken());
+}
 uint64_t free_less(uint64_t keep, For what = For::allocations) {
     const MemoryGovernor& g = MemoryGovernor::instance();
     const uint64_t avail = less(what == For::allocations ? g.get_commit_room() : g.get_available_system_ram(), keep);
-    const uint64_t cap = g_limit.load(std::memory_order_relaxed);
-    if (cap == 0 || what == For::clean_pages) return avail;
-    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed_untaken()));
+    return what == For::clean_pages ? avail : std::min(avail, under_limit());
 }
 }  // namespace
 
@@ -113,6 +118,11 @@ uint64_t machine_room() {
 }
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
+
+uint64_t room_giving_back_files(Pages own) {
+    const uint64_t mine = (own.p ? resident_bytes(own.p, own.bytes) : 0) + held(Held::dirty) + held(Held::resident);
+    return std::min(std::max(room_for_files(), mine), under_limit());  // (the pages are no room under the limit)
+}
 
 uint64_t room_for_held() {
     // (The closing temporaries are not the write-behind's to give back.)
@@ -239,7 +249,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
-Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
+Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages, Min floor) : pages_(pages), min_(min) {
     want = std::max(want, min);
     // Past the room, once, what is held by choice is given back first (give_back).
     if (min >= kSmallBytes && min > room()) give_back();
@@ -249,7 +259,7 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages
         case MemoryPressure::rising: r /= 2; break;
         default: break;
     }
-    if (min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
+    if (floor == Min::refused && min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
     bytes_ = std::clamp(r, min, want);
     {
         std::lock_guard<std::mutex> lock(g_base_mutex);
