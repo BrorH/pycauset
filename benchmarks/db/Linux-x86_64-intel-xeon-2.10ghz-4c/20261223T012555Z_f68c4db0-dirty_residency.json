@@ -1,0 +1,162 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f68c4db0947778f46a2effe1ce5c3c58ffba2220",
+  "time": "2026-12-22T22:45:42+00:00",
+  "author_time": "2026-12-22T22:45:41+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-9fl5j1",
+  "subject": "Benchmark database: batch run at c0b566af [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "producers",
+   "name": "full",
+   "fullname": "residency::producers::full",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 361156608,
+    "peak_bytes": 403714048,
+    "written_bytes": 16928628736,
+    "read_bytes": 1744896,
+    "device_written_bytes": 16930570240,
+    "device_read_bytes": 1753088,
+    "temp_files_peak": 1,
+    "write_behind_passes": 19,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 24.303597191000108,
+    "max": 24.303597191000108,
+    "mean": 24.303597191000108,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24.303597191000108,
+    "iqr": 0.0,
+    "q1": 24.303597191000108,
+    "q3": 24.303597191000108,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24.303597191000108,
+    "hd15iqr": 24.303597191000108,
+    "ops": 0.0411461724016028,
+    "total": 24.303597191000108,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "producers",
+   "name": "full[mapped]",
+   "fullname": "residency::producers::full[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 537505792,
+    "peak_bytes": 580100096,
+    "written_bytes": 16935112704,
+    "read_bytes": 6459392,
+    "device_written_bytes": 16881729536,
+    "device_read_bytes": 6733824,
+    "temp_files_peak": 1,
+    "write_behind_passes": 54,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.mapped: explicit writes off": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.831992666000133,
+    "max": 26.831992666000133,
+    "mean": 26.831992666000133,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.831992666000133,
+    "iqr": 0.0,
+    "q1": 26.831992666000133,
+    "q3": 26.831992666000133,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.831992666000133,
+    "hd15iqr": 26.831992666000133,
+    "ops": 0.037268942804502894,
+    "total": 26.831992666000133,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T01:25:55.283485+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "producers",
+  "--only",
+  "full",
+  "full[mapped]",
+  "--balloon",
+  "10",
+  "--guard-each",
+  "600",
+  "--dir",
+  "/home/user/work",
+  "--profile",
+  "cloud-balloon10"
+ ],
+ "profile": {
+  "name": "cloud-balloon10",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5628637184,
+  "guard_each_floor_mb": 600,
+  "env": {
+   "PYCAUSET_GUARD_PID": "13778"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 57.785
+}

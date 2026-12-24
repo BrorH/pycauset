@@ -50,3 +50,18 @@ def test_views_share_their_base_storage():
     nat._debug_read_gate_start([m, m], 1 / 8, 16)
     g = nat._debug_read_gate_stop()
     assert g["stored_pages"] <= 800 * 800 * 8 // 4096
+
+
+@pytest.mark.parametrize("op", ["add", "multiply", "maximum"])
+def test_a_triangle_and_its_transpose_into_a_symmetric_result_read_the_triangle_once(op):
+    # T + T.T read T.T's rows down the stored columns, a whole stored column for each logical row
+    # (16+ reads here; 4.1 GB complex64 past the memory timed out at 240 s and 116 GB read, now
+    # 4.9 s and one pass: catalog 771). A transpose's zeros are known (values::Reader::zeros_known)
+    # and one element of it is read where it is stored.
+    a = np.random.default_rng(2).standard_normal((1448, 1448))
+    t = np.triu(a)
+    T = pc.triu(pc.matrix(a))
+    g, r = _gated([T], lambda: getattr(pc, op)(T, T.T))
+    assert isinstance(r, nat.SymmetricMatrix)
+    assert g["faults"] <= 1.1 * g["stored_pages"], g
+    np.testing.assert_array_equal(np.asarray(r), getattr(np, op)(t, t.T))

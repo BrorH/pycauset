@@ -108,9 +108,20 @@ uint64_t resident_bytes();
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);
 
+// The resident parts given back (budget::give_back, before a call refuses): every view's kept
+// part released from the process, its ledger entry (Held::resident) 0; regrown a slice at a time
+// when memory is not short. True when any view kept one (Windows only: elsewhere none does).
+bool write_behind_release_resident();
+
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
 // One pass now, whatever the available memory (tests).
 void write_behind_flush_now();
+// PyCauset's own file pages back to the system now (budget::give_back, before a call refuses):
+// every registered view written and released, resident parts included, its clean pages out of
+// the page cache too. They count as used while mapped (the room is honest: in a cgroup the
+// kernel reclaims them only under pressure, possibly by an OOM kill), so a call that needs the
+// room gets it here. True when there was any view.
+bool write_behind_give_back();
 
 }  // namespace pycauset::core

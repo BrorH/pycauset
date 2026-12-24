@@ -41,7 +41,7 @@ to a pull request**: ruff and the other lint checks, the documentation build and
 changes code, the build, the suites, the atlas and the RAM test on Linux and Windows. **The
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
 all of that, plus the read gate, the suites with lazy results disabled, the parity report and
-the C++ unit tests (together ~70 of the ~155 runner minutes a push took, when about 20 threads
+the C++ unit tests on Linux and Windows (together ~70 of the ~155 runner minutes a push took, when about 20 threads
 pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
 meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
 core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2026-12-23 it sat on

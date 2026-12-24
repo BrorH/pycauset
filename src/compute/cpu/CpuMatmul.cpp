@@ -272,7 +272,7 @@ namespace {
 }  // namespace
 
 namespace {
-    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {a.is_file_backed(), b.is_file_backed()}; }
+    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b, a.is_file_backed(), b.is_file_backed()}; }
 
     // BLAS product of two dense float / double operands on their storage (gemv for a single
     // row or column, else gemm). Returns false for every other element type, which the caller
@@ -455,15 +455,25 @@ namespace {
 // 128 bits. Digits are small where the values are (-1 is one digit), so a partial sum leaves 128
 // bits only where the result is far outside 64 bits: then false (nothing written), and the
 // 128-bit loop decides. Operands are the kernel's (no window, no view factor).
+// The digits of k terms whose operands' magnitudes have at most `bits` bits: width w with
+// k 2^(2w - 2) < 2^53, p of them (one spare: balanced digits reach 2^(wp - 1)); p 0 when no width
+// is exact (w < 2).
+struct SplitDigits {
+    int w = 0, p = 0;
+};
+SplitDigits split_digits(uint64_t k, int bits) {
+    const int w = (55 - std::bit_width(k)) / 2;  // bit_width(k) + 2w - 2 <= 53
+    if (w < 2) return {};
+    return {w, (bits + w - 1) / w + 1};
+}
+
 template <typename R>
 bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
     if (m == 0 || n == 0 || k == 0) return false;
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
-    const int kb = std::bit_width(k);
-    const int w = (55 - kb) / 2;  // kb + 2w - 2 <= 53
-    if (w < 2) return false;
+    if (split_digits(k, 0).p == 0) return false;
     // The digit count from the largest magnitude, one spare (balanced digits reach 2^(wp - 1)).
     auto magnitude = [](const DenseMatrix<R>& x) {
         const R* d = x.data();
@@ -478,8 +488,8 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         }
         return mx;
     };
-    const int bits = std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b)));
-    const int p = (bits + w - 1) / w + 1;
+    const SplitDigits digits = split_digits(k, std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b))));
+    const int w = digits.w, p = digits.p;
     // (No RAM check: its buffers are storage, on disk past RAM. Declining here ran the 128-bit loop,
     // hours instead of minutes, on the memory state of the moment.)
     // Digit matrices, row-major m x k and k x n; flags: which digits are not all zero.
@@ -572,6 +582,17 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 }
 
 }  // namespace
+
+// The storage int_matmul_via_split_dgemm makes beside its result (the entry plan's temporaries,
+// matmul_cost): the digit copies of A and B (float64), one digit product (float64) and the 128-bit
+// accumulator, for operands of magnitudes at most A and B. Catalog 696: undeclared, the plan's
+// bound refused it under any memory limit ("more than its plan declared ... please report").
+uint64_t cpu::int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B) {
+    int bits = 0;
+    for (int128 x = std::max(A, B); x > 0; x >>= 1) ++bits;
+    const SplitDigits d = split_digits(k, bits);
+    return d.p == 0 ? 0 : static_cast<uint64_t>(d.p) * (m * k + k * n) * 8 + m * n * (8 + 16);
+}
 
 namespace {
 // --- Matmul kernels. Each states the inputs it accepts; dispatch_matmul

@@ -85,6 +85,46 @@ def test_moves_with_built_bits_rewrite_only_the_moved_rows_and_columns():
     np.testing.assert_array_equal(pc.to_numpy(old).astype(bool), before)  # an old c.C keeps the old order
 
 
+
+def test_a_moved_matrix_writes_each_row_once_through_the_sink():
+    """The rewritten matrix of a move (_moved_matrix): each row once, in order, through the result's
+    sink (io::Stored), the old rows with the moved columns patched in, explicit past the memory (no
+    whole copy through the mapping patched over afterwards), the same bits on both routes."""
+    n = 2600
+    c = MinkowskiDiamond(3).sprinkle(n, seed=4)
+    native._build_bits(c.C)
+    X0 = np.array(c.coordinates())
+    rng = np.random.default_rng(4)
+    idx = np.sort(rng.choice(np.arange(1, n - 1), size=6, replace=False))
+    new = X0.copy()
+    for i in idx:
+        new[i] = _inside_step(new, i, rng)
+    threshold, reads = native._set_thread_placement(-1), native._explicit_reads()
+    native._set_thread_placement(0)  # every new object file-backed, the sink's route from any size
+    native._set_explicit_reads(reads[0], 0)
+    try:
+        got = []
+        for mode in (2, 0):
+            d = MinkowskiDiamond(3).sprinkle(n, seed=4)
+            native._build_bits(d.C)
+            native._set_explicit_writes(mode)
+            written = native._explicit_write_bytes()
+            native._debug_kernel_log_start()
+            X = d.coordinates()
+            X[idx] = new[idx]
+            bits = _bits(d)
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+            got.append((bits, log, native._explicit_write_bytes() - written))
+    finally:
+        native._set_explicit_writes(1)
+        native._set_explicit_reads(*reads)
+        native._set_thread_placement(threshold)
+    (on, log_on, bytes_on), (off, log_off, _) = got
+    np.testing.assert_array_equal(on, _order(new))
+    np.testing.assert_array_equal(off, on)
+    assert "io.write.explicit" in log_on and bytes_on > 0, log_on
+    assert "io.write.explicit" not in log_off
+
 def _fresh(c):
     """A new set of c's current points (nothing carried over)."""
     st = c.spacetime

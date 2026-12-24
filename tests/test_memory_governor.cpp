@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #include <gtest/gtest.h>
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
@@ -57,6 +58,7 @@ TEST_F(MemoryGovernorTest, TheLimitCapsTheRoom) {
 
 #ifdef __linux__
 #include <unistd.h>
+#include "pycauset/core/BufferPool.hpp"
 #include <filesystem>
 #include <fstream>
 
@@ -215,6 +217,36 @@ TEST(MemoryBudget, PlacementSeesTheClaims) {
     ASSERT_TRUE(b::place_in_ram(probe));
     const b::Claim c(room - probe / 2, room - probe / 2, "test");  // leaves less than probe
     EXPECT_FALSE(b::place_in_ram(probe));
+}
+
+// A running call's buffers are counted once under a limit: as the claim until the call takes
+// them from the pool, then as the process's private memory (counted twice, an LU under an
+// 800 MB limit left its files no room, and the write-behind dropped its operand's pages at
+// every pass: 106k page faults a call against 25k).
+TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    g.set_pressure_override(0);
+    const uint64_t mb = uint64_t{1} << 20, bytes = 64 * mb;
+    if (b::room() < 4 * bytes) {
+        g.set_pressure_override(-1);
+        GTEST_SKIP() << "too little free memory";
+    }
+    const uint64_t before = b::limit();
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));  // a fresh reading of the process
+    b::set_limit(g.read_pressure().process_private + 512 * mb);
+    {
+        const b::Claim c(bytes, bytes, "test");
+        const uint64_t claimed_room = b::room();
+        void* p = pycauset::core::pool_acquire(bytes, false);
+        ASSERT_NE(p, nullptr);
+        std::memset(p, 1, bytes);  // resident: in the private memory now
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        EXPECT_GT(b::room() + bytes / 2, claimed_room);  // not 64 MB less again
+        pycauset::core::pool_release(p, bytes);
+    }
+    b::set_limit(before);
+    g.set_pressure_override(-1);
 }
 
 // keep_resident leaves out a claim made for the range's own pages (a plan's RAM route over a

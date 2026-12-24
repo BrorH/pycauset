@@ -302,6 +302,18 @@ public:
         measure(buf, (i1 - i0) * a_.cols());
     }
 
+    // Rows [i0, i1) of a plain dense storage (no window, not transposed, not bits) from its stored
+    // bytes as a walk's piece holds them (`bytes`: row i0's, the rows side by side), through the
+    // view: the bytes themselves where they are C as they are, else buf (row-major, cols() wide).
+    // For a routine that walks the storage itself (io::StoredRows on the explicit route: its
+    // pieces read into the walk's buffers, not the mapping). reads_stored(): whether the class is one.
+    bool reads_stored() const { return stored_fn_ != nullptr; }
+    const C* from_stored(uint64_t i0, uint64_t i1, const void* bytes, C* buf) const {
+        const C* p = stored_fn_(*this, i0, i1, bytes, buf);
+        measure(p, (i1 - i0) * a_.cols());
+        return p;
+    }
+
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
     // them): a copy into the operand's own dtype is these bytes (half precision included). Null
@@ -327,15 +339,19 @@ public:
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
 
-    // An operand whose whole rows read its storage's columns: a transposed dense one, or the
-    // symmetric family or a triangle's transpose where the result is dense (its lower half), read
-    // by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
+    // An operand whose whole rows read its storage's columns: a transposed dense one or a
+    // triangle's transpose (into any class: tril(T) of an upper triangle read its columns, 16+
+    // reads in the read gate), or the symmetric family where the result is dense (its lower
+    // half), read by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
     // [j0, j1) into dst (j1 - j0 wide), through the view, for every dense operand, the symmetric
     // family and a byte triangle (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
     bool tiles(Structure result = Structure::DENSE) const {
         if (!block_fn_) return false;
         if (mirrored_rows_) return result == Structure::DENSE;
-        if (layout_.zeros) return a_.is_transposed() && result == Structure::DENSE;  // (a triangle's transpose)
+        // Tiles only where the result computes stored values of the operand: a mirrored result
+        // (the symmetric family) computes its upper half, where a triangle's transpose stores
+        // nothing; its known zeros are read as such there (zeros_known: T + T.T reads T once, 771).
+        if (layout_.zeros && is_symmetric_family(result)) return false;
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
@@ -381,6 +397,10 @@ public:
     // zero, zero(), outside columns [first(i), last(i)) (Pattern.hpp's stored columns), so a
     // kernel maps that value once per call instead of once per element.
     bool patterned() const { return pattern_ != Structure::DENSE; }
+    // patterned(), or a square triangle's transpose (no window): a lower pattern, row i holding
+    // zero() outside columns(i) = [0, i] ([0, i) without its diagonal). A kernel that reads only a
+    // row's stored columns maps the rest (T + T.T read T's storage down its columns: catalog 771).
+    bool zeros_known() const { return pattern_ != Structure::DENSE || lower_zeros_; }
 
     // A diagonal or an identity (no window, not transposed): every element off the diagonal is
     // zero(), so a kernel writes the diagonal's values and that one value.
@@ -475,7 +495,10 @@ public:
     // operand stored in C, no window, transpose, factor or conjugation): a kernel may treat the
     // whole matrix as one span. Null otherwise.
     const C* contiguous() const { return flat_; }
-    pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
+    pattern::Columns columns(uint64_t i) const {
+        if (lower_zeros_) return {0, std::min(a_.cols(), has_diagonal_ ? i + 1 : i)};
+        return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols());
+    }
     C zero() const { return zero_; }
 
 private:
@@ -500,14 +523,22 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+            if (!a_.is_subview() && !a_.is_transposed()) stored_fn_ = &Reader::stored_typed<In>;
+        }
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)  // (a bool one too: a byte an element)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>, mirror_kind_ = typed.kind();
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A transposed dense bit storage (no window): its logical rows are its stored columns, a bit
+        // of every stored row each, so it is read as the planner's mirror pieces too (piece_bits),
+        // a run of words of each stored row a band (catalog 780: astype / square / round of B.T
+        // read its storage 16+ times through the read gate).
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
+            if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
@@ -530,6 +561,10 @@ private:
             // (A diagonal pattern is its own transpose.)
             if ((kDiag || !a_.is_transposed()) && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
+                if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
+                zero_ = rule_value_as<C>({});
+            } else if (kTri && !a_.is_subview() && a_.rows() == a_.cols() && !shifted) {  // (transposed)
+                lower_zeros_ = true;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = rule_value_as<C>({});
             }
@@ -690,6 +725,37 @@ private:
         }, into);
     }
 
+    // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
+    // of [p.r0, p.r1) is logical column r, bit i of it (i, r). Its words over the region's rows
+    // asked for first in a file (access::ask_mirror); then each logical row's bits, transposed 64 x 64
+    // at a time, as their two logical values (the view's), handed over a row at a time.
+    static void piece_bits(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
+        const access::Layout& L = r.layout_;
+        const uint64_t w = p.r1 - p.r0;
+        const auto words = [&](uint64_t s) { return reinterpret_cast<const uint64_t*>(L.stored_row(s).ptr); };
+        if (L.file) access::ask_mirror(L, g, p);
+        const C two[2] = {logical_of<C>(false, r.s_, r.conj_), logical_of<C>(true, r.s_, r.conj_)};
+        // 64 logical rows at a time: the word holding them of each group of 64 stored rows, as a
+        // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are
+        // whole words, turned into values by select_words.
+        const uint64_t groups = (w + 63) / 64;
+        const core::PoolScratch<uint64_t> blk(groups * 64);
+        const core::PoolScratch<C> row(w);
+        for (uint64_t at = g.i0 / 64; at * 64 < g.i1; ++at) {
+            for (uint64_t k = 0; k < groups; ++k) {
+                uint64_t* b = blk.get() + k * 64;
+                const uint64_t m = std::min<uint64_t>(64, w - k * 64);
+                for (uint64_t q = 0; q < 64; ++q) b[q] = q < m ? words(p.r0 + k * 64 + q)[at] : 0;
+                transpose_bits64(b);
+            }
+            for (uint64_t i = std::max(g.i0, at * 64); i < std::min(g.i1, at * 64 + 64); ++i) {
+                for (uint64_t k = 0; k < groups; ++k)
+                    select_words(blk.get() + k * 64 + (i - at * 64), 0, std::min<uint64_t>(64, w - k * 64), two[0], two[1], row.get() + k * 64);
+                sink.call(sink.ctx, i, p.r0, p.r1, row.get());
+            }
+        }
+    }
+
     // Where the segment lies in storage: its first stored value and the step, or null.
     template <typename Src, typename In>
     const In* stored(const Src& m, uint64_t i, uint64_t j0, uint64_t j1, int64_t& stride) const {
@@ -706,8 +772,12 @@ private:
             return base + j0 * bc + i;
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                              std::is_same_v<Src, SymmetricMatrix<In>>) {
-            if (m.is_subview() || m.is_transposed()) return nullptr;
+            if (m.is_subview()) return nullptr;
             const access::Layout& L = layout_;  // (set for every source stored() reads)
+            if (m.is_transposed()) {  // (i, j0) is stored (j0, i): one element, where row j0 stores it
+                if (j1 != j0 + 1 || i < L.first(j0) || i >= L.cols) return nullptr;
+                return reinterpret_cast<const In*>(L.at(j0, i));
+            }
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
             if (ahead_ && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
@@ -746,6 +816,15 @@ private:
         }
         read_rows_into<C>(m, r.a_, i, i + 1, buf);
         return buf + j0;
+    }
+
+    template <typename In>
+    static const C* stored_typed(const Reader& r, uint64_t i0, uint64_t i1, const void* bytes, C* buf) {
+        const In* x = static_cast<const In*>(bytes);
+        if constexpr (std::is_same_v<In, C>)
+            if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return x;
+        logical_span<C>(x, 1, buf, (i1 - i0) * r.a_.cols(), r.s_, r.conj_);
+        return buf;
     }
 
     template <typename Src>
@@ -795,6 +874,7 @@ private:
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
     RawFn raw_fn_ = nullptr;
+    const C* (*stored_fn_)(const Reader&, uint64_t, uint64_t, const void*, C*) = nullptr;
     BlockFn block_fn_ = nullptr;
     access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;
@@ -819,6 +899,7 @@ private:
             if (probe_) probe_->add(p, len);
     }
     Structure pattern_ = Structure::DENSE;
+    bool lower_zeros_ = false;  // (zeros_known)
     bool has_diagonal_ = false;
     C zero_{};
 };

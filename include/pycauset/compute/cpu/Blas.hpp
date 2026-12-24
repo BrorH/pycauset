@@ -119,6 +119,46 @@ inline const void* arg(const std::complex<double>& x) { return &x; }
                             T* vt, lapack_int ldvt) { return LAPACKE_##p##gesdd(l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt); }
 PYCAUSET_BLAS_TYPES(PYCAUSET_BLAS_TYPED)
 #undef PYCAUSET_BLAS_TYPED
+// C := alpha A A^H + beta C on one triangle of C (A A^T for a real T: ?syrk; ?herk for a complex
+// one, whose alpha and beta are real). The Hermitian rank-k update, half a gemm's work.
+inline void herk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, blas_int k, double alpha, const float* a,
+                 blas_int lda, double beta, float* c, blas_int ldc) {
+    cblas_ssyrk(o, u, t, n, k, static_cast<float>(alpha), a, lda, static_cast<float>(beta), c, ldc);
+}
+inline void herk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, blas_int k, double alpha, const double* a,
+                 blas_int lda, double beta, double* c, blas_int ldc) {
+    cblas_dsyrk(o, u, t, n, k, alpha, a, lda, beta, c, ldc);
+}
+inline void herk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, blas_int k, double alpha,
+                 const std::complex<float>* a, blas_int lda, double beta, std::complex<float>* c, blas_int ldc) {
+    cblas_cherk(o, u, t, n, k, static_cast<float>(alpha), a, lda, static_cast<float>(beta), c, ldc);
+}
+inline void herk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, blas_int k, double alpha,
+                 const std::complex<double>* a, blas_int lda, double beta, std::complex<double>* c, blas_int ldc) {
+    cblas_zherk(o, u, t, n, k, alpha, a, lda, beta, c, ldc);
+}
+// ?gesdd's workspace query (lwork = -1): the length, in elements, of the work array LAPACKE's
+// ?gesdd allocates for an m x n matrix and jobz (nothing is read or written; `T*` picks the
+// type). The complex routines' rwork is not queried by LAPACK: its documented length is the
+// caller's.
+inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, float*) {
+    float a = 0, s = 0, u = 0, vt = 0, w = 0; lapack_int iw = 0;
+    return LAPACKE_sgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw) ? -1 : lapack_int(w);
+}
+inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, double*) {
+    double a = 0, s = 0, u = 0, vt = 0, w = 0; lapack_int iw = 0;
+    return LAPACKE_dgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &iw) ? -1 : lapack_int(w);
+}
+inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<float>*) {
+    std::complex<float> a, u, vt, w; float s = 0, rw = 0; lapack_int iw = 0;
+    return LAPACKE_cgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw) ? -1
+                                                                                                          : lapack_int(w.real());
+}
+inline lapack_int gesdd_lwork(char jobz, lapack_int m, lapack_int n, lapack_int ldvt, std::complex<double>*) {
+    std::complex<double> a, u, vt, w; double s = 0, rw = 0; lapack_int iw = 0;
+    return LAPACKE_zgesdd_work(LAPACK_COL_MAJOR, jobz, m, n, &a, m, &s, &u, m, &vt, ldvt, &w, -1, &rw, &iw) ? -1
+                                                                                                           : lapack_int(w.real());
+}
 #undef PYCAUSET_BLAS_TYPES
 // ?hetrf / ?hetri: the Hermitian Bunch-Kaufman factorization and inverse (a real matrix: ?sytrf / ?sytri).
 // (?sytri2, the blocked form, was about 3x slower than ?sytri in this OpenBLAS, measured at n = 4,000.)

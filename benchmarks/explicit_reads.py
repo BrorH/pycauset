@@ -46,9 +46,13 @@ balloon = np.ones(int(squeeze * 1e9) // 8) if squeeze else None  # (touched: tak
 v = pc.vector(np.random.default_rng(1).random(n))
 fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0), "count": lambda: pc.sum(C),
        "matvec": lambda: pc.materialize(C @ v), "vecmat": lambda: pc.materialize(v @ C),
+       # a float32 vector: the typed panels' route (the solver matvec's stored panels, not ?gemv)
+       "vecmat32": lambda: pc.materialize(v.astype("float32") @ C),
        # dense files: the single-scan families (reductions, element-wise into a file past the memory)
        "sum": lambda: pc.sum(C), "max": lambda: pc.max(C), "norm": lambda: pc.norm(C),
        "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C),
+       # CPU-heavier single scans (a flat part's work per byte above sum's: catalog-free, 515's review)
+       "var": lambda: pc.var(C), "argmax": lambda: pc.argmax(C),
        # a narrow window of a file (its rows' runs asked for, not whole rows: catalog 551)
        "winsum": lambda: pc.sum(C[:, : n // 8]),
        # reductions of pending element-wise results (the made rows' walk and its inputs)

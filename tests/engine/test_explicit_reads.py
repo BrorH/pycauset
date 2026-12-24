@@ -102,6 +102,51 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
         assert int(on[4][0]) == int(e.sum())
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int32])
+def test_reductions_of_a_dense_file_and_of_pending_results_are_the_same_on_both_routes(dtype):
+    # The stored-rows walk's push form on the explicit route (E2): a reduction's flat span read in
+    # pieces of whole parts, and a pending element-wise result's operands read piece by piece beside
+    # its made rows; the same parts, so the same bits as through the mapping.
+    with _Explicit():
+        rng = np.random.default_rng(7)
+        a = (rng.standard_normal((1100, 900)) * 100).astype(dtype)
+        A = pc.matrix(a)
+        assert A.backing_file not in ("", ":memory:")
+        B = pc.matrix(np.flip(a, 0).copy())
+
+        def calls():
+            return [np.array([pc.sum(A)]), np.array([pc.max(A)]), np.array([pc.sum(2 * A)]),
+                    np.array([pc.sum(A * B)]), np.array([pc.max(pc.abs(A))]), np.array([pc.sum((A + B) * A)])]
+
+        on, off, log_on, log_off = _routes(calls)
+        assert _same(on, off)
+        assert "io.explicit" in log_on and "io.explicit" not in log_off
+        assert on[0][0] == pytest.approx(a.astype(np.float64).sum(), rel=1e-6)
+        assert on[3][0] == pytest.approx((a.astype(np.float64) * np.flip(a, 0)).sum(), rel=1e-5)
+
+
+@pytest.mark.parametrize("shape,dtype", [((1100, 900), np.float64), ((700, 300), np.int32), ((3100, 3100), np.float64)])
+def test_element_wise_results_of_dense_files_are_the_same_on_both_routes(shape, dtype):
+    # An element-wise result's flat span (E2): its stored operands walked together by the
+    # stored-rows source, read on the explicit route in pieces of whole tasks (3100 x 3100 float64:
+    # 77 MB, two pieces), each written as computed; the same bits as through the mapping.
+    with _Explicit():
+        rng = np.random.default_rng(11)
+        a = (rng.standard_normal(shape) * 100).astype(dtype)
+        A = pc.matrix(a)
+        assert A.backing_file not in ("", ":memory:")
+        B = pc.matrix(np.flip(a, 0).copy())
+
+        def calls():
+            return [np.asarray(pc.materialize(A + 1)), np.asarray(pc.materialize(A * B)),
+                    np.asarray(pc.materialize(B - A)), np.asarray(pc.materialize(pc.maximum(A, B)))]
+
+        on, off, log_on, log_off = _routes(calls)
+        assert _same(on, off)
+        assert "io.explicit" in log_on and "io.explicit" not in log_off
+        assert np.array_equal(on[0], a + 1) and np.array_equal(on[1], a * np.flip(a, 0))
+
+
 @pytest.mark.parametrize("n", [1, 257, 4097, 33001])
 def test_chains_and_layers_are_the_same_on_both_routes(n):
     # The chain-rank walk reads 256-row blocks through a stored-rows cursor on the calling thread, the

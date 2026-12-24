@@ -115,9 +115,20 @@ public:
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
     void* take_write_handle();
+    // A handle that writes the file through the file cache, coherent with the mapping (Windows: the
+    // file's own; POSIX: none, the write handle's writes are cached already): a spilled stripe's
+    // writes (RangeWriter::spill), whose later pieces go into the mapping.
+    void* cached_write_handle() const;
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
+    // The write gate of a call that writes every stored byte through the sink (PersistentObject::
+    // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh only if no page
+    // of its mapping is in memory, so none was written through it (the sink chooses the route).
+    // One rule for every writer that fills a new storage through its mapping (a copy, NumPy's
+    // import, unpickling): an explicit write over its dirty pages (Windows: write-through) would be
+    // overwritten when they are written back (PR 542's review).
+    void bump_version_whole();
     // A fresh file (created here, or a section being written) that its call's plan writes through
     // the mapping (core::Plan::writes, asked once when it was mapped): RangeWriter's route.
     bool written_mapped() const { return written_mapped_; }
@@ -187,8 +198,10 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files). Windows deletes it in the destructor, and
-    // the import's sweep deletes a dead process's.
+    // (a killed run left 40-60 GB files). Windows marks a temporary delete pending as it is
+    // created (open_file: Windows refuses once the file is mapped): the system deletes it with
+    // its last handle, however the process ends, and drops its written pages unwritten. Where
+    // that fails, the destructor deletes it and the import's sweep a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
@@ -358,7 +371,7 @@ private:
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     long owner_pid_ = 0;   // POSIX: the process that mapped a file shared (0: RAM, private, Windows)
     uint64_t fork_generation_ = 0;  // POSIX: the forks this process had made when it mapped it
-    bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
+    bool unlinked_ = false;  // deleted already: POSIX unlinked, Windows delete pending
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 

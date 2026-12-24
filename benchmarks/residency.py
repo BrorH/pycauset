@@ -271,9 +271,9 @@ def _raw_write(name, size, direct):
 
 
 # The cases that need the past-RAM files.
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
-             "file_bands", "pc_queue", "disk_raw")
+BIG_CASES = ("past_ram", "entry_plans", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width",
+             "hunt4_fixes", "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file",
+             "packed_windows", "file_bands", "pc_queue", "disk_raw", "win_sparse", "win_disk_fixes")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -645,6 +645,19 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
         "A*=A": (full, "A *= A; A[5, 5]", None),
     }, 1)
+    # Producers with no operand (W9, week-plan/shared-writer.md): a new matrix written whole by a
+    # fill, past the RAM (the 17 GB float64 n = big_n; a 10.5 GB bool n = 300,000, 2.1x at
+    # --balloon 10) and in RAM (n = 8,000, 512 MB).
+    out["producers"] = ({
+        "full": (f"N = {big_n}\n", "A = pc.full((N, N), 0.5); A[5, 5]", None),
+        "full[mapped]": (f"N = {big_n}\npc._native._set_explicit_writes(0)\n",
+                         "A = pc.full((N, N), 0.5); A[5, 5]", None),
+        "ones": (f"N = {big_n}\n", "A = pc.ones((N, N)); A[5, 5]", None),
+        "fill": (f"N = {big_n}\nA = pc.zeros((N, N)); A[0, 0]\n", "A.fill(2.0); A[5, 5]", None),
+        "full_bool[300k]": ("N = 300000\n", "B = pc.full((N, N), True); B[5, 5]", None),
+        "full[ram,8k]": ("N = 8000\n", "for _ in range(5):\n    A = pc.full((N, N), 0.5); A[5, 5]\n", None),
+        "full_bool[ram,40k]": ("N = 40000\n", "for _ in range(5):\n    B = pc.full((N, N), True); B[5, 5]\n", None),
+    }, 1)
     # A lazy product saved (catalog 530): computed straight into the file's payload section, not
     # into a temporary first. X @ Y of 64-wide operands, so the result's write is the cost: n =
     # 12,000 (1.15 GB) with the memory free, and the 17 GB result (n = big_n) past the RAM.
@@ -710,6 +723,47 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # result past the RAM together (n = 54,000: 2 x 23 GB on 34 GB). Not in `scorecard`: on the
     # cloud's 4 cores at n = 46,000 it is hours.
     out["scorecard_pc"] = ({"3:A@A": (big, "C = A @ A; C[0, 0]", None)}, 1)
+    # Windows sparse backing files (PR 626, audit finding 1): saves that fit (1 GB, 10 GB), the copy
+    # of a .npy past the free memory (catalog 537; a54k.npy, made by hand with save_npy, and
+    # --balloon), and a tiled product past the RAM followed by a full read of its result (a sparse
+    # file's clusters are allocated in write order: fragmentation would slow the read).
+    full = "N = {n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
+    out["win_sparse"] = ({
+        "save[1GB]": (full.format(n=11180), "pc.save(A, 'tmp_out.pycauset')", None),
+        "save[10GB]": (full.format(n=35355), "pc.save(A, 'tmp_out.pycauset')", None),
+        "load_npy[54k]": ("", "A = pc.load_npy('a54k.npy'); A[5, 5]", None),
+        "A@A+sum(C)": (big, "C = A @ A; C[0, 0]\nimport time as _t; _t0 = _t.perf_counter(); s = pc.sum(C)\n"
+                       "EXTRA = f'sum(C) {_t.perf_counter() - _t0:.1f} s'", None),
+    }, 1)
+    # The reviewer's checks of PRs 625 / 626: a result's extents and a full explicit read of it, and
+    # (625) a read of a file being written back while a second thread makes and frees file-backed
+    # matrices (its longest make + free is the lock's cost).
+    readback = ("\nimport time as _t, subprocess as _sp\n"
+                "_f = C.backing_file\n"
+                "try:\n    _x = _sp.run(['fsutil', 'file', 'queryextents', _f], capture_output=True, text=True,"
+                " timeout=600)\n"
+                "    _ext = len([l for l in _x.stdout.splitlines() if l.strip().startswith('VCN')])"
+                " or _x.stdout[:80] + _x.stderr[:80]\n"
+                "except Exception as _e:\n    _ext = repr(_e)[:80]\n"
+                "pc._native._set_explicit_reads(2, 0)\n"
+                "_t0 = _t.perf_counter(); s = pc.sum(C)\n"
+                "EXTRA = f'extents {_ext}; explicit sum(C) {_t.perf_counter() - _t0:.1f} s'")
+    churn = ("import threading as _th, time as _t\n_worst = [0.0]; _n = [0]; _done = [False]\n"
+             "def _churn():\n    while not _done[0]:\n        _a = _t.perf_counter()\n"
+             "        _m = pc.zeros((2000, 2000), storage='disk'); _m[0, 0] = 1.0; del _m\n"
+             "        _worst[0] = max(_worst[0], _t.perf_counter() - _a); _n[0] += 1; _t.sleep(0.05)\n")
+    out["win_disk_fixes"] = ({
+        "A+1+read": (big, "C = A + 1.0; C[0, 0]" + readback, None),
+        "A+1[mapped]+read": (big + "pc._native._set_explicit_writes(0)\n", "C = A + 1.0; C[0, 0]" + readback, None),
+        "A@A[54k]+read": (big, "C = A @ A; C[0, 0]" + readback, None),
+        "flush:A+1[mapped];sum[explicit]+churn": (
+            big + "pc._native._set_explicit_writes(0)\n" + churn,
+            "B = A + 1.0; B[0, 0]\npc._native._set_explicit_reads(2, 0)\n"
+            "_w = _th.Thread(target=_churn); _w.start(); _t0 = _t.perf_counter(); s = pc.sum(B);"
+            " _ts = _t.perf_counter() - _t0\n"
+            "_done[0] = True; _w.join()\n"
+            "EXTRA = f'sum(B) {_ts:.1f} s; churn {_n[0]} make+free, worst {_worst[0] * 1000:.0f} ms'", None),
+    }, 1)
     # Catalog 551: narrow reads of the 17 GB file (a column, a diagonal, a window of 8 or N/2
     # columns): the read-around of each fault against the runs' own pages.
     out["strided"] = ({
@@ -1396,6 +1450,22 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(B)": (bb, "d = pc.sum(B)", None),
         "B*2": (bb, "C = B * 2; C[0, 0]", None),
     }, 1)
+    # The plan at the shared entry points (E4 sites 6, 28, 31, 34-35; PRs 532-546): each family's
+    # entry past the RAM, the big file's (run with --n and --balloon so that it is past what is
+    # free): zip, map, reduce, scan, the gathers (a fancy index, a flip), a transposed read in
+    # bands, and save.
+    out["entry_plans"] = ({
+        "zip:A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "zip:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "map:abs(A)": (big, "C = pc.abs(A); C[0, 0]", None),
+        "reduce:sum(A)": (big, "s = pc.sum(A)", None),
+        "reduce:sum(A.T,axis=0)": (big, "s = pc.sum(A.T, axis=0)", None),
+        "scan:cumsum(A,axis=1)": (big, "C = pc.cumsum(A, axis=1); C[0, 0]", None),
+        "gather:A[idx]": (big + "idx = np.arange(0, N, 3)\n", "C = A[idx]; C[0, 0]", None),
+        "gather:flip(A,0)": (big, "C = pc.flip(A, 0); C[0, 0]", None),
+        "bands:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "save:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+    }, 1)
     # Planner D2 leftovers (#216 A42, A46) on the packed int8 and bool symmetric files (4.2 GB,
     # n = 92,000) at --balloon 11.5: the dense writes of a mirrored class (save_npy: each element
     # once, 8.5 GB), strided slices, and the mirrored bool results.
@@ -1433,6 +1503,24 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "where(A.T>0,A.T,0)": (a8, "C = pc.where(A.T > 0, A.T, 0); C[0, 0]", None),
         "where(A.T,A.T,1)": (a8, "C = pc.where(A.T, A.T, 1); C[0, 0]", None),
     }, 1)
+    # Catalog 771 (a freeze): T + T.T of a packed triangle into its symmetric result read T.T's
+    # rows down the stored columns (a triangle's transpose had no known zeros, and its one-element
+    # reads read the whole stored column). t32k_c64 = triu of the c32k_c64 file (4.1 GB packed
+    # complex64) at --balloon 11.5.
+    t64 = "T = pc.load('t32k_c64.pycauset'); T[0, 0]\n"
+    out["triangle_transpose"] = ({
+        "T+T.T": (t64, "S = pc.materialize(T + T.T); S[0, 0]", None),
+        "T*T.T": (t64, "S = pc.materialize(T * T.T); S[0, 0]", None),
+    }, 1)
+    # The magnitude scan of a Hermitian kind (planner D2): a scaled view's next factor folds only
+    # where the stored magnitudes allow, and the scan read the packed storage in full (its lower half
+    # by stored columns) instead of its upper half. h32k_c64 = A + A.conj().T of the c32k_c64 file
+    # (4.1 GB packed complex64) at --balloon 11.5.
+    h64 = "H = pc.load('h32k_c64.pycauset'); H[0, 0]\n"
+    out["hermitian_magnitudes"] = ({
+        "(H*0.5)*2": (h64, "X = (H * 0.5) * 2; X[0, 0]", None),
+        "((H*0.5)*64).astype(int8)": (h64, "Y = ((H * 0.5) * 64).astype(pc.int8); Y[0, 0]", None),
+    }, 1)
     # Catalog 492: parts of a pending float product (n = 8,000, 512 MB a matrix): the diagonal, an
     # element and row windows, in RAM and under a 1 GB limit (the product past the memory).
     parts = {}
@@ -1442,6 +1530,25 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         parts[f"(A@B)[:4][{where}]"] = (m8, "W = (A @ B)[:4]; W[0, 0]", lim)
         parts[f"(A@B)[:4,:4][{where}]"] = (m8, "W = (A @ B)[:4, :4]; W[0, 0]", lim)
     out["product_parts"] = (parts, 1)
+    # Read gate cells past the memory (planner D2): a transposed triangle into a triangle (tril,
+    # triu of T.T) and argmax / argmin of a transposed view, of an int8 n = 92,000 dense file
+    # (8.5 GB; a92k_i8 = the random .npy saved) and its triu (t92k_i8, 4.2 GB) at --balloon 11.5.
+    a8 = "A = pc.load('a92k_i8.pycauset'); A[0, 0]\n"
+    t8 = "T = pc.load('t92k_i8.pycauset'); T[0, 0]\n"
+    out["transposed_reads"] = ({
+        "tril(T)": (t8, "C = pc.tril(T); C[0, 0]", None),
+        "triu(T.T)": (t8, "C = pc.triu(T.T); C[0, 0]", None),
+        "argmax(T.T)": (t8, "d = pc.argmax(T.T)", None),
+        "argmax(A.T)": (a8, "d = pc.argmax(A.T)", None),
+        "argmin(A.T*2)": (a8, "d = pc.argmin(A.T * 2)", None),
+    }, 1)
+    # Complex extremes of a transpose (the first nan by position, read in stored order): a random
+    # complex64 file of 8.2 GB (n = 32,000; c32k_c64 = the random .npy saved) at --balloon 11.5.
+    c64 = "A = pc.load('c32k_c64.pycauset'); A[0, 0]\n"
+    out["transposed_reads"][0].update({
+        "max(Ac.T)": (c64, "d = pc.max(A.T)", None),
+        "ptp(Ac.T)": (c64, "d = pc.ptp(A.T)", None),
+    })
     return out
 
 
@@ -1494,8 +1601,9 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view", "planner", "product_parts", "write_beside_view",
-                "transposed_select", "bool_symmetric_tiles")
+                "npy_write", "bool_symmetric", "export_view", "planner", "entry_plans", "product_parts",
+                "write_beside_view", "transposed_select", "bool_symmetric_tiles", "hermitian_magnitudes",
+                "triangle_transpose", "transposed_reads", "win_sparse", "win_disk_fixes", "producers")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

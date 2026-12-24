@@ -161,7 +161,7 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
 }
 
 // False when a slice could not be written: it is left in place (not released) for the next pass.
-bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
+bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool evict = false) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
     bool all = true;
@@ -194,6 +194,13 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
         if (release && v.writable) madvise(base + off, len, MADV_DONTNEED);
+#ifdef MADV_PAGEOUT
+        // (Given back for a call's room, budget::give_back, only: its clean file pages leave too. A
+        // dirty copy-on-write page has no file to go to and stays. Not in a pass under pressure:
+        // a running call's operand is such a view, and paged out under it every slab came back
+        // from the disk, review part 16: B.T.astype(int8) past RAM 2.1x reads to 38.9x.)
+        else if (release && evict) madvise(base + off, len, MADV_PAGEOUT);
+#endif
 #ifdef MADV_COLD
         else if (release) madvise(base + off, len, MADV_COLD);
 #endif
@@ -230,6 +237,8 @@ size_t resident_share(const State& s, size_t bytes) {
     return 0;
 #else
     if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    // (Switched off, none: the ledger held 743 MB of parts that resident_bytes reported as 0.)
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
     uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
     const uint64_t share = budget::room_for_held() / 4 * 3;
@@ -264,13 +273,13 @@ void take_off_pending(State& s, uint64_t bytes) {
     }
 }
 
-void pass_locked(State& s, bool drop = false, bool release = true) {
+void pass_locked(State& s, bool drop = false, bool release = true, bool evict = false) {
     const bool resident = s.resident_on.load();
     uint64_t reported = 0;
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        if (!flush_view(v, resident, drop, release)) continue;  // still unwritten: counted, and the speed left alone
+        if (!flush_view(v, resident, drop, release, evict)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -374,7 +383,11 @@ void run(State& s) {
             for (View& v : s.views) {
                 if (high) v.keep = 0;
                 else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
-                else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
+                // (Regrown within the share a new view gets, resident_share: the engine's limit
+                // too. Past it, an operand written under set_memory_limit(1G) on Windows regrew to
+                // ~700 MB held, and every slab call after it was refused, catalog 831.)
+                else if (v.keep < v.want && r.available > 3 * reserve)
+                    v.keep = std::min(v.want, v.keep + resident_share(s, std::min(kSlice, v.want - v.keep)));
             }
             hold_resident(s);
         }
@@ -687,10 +700,47 @@ uint64_t resident_part(const void* p, size_t bytes) {
 
 uint64_t write_behind_passes() { return state().passes.load(std::memory_order_relaxed); }
 
+namespace {
+// (Holding the list lock: the one release of the resident parts, for give_back's held step and any
+// later step that goes further, such as writing and dropping the pages.)
+bool release_resident_locked(State& s) {
+    bool any = false;
+    for (View& v : s.views) {
+        if (v.keep == 0) continue;
+#ifdef _WIN32
+        // (Out of the working set, VirtualUnlock as a pass: to the standby or modified list, so a
+        // call reading them again takes them back without the disk.)
+        VirtualUnlock(v.p, v.keep);
+#endif
+        v.keep = 0;
+        any = true;
+    }
+    if (any) hold_resident(s);
+    return any;
+}
+}  // namespace
+
+bool write_behind_release_resident() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    return release_resident_locked(s);
+}
+
 void write_behind_flush_now() {
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
     pass_locked(s);
+}
+
+bool write_behind_give_back() {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    if (s.views.empty()) return false;
+    // Every view's pages, its resident part too (the held step's release, regrown a slice at a
+    // time when memory is not short): written, unmapped, and out of the page cache where clean.
+    release_resident_locked(s);
+    pass_locked(s, true, true, true);
+    return true;
 }
 
 }  // namespace pycauset::core

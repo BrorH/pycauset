@@ -36,6 +36,7 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 namespace pycauset {
 using detail::run_exact;
@@ -242,7 +243,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
-            if (bytes) ParallelCopy(out->require_mapper()->get_data(), a.require_mapper()->get_data(), bytes);
+            core::copy_into(*out->require_mapper(), a.require_mapper()->get_data(), bytes);
             return out;
         }
     }

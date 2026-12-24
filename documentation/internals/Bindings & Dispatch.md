@@ -61,7 +61,11 @@ kernel) is [[internals/Compute Architecture]].
   in that file catches it).
 - **Fancy indexing is one pass over the storage.** `B[idx]`, `B[:, idx]`, `B[i, idx]`, paired
   arrays, `B[mask]` and their assignments of a dense matrix go to the kernels of
-  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `index_positions`, `scatter_dense`);
+  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `index_positions`, `scatter_dense`).
+  `B[mask]` of a dense, non-bool, not transposed matrix is `gather_dense_masked`: each mask row's
+  set bits read the values straight into the row's slice of the result (`index_positions`'
+  two passes with a value sink, no position lists; B[B > 0] at n = 2000 10.2 ms -> 2.9, NumPy
+  5.8). Bits, a transposed source and other classes take the positions, then a points gather;
   other classes read whole rows through the typed row reader (`gather_rows`) when the selection
   takes a sixteenth of each row or more, else the selected elements, and write element by element
   (all or nothing, their structural rules). They went through `get()` / `set()` per element (a
@@ -78,7 +82,11 @@ kernel) is [[internals/Compute Architecture]].
 - **Engine calls release the GIL and are watched.** Every engine call goes through
   the one adapter, `without_gil` (`bindings_common.hpp`), given its engine operands or, for
   work with none, its size; element-wise operations, scalar operations and reductions pass
-  `Release::Early` (the GIL released from 2^14 elements instead of 2^18): the operands' storage is pinned and the GIL released; from 2^18
+  `Release::Early` (the GIL released from 2^14 elements instead of 2^18), and factorizations
+  and products `Work::Cubic` (sized by their work, rows x cols x min(rows, cols) per operand:
+  `det` from n = 64, where by elements `eig` of 500 x 500 kept the GIL for 0.2 s). The
+  operands' storage is pinned and the GIL released, and a `Work::Cubic` call takes its turn on
+  the BLAS budget (`BlasTurn`, [[internals/Compute Architecture|Compute Architecture]]); from 2^18
   operand elements the call runs through `core::run_watched`, on a thread of its own while the
   Python thread polls Ctrl-C and draws the progress line
   ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). Nothing in the call may touch

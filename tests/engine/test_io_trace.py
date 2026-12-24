@@ -5,6 +5,8 @@ threshold that the engine never read). Now it lists the kernels the engine ran.
 """
 from __future__ import annotations
 
+import re
+
 import pycauset as pc
 
 import numpy as np
@@ -187,7 +189,7 @@ def test_every_family_entry_makes_a_plan():
     # whose storages are all below 1 MiB keeps the trivial plan (hence n = 600: 2.9 MB).
     A = pc.matrix(np.random.default_rng(0).standard_normal((600, 600)))
     calls = {"zip": lambda: A + A, "map": lambda: abs(A), "reduce": lambda: pc.sum(A),
-             "scan": lambda: pc.cumsum(A, axis=1)}
+             "scan": lambda: pc.cumsum(A, axis=1), "gather": lambda: pc.flip(A, 0)}
     for name, fn in calls.items():
         native._debug_kernel_log_start()
         try:
@@ -235,3 +237,26 @@ def test_a_refusal_for_ram_is_one_text_naming_its_bound():
         assert np.asarray(pc.to_numpy(a, allow_huge=True)).shape == (600, 600)
     finally:
         pc._native._set_available_override(0)
+
+
+def test_a_refusal_by_the_machines_memory_says_how_much_pycauset_holds():
+    # Catalog 724: a solve in a 1 GB cgroup was refused with 637 MB held by the operand a pending
+    # S = A + A.T keeps (A changed after it), and the text named only the machine's free memory.
+    # It now says what of the process is PyCauset's storage on that bound too, as on the limit's.
+    n = 2048  # 32 MB
+    a = pc.matrix(np.random.default_rng(724).standard_normal((n, n)) + n * np.eye(n))
+    s = a + a.T  # (pending: keeps a's values as they are now)
+    a[0, 0] = 1.0
+    b = pc.matrix(np.ones((n, 1)))
+    pc._native._set_available_override(1)
+    try:
+        with pytest.raises(MemoryError) as info:
+            pc.solve(a, b)
+        text = str(info.value)
+        assert "refused rather than swap the machine" in text and "set_memory_limit" not in text
+        held = re.search(r"the process holds [\d.]+ [MG]B, ([\d.]+) (MB|GB) of it is PyCauset's storage", text)
+        assert held, text
+        assert float(held.group(1)) * (1000 if held.group(2) == "GB" else 1) >= 30, text  # (s's operand at least)
+    finally:
+        pc._native._set_available_override(0)
+    del s

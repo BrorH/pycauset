@@ -765,6 +765,10 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
                     }
                 }
             }
+            // The storage made the view's own first (a copy, or a loaded file's private pages
+            // charged): a refused copy (no disk room) raised from the loop's first set, after the
+            // factor was cleared, and the view read its storage's old values (stress seed 302).
+            mat.ensure_unique();
             // In place, one pass: get / set read and write stored values, `stored` visits each
             // storage cell once, and the factor is the captured `s`, so each cell is read before
             // it is rewritten. (All values were collected first in a vector of tuples: 4x the
@@ -820,16 +824,16 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 // or has one entry per target element.
 
 // The typed form of the write below, for a value of one element per target (or one for all) in
-// the class's own element type: a Python scalar (the element rules, once), or an array already
-// cast to the class's dtype (read through its bytes). (Passing each element through a Python
+// the class's own element type: a Python scalar (the element rules, once), an array already
+// cast to the class's dtype (read through its bytes), or a list (and a half-type array) each
+// element by the element rules. (Passing each element through a Python
 // object twice, element_get for the old value and element_set, made `S[0:500, 1000:2000] = 0.5`
 // take 66 ms, NumPy 0.23 ms.) All or nothing as there: a class that can check a value without
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
-// False (nothing written) for the cases the general loop keeps: Python lists, half types.
+// False (nothing written) for a class with no typed set: the general loop then.
 inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
-    if (python_value && values.ndim() != 0) return false;
     bool done = false;
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
@@ -837,15 +841,27 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& 
         using E = element_of_t<M>;
         constexpr bool kPlain = std::is_arithmetic_v<E> || std::is_same_v<E, std::complex<float>> ||
                                 std::is_same_v<E, std::complex<double>>;
-        if constexpr (kPlain && requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); }) {
+        if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, std::declval<E>()); element_from_py<M>(values); }) {
             py::array src;
             E one{};
+            std::unique_ptr<E[]> listed;  // (not a vector: vector<bool> has no data())
             const E* vals = &one;
             size_t step = 0;
-            if (python_value) {
+            if (python_value && values.ndim() == 0) {
                 one = element_from_py<M>(values.attr("item")());
+            } else if (python_value || !kPlain || values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) {
+                // A list or tuple, or an array whose bytes are not the class's (a half type): each
+                // element by the element rules, all before anything is written, in the
+                // selection's order after NumPy's broadcast.
+                py::module_ np = py::module_::import("numpy");
+                py::list flat = np.attr("broadcast_to")(values, shape).attr("ravel")().attr("tolist")();
+                if (py::len(flat) != targets.size()) return;
+                listed = std::make_unique<E[]>(targets.size());
+                size_t q = 0;
+                for (const auto& item : flat) listed[q++] = element_from_py<M>(py::reinterpret_borrow<py::object>(item));
+                vals = listed.get();
+                step = 1;
             } else {
-                if (values.itemsize() != static_cast<py::ssize_t>(sizeof(E))) return;
                 py::module_ np = py::module_::import("numpy");
                 src = np.attr("ascontiguousarray")(np.attr("broadcast_to")(values, shape));
                 if (static_cast<size_t>(src.size()) != targets.size()) return;
@@ -1004,6 +1020,14 @@ pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form)
     if (m.matrix) return without_gil({m.matrix.get()}, [&] { return pycauset::index_positions(*m.matrix, form); });
     return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
                                 [&] { return pycauset::index_positions(m.bytes, form); });
+}
+
+// mat[mask] of a dense matrix in one pass over the mask (math/Gather.hpp gather_dense_masked),
+// without the GIL for a large mask; null where that does not apply.
+std::unique_ptr<VectorBase> masked_values(const MatrixBase& mat, const MaskKey& m) {
+    if (m.matrix) return without_gil({&mat, m.matrix.get()}, [&] { return pycauset::gather_dense_masked(mat, *m.matrix); });
+    return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
+                       [&] { return pycauset::gather_dense_masked(mat, m.bytes); });
 }
 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise
@@ -1239,6 +1263,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
     // A 2-D mask: its positions (popcount offsets, count-trailing-zeros), then the 1-D gather of a
     // dense matrix, or the paired element gather of any other class.
     if (auto m = mask_key(key, mat.rows(), mat.cols())) {
+        if (auto v = masked_values(mat, *m)) return py::cast(std::shared_ptr<VectorBase>(v.release()));
         const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
         if (auto v = pycauset::gather_dense_points(mat, pos.row_positions(), pos.col_positions(), pos.count, release_gil_if_large))
             return py::cast(std::shared_ptr<VectorBase>(v.release()));

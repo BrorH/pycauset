@@ -12,6 +12,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/ScalarOps.hpp"  // is_plain
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
@@ -151,54 +152,97 @@ template <typename F>
 void with_lapack_input(const char* op, std::initializer_list<const MatrixBase*> ins, F&& f) {
     const DataType dt = (*ins.begin())->get_data_type();
     for (const MatrixBase* m : ins)
-        if (m->get_structure() != Structure::DENSE || !is_plain(*m) || m->get_data_type() != dt) contract(op);
+        if (!cpu::lapack_reads_in_place(*m, dt)) contract(op);
     if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, f)) contract(op);
 }
 
 }  // namespace
 
-core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt) {
+bool cpu::lapack_reads_in_place(const MatrixBase& m, DataType dt) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
+}
+
+core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
+                            std::initializer_list<const MatrixBase*> written) {
     // Copies of the m x n operand each routine holds in RAM: the copy itself and its workspace
     // (?heevd with vectors: lwork n^2 and lrwork 2 n^2 besides the copy, measured peak of
     // eigvalsh about 2.1-2.3x its input; ?gesdd with vectors about 4 n^2 with the factors).
     // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
     const double mn = static_cast<double>(m) * static_cast<double>(n);
+    // Measured peaks at n = 3,000 float64 (anonymous memory less the outputs, catalog 810): qr 2.5
+    // copies, svdvals / eigvalsh 1.4, eigvals 2.0, expm 9.7; it was 2.0, 1.1, 1.1, 9 (a bool
+    // pinv of 3,000 in a 400 MB container was OOM-killed inside its claim).
     double copies = 1.1;
     switch (w) {
         case LapackWork::Eigh: copies = 3.0; break;
-        case LapackWork::Eig: copies = 2.2; break;
-        case LapackWork::Qr: copies = 2.0; break;
-        case LapackWork::Svd: copies = 4.0; break;
+        case LapackWork::Eig: case LapackWork::Eigvals: copies = 2.2; break;
+        case LapackWork::Qr: copies = 2.6; break;
+        case LapackWork::Eigvalsh: copies = 1.4; break;
         // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
         // input, Z, their complex forms, the product's scratch and the result, in complex (a
         // real operand's Schur form is taken in complex: twice its width).
-        case LapackWork::Expm: copies = 9.0; break;
+        case LapackWork::Expm: copies = 10.0; break;
         case LapackWork::Sqrtm: case LapackWork::Logm: copies = is_complex_dtype(dt) ? 6.0 : 12.0; break;
         default: break;
     }
     double bytes = copies * mn;
     if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
     if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
-    double width = 0.0;
-    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(
-            dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
+    // ?gesdd (svd, svdvals, pinv): what svd_dense holds while it runs, from LAPACK's own workspace
+    // query (blas::gesdd_lwork): the input's copy, the factors' buffers (m x k and k x n), the work
+    // array LAPACKE allocates, iwork (8k) and a complex routine's rwork (its documented length).
+    // (Copies measured at 3,000 claimed 4.0 then 5.4: the routine used 387 MB, its outputs in files.)
+    const bool sdd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
+    const double k = static_cast<double>(std::min(m, n));
+    // The factors' shapes: U m x uc, V^H vr x n (full_matrices: uc = m, vr = n; ?gesdd job 'A').
+    const bool full = w == LapackWork::SvdFull && m != n;
+    const double uc = full ? static_cast<double>(m) : k, vr = full ? static_cast<double>(n) : k;
+    double width = 0.0, sdd_bytes = 0.0;
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
+            using T = typename decltype(t)::type;
+            width = sizeof(T);
+            if (!sdd || m == 0 || n == 0) return;
+            const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
+            const lapack_int lwork = blas::gesdd_lwork(job, static_cast<lapack_int>(m), static_cast<lapack_int>(n),
+                                                       static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
+            // (a failed query: ?gesdd's documented largest minimum, 4k^2 + 6k + max(m, n))
+            const double work = lwork > 0 ? double(lwork) : 4.0 * k * k + 6.0 * k + double(std::max(m, n));
+            const double rwork = !is_complex_dtype(dt) ? 0.0
+                                 : job == 'N' ? 7.0 * k : k * std::max(5.0 * k + 7.0, 2.0 * double(std::max(m, n)) + 2.0 * k + 1.0);
+            const double factors = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
+            sdd_bytes = (mn + factors + work) * width + 8.0 * k * sizeof(lapack_int) + rwork * (width / (is_complex_dtype(dt) ? 2 : 1));
+        }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
-    bytes *= width;
+    bytes = sdd ? sdd_bytes : bytes * width;
     static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
-                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
+                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
+    // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
+    // while the routine runs (it is the routine's input): part of what the call needs, not of what
+    // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
+    for (const MatrixBase* x : written)
+        if (x && !lapack_reads_in_place(*x, dt)) bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
-    // The outputs (placed in RAM from the claim while they fit): about one copy of the operand;
-    // values only, a vector; a solve, n x nrhs.
+    // The storage the call creates (placed in RAM from the claim while it fits): the operands it
+    // writes out in dt, and the outputs: values only, a vector; a solve, n x nrhs; svd U and V^H
+    // (k = min(m, n) each way); qr Q and R; a real matrix's eigenvectors, complex (twice its
+    // width); otherwise one copy of the operand. (U, V^H, R and complex vectors were counted as one
+    // copy: 65 MB short at n = 3,000.)
     double out = mn;
-    if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * static_cast<double>(std::min(m, n));
+    if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * k;
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
+    // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
+    // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
+    // counting both stages at once claimed 618).
+    if (w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Qr || w == LapackWork::Pinv)
+        out = static_cast<double>(m) * uc + vr * static_cast<double>(n) + k;
+    if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
-    // One route, in RAM: the copy and its workspace claimed for the call. Its write-outs (the
-    // operand in the LAPACK dtype) are within the copies counted, not bounded apart.
+    // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
+    // the outputs are placed (in RAM from the claim while they fit, else in files).
     c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0, false};
     c.bound_storage = false;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";

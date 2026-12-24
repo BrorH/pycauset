@@ -482,6 +482,9 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
+@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
+                    reason="the sanitizer's allocator keeps freed memory resident (its quarantine, the shadow): "
+                    "here 250 MB that nothing can give back, past the test's 100 MB room over the start")
 @pytest.mark.parametrize("case", ["closing", "pool"])
 def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
@@ -516,6 +519,55 @@ print("ok")
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     r = subprocess.run([sys.executable, "-c", code, case], env=env, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="mincore and MADV_PAGEOUT")
+def test_a_refusal_gives_back_its_own_mapped_file_pages_first(tmp_path):
+    # Catalog 723: PyCauset's own clean file pages count as used where the page cache is charged
+    # (a memory cgroup takes them back only under pressure) and give_back left them cached:
+    # slogdet after A @ B on two loaded 648 MB files was refused in a 1.5 GB cgroup. A plan now
+    # hands them back, out of the page cache, before it refuses. In a fresh process: another
+    # test's settings would page them out on their own.
+    import subprocess
+
+    code = r"""
+import ctypes, mmap, os, sys
+import numpy as np, pycauset as pc
+libc = ctypes.CDLL(None)
+libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+def cached(path):  # the file's bytes in the page cache (an unread private mapping of it)
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        m = mmap.mmap(f.fileno(), size, access=mmap.ACCESS_COPY)
+    vec = (ctypes.c_ubyte * ((size + 4095) // 4096))()
+    c = ctypes.c_char.from_buffer(m)
+    assert libc.mincore(ctypes.addressof(c), size, vec) == 0
+    del c
+    m.close()
+    return sum(v & 1 for v in vec) * mmap.PAGESIZE
+path = sys.argv[1]
+a = np.random.default_rng(0).standard_normal((3000, 3000))  # 72 MB
+pc.save(pc.matrix(a), path)
+A = pc.load(path)
+pc.sum(A)  # reads every page of the file through its mapping
+before = cached(path)
+pc.set_memory_limit(1)
+try:
+    pc.slogdet(A)
+    sys.exit("not refused")
+except MemoryError:
+    pass
+pc.set_memory_limit(None)
+after = cached(path)
+assert np.array_equal(np.asarray(A[0:1, :])[0], a[0])
+print(before >> 20, after >> 20)
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "A.pyc")], env=env, capture_output=True,
+                       text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    before, after = map(int, r.stdout.split()[-2:])
+    assert before > 60 and after < 8, (before, after)
 
 
 def test_a_saved_causal_set_loads_under_a_limit_the_session_is_past(tmp_path):
@@ -555,3 +607,37 @@ def test_a_refusal_under_the_limit_says_the_limit_counts_the_whole_process():
         pc.set_memory_limit(limit)
     msg = str(e.value)
     assert "set_memory_limit(" in msg and "whole process" in msg and "PyCauset's storage" in msg, msg
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: only there does a view keep a resident part")
+def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand():
+    # Catalog 831. On Windows the write-behind keeps a resident part of a new file, up to three
+    # quarters of the room for held memory, and the limit counts it in full. give_back never
+    # released it, so after writing an operand under set_memory_limit, slogdet, solve and cholesky
+    # all refused (n = 16,000 under 1 GB: "needs about 410 MB", where Linux ran them). Now it is held by
+    # choice like the pool and is given back before a refusal. Regrowth stays within the same share.
+    n = 6000  # 288 MB: two slabs, the slab LU's route needs about 230 MB
+    rng = np.random.default_rng(831)
+    M = rng.standard_normal((n, n))
+    M[np.arange(n), np.arange(n)] += 2 * np.sqrt(n)
+    expected = np.linalg.slogdet(M)
+    limit = pc.get_memory_limit()
+    native._set_pressure_override(0)
+    try:
+        time.sleep(0.1)  # (past the kept reading's 50 ms)
+        # (A limit about the operand's size: its resident part, 3/4 of the room but at most the
+        # file, then leaves less than the slab LU's route needs, as at n = 16,000 under 1 GB.)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 352 * MIB)
+        A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
+        for r0 in range(0, n, 1000):
+            A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
+        held = native._memory_pressure()["held_resident"]
+        assert held >= 200 * MIB, held  # (the case: the operand's resident part holds the room)
+        room = native._memory_budget()[0]
+        assert room < 200 * MIB, (room, held)  # (below the ~230 MB the slab LU needs, until it is given back)
+        sign, logdet = pc.slogdet(A)
+        assert sign == expected[0]
+        assert abs(logdet - expected[1]) <= 1e-9 * abs(expected[1])
+    finally:
+        pc.set_memory_limit(limit)
+        native._set_pressure_override(-1)

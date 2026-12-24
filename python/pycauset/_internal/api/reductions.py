@@ -555,7 +555,11 @@ def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
     def whole(m: Any) -> Any:
         lo, hi = _native._extremes(m)
-        return hi - lo
+        r = hi - lo
+        if not isinstance(r, (float, complex)):
+            return r  # (an integer range: exact, a Python int)
+        # The exact difference rounded once to the dtype by the engine's cast, as ptp along an axis.
+        return _keeps_dtype(vector([r]), m, 0)[0]
 
     return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
 
@@ -688,7 +692,8 @@ def var(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False
     `x.var(axis, ddof=...)`.
 
     `sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
-    span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+    span's mean and squared deviations about a value of the data, joined as Chan et al.; NumPy's
+    value to rounding, also far from zero; a
     complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
     ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 
@@ -930,8 +935,11 @@ def mean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
         half = {"float16": "float32"}.get(str(m.dtype))
         if half and n > 0:
             # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean,
-            # 60000, is not). The means rounded once.
-            s = _native._reduce_axis(_native._cast(m, half), "sum", ax)
+            # 60000, is not). The means rounded once. The engine's sums rounded to single (no
+            # float32 copy of the operand); a pending product's by the product route in single.
+            s = _native._reduce_axis(m, "wide_sum", ax)
+            if s is None:
+                s = _sum_post(None, _native._cast(m, half), ax)
             return _native._cast(s / n, str(m.dtype))
         try:
             s = _sum_post(_native._reduce_axis(m, "sum", ax), m, ax)
