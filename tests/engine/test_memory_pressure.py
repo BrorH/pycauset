@@ -521,6 +521,55 @@ print("ok")
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="mincore and MADV_PAGEOUT")
+def test_a_refusal_gives_back_its_own_mapped_file_pages_first(tmp_path):
+    # Catalog 723: PyCauset's own clean file pages count as used where the page cache is charged
+    # (a memory cgroup takes them back only under pressure) and give_back left them cached:
+    # slogdet after A @ B on two loaded 648 MB files was refused in a 1.5 GB cgroup. A plan now
+    # hands them back, out of the page cache, before it refuses. In a fresh process: another
+    # test's settings would page them out on their own.
+    import subprocess
+
+    code = r"""
+import ctypes, mmap, os, sys
+import numpy as np, pycauset as pc
+libc = ctypes.CDLL(None)
+libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+def cached(path):  # the file's bytes in the page cache (an unread private mapping of it)
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        m = mmap.mmap(f.fileno(), size, access=mmap.ACCESS_COPY)
+    vec = (ctypes.c_ubyte * ((size + 4095) // 4096))()
+    c = ctypes.c_char.from_buffer(m)
+    assert libc.mincore(ctypes.addressof(c), size, vec) == 0
+    del c
+    m.close()
+    return sum(v & 1 for v in vec) * mmap.PAGESIZE
+path = sys.argv[1]
+a = np.random.default_rng(0).standard_normal((3000, 3000))  # 72 MB
+pc.save(pc.matrix(a), path)
+A = pc.load(path)
+pc.sum(A)  # reads every page of the file through its mapping
+before = cached(path)
+pc.set_memory_limit(1)
+try:
+    pc.slogdet(A)
+    sys.exit("not refused")
+except MemoryError:
+    pass
+pc.set_memory_limit(None)
+after = cached(path)
+assert np.array_equal(np.asarray(A[0:1, :])[0], a[0])
+print(before >> 20, after >> 20)
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path / "A.pyc")], env=env, capture_output=True,
+                       text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]
+    before, after = map(int, r.stdout.split()[-2:])
+    assert before > 60 and after < 8, (before, after)
+
+
 def test_a_saved_causal_set_loads_under_a_limit_the_session_is_past(tmp_path):
     # Catalog 658: the load read its points through the user export's guard, whose room under a
     # limit the process is past (NumPy work it holds) is 0: a 1.6 MB read was refused.

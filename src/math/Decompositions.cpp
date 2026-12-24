@@ -2,6 +2,7 @@
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -276,10 +277,17 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     // L and U written from the factor's slabs (ooc/SlabLu.hpp), placed by the room.
     const uint64_t e = lapack_elem(dt);
-    // (The factor and its interchanges, and L and U dense before they are packed: temporaries.)
-    core::Cost cost = ooc::slab_lu_cost(m, n, e, m * n * e + k * 4 + (m * k + k * n) * e);
+    // (The factor and its interchanges, and L and U dense before they are packed: temporaries the
+    // call writes on every route, checked against the disk with the result before any work, catalog
+    // 675. The result: L and U, a square one a packed triangle (its class's own size), and p.)
+    const uint64_t temps = m * n * e + k * 4 + (m * k + k * n) * e;
+    auto stored = [&](uint64_t r, uint64_t c) {
+        return result_bytes_of(r, c, dt, r == c ? Structure::TRIANGULAR : Structure::DENSE);
+    };
+    core::Cost cost = ooc::slab_lu_cost(m, n, e, temps);
     cost.op = "lu";
-    cost.result_bytes = (m * k + k * n) * e + m * 8;
+    cost.result_bytes = stored(m, k) + stored(k, n) + m * 8;
+    cost.temps_written = temps;
     const core::Plan plan(cost);
     auto [f, piv] = lu_factor(a);
     const auto ft = f->transpose();
@@ -511,7 +519,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
-    const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
+    const core::Plan plan(cpu::lapack_cost(!compute_uv ? cpu::LapackWork::Svdvals : full_matrices ? cpu::LapackWork::SvdFull : cpu::LapackWork::Svd, a.rows(),
                                            a.cols(), 0, want, {&a}));
     if (!cpu::lapack_reads_in_place(a, want))
         return svd_compute(*convert(a, want), full_matrices, compute_uv);
