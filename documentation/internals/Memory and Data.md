@@ -1,5 +1,7 @@
 # Memory & Data Architecture
 
+Box in the engine map: [[internals/engine-map/Memory and IO|Memory and I/O]] and [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] ([[internals/Architecture|Architecture]], sections 5.2 and 5.7).
+
 How PyCauset stores matrices and vectors, and how it decides whether a given
 object lives in RAM or on disk.
 
@@ -8,11 +10,11 @@ object lives in RAM or on disk.
 PyCauset can handle matrices larger than RAM. It does that by keeping each object
 in one of two places:
 
-- **RAM** — through the RAM buffer pool (below): blocks of 128 KiB and more are the system's
+- **RAM**: through the RAM buffer pool (below): blocks of 128 KiB and more are the system's
   pages (`mmap`, `VirtualAlloc`; zero when fresh), smaller ones the C heap's. The fast path. On Linux, blocks of
   32 MiB and more (a fresh mapping on every allocation) are marked `MADV_HUGEPAGE`, as NumPy
   marks its arrays, so filling them faults per 2 MiB page instead of per 4 KiB.
-- **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
+- **Disk**: a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
   persisted `.pycauset` snapshot.
 
 Each object is placed once, at creation: in RAM when it fits the memory budget, otherwise in
@@ -63,9 +65,9 @@ passes among the routes whose minimum fits), claims its working memory from the 
 MemoryError) before anything is written. Every refusal for RAM is one text, `budget::refuse`: what
 the call needs, the room it had, and what bounded the room (the machine's free memory less the
 reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
-the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out: catalog 723), then the room is read again. Today the matrix-vector entries (math/MatVec.cpp) and the
-LAPACK entries (`cpu::lapack_cost`: for the dense factorizations, the kernel's own buffers plus the workspace LAPACK's own query asks for, `blas::*_workspace`, and OpenBLAS's working buffers; measured copies only for solve, lstsq and the matrix functions) plan; the rest
-follow with the out-of-core routines (MEMORY_PLAN.md §6). A RAM route whose result goes to a
+the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out), then the room is read again. Every family entry plans (`entry_plan`), and so do the products, the matrix-vector entries
+(math/MatVec.cpp), the slab routes and the LAPACK entries (`cpu::lapack_cost`: for the dense factorizations, the kernel's own buffers plus the workspace LAPACK's own query asks for, `blas::*_workspace`, and OpenBLAS's working buffers; measured copies only for solve, lstsq and the matrix functions); the routines without a
+plan are listed in [[internals/Architecture|the engine map]], "Known gaps". A RAM route whose result goes to a
 file also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the
 queue's two) beside what it still holds while it writes (`Route::work_writing`; unset: its whole
 work): the plan checks both before it picks the route.
@@ -260,7 +262,7 @@ are 0).
 
 All metadata is a typed top-level map. The important namespaces:
 
-- `view` — view state (scalar, transpose, conjugation).
+- `view`: view state (scalar, transpose, conjugation).
 
 ### Derived values
 
@@ -364,6 +366,6 @@ picks the instantiation for the operand dtype. See [[internals/DType System]].
 
 ## See also
 
-- [[guides/Storage and Memory]] — the user-facing guide.
+- [[guides/Storage and Memory]]: the user-facing guide.
 - [[internals/DType System]]
 - [[docs/classes/matrix/pycauset.MatrixBase.md|pycauset.MatrixBase]]

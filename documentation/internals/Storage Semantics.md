@@ -1,6 +1,8 @@
-# Storage Semantics (Release 1)
+# Storage Semantics
 
-This page is the developer-facing hub for how storage works in Release 1. User-facing guidance lives in [[guides/Storage and Memory]], but the mechanics and invariants are captured here.
+Box in the engine map: persistence and storage ([[internals/Architecture|Architecture]], sections 5.2 and 5.6; [[internals/engine-map/Memory and IO|Memory and I/O]]).
+
+This page is the developer-facing hub for how storage works. User-facing guidance lives in [[guides/Storage and Memory]], but the mechanics and invariants are captured here.
 
 ## Canonical references
 - [[guides/Storage and Memory]] (user workflow + container overview)

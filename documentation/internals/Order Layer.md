@@ -6,10 +6,12 @@ changing causal-set code; "Extending it" is the procedure for adding a spacetime
 way of holding a relation or a faster route. Why it is built this way (decisions, rejected
 alternatives, measurements) is in `documentation/dev/design/ORDER_LAYER.md`.
 
-**Status.** This page describes the target design; the work is tracked as GitHub issues
-(label `order layer`). Until a part is built, the code it replaces runs: `TriangularMatrix<bool>`
-causal matrices, the kernels in `src/math/CausalMatrix.cpp`, the bit products in
-`src/compute/cpu/CpuSolverMatvec.cpp`.
+Box in the engine map: [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]]
+([[internals/Architecture|Architecture]], section 5.4).
+
+**Status.** The layer is built; the parts still planned are in italics in "Where it lives", and
+the work is tracked as GitHub issues (label `order layer`). The causal-matrix kernels in
+`src/math/CausalMatrix.cpp` and the bit products in `src/compute/cpu/CpuSolverMatvec.cpp` call it.
 
 ## The idea
 
@@ -117,13 +119,14 @@ Each family states the schedule it needs:
 
 | schedule | meaning | families |
 |---|---|---|
-| any order | tiles in any order and grouping, any thread split | products, counts |
-| label order | row blocks front to back, earlier rows finished first | ranks, materialise |
+| any order | tiles in any order and grouping, any thread split | products, counts, materialise |
+| label order | row blocks front to back, earlier rows finished first | ranks |
 | rows on demand | any row by index, besides the rows being visited | reduction |
 | rows and columns | rows of C and rows of C^T (the past of j) | intervals |
 
 In the code (`include/pycauset/order/Relation.hpp`) a `Relation` serves the schedules through
-four calls, and a family uses only these:
+these calls (beside them: `layout()`, the row table every family indexes, and the capabilities
+`dominance`, `sparse`, `sparse_transposed` and `probe`), and a family uses only these:
 
 - `pass()`, made once per call on the calling thread (stored bits choose their read route there),
   then `pass->rows(i0, i1, min_rows)` on any thread: a `RowSource` whose `next()` hands out row
@@ -154,7 +157,7 @@ space for k-orders). Its contract:
 | required | a time key, with `precedes(u, v)` implying `key(u) < key(v)` in floating point; safest written into the test itself (Minkowski's begins with dt > 0) | natural labelling by a sort; only pairs i < j are tested |
 | required, slow default | `row_test(points, i, j0, j1, direction, bits)`: one point against a range, as the earlier or the later point, vectorised | row blocks and columns; the default loops `precedes` |
 | optional, slow default | `any_precedes(list, p0, p1, v)`: whether some point of a list precedes v, a few at a time, stopping at the first hit | the links of points (the reduction's probe); the default loops `precedes` (built for Minkowski: eight points a block) |
-| optional | `box_relation(box_a, box_b)`: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
+| optional, *planned* | *`box_relation(box_a, box_b)`*: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
 | optional | a dominance chart: two coordinates in which the relation is "both larger", and a margin delta: a pair whose two differences both exceed delta is related, and one with a difference below -delta is not, exactly as the pair test says; every other pair (near the cone) gets the pair test | 2D sweeps in O(n log n) (built for 2D Minkowski: the null coordinates, delta = 64 ulps of the largest coordinate; the proof in `Spacetime.cpp`) |
 | optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps (built, M7: `ConformalDiamond` derives from `MinkowskiDiamond` and changes only volume and sampling; `coordinates()` gives the conformal chart) |
 | measured | the pair test's cost per pair | the planner |
@@ -170,8 +173,8 @@ bit on random and near-null pairs, in both directions; box bounds are never wron
 holds; sampling is uniform in the volume element (fixed seeds, statistical bounds); a save and
 load gives the same relation. A space that passes works with every family without further tests.
 
-Spaces written in Python are allowed. Their row test is called with the interpreter lock held,
-which is slow, so such a sprinkle builds stored bits once and says so. Fast spaces are C++.
+Spaces are C++: no binding lets a Python class override `CausalSpacetime` (`bind_causet.cpp`);
+the Python classes of `spacetime.py` each wrap a native space.
 
 ## Families
 
@@ -219,17 +222,17 @@ column of X (a complex column is two real columns) is put on a grid of int64 dig
 hold every value of the column exactly, at most three: most float vectors need two, integer-valued
 ones one. Digit sums are exact and associative: any order, grouping or thread count gives the same
 integers. Each output is then formed exactly and converted to the result dtype with **one**
-correctly rounded conversion. A column whose magnitudes span more than about 2^73–2^82 is rounded
+correctly rounded conversion. A column whose magnitudes span more than about 2^73 to 2^82 is rounded
 to the third digit's unit (deterministic, error below half that unit a value). Infinities and nans
 never reach the domain: the product entry hands the kernels finite values and adds the non-finite
 terms by NumPy's rule.
 
 **One digit for the eigensolvers.** Two digits cost two int64 lanes where a double sum costs one:
-exact products measured 1.1–1.4x slower than float64 for `C @ x` and `x @ C`, and 1.5–1.7x for
+exact products measured 1.1 to 1.4x slower than float64 for `C @ x` and `x @ C`, and 1.5 to 1.7x for
 whole eigenvalue calls (PR 15). So the iterative eigensolver's products, the check of its answers
 included (`matrix_block_multiply`, `BlockSums::OneDigit`), first round each value to one digit of
 its column (about 13 significant digits of the column's largest value at n = 10^5, 11 at 10^7),
-then sum exactly: still route-independent, and as fast as float64 sums (eigenvalue calls 1.0–1.06x
+then sum exactly: still route-independent, and as fast as float64 sums (eigenvalue calls 1.0 to 1.06x
 today's). Its top Pauli-Jordan eigenvalues agree with float64 sums and with dense LAPACK to about
 14 digits. Everything else multiplies exactly: one digit is wrong for a vector that mixes very
 large and very small values (rows that select only the small ones kept 3 digits in a test).
@@ -280,7 +283,7 @@ samples).
   dominance chart does not help one row. The links of points with a chart come from its sweep
   first (`order::links_without_rows`: 2D, n = 10^6 in 2 s on 4 threads, 4 x 10^6 in 20 s, where
   the bits would take 62.5 GB and 1 TB). Otherwise a pending relation of points builds its bits first,
-  as planned, when they take at most half the free memory (links at n = 20,000: 3x faster in 2D,
+  as planned, when they take at most half the room (`core::Plan::derived_fits`: `budget::room() / 2`; links at n = 20,000: 3x faster in 2D,
   11x in 4D than walking the points). Edges expand a row from their lists and are never built for.
   The links are the exception from `kProbeLinksFrom` (2^16) elements, or when the bits do not fit:
   the reduction's probe (`order::links_by_probe`) makes each row once and asks the space's
@@ -302,7 +305,7 @@ calling thread gives it when its operation ends (it can no longer stop that buil
 
 **Forcing and reading back (M4, #11).** `pc.set_order_route` (`order::Route`, process-wide)
 forces a route: `"points"` never builds the bits by choice, `"points-rows"` does the same and also
-hides the dominance chart, `"bits"` builds them (planned) the first time the order layer reads the
+hides the dominance chart and the pair probe, `"bits"` builds them (planned) the first time the order layer reads the
 relation, and `"auto"` gives the choice back. For an edges relation `"points-rows"` hides the
 lists (the generic rows route) and `"bits"` builds its bits. The switch acts only where the route is decided
 (`relation_of`, `build_for_passes`), so no family knows it exists. Each decision is a kernel-log
@@ -332,7 +335,8 @@ points are a section beside them).
 **Built (M5):** the links (`transitive_reduction`, key `links`) and the interval counts with their
 layer relations (`interval_counts`, key `intervals|kmax|layers`) are derived values of the causal
 matrix's storage: an edges relation (or the counts) held in its cache, behind a new read-only
-`relation_matrix` on each call. They are not saved with a file yet. *Planned:* transposed bits and
+`relation_matrix` on each call. The links are saved with a file (an edges section); the interval
+counts are not. *Planned:* transposed bits and
 a cell index.
 
 ## The causal matrix as a matrix
@@ -366,11 +370,11 @@ Built parts and their files; planned parts in italics. This table changes with t
 |---|---|
 | relation, row blocks (`BitRows`), passes, sources, cursors | `include/pycauset/order/Relation.hpp` (M2, #16) |
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
-| families: products, counts, ranks, reduction, materialise, intervals, restriction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
+| families: products, counts, ranks, reduction, materialise, intervals, restriction, closure and percolation | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction,Closure}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
 | edges (the third representation), the lists capability, `EdgesBuilder` | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` (M5, #12); `SparseRows` in `Relation.hpp` |
 | the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay); the sweep plan (keys, queries, insertion ends and related near-cone pairs, independent of x) made by the first pass and kept with the chart | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
-| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, interval counts, chain ranks), `Reductions.cpp` (relation count) |
+| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links and the links route, interval counts, chain ranks, natural labelling), `Reductions.cpp`, `ReduceFamily.hpp`, `ReductionsAxis.cpp` (relation count, value counts, axis sums), `MatVec.cpp` (`closure_block_product`), `CpuBlockKrylov.cpp`, `Decompositions.cpp`, `MatrixFunctions.cpp` (planned builds), `TriangularBitMatrix.cpp` (element reads), `matrix_indexing.cpp` (checked writes), `bind_persistence.cpp` (the links in a file); every caller: [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]] |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
 | the space contract: pair test, time key, row test in both directions, list test (`any_precedes`), dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
