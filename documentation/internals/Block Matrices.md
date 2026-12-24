@@ -1,5 +1,7 @@
 # Block Matrices
 
+Box in the engine map: [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] ([[internals/Architecture|Architecture]], section 5.7).
+
 A block matrix is an engine class, `BlockMatrix` (`include/pycauset/matrix/BlockMatrix.hpp`), a
 `MatrixBase` with `Structure::BLOCK`. It holds a matrix as a rectangular grid of other
 matrices (its leaves), never assembled. The design record is
@@ -54,7 +56,9 @@ operation that reads values through the reader (reductions, norms, `trace`, `det
 Each operation's entry calls `block::tilewise` in one line before its own dispatch
 (element-wise, compare, bitwise, scalar ops, negate, power, unary math, `astype`/convert);
 `dispatch_matmul` calls `block::matmul`; matrix-vector products are the n × 1 product,
-gathered. Results are eager, like every other operation.
+gathered. Sums of leaves are eager (written into the tile); a single dense float leaf product
+can be pending, like any `A @ B`. A grid's derived values are per object: every clone or view of
+a grid has its own storage and cache.
 
 ## Indexing (bindings)
 

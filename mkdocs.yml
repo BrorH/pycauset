@@ -292,7 +292,16 @@ nav:
       - docs/parameters/pycauset.debug_mode.md
   - Developers:
     - internals/index.md
-    - Architecture (the engine map): internals/Architecture.md
+    - Architecture (the engine map):
+      - internals/Architecture.md
+      - Python package: internals/engine-map/Python package.md
+      - Bindings: internals/engine-map/Bindings.md
+      - Element-wise, reductions and shapes: internals/engine-map/Element-wise, reductions and shapes.md
+      - Memory and I/O: internals/engine-map/Memory and IO.md
+      - Linear algebra: internals/engine-map/Linear algebra.md
+      - Order layer and causal sets: internals/engine-map/Order layer and causal sets.md
+      - Objects, lazy and derived values: internals/engine-map/Objects, lazy and derived values.md
+      - Runtime and verification: internals/engine-map/Runtime and verification.md
     - DType System: internals/DType System.md
     - Compute Architecture: internals/Compute Architecture.md
     - Memory and Data: internals/Memory and Data.md
@@ -302,7 +311,6 @@ nav:
     - Order Layer: internals/Order Layer.md
     - Algorithms: internals/Algorithms.md
     - Block Matrices: internals/Block Matrices.md
-    - Python Internals: internals/Python Internals.md
     - Bindings & Dispatch: internals/Bindings & Dispatch.md
     - Square-only Assumptions: internals/Square-only Assumptions.md
     - Build System: internals/Build System.md

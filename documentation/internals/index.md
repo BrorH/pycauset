@@ -10,7 +10,14 @@ what happens under a call.
    for the rest of the developer records (bug catalog, design records, the operation atlas).
 2. **[[internals/Architecture|Architecture: the engine map]]**: the one entry point. Every
    component as a box, which routines go through which shared layer, every file and where to
-   read more. The pages below go deeper on one box each.
+   read more. Its chapters go one level down, one area each:
+   [[internals/engine-map/Python package|Python package]], [[internals/engine-map/Bindings|Bindings]],
+   [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]],
+   [[internals/engine-map/Memory and IO|Memory and I/O]], [[internals/engine-map/Linear algebra|Linear algebra]],
+   [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]],
+   [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]],
+   [[internals/engine-map/Runtime and verification|Runtime and verification]]. The pages below go
+   deeper on one box each.
 3. **[[project/protocols/Adding Operations|Adding Operations]]** and
    **[[project/protocols/Adding Types|Adding Types]]**: the procedures for changing the
    engine; **[[internals/Order Layer|Order Layer]]** ("Extending it") for causal-set code.
@@ -25,7 +32,7 @@ what happens under a call.
 *   **[[internals/Order Layer|Order Layer]]**: how a causal set holds its order (points, bits, edges) and answers questions about it through one shared form, the tile.
 *   **[[internals/Algorithms|Algorithms]]**: the solvers and how they are called.
 *   **[[internals/Block Matrices|Block Matrices]]**: the `BlockMatrix` engine class.
-*   **[[internals/Python Internals|Python Internals]]** and **[[internals/Bindings & Dispatch|Bindings & Dispatch]]**: the Python layer and the pybind11 bindings.
+*   **[[internals/engine-map/Python package|Python package]]** (the map's chapter) and **[[internals/Bindings & Dispatch|Bindings & Dispatch]]**: the Python layer and the pybind11 bindings.
 *   **[[internals/Square-only Assumptions|Square-only Assumptions]]**: where square shapes are required.
 
 ## Working on it
