@@ -1,9 +1,12 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 
 #include <algorithm>
@@ -36,6 +39,21 @@ constexpr uint64_t kPieceBytes = uint64_t{64} << 20;
 constexpr uint64_t kInFlight = 2 * kPieceBytes;
 }  // namespace
 
+std::optional<core::ReadRoute> explicit_route(const MatrixBase* m, const void* first) {
+    if (!m || !first || !m->shared_mapper()) return std::nullopt;
+    core::ReadRoute r = core::choose_read_route(*m->shared_mapper());
+    if (!r.explicit_route() || r.data != static_cast<const char*>(first)) return std::nullopt;
+    return r;
+}
+
+std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
+    if (m.get_structure() != Structure::DENSE || m.is_transposed() || m.is_subview() || !m.is_file_backed() ||
+        !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
+        return std::nullopt;
+    const MemoryMapper& mp = *m.shared_mapper();
+    return pitched_rows(mp.get_data(), m.rows(), mp.get_data_size() / m.rows(), true);
+}
+
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
                        const core::ReadRoute* route)
     : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
@@ -55,10 +73,30 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
     // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
     // route's tests and probes).
+    // The walk's own pages in memory (its kept part, from the walk before: clean, given up first)
+    // make up a short claim when no memory limit is set: they are what the room lacks (a walk
+    // made again on 15 GB, its 1.8 GB kept part in memory, found 10 MB for 137 MB of buffers and
+    // read in the mapping: 10 s against 4.6).
     if (explicit_walk()) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
-        if (claim_->bytes() < 2 * widest() && core::explicit_reads_mode() != core::ExplicitReads::Always)
+        auto own = [&] {
+            const uint64_t b0 = begin_of(s.front());
+            return core::budget::limit() || !layout_.base
+                       ? 0 : core::resident_bytes(layout_.base + (b0 - layout_.origin), end_of(s.front(), s.back()) - b0);
+        };
+        if (claim_->bytes() < 2 * widest() && claim_->bytes() + own() < 2 * widest() &&
+            core::explicit_reads_mode() != core::ExplicitReads::Always) {
             claim_.reset(), route_.reset();
+            debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
+        }
+    }
+    // A walk made again keeps its first rows in memory on either route (keep_from): on the explicit
+    // one they are its resident part, read through the mapping, whose pages the budget counts as
+    // the process's; the reads past it let their pages go (Cursor). Read whole with every pass,
+    // eigvalsh(S, k=4) of the 8.5 GB packed n = 46,000 on 15 GB read 1,027 GB in 616 s.
+    if (explicit_walk() && passes_ == Passes::again && !pieces_.backward) {
+        const uint64_t keep = keep_from();
+        if (keep != UINT64_MAX) route_->resident = std::max(route_->resident, keep);
     }
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
@@ -104,6 +142,18 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 
 bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
+}
+
+bool read_by_pieces(const MatrixBase& m, const void* p, uint64_t bytes) {
+    return read_by_pieces(m.is_file_backed(), p, bytes);
+}
+
+std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {
+    if (!first || !m.shared_mapper()) return std::nullopt;
+    const core::ReadRoute r = core::choose_read_route(*m.shared_mapper());
+    if (r.data != static_cast<const char*>(first)) return std::nullopt;
+    if (r.explicit_route() || read_by_pieces(m, static_cast<const char*>(first) + at, bytes)) return Walk{r};
+    return std::nullopt;
 }
 
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {

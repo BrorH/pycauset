@@ -52,8 +52,7 @@ std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows) {
 }
 
 template <typename C>
-std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& op, bool by_rows, int axis) {
-    const DataType dt = m.get_data_type();
+std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& op, bool by_rows, int axis, DataType dt) {
     if (op == "sum") return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, "sum", axis);
     if (op == "nansum") return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, "nansum", axis);
     if (op == "prod") return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, "prod", axis);
@@ -163,8 +162,14 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     return out;
 }
 
-std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis) {
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& name, int axis) {
     if (axis != 0 && axis != 1) throw std::invalid_argument("reduce_axis: axis must be 0 or 1");
+    // wide_sum: the sums rounded to the compute dtype (a float16 mean adds in float32, as NumPy's:
+    // 60000 + 60000 is inf in float16), not a cast of the operand written out first (a float16
+    // file past the memory made a float32 copy twice its size: catalog 692).
+    const std::string op = name == "wide_sum" ? "sum" : name;
+    const DataType dt = name == "wide_sum" && rules::float_part_bits(m.get_data_type()) == 16 ? rules::compute_dtype(m.get_data_type())
+                                                                                     : m.get_data_type();
     // The sums of what has no storage yet, on the caller's product route (ones @ M): a pending
     // product's as (ones @ A) @ B, a pending float sum's as ones @ A + ones @ B, a causal matrix's
     // relation from the order layer (its row and column counts; its bits are not built, 523).
@@ -174,7 +179,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
             using C = decltype(c);
             if constexpr (!rules::Rules<C>::is_int) {
                 std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
-                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, m.get_data_type(), "sum", axis);
+                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, dt, "sum", axis);
             }
         });
         if (out) {
@@ -205,7 +210,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
         // (causal n = 4096: 0.5 ms, each_column's bit blocks 1.4) and for the sums of bits read
         // with explicit reads (the other reductions read their lines through the mapping).
         if (op == "sum" && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
-        out = axis_lines<C>(a, op, by_rows, axis);
+        out = axis_lines<C>(a, op, by_rows, axis, dt);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;

@@ -181,6 +181,21 @@ std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads
         for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
     return starts;
 }
+// y = op(a) x for rows `a` read in T and x, y in W (y + op(a) x when `add`): one ?gemv when T is W.
+// A real T with a complex W (real storage times a complex vector): a real ?gemv on each part, the
+// parts of x and y two apart in place, so the matrix is read once in its real type (read as
+// complex rows it took twice the bytes and the complex kernel's four products a term).
+template <typename T, typename W>
+void parts_gemv(CBLAS_TRANSPOSE t, int r, int c, const T* a, int ld, const W* x, bool add, W* y) {
+    if constexpr (rules::Rules<W>::is_complex == rules::Rules<T>::is_complex) {  // (T is W)
+        blas::gemv(CblasRowMajor, t, r, c, W(1), a, ld, x, 1, add ? W(1) : W(0), y, 1);
+    } else {
+        for (int part = 0; part < 2; ++part)
+            blas::gemv(CblasRowMajor, t, r, c, T(1), a, ld, reinterpret_cast<const T*>(x) + part, 2, add ? T(1) : T(0),
+                       reinterpret_cast<T*>(y) + part, 2);
+    }
+}
+
 }  // namespace
 
 void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
@@ -255,52 +270,106 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // typed row reader in the result's type (every view rule, any storage dtype), each block times
     // x with BLAS ?gemv. The general path wrote the whole n x n matrix out first (2-4 ms at
     // n = 1024; an int8 matrix as float64 on every product of an eigensolver).
-    auto blocked = [&](auto zero) -> bool {
-        using W = decltype(zero);
+    // The rows are read in T, the result's W or (real storage, a real factor, a finite complex x:
+    // parts_gemv) W's real part type. A non-finite x, or a non-finite sum (inf in the rows), is
+    // the complex read's: NumPy's complex product has 0 * inf = nan from each real value's
+    // imaginary zero.
+    auto all_finite = [](const auto* z, uint64_t k) {
+        return std::all_of(z, z + k, [](const auto& c) { return std::isfinite(c.real()) && std::isfinite(c.imag()); });
+    };
+    auto blocked = [&](auto zero, auto wzero) -> bool {
+        using T = decltype(zero);
+        using W = decltype(wzero);
+        constexpr bool kParts = rules::Rules<W>::is_complex && !rules::Rules<T>::is_complex;  // (else T is W)
         auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
         if (!out) return false;
+        if constexpr (kParts)
+            if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
         W* y = out->data();
         if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
         else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
+        if constexpr (kParts)
+            if (!all_finite(x.data(), cols))
+                return false;
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
             // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
             // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
             // every stored row per block: a float64 file of 17 GB times a float32 vector past the
             // memory read the file once per 4 rows (catalog 555: "30 h left").
             const auto st = m.transposed_clone();
-            const values::Reader<W> reader(*st);
-            const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
-            const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
+            const values::Reader<T> reader(*st);
+            const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(T)));
+            const core::PoolScratch<T> buf(std::min(pr, cols) * rows);
             // The panels by the stored-rows source: a whole file's next panel asked for ahead, a
-            // used one let go past what stays resident (a window's panels: read as they come).
+            // used one let go past what stays resident, or on the explicit route (a file past the
+            // memory) read into the walk's buffer and taken from there (a window's panels: read
+            // as they come).
             std::vector<uint64_t> starts;
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) starts.push_back(p0);
             starts.push_back(cols);  // (no columns: the one start, no panel)
-            const bool file = cols > 0 && st->is_file_backed() && !st->is_subview() && !st->shared_mapper()->is_pending();
-            const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
-            const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;
-            io::StoredRows(io::pitched_rows(base, cols, row_bytes, file), {std::move(starts)}, io::Passes::again)
+            const std::optional<access::Layout> file = io::dense_file_rows(*st);
+            const bool stored = file && reader.reads_stored();  // (its pieces' bytes: the panel's values)
+            const std::optional<core::ReadRoute> route = stored ? io::explicit_route(st.get(), file->base) : std::nullopt;
+            io::StoredRows(file ? *file : io::pitched_rows(nullptr, cols, 0, false), {std::move(starts)}, io::Passes::again, {},
+                           route ? &*route : nullptr)
                 .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
-                reader.read(p0, p1, buf.get());
-                blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
-                           static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
+                const T* panel = buf.get();
+                if (stored) panel = reader.from_stored(p0, p1, q.data, buf.get());
+                else reader.read(p0, p1, buf.get());
+                parts_gemv(CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), panel, static_cast<int>(rows),
+                           x.data() + p0, p0 != 0, y);
             });
+            if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
+                if (!all_finite(y, rows))
+                    return false;
             out->set_scalar(1.0);
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
         }
         const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
-        const values::Reader<W> reader(m);
-        ParallelFor(0, starts.size() - 1, [&](size_t blk) {
-            const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
-            const core::PoolScratch<W> buf((i1 - i0) * cols);
-            reader.read(i0, i1, buf.get());
-            const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-            blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
-        });
+        const values::Reader<T> reader(m);
+        const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
+        const char* base = file ? file->base : nullptr;
+        const uint64_t row_bytes = file ? file->stride : 0;
+        // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
+        // (read through the reader).
+        auto blocks = [&](size_t b0, size_t b1, const char* at) {
+            ParallelFor(b0, b1, [&](size_t blk) {
+                const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
+                const core::PoolScratch<T> buf((i1 - i0) * cols);
+                const T* rows_at = buf.get();
+                if (at) rows_at = reader.from_stored(i0, i1, at + (i0 - starts[b0]) * row_bytes, buf.get());
+                else reader.read(i0, i1, buf.get());
+                const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
+                parts_gemv(CblasNoTrans, r, c, rows_at, ld, x.data(), false, y + i0);
+            });
+        };
+        // A dense file past the memory (another dtype's: int8, float16, float64 times a float32
+        // vector): its stored rows by the stored-rows source, pieces of whole blocks of about
+        // 16 MB, on the explicit route read into the walk's buffer, else the next one asked for in
+        // the mapping. Read through the mapping block by block, its pages came in as each block
+        // faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The blocks, so the
+        // sums, are the same.
+        const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
+        if (walk) {
+            std::vector<uint64_t> at{0};  // (block indices of the pieces' first rows)
+            for (size_t b = 1; b + 1 < starts.size(); ++b)
+                if ((starts[b] - starts[at.back()]) * row_bytes + (starts[b + 1] - starts[b]) * row_bytes > (uint64_t{16} << 20))
+                    at.push_back(b);
+            at.push_back(starts.size() - 1);
+            std::vector<uint64_t> piece_rows;
+            for (uint64_t b : at) piece_rows.push_back(starts[b]);
+            io::StoredRows(*file, {std::move(piece_rows)}, io::Passes::again, {}, walk->explicit_route())
+                .for_each([&](const io::RowPiece& q) { blocks(at[q.index], at[q.index + 1], q.data); });
+        } else {
+            blocks(0, starts.size() - 1, nullptr);
+        }
+        if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
+            if (!all_finite(y, rows))
+                return false;
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
                               : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"
@@ -320,8 +389,10 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // (int8 / float16 / float64 / bits with a float32, float64 or complex result), read a block
     // of rows at a time in the result's type, never written out whole.
     if (structured || m.get_data_type() != result.get_data_type()) {
-        if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0)) || blocked(0.0f) ||
-            blocked(std::complex<float>(0.0f, 0.0f)))
+        const std::complex<double> cd(0.0, 0.0);
+        const std::complex<float> cf(0.0f, 0.0f);
+        if (blocked(0.0, 0.0) || blocked(0.0, cd) || blocked(cd, cd) || blocked(0.0f, 0.0f) || blocked(0.0f, cf) ||
+            blocked(cf, cf))
             return;
     }
     throw std::invalid_argument("matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "

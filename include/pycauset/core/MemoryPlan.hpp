@@ -69,6 +69,10 @@ struct Cost {
     Route routes[4];
     int n_routes = 1;
     bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
+    // Temporaries the call writes whatever its route (lu's factor and its dense L and U), beside a
+    // route's own bound (temp_bytes, what it may write): checked against the disk with the result
+    // when the result is past the memory (Plan's E6d check), so the call refuses before its work.
+    uint64_t temps_written = 0;
     // The result, where it is not placed in RAM, is a new file in the backing directory: checked
     // against that directory's disk before it is made (E6d). False for a result written elsewhere
     // (save's payload: a section of the file being saved).

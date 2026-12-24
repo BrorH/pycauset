@@ -1,0 +1,705 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d560a084c2851453d590469ed672dbb2c357ce0e",
+  "time": "2026-12-23T07:02:20+00:00",
+  "author_time": "2026-12-23T07:02:20+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-19g3zm",
+  "subject": "Axis reductions of a dense file past the memory on the walk (FileRows); io::dense_file_rows"
+ },
+ "datetime": "2026-12-23T07:02:27.891231+00:00",
+ "version": "5.1.0",
+ "suite": "axis_reduce_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "rounds": 2,
+  "old": "PR 595's tip (d6c0c68)",
+  "new": "+ axis reductions on FileRows (each_row / each_column)",
+  "file": "float16 96000 x 96000, cold (page cache dropped), no cap, 15 GB RAM; dd of the file 7.24 s (2.5 GB/s)",
+  "script": "handoff/slot9-kernels-11/probe.py (old and new interleaved)",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0,
+ "benchmarks": [
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "rowsum[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::rowsum[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "sum(H, axis=1)",
+    "cpu_s": [
+     21.9,
+     21.7
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.rows"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.42,
+    "max": 12.44,
+    "mean": 12.43,
+    "stddev": 0.014142135623730649,
+    "rounds": 2,
+    "median": 12.43,
+    "iqr": 0.010000000000001563,
+    "q1": 12.424999999999999,
+    "q3": 12.435,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.42,
+    "hd15iqr": 12.44,
+    "ops": 0.08045052292839903,
+    "total": 24.86,
+    "iterations": 1,
+    "data": [
+     12.44,
+     12.42
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "colsum[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::colsum[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "sum(H, axis=0)",
+    "cpu_s": [
+     26.1,
+     26.4
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.94,
+    "max": 13.27,
+    "mean": 13.105,
+    "stddev": 0.23334523779156074,
+    "rounds": 2,
+    "median": 13.105,
+    "iqr": 0.16499999999999915,
+    "q1": 13.0225,
+    "q3": 13.1875,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.94,
+    "hd15iqr": 13.27,
+    "ops": 0.07630675314765356,
+    "total": 26.21,
+    "iterations": 1,
+    "data": [
+     12.94,
+     13.27
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "max1[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::max1[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "max(H, axis=1)",
+    "cpu_s": [
+     20.1,
+     19.4
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "reduce.rows"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.85,
+    "max": 12.3,
+    "mean": 12.075,
+    "stddev": 0.31819805153394715,
+    "rounds": 2,
+    "median": 12.075,
+    "iqr": 0.2250000000000032,
+    "q1": 11.962499999999999,
+    "q3": 12.187500000000002,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.85,
+    "hd15iqr": 12.3,
+    "ops": 0.08281573498964803,
+    "total": 24.15,
+    "iterations": 1,
+    "data": [
+     12.3,
+     11.85
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "max0[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::max0[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "max(H, axis=0)",
+    "cpu_s": [
+     29.5,
+     28.5
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.68,
+    "max": 13.72,
+    "mean": 13.7,
+    "stddev": 0.028284271247462554,
+    "rounds": 2,
+    "median": 13.7,
+    "iqr": 0.02000000000000135,
+    "q1": 13.69,
+    "q3": 13.71,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.68,
+    "hd15iqr": 13.72,
+    "ops": 0.07299270072992702,
+    "total": 27.4,
+    "iterations": 1,
+    "data": [
+     13.72,
+     13.68
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "argmax0[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::argmax0[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "argmax(H, axis=0)",
+    "cpu_s": [
+     43.5,
+     42.0
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.91,
+    "max": 16.93,
+    "mean": 16.92,
+    "stddev": 0.014142135623730649,
+    "rounds": 2,
+    "median": 16.92,
+    "iqr": 0.010000000000001563,
+    "q1": 16.915,
+    "q3": 16.925,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.91,
+    "hd15iqr": 16.93,
+    "ops": 0.05910165484633569,
+    "total": 33.84,
+    "iterations": 1,
+    "data": [
+     16.93,
+     16.91
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "var1[build=old,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::var1[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "var(H, axis=1)",
+    "cpu_s": [
+     26.0,
+     25.0
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "reduce.rows",
+     "scalar.map"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.62,
+    "max": 12.76,
+    "mean": 12.69,
+    "stddev": 0.09899494936611705,
+    "rounds": 2,
+    "median": 12.69,
+    "iqr": 0.07000000000000028,
+    "q1": 12.655,
+    "q3": 12.725,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.62,
+    "hd15iqr": 12.76,
+    "ops": 0.07880220646178093,
+    "total": 25.38,
+    "iterations": 1,
+    "data": [
+     12.76,
+     12.62
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "rowsum[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::rowsum[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "sum(H, axis=1)",
+    "cpu_s": [
+     18.3,
+     17.9
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.rows"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.76,
+    "max": 9.15,
+    "mean": 8.955,
+    "stddev": 0.27577164466275395,
+    "rounds": 2,
+    "median": 8.955,
+    "iqr": 0.19500000000000028,
+    "q1": 8.8575,
+    "q3": 9.0525,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.76,
+    "hd15iqr": 9.15,
+    "ops": 0.11166945840312674,
+    "total": 17.91,
+    "iterations": 1,
+    "data": [
+     9.15,
+     8.76
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "colsum[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::colsum[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "sum(H, axis=0)",
+    "cpu_s": [
+     20.2,
+     19.4
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.95,
+    "max": 9.17,
+    "mean": 9.059999999999999,
+    "stddev": 0.1555634918610409,
+    "rounds": 2,
+    "median": 9.059999999999999,
+    "iqr": 0.10999999999999943,
+    "q1": 9.004999999999999,
+    "q3": 9.114999999999998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.95,
+    "hd15iqr": 9.17,
+    "ops": 0.11037527593818987,
+    "total": 18.119999999999997,
+    "iterations": 1,
+    "data": [
+     9.17,
+     8.95
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "max1[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::max1[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "max(H, axis=1)",
+    "cpu_s": [
+     16.4,
+     17.7
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "io.explicit",
+     "reduce.rows"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.66,
+    "max": 9.11,
+    "mean": 8.885,
+    "stddev": 0.31819805153394587,
+    "rounds": 2,
+    "median": 8.885,
+    "iqr": 0.22499999999999787,
+    "q1": 8.7725,
+    "q3": 8.997499999999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.66,
+    "hd15iqr": 9.11,
+    "ops": 0.11254924029262803,
+    "total": 17.77,
+    "iterations": 1,
+    "data": [
+     8.66,
+     9.11
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "max0[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::max0[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "max(H, axis=0)",
+    "cpu_s": [
+     20.7,
+     21.6
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "io.explicit",
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.03,
+    "max": 9.14,
+    "mean": 9.085,
+    "stddev": 0.07778174593052108,
+    "rounds": 2,
+    "median": 9.085,
+    "iqr": 0.05500000000000149,
+    "q1": 9.0575,
+    "q3": 9.1125,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.03,
+    "hd15iqr": 9.14,
+    "ops": 0.1100715465052284,
+    "total": 18.17,
+    "iterations": 1,
+    "data": [
+     9.03,
+     9.14
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "argmax0[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::argmax0[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "argmax(H, axis=0)",
+    "cpu_s": [
+     32.1,
+     31.9
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "io.explicit",
+     "reduce.columns",
+     "reduce.columns: a file's runs"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.17,
+    "max": 10.4,
+    "mean": 10.285,
+    "stddev": 0.16263455967290624,
+    "rounds": 2,
+    "median": 10.285,
+    "iqr": 0.11500000000000199,
+    "q1": 10.2275,
+    "q3": 10.342500000000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.17,
+    "hd15iqr": 10.4,
+    "ops": 0.09722897423432182,
+    "total": 20.57,
+    "iterations": 1,
+    "data": [
+     10.4,
+     10.17
+    ]
+   }
+  },
+  {
+   "group": "axis_reduce_past_ram",
+   "name": "var1[build=new,n=96000]",
+   "fullname": "axis_reduce_past_ram::axis_reduce_past_ram::var1[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "op": "var(H, axis=1)",
+    "cpu_s": [
+     24.6,
+     23.4
+    ],
+    "disk_read_bytes": [
+     18500000000.0,
+     18500000000.0
+    ],
+    "routes": [
+     "convert.map",
+     "io.explicit",
+     "reduce.rows",
+     "scalar.map"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.32,
+    "max": 9.67,
+    "mean": 9.495000000000001,
+    "stddev": 0.2474873734152914,
+    "rounds": 2,
+    "median": 9.495000000000001,
+    "iqr": 0.17499999999999893,
+    "q1": 9.4075,
+    "q3": 9.5825,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.32,
+    "hd15iqr": 9.67,
+    "ops": 0.10531858873091099,
+    "total": 18.990000000000002,
+    "iterations": 1,
+    "data": [
+     9.67,
+     9.32
+    ]
+   }
+  }
+ ]
+}

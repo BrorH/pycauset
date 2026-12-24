@@ -1192,14 +1192,16 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         if constexpr (rules::is_blas_v<typename decltype(tag)::type>) e = sizeof(typename decltype(tag)::type);
     });
     const uint64_t ce = e ? e : 16;
-    uint64_t want = 0, copies = 0;
+    uint64_t want = 0, copies = 0, a_file = 0;  // (a_file: A's bytes read from its file)
     for (const MatrixBase* x : {&a, &b}) {
         const auto mp = x->shared_mapper();
         const bool stored = mp && !mp->is_pending() && mm_dense_ready(*x, c);
         if (!stored) copies += x->rows() * x->cols() * ce;
         // (A window is read at its base's stride: about its own rows' bytes.)
         const uint64_t bytes = x->is_subview() ? x->rows() * x->cols() * ce : mp ? mp->get_data_size() : 0;
-        want += stored ? (x->is_file_backed() ? bytes : 0) : x->rows() * x->cols() * ce;
+        const uint64_t read = stored ? (x->is_file_backed() ? bytes : 0) : x->rows() * x->cols() * ce;
+        if (x == &a && stored) a_file = read;
+        want += read;
     }
     // A A^T or A^T A of one storage (gemm_watched's ?syrk case: the same window of it).
     const bool gram = copies == 0 && a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
@@ -1227,6 +1229,16 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0;
+    // A thin product of a file, as A @ v's (matvec_cost): the RAM route while its operands fit
+    // (its minimum), else the panel product's streaming route, two panels of working memory. The
+    // RAM route past the room claimed what was left and no walk had room for its read buffers, so
+    // the file was read in the mapping, fault by fault (A @ X of 4 columns, a 14.8 GB float64 file
+    // on 15 GB: 12.6 s, A @ v 6.0).
+    if (thin && a_file) {
+        cost.routes[0].work_min = want;
+        cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0, true};
+        cost.n_routes = 2;
+    }
     if (e && want && step < m && k >= 2 && !thin) {
         cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps, 1.0, false};
         // (B is read once per held strip of the work the plan grants.)

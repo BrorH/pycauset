@@ -1,0 +1,267 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "35661c3892b109c16bccf21bc94b02febbd1c5de",
+  "time": "2026-12-23T05:22:19+00:00",
+  "author_time": "2026-12-23T05:20:57+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-odprut",
+  "subject": "Half H @ v of a file on the walk's pieces (not mapped rows)"
+ },
+ "benchmarks": [
+  {
+   "group": "rows_matvec_past_ram",
+   "name": "H @ v32[build=old,n=96000]",
+   "fullname": "rows_matvec_past_ram::rows_matvec_past_ram::H @ v32[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     20.168944891,
+     24.163905682000003
+    ],
+    "disk_read_bytes": [
+     18435825664.0,
+     18435829760.0
+    ],
+    "routes": [
+     "cpu.matvec.rows_f32"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.583694346999891,
+    "max": 13.932145012999626,
+    "mean": 12.757919679999759,
+    "stddev": 1.6606053912104766,
+    "rounds": 2,
+    "median": 12.757919679999759,
+    "iqr": 1.1742253329998675,
+    "q1": 12.170807013499825,
+    "q3": 13.345032346499693,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.583694346999891,
+    "hd15iqr": 13.932145012999626,
+    "ops": 0.07838268503662651,
+    "total": 25.515839359999518,
+    "iterations": 1,
+    "data": [
+     11.583694346999891,
+     13.932145012999626
+    ]
+   }
+  },
+  {
+   "group": "rows_matvec_past_ram",
+   "name": "H @ v32[build=new,n=96000]",
+   "fullname": "rows_matvec_past_ram::rows_matvec_past_ram::H @ v32[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     8.163238916,
+     9.818547576
+    ],
+    "disk_read_bytes": [
+     18436292608.0,
+     18436296704.0
+    ],
+    "routes": [
+     "cpu.matvec.rows_f32",
+     "io.explicit"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.670713957999851,
+    "max": 8.782636886000091,
+    "mean": 8.226675421999971,
+    "stddev": 0.786248242545771,
+    "rounds": 2,
+    "median": 8.226675421999971,
+    "iqr": 0.55596146400012,
+    "q1": 7.948694689999911,
+    "q3": 8.504656154000031,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.670713957999851,
+    "hd15iqr": 8.782636886000091,
+    "ops": 0.12155578635395974,
+    "total": 16.453350843999942,
+    "iterations": 1,
+    "data": [
+     7.670713957999851,
+     8.782636886000091
+    ]
+   }
+  },
+  {
+   "group": "rows_matvec_past_ram",
+   "name": "H @ v64[build=old,n=96000]",
+   "fullname": "rows_matvec_past_ram::rows_matvec_past_ram::H @ v64[build=old,n=96000]",
+   "params": {
+    "build": "old",
+    "n": 96000
+   },
+   "param": "old,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     28.544110240000002,
+     27.209252487
+    ],
+    "disk_read_bytes": [
+     18434600960.0,
+     18434605056.0
+    ],
+    "routes": [
+     "cpu.matvec.rows_f64"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.234858935000375,
+    "max": 16.078499937999823,
+    "mean": 15.156679436500099,
+    "stddev": 1.3036510552944776,
+    "rounds": 2,
+    "median": 15.156679436500099,
+    "iqr": 0.9218205014997238,
+    "q1": 14.695769185750237,
+    "q3": 15.61758968724996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.234858935000375,
+    "hd15iqr": 16.078499937999823,
+    "ops": 0.06597751203946521,
+    "total": 30.313358873000197,
+    "iterations": 1,
+    "data": [
+     16.078499937999823,
+     14.234858935000375
+    ]
+   }
+  },
+  {
+   "group": "rows_matvec_past_ram",
+   "name": "H @ v64[build=new,n=96000]",
+   "fullname": "rows_matvec_past_ram::rows_matvec_past_ram::H @ v64[build=new,n=96000]",
+   "params": {
+    "build": "new",
+    "n": 96000
+   },
+   "param": "new,96000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": [
+     12.535821977,
+     13.032811923
+    ],
+    "disk_read_bytes": [
+     18435211264.0,
+     18435215360.0
+    ],
+    "routes": [
+     "cpu.matvec.rows_f64",
+     "io.explicit"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.913192437000362,
+    "max": 9.361828306000007,
+    "mean": 9.137510371500184,
+    "stddev": 0.3172334652531686,
+    "rounds": 2,
+    "median": 9.137510371500184,
+    "iqr": 0.2243179344998225,
+    "q1": 9.025351404250273,
+    "q3": 9.249669338750095,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.913192437000362,
+    "hd15iqr": 9.361828306000007,
+    "ops": 0.10943900026849669,
+    "total": 18.27502074300037,
+    "iterations": 1,
+    "data": [
+     8.913192437000362,
+     9.361828306000007
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T05:29:14.958164+00:00",
+ "version": "5.1.0",
+ "suite": "rows_matvec_past_ram",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "file_bytes": 18432004747,
+  "rounds": 2,
+  "old": "35661c3 (PR 595)",
+  "new": "35661c3 + the row reader's walk",
+  "file": "float16 96000 x 96000, cold, no cap",
+  "script": "handoff/slot9-kernels-10/hv.py",
+  "env": {
+   "PYCAUSET_GUARD_PID": "27206"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.289
+}
