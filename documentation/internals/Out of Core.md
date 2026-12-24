@@ -443,8 +443,12 @@ on the watcher draws the line twice a second (name, bar, share, time spent, time
 bindings' printer, `pycauset.set_progress`) and erases it at the end. The time left is
 `core::TimeLeft` (TimeLeft.hpp), one estimator for every loop, step and owned progress: the rate
 over the last half of the run (not the average since the start), a slowing rate extrapolated
-(f ~ t^p over that window), a stall shown as a growing figure, and the figure smoothed; its
-history restarts with each loop, step or phase. Calls outside a watched
+(f ~ t^p over that window), a stall shown as a growing figure, and the figure smoothed (a
+lower figure taken at once); its history restarts with each loop, step or phase. An iterative
+solver reports in units of work (`core::report_work`): the block solver its block products done
+and forecast (those done plus those its residuals' recent trend says are left), so the time left
+is the products' steady rate over the products left; `core::expect_progress` makes the line say
+"estimating time left..." until its first report. Calls outside a watched
 operation (below the size threshold, C++-only use) keep the direct path: the loop's own thread
 polls and reports. A blocking step of a second or more outside one starts one
 (`cpu::blocking`).

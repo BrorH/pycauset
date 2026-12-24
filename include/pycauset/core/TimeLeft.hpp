@@ -15,10 +15,13 @@
 //   window), and the time left is the geometric mean of the recent-rate figure and that
 //   model's, the model's held to at most 4 times the other (it is sensitive to noise).
 // - the line shows a smoothed figure: the last one counted down by the time passed, moved
-//   towards the new one by dt / tau, tau = max(5 s, a tenth of the time so far), so it neither
-//   jumps nor lags far behind.
+//   towards the new one by dt / tau, tau = max(5 s, a tenth of the time so far), and by
+//   4 dt / tau towards a lower one, so it neither jumps nor lags behind an end that came closer.
+// - progress may come in units of work rather than a fraction (report_work, LongRun.hpp: the
+//   block solver's products done and forecast in all): the rate is then the units' rate, steady
+//   where a product takes the same time each pass, and the forecast says how many are left.
 // Replayed on that run's log (its percentages, rounded to 1%, once a minute; the solve reached
-// 99% at 3 h 45 min), the figure's mean error (|log(estimate / true)|) is 0.65, a factor 1.9,
+// 99% at 3 h 45 min), the figure's mean error (|log(estimate / true)|) is 0.64, a factor 1.9,
 // where the average rate's was 0.81 (2.2), and was 2-3 times short through the whole middle of
 // the run (at 50%: 2 h 00 min where 2 h 44 min were left; it said 57 min). It is still long
 // near the end, where the solve's convergence sped up again: no figure from the time alone
@@ -36,14 +39,14 @@ class TimeLeft {
 public:
     // Forget the history: a new loop, step or phase starts.
     void reset();
-    // One sample: `t` seconds since the progress source started, its fraction `f` done.
-    // Returns the seconds left to show, or -1 while there is none (f <= 0).
-    double update(double t, double f);
+    // One sample: `t` seconds since the progress source started, `done` of `total` units done
+    // (a fraction: total 1). Returns the seconds left to show, or -1 while there is none.
+    double update(double t, double done, double total = 1.0);
 
 private:
-    double raw() const;          // this sample's figure, unsmoothed
+    double raw(double total) const;  // this sample's figure, unsmoothed
     double at(double t) const;   // the fraction at time t, interpolated between samples
-    std::vector<std::pair<double, double>> samples_;  // (t, f), at most kMaxSamples (thinned)
+    std::vector<std::pair<double, double>> samples_;  // (t, done), at most kMaxSamples (thinned)
     double shown_ = -1.0, shown_t_ = 0.0;
     static constexpr size_t kMaxSamples = 256;
 };
