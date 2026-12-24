@@ -1,4 +1,6 @@
 #pragma once
+#include <complex>
+#include <optional>
 // The one place that answers "which class is this operand?" (the operator layer,
 // documentation/dev/design/OPERATOR_LAYER.md; Dtype Exceptions.md, "Class questions").
 //
@@ -292,6 +294,34 @@ inline bool plain_bits(const MatrixBase& m) {
     return m.get_data_type() == DataType::BIT &&
            (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DENSE);
 }
+
+// Whether m's class holds structure s by construction, exactly, with no value read: a real
+// symmetric, identity or diagonal matrix (any view) is symmetric; a real antisymmetric matrix (no
+// window) is antisymmetric. False means only "not by its class". The top-k solvers' first question,
+// and a grid's diagonal tiles' in has_exact_structure.
+inline bool holds_structure(const MatrixBase& m, Structure s) {
+    if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return false;
+    const Structure st = m.get_structure();
+    if (s == Structure::SYMMETRIC) return st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL;
+    return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
+}
+
+// An identity matrix, square or rectangular, under any view (no window): its one value, on its
+// diagonal (m(0, 0) as the view gives it; 1 for an empty one); nullopt for every other class.
+inline std::optional<std::complex<double>> identity_value(const MatrixBase& m) {
+    if (m.get_structure() != Structure::IDENTITY || m.is_subview()) return std::nullopt;
+    return m.rows() > 0 && m.cols() > 0 ? m.get_element_as_complex(0, 0) : std::complex<double>(1.0, 0.0);
+}
+
+// The zero matrix held as an identity scaled by 0 (a zero block: ObjectFactory::create_zero): every
+// element of it is a structural zero, so 0 times anything (inf and nan too) is 0 there.
+inline bool zero_identity(const MatrixBase& m) {
+    const auto v = identity_value(m);
+    return v && *v == std::complex<double>(0.0, 0.0);
+}
+// Whether either operand of a product is one (its result is then 0: dispatch_matmul, the
+// element-wise product).
+inline bool zero_identity(const MatrixBase& a, const MatrixBase& b) { return zero_identity(a) || zero_identity(b); }
 
 }  // namespace pycauset::cls
 
