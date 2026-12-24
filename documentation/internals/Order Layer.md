@@ -370,6 +370,20 @@ as they share stored bits.
   Pauli-Jordan top-10 eigenvalues of a 2D set at n = 10^6 read the 62.5 GB of bits in each of
   about 125 block products (4 h 13 min, 7.8 TB; catalog 854) where the chart's sweep reads none.
 - **Anything else** touches the storage, which builds the bits (the planner's rules above).
+
+**The Christmas miracle (24 December 2026).** That is the name for the night these routes were
+made to hold end to end. Take `pc.eigvals_skew(c.pauli_jordan(), 10)` of a 2D sprinkle at
+n = 1,000,000 on the maintainer's PC (20 threads, the causal bits 62.5 GB, twice the RAM). It took
+4 h 13 min and read 7.8 TB from the disk. 3 h 45 min of that was a skew-symmetry check reading P
+element by element, which PR 776 removed for a closure that is antisymmetric by construction.
+The other 28 min were about 125 block products, each streaming the whole file, because `save(C)`
+had built the bits and the build dropped the dominance chart. PR 779 fixed that ("Built bits keep
+the relation's shortcuts" above). After both, the same call took **13.9 s and read 0 bytes**, and
+the top 100 took 110.6 s, with the same eigenvalues. Against NumPy / SciPy on a causal matrix built
+from the coordinates outside the engine, the top 10 agreed to about 1e-14 (n = 5,000-20,000, several
+seeds; `test_pauli_jordan_top_eigenvalues_match_a_reference_outside_the_engine`). The lesson for
+every route: a cheaper form of the same values is never thrown away, and a call that makes many
+passes says so to its plan.
 - **Read-only:** a per-object flag at the write gate (`PersistentObject::ensure_unique`). Every
   causal set's `c.C` has it (sprinkled, points-backed or given as a matrix: a read-only view of
   the user's storage, which stays writable for them); views and copies do not, and write to their
