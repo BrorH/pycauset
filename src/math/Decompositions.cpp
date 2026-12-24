@@ -979,12 +979,10 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
-    // Through the derived-value cache, as eig_topk (the values only: no vectors held).
+    // Through the derived-value cache, as eig_topk's values.
     char params[64];
     std::snprintf(params, sizeof params, "%d|%d|%a", k, m, tol);
-    return cached_pair(a, "arnoldi", params, [&] {
-        return std::make_pair(eigvals_arnoldi_compute(a, k, m, tol), std::unique_ptr<MatrixBase>());
-    }).first;
+    return cached_vector(a, "arnoldi", params, [&] { return eigvals_arnoldi_compute(a, k, m, tol); });
 }
 
 static std::unique_ptr<VectorBase> eigvals_arnoldi_compute(const MatrixBase& a, int k, int m, double tol) {
@@ -1100,8 +1098,12 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
 ) {
     const char* op = name ? name : hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
     char params[96];
-    std::snprintf(params, sizeof params, "%d|%d|%a|%d|%d", k, m, tol, int(vectors), int(hermitian));
-    return cached_pair(a, "topk", params, [&] { return eig_topk_compute(a, k, m, tol, vectors, hermitian, op); });
+    std::snprintf(params, sizeof params, "%d|%d|%a|%d", k, m, tol, int(hermitian));
+    // (The values alone are a vector entry, the pair another: each saved with the file as it is.)
+    if (vectors)
+        return cached_pair(a, "topk", params, [&] { return eig_topk_compute(a, k, m, tol, true, hermitian, op); });
+    return {cached_vector(a, "topk_values", params, [&] { return eig_topk_compute(a, k, m, tol, false, hermitian, op).first; }),
+            nullptr};
 }
 
 static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk_compute(

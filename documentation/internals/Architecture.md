@@ -1201,7 +1201,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 8 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1210,6 +1210,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/Reductions.cpp`
+- `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
 **`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
@@ -1623,9 +1624,9 @@ its line (and the matching cell of its chapter's adoption table).
   pieces (`CpuSolverMatvec.cpp:303`, `:360`), 64 MB panels (`kPanelBytes`, `Panels.hpp`), tiles
   by `is_file_backed` (`CpuMatvecHalf.cpp:205-206`); `StoredRows` claims its buffers beside it
   (`StoredRows.cpp:81`). The Krylov route declares a fixed 1.0 passes.
-- **Results made before their plan.** `dense_product_sum` (`LinearAlgebra.cpp:1640` before
-  `:1644`), `eig_topk`'s outputs (`Decompositions.cpp:1128-1131`), and the block Krylov route's
-  `build_for_passes` (`CpuBlockKrylov.cpp:469-471`).
+- **Results made before their plan.** `eig_topk`'s outputs (`Decompositions.cpp`, `eig_topk_compute`),
+  and the block Krylov route's `build_for_passes` (`CpuBlockKrylov.cpp:469-471`).
+  (`dense_product_sum`'s result is made under its first term's plan since the shared-layer audit.)
 - **Plan bookkeeping.** `Route::single_scan` is set and never read (`MemoryPlan.hpp:51`), so
   `MEMORY_PLAN.md` §3.2's single-scan rule is not enforced; `file_room` and `resident_room` are
   drawn down independently from one reading (`MemoryPlan.cpp:199`, `:202`); a `Plan::step` claim

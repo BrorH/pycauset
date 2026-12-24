@@ -106,19 +106,25 @@ V cached(const MatrixBase& m, const char* quantity, const std::string& params, F
 // Vector-valued results (eigenvalues): the cache holds one copy-on-write clone of the result
 // and every call returns a new clone of it (O(1): the clones share the storage, and a write to
 // one copies it first, so the cached vector never changes).
+// `params`: the question's parameters (a top-k solver's k and tolerance), part of the key.
 template <typename F>
-std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quantity, F&& compute) {
+std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quantity, const std::string& params,
+                                          F&& compute) {
     auto clone_of = [](const VectorBase& v) {
         return std::unique_ptr<VectorBase>(static_cast<VectorBase*>(v.clone().release()));
     };
     std::shared_ptr<const VectorBase> held;
     std::unique_ptr<VectorBase> fresh;
-    held = cached<std::shared_ptr<const VectorBase>>(m, quantity, "", [&] {
+    held = cached<std::shared_ptr<const VectorBase>>(m, quantity, params, [&] {
         fresh = compute();
         return std::shared_ptr<const VectorBase>(clone_of(*fresh));
     });
     if (fresh) return fresh;  // computed now: the caller gets the original
     return clone_of(*held);
+}
+template <typename F>
+std::unique_ptr<VectorBase> cached_vector(const MatrixBase& m, const char* quantity, F&& compute) {
+    return cached_vector(m, quantity, std::string(), std::forward<F>(compute));
 }
 
 // Matrix-valued results (the inverse, eigenvectors), as cached_vector: one
@@ -151,8 +157,9 @@ std::unique_ptr<MatrixBase> cached_matrix(const MatrixBase& m, const char* quant
         [](const std::unique_ptr<MatrixBase>& r) { return derived_cache::keepable(*r); });
 }
 
-// (values, vectors) pairs: eig, eigh, and the top-k solvers (`params`: k, the tolerance, ...; their
-// values only: the vectors null).
+// (values, vectors) pairs: eig, eigh, and the top-k solvers' (`params`: k, the tolerance, ...).
+// Both parts are objects: a values-only answer is a cached_vector (a held entry is saved with the
+// file, part by part).
 template <typename F>
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(const MatrixBase& m, const char* quantity,
                                                                                 const std::string& params, F&& compute) {
@@ -161,11 +168,9 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(
     using Result = std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>>;
     return derived_cache::cached_if<Held>(
         derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, params, std::forward<F>(compute),
-        [](const Result& r) { return Held(clone_as(*r.first), r.second ? Held::second_type(clone_as(*r.second)) : nullptr); },
-        [](const Held& h) { return Result(clone_as(*h.first), h.second ? clone_as(*h.second) : nullptr); },
-        [](const Result& r) {
-            return r.first && derived_cache::keepable(*r.first) && (!r.second || derived_cache::keepable(*r.second));
-        });
+        [](const Result& r) { return Held(clone_as(*r.first), clone_as(*r.second)); },
+        [](const Held& h) { return Result(clone_as(*h.first), clone_as(*h.second)); },
+        [](const Result& r) { return derived_cache::keepable(*r.first) && derived_cache::keepable(*r.second); });
 }
 template <typename F>
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(const MatrixBase& m, const char* quantity,

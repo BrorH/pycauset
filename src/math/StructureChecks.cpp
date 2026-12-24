@@ -173,10 +173,15 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
         });
         return ok.load();
     }
-    // Otherwise blocks of whole rows of x and of y's transpose side by side.
-    constexpr uint64_t kRows = 64;
-    ParallelFor(0, (rows + kRows - 1) / kRows, [&](size_t b) {
-        const uint64_t i0 = b * kRows, i1 = std::min(rows, i0 + kRows);
+    // Otherwise blocks of whole rows of x and of y's transpose side by side: two blocks a worker,
+    // claimed for the step (core::Plan::step), with fewer rows a block where 64 are not there. (64
+    // rows on every worker with no claim: 40 GB at n = 10^6 on 20 threads, past the machine.)
+    constexpr uint64_t kRows = 64, kSmall = uint64_t{1} << 20;
+    const uint64_t per_row = 2 * cols * sizeof(W) * std::max<size_t>(1, ThreadPool::get_num_threads());
+    const core::Plan held = core::Plan::step("structure check: row blocks", per_row, kSmall, kRows * per_row);
+    const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
+    ParallelFor(0, (rows + br - 1) / br, [&](size_t b) {
+        const uint64_t i0 = b * br, i1 = std::min(rows, i0 + br);
         if (!ok.load(std::memory_order_relaxed)) return;
         const core::PoolScratch<W> bx((i1 - i0) * cols), by((i1 - i0) * cols);
         const W *xr[kRows], *yr[kRows];

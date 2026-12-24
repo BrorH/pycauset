@@ -1647,18 +1647,19 @@ std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const Ma
                 return nullptr;
         }
     }
-    // One plan over the whole sum before its result is made (each term's product plan is nested
-    // in it): the result placed once, the operands' residency decided once.
-    std::vector<const MatrixBase*> in;
-    for (const auto& [a, b] : terms) in.insert(in.end(), {a, b});
-    const core::Plan sum_plan = entry_plan("matmul", in, result_bytes_of(m, n, c, Structure::DENSE));
-    std::optional<UninitializedStorage> u;
-    if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
-    auto res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
-    u.reset();
+    // Each term under its own product's plan (its route, its working memory claimed). The result
+    // is made under the first term's, whose cost declares it (placed from that plan's claim),
+    // not before any plan. (A plan over the whole sum with the terms' nested in it would let each
+    // term count the result's part of that claim as its own working memory: MemoryPlan.cpp.)
+    std::unique_ptr<MatrixBase> res;
     for (size_t t = 0; t < terms.size(); ++t) {
         const auto& [a, b] = terms[t];
         const core::Plan plan(matmul_cost(*a, *b, c, c));
+        if (t == 0) {
+            std::optional<UninitializedStorage> u;
+            if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
+            res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
+        }
         cpu::matmul(*a, *b, *res, tiled_work(plan), t > 0);
     }
     return res;
