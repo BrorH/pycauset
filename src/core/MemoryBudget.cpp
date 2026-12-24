@@ -28,6 +28,13 @@ std::vector<const Claim*> g_ranged;
 
 uint64_t less(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
 
+// The pool's lent bytes when the running calls' claims began (the first of them): what the pool
+// lends past it is taken as theirs, in the private memory already.
+std::mutex g_base_mutex;
+uint64_t g_lent_base = 0;
+
+uint64_t claimed_untaken();
+
 // The governor's figure less what is kept back, capped by the limit less what the process holds.
 // Private allocations (PyCauset's objects and working memory) ask the commit room, file pages the
 // available memory (MemoryGovernor::get_commit_room: the two differ on Windows only). Clean pages
@@ -41,16 +48,45 @@ uint64_t free_less(uint64_t keep, For what = For::allocations) {
     const uint64_t avail = less(what == For::allocations ? g.get_commit_room() : g.get_available_system_ram(), keep);
     const uint64_t cap = g_limit.load(std::memory_order_relaxed);
     if (cap == 0 || what == For::clean_pages) return avail;
-    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed()));
+    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed_untaken()));
 }
 }  // namespace
 
 uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
 void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
 
+namespace {
+std::atomic<int> g_governing{0};
+}  // namespace
+
+void plan_governs(int delta) { g_governing.fetch_add(delta, std::memory_order_relaxed); }
+
+bool calls_running() {
+    return g_governing.load(std::memory_order_relaxed) > 0 || g_claimed.load(std::memory_order_relaxed) > 0;
+}
+
 uint64_t claimed() {
     return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
 }
+
+namespace {
+// claimed() with the running calls' claims counted past what they have taken from the pool: their
+// buffers are in the process's private memory once taken, and counted twice under a limit, an LU
+// at n = 6,000 under 800 MB left its files no room, so each write-behind pass dropped the
+// operand's pages and the factor faulted them back (1.5 s against 1.2; 106k faults a call against
+// 25k). Allocations other than the calls' own in the meantime are taken as theirs too, at most
+// the claims: the limit stays a bound on what PyCauset takes, the machine's figure the hard one.
+uint64_t claimed_untaken() {
+    const uint64_t calls = g_claimed.load(std::memory_order_relaxed);
+    uint64_t base;
+    {
+        std::lock_guard<std::mutex> lock(g_base_mutex);
+        base = g_lent_base;
+    }
+    const uint64_t taken = std::min(calls, less(pool_in_use(), base));
+    return calls - taken + held(Held::dirty) + held(Held::resident) + held(Held::closing);
+}
+}  // namespace
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
@@ -125,19 +161,21 @@ void refuse(const std::string& what, uint64_t need, const char* why, const char*
     msg += ", and about " + h(room_now) + " is free for it: ";
     const std::string machine_text = "the machine's free memory (" + h(free_now) + ") less the reserve kept for the system (" +
                                      h(keep) + ")" + (ours ? " and the " + h(ours) + " running calls hold" : std::string());
-    if (by_limit) {
-        // (The limit counts the whole process: say how much of it is PyCauset's, its storage and
-        // scratch from the pool and what running calls claim or the engine holds.)
-        const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+    // How much of what the process holds is PyCauset's: its storage and scratch from the pool
+    // (the objects alive, the operands a pending result keeps included) and what running calls
+    // claim or the engine holds. Said on both bounds: under the machine's alone, a solve refused
+    // with 637 MB held by a pending `A + A.T`'s operand gave no hint of it (catalog 724).
+    const uint64_t priv = g.read_pressure().process_private, mine = std::min(priv, pool_in_use());
+    const std::string share = h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory (a pending " +
+                              "result's operands included), " + h(less(priv, mine)) + " Python's, NumPy's and other libraries'";
+    if (by_limit)
         msg += "set_memory_limit(" + h(cap) + ") less the " + h(holds) + " the process holds bounds it (the limit counts " +
-               "the whole process: " + h(mine + claimed()) + " of it is PyCauset's storage, scratch and held memory, " +
-               h(less(priv, mine)) + " Python's, NumPy's and other libraries'; " + machine_text + " would leave " +
-               h(machine) + "); refused, nothing was allocated";
-    }
+               "the whole process: " + share + "; " + machine_text + " would leave " + h(machine) +
+               "); refused, nothing was allocated";
     else
         msg += machine_text + " bounds it" +
                (cap ? " (set_memory_limit(" + h(cap) + ") would leave " + h(under_cap) + ")" : std::string()) +
-               "; refused rather than swap the machine, nothing was allocated";
+               "; the process holds " + h(holds) + ", " + share + "; refused rather than swap the machine, nothing was allocated";
     if (*hint) msg += std::string(". ") + hint;
     throw pycauset::storage_error(msg);
 }
@@ -213,7 +251,10 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages
     }
     if (min >= kSmallBytes && min > room()) refuse(what, min, "its working memory");
     bytes_ = std::clamp(r, min, want);
-    g_claimed.fetch_add(bytes_, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(g_base_mutex);
+        if (g_claimed.fetch_add(bytes_, std::memory_order_relaxed) == 0) g_lent_base = pool_in_use();
+    }
     if (pages_.bytes) {
         std::lock_guard<std::mutex> lock(g_ranged_mutex);
         g_ranged.push_back(this);

@@ -23,7 +23,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <winioctl.h>  // FSCTL_SET_SPARSE
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -47,17 +46,12 @@ std::atomic<uint64_t> g_bound{0};     // tests: a fixed bound (0: the floor, gro
 constexpr uint64_t kHeldFloor = uint64_t{256} << 20;
 constexpr uint64_t kGrow = uint64_t{256} << 20;
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
-#ifdef _WIN32
-constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
-constexpr bool kFileOrder = true;
-#else
-constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB)
-// A POSIX file takes writes in any order (no zero fill below them): a complete stripe is queued
-// at once. Held in file order, the stripes completed past a slower earlier one stayed in memory:
-// the span of the workers' chunks (ParallelFor's: a 16th of the result) of anonymous memory, and
-// tests/scale/test_no_quadratic_ram saw 25-33 MB of it at n = 3000.
-constexpr bool kFileOrder = false;
-#endif
+// Writes in flight per sink (4 x 8 MB), in any order: a complete stripe is queued at once. The
+// sink's file is sparse on Windows (MemoryMapper::take_write_handle), so NTFS fills no gap below
+// a write past the valid data with zeros, as POSIX files have none: Windows had one writer, in
+// file order, and held the stripes completed past a slower earlier one in memory (25-33 MB of
+// anonymous memory at n = 3000 in tests/scale/test_no_quadratic_ram; catalog 594).
+constexpr int kWriters = 4;
 constexpr size_t kQueue = 32;         // complete stripes waiting for the writers before workers wait
 
 uint64_t down(uint64_t x) { return x / kUnit * kUnit; }
@@ -117,11 +111,33 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
         r.file_offset = m.get_offset();
         r.reason = "explicit";
     } else {
-        r.reason = "mapped: no write handle (written or not fresh)";
+        r.reason = "mapped: no write handle (written, not fresh, or no sparse file)";
     }
     if (!r.explicit_route()) m.end_fresh();
     debug_trace::log_only((std::string("io.write.") + r.reason).c_str());
     return r;
+}
+
+void copy_into(MemoryMapper& m, const void* src, size_t bytes) {
+    if (bytes == 0) return;
+    RangeWriter w(m, bytes == m.get_data_size());
+    const char* from = static_cast<const char*>(src);
+    if (!w.explicit_route()) {
+        char* to = w.get(0, bytes);
+        ParallelCopy(to, from, bytes);
+        return w.put(to, 0, bytes);
+    }
+    // A piece per stripe of the file (none across two: no buffer of its own), on the pool's threads.
+    const uint64_t a = w.route().file_offset, k0 = a / RangeWriter::kStripe;
+    const uint64_t count = (a + bytes - 1) / RangeWriter::kStripe - k0 + 1;
+    ParallelFor(0, static_cast<size_t>(count), [&](size_t k) {
+        const uint64_t lo = std::max(a, (k0 + k) * RangeWriter::kStripe) - a;
+        const uint64_t hi = std::min<uint64_t>(a + bytes, (k0 + k + 1) * RangeWriter::kStripe) - a;
+        char* p = w.get(lo, hi - lo);
+        std::memcpy(p, from + lo, static_cast<size_t>(hi - lo));
+        w.put(p, lo, hi - lo);
+    });
+    w.finish();
 }
 
 struct RangeWriter::Stripe {
@@ -133,16 +149,15 @@ struct RangeWriter::Stripe {
 };
 
 
-RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m, whole)) {
+RangeWriter::RangeWriter(MemoryMapper& m, bool whole, bool read_back) : r_(choose_write_route(m, whole)), read_back_(read_back) {
     if (!r_.explicit_route()) return;
     first_ = r_.file_offset / kStripe;
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
     stripes_ = std::vector<std::atomic<Stripe*>>(count);
     written_ = std::vector<std::atomic<uint8_t>>(count);
-    ready_.assign(count, nullptr);
-    early_.assign(count, 0);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
     pins_ = std::vector<std::atomic<int>>(count);
+    if (read_back_) parked_ = std::vector<std::atomic<Stripe*>>(count);
     // The bound's floor and the overshoot it allows (a stripe per worker past the bound, the one it
     // is opening while every other open stripe is pinned: make_room spills every stripe no piece is
     // being written into), claimed from the budget so the plan's room sees them. The floor is the
@@ -172,7 +187,6 @@ RangeWriter::~RangeWriter() {
         delete st;
     };
     for (auto& a : stripes_) drop(a.load());
-    for (Stripe* st : ready_) drop(st);
     r_.mapper->release_write_handle(r_.handle);
 }
 
@@ -231,15 +245,28 @@ bool RangeWriter::spill(uint64_t k) {
         stripes_[k].store(st, std::memory_order_release);
         return false;
     }
+    // Written now, through the file cache (bytes no piece put are the fresh file's zeros); its
+    // later pieces go into the mapping, over the clusters this write allocated: on a sparse file
+    // (Windows) a write through the mapping into a hole on a full disk ends the process
+    // (MemoryMapper::take_write_handle). Cached, not direct: a page of the stripe already in the
+    // mapping (read as zeros) takes these bytes, where a direct write leaves it stale, and its
+    // later write-back (a piece into the same page) would put zeros back over them.
+    try {
+        void* cached = r_.mapper->cached_write_handle();
+        write(*st, cached ? cached : r_.handle);
+    } catch (...) {  // the stripe stays open (its pieces never reach the mapping); the sink has failed
+        stripes_[k].store(st, std::memory_order_release);
+        std::lock_guard<std::mutex> q(m_);
+        if (!failed_) failed_ = std::current_exception();
+        throw;
+    }
     spilled_[k].store(1, std::memory_order_release);
-    const uint64_t lo = stripe_begin(k), hi = stripe_begin(k + 1);  // (bytes no piece put are the fresh file's zeros)
-    to_mapping(st->p + (r_.file_offset + lo - st->s * kStripe), lo, hi - lo);
     stripes_[k].store(nullptr, std::memory_order_release);
     held_.fetch_sub(st->bytes);
     release_buffer(st->p, st->bytes);
     delete st;
     g_spilled.fetch_add(1, std::memory_order_relaxed);
-    debug_trace::log_only("io.write.explicit: a stripe spilled into the mapping (the bound)");
+    debug_trace::log_only("io.write.explicit: a stripe spilled (the bound): written early, its later pieces through the mapping");
     return true;
 }
 
@@ -257,36 +284,6 @@ void RangeWriter::make_room(uint64_t bytes) {
             held_claims_.push_back(std::move(c));
             if (held_.load() + bytes <= bound_.load()) return;
         }
-    }
-    if (kFileOrder) {  // complete stripes waiting for an earlier one: written now, out of file order
-        std::lock_guard<std::mutex> q(m_);
-        bool any = false;
-        for (uint64_t j = next_; j < ready_.size(); ++j) {
-            Stripe* st = ready_[j];
-            if (!st) continue;
-#ifdef _WIN32
-            if (!sparse_) {  // no zero fill below a write past the valid data (NTFS)
-                sparse_ = true;
-                HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-                OVERLAPPED ov{};
-                ov.hEvent = ev;
-                DWORD ret = 0;
-                if (ev && (DeviceIoControl(static_cast<HANDLE>(r_.handle), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, &ov) ||
-                           GetLastError() == ERROR_IO_PENDING))
-                    GetOverlappedResult(static_cast<HANDLE>(r_.handle), &ov, &ret, TRUE);
-                if (ev) CloseHandle(ev);
-                debug_trace::log_only("io.write.explicit: the file marked sparse (stripes out of file order)");
-            }
-#endif
-            queue_.push_back(st);
-            ready_[j] = nullptr;
-            early_[j] = 1;
-            held_.fetch_sub(st->bytes);
-            ++queued_;
-            any = true;
-        }
-        if (any) cv_.notify_all();
-        if (held_.load() + bytes <= bound_.load()) return;
     }
     // Open stripes in file order (a stripe is not dereferenced here: fill() may complete and queue
     // one meanwhile; spill() takes the slot before it looks).
@@ -342,11 +339,43 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
     pool_release(p, static_cast<size_t>(len));
 }
 
+void RangeWriter::read(uint64_t pos, uint64_t len, char* dst) {
+    if (len == 0) return;
+    if (!r_.explicit_route()) {
+        std::memcpy(dst, r_.data + pos, static_cast<size_t>(len));
+        return;
+    }
+    if (!read_back_) throw std::logic_error("RangeWriter::read: a sink made without read_back");
+    const uint64_t a = r_.file_offset + pos;
+    const uint64_t k0 = a / kStripe - first_, k1 = (a + len - 1) / kStripe - first_;
+    for (uint64_t k = k0; k <= k1; ++k) {
+        const uint64_t lo = std::max(a, (first_ + k) * kStripe), hi = std::min(a + len, (first_ + k + 1) * kStripe);
+        char* to = dst + (lo - a);
+        for (;;) {
+            // Pinned, the stripe is neither spilled (spill() leaves a pinned one) nor freed by its
+            // writer (which waits for the pins once it is off parked_), and the bytes are put.
+            pins_[k].fetch_add(1, std::memory_order_seq_cst);
+            Stripe* st = stripes_[k].load(std::memory_order_seq_cst);
+            if (st == busy()) {  // being spilled: then in the mapping
+                pins_[k].fetch_sub(1);
+                std::this_thread::yield();
+                continue;
+            }
+            if (!st) st = parked_[k].load(std::memory_order_seq_cst);
+            if (st) std::memcpy(to, st->p + (lo - st->s * kStripe), static_cast<size_t>(hi - lo));
+            else std::memcpy(to, r_.data + (lo - r_.file_offset), static_cast<size_t>(hi - lo));  // written or spilled
+            pins_[k].fetch_sub(1);
+            break;
+        }
+    }
+}
+
 void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     if (st->filled.fetch_add(bytes, std::memory_order_acq_rel) + bytes != st->need) {
         pins_[k].fetch_sub(1);
         return;
     }
+    if (read_back_) parked_[k].store(st, std::memory_order_release);  // (before its slot is cleared: read() finds it)
     written_[k].store(1);
     // Off its slot (a spill that took it meanwhile sees this pin and gives it back).
     for (Stripe* e = st; !stripes_[k].compare_exchange_weak(e, nullptr); e = st) std::this_thread::yield();
@@ -354,39 +383,23 @@ void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     std::unique_lock<std::mutex> lk(m_);
     if (failed_) {
         held_.fetch_sub(st->bytes);
+        if (read_back_) {
+            parked_[k].store(nullptr, std::memory_order_seq_cst);
+            while (pins_[k].load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        }
         release_buffer(st->p, st->bytes);
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
-    if (kFileOrder) {
-        ready_[k] = st;  // (held until queued)
-        queue_ready();
-    } else {
-        held_.fetch_sub(st->bytes);
-        queue_.push_back(st);
-        ++queued_;
-        cv_.notify_one();
-    }
-    // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
-    // (the worker that completes the earlier one may be the one that would wait).
+    held_.fetch_sub(st->bytes);
+    queue_.push_back(st);
+    ++queued_;
+    cv_.notify_one();
     room_.wait(lk, [&] { return queued_ < queue_cap_ || failed_; });
     if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
 }
 
-void RangeWriter::queue_ready() {
-    bool any = false;
-    for (; next_ < ready_.size() && (ready_[next_] || early_[next_]); ++next_) {
-        if (!ready_[next_]) continue;  // (queued early, to make room)
-        held_.fetch_sub(ready_[next_]->bytes);
-        queue_.push_back(ready_[next_]);
-        ready_[next_] = nullptr;
-        ++queued_;
-        any = true;
-    }
-    if (any) cv_.notify_all();
-}
-
-void RangeWriter::write(Stripe& st) {
+void RangeWriter::write(Stripe& st, void* handle) {
     const uint64_t s0 = st.s * kStripe;
     const uint64_t lo = std::max(s0, r_.file_offset), hi = r_.file_offset + stripe_begin(st.s - first_ + 1);
     // Whole units straight to the file; the data's partial first and last units through the mapping.
@@ -409,8 +422,8 @@ void RangeWriter::write(Stripe& st) {
     ov.OffsetHigh = static_cast<DWORD>(da >> 32);
     ov.hEvent = ev;
     DWORD done = 0;
-    BOOL ok = WriteFile(static_cast<HANDLE>(r_.handle), src, static_cast<DWORD>(len), nullptr, &ov);
-    if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(static_cast<HANDLE>(r_.handle), &ov, &done, TRUE);
+    BOOL ok = WriteFile(static_cast<HANDLE>(handle), src, static_cast<DWORD>(len), nullptr, &ov);
+    if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(static_cast<HANDLE>(handle), &ov, &done, TRUE);
     const DWORD err = ok ? 0 : GetLastError();
     CloseHandle(ev);
     if (!ok || done != len)
@@ -418,7 +431,7 @@ void RangeWriter::write(Stripe& st) {
                                  std::to_string(da) + " failed (error " + std::to_string(err) + ", " +
                                  std::to_string(done) + " written)");
 #else
-    const int fd = static_cast<int>(reinterpret_cast<intptr_t>(r_.handle)) - 1;
+    const int fd = static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1;
     for (uint64_t off = 0; off < len;) {
         const ssize_t w = pwrite(fd, src + off, static_cast<size_t>(len - off), static_cast<off_t>(da + off));
         if (w < 0 && errno == EINTR) continue;
@@ -456,9 +469,16 @@ void RangeWriter::writer() {
         }
         std::exception_ptr err;
         try {
-            if (!failed_) write(*st);
+            // (read_back: through the file cache, so that read() may read it from the mapping after)
+            void* cached = read_back_ ? r_.mapper->cached_write_handle() : nullptr;
+            if (!failed_) write(*st, cached ? cached : r_.handle);
         } catch (...) {
             err = std::current_exception();
+        }
+        if (read_back_) {  // off parked_ (a read now goes to the mapping), then no read left copying from it
+            const uint64_t k = st->s - first_;
+            parked_[k].store(nullptr, std::memory_order_seq_cst);
+            while (pins_[k].load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         }
         release_buffer(st->p, st->bytes);
         delete st;
@@ -486,25 +506,20 @@ void RangeWriter::widen(uint64_t bytes) {
 
 void RangeWriter::finish() {
     if (!r_.explicit_route()) return;
-    // Stripes not complete (bytes no piece covered: the fresh file's zeros) are written as they are.
-    {
-        std::lock_guard<std::mutex> lk(m_);
-        for (size_t k = 0; k < stripes_.size(); ++k) {
-            if (Stripe* st = stripes_[k].exchange(nullptr)) {
-                g_unfilled.fetch_add(1, std::memory_order_relaxed);
-                written_[k].store(1);
-                ready_[k] = st;
-            }
-        }
-        // In file order; a stripe never opened (no byte put) holds the fresh file's zeros already.
-        for (; next_ < ready_.size(); ++next_) {
-            if (!ready_[next_]) continue;
-            queue_.push_back(ready_[next_]);
-            ready_[next_] = nullptr;
-            ++queued_;
+    // Every stripe not written yet is written as it is (bytes no piece covered: the fresh file's
+    // zeros), one no piece reached too: the file keeps no hole a later write through the mapping
+    // could fall into (a sparse file on Windows: MemoryMapper::take_write_handle).
+    for (uint64_t k = 0; k < stripes_.size() && !failed_; ++k) {
+        if (written_[k].load() || spilled_[k].load()) continue;
+        Stripe* st = pin(k);
+        if (!st) continue;
+        g_unfilled.fetch_add(1, std::memory_order_relaxed);
+        try {
+            fill(st, k, st->need - st->filled.load());
+        } catch (const pycauset::io_error&) {
+            if (!failed_) throw;  // (failed: the first error is rethrown below)
         }
     }
-    cv_.notify_all();
     stop();
     if (failed_) std::rethrow_exception(failed_);
 }

@@ -63,7 +63,7 @@ passes among the routes whose minimum fits), claims its working memory from the 
 MemoryError) before anything is written. Every refusal for RAM is one text, `budget::refuse`: what
 the call needs, the room it had, and what bounded the room (the machine's free memory less the
 reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
-the export guard raise it, nothing else writes its own. Today the matrix-vector entries (math/MatVec.cpp) and the
+the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out: catalog 723), then the room is read again. Today the matrix-vector entries (math/MatVec.cpp) and the
 LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
 follow with the out-of-core routines (MEMORY_PLAN.md §6).
 
@@ -129,7 +129,10 @@ See [[guides/Storage and Memory]] for the user-facing policy.
   creation and removal); otherwise the size must fit the budget's `room()`: the available
   figure less the reserve, less the working memory running calls have claimed, and, when a
   memory limit is set (`pycauset.set_memory_limit`, `PYCAUSET_MEMORY_LIMIT`), at most the
-  limit less the process's private memory less those claims. While the pressure is rising
+  limit less the process's private memory less those claims, each claim counted past what the
+  running calls have taken from the pool since they began (taken, it is in the private memory
+  already: counted twice, a call's files had no room and the write-behind dropped its operand's
+  pages at every pass). While the pressure is rising
   twice the reserve is kept free; while it is high only objects up to 64 MB go to RAM. There
   is no registry: the OS's figure already counts PyCauset's own memory. Nothing already
   allocated is spilled: a running kernel holds raw pointers into its operands, and spilling

@@ -141,6 +141,71 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
 
 
+@pytest.mark.parametrize("n", [1, 63, 64, 65, 1500, 2100])
+@pytest.mark.parametrize("dtype", ["float64", "int16", "complex128", "bool"])
+def test_a_producer_with_no_operand_writes_its_new_storage_whole_through_the_sink(n, dtype):
+    """`full`, `ones` and `fill` of a whole storage write each stored byte once through the sink
+    (W9; core/Stored.hpp's write_whole): on the explicit route for a fresh file, with the same
+    values as the mapped route. A bit matrix's padding words past its last column stay zero (its
+    fill read a 10.5 GB file back to clear them, past the memory: catalog 672)."""
+    value = True if dtype == "bool" else (2 - 3j if dtype.startswith("complex") else 7)
+    want = np.full((n, n), value, dtype={"float64": np.float64, "int16": np.int16, "complex128": np.complex128,
+                                         "bool": np.bool_}[dtype])
+    with _Explicit():
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: [
+            np.asarray(pc.full((n, n), value, dtype=dtype)),
+            np.asarray(pc.ones((n, 3 * n + 1), dtype=dtype)),
+            np.asarray(pc.full(n * 9, value, dtype=dtype)),
+        ])
+        for x, y in zip(on, off, strict=True):
+            assert np.array_equal(x, y)
+        np.testing.assert_array_equal(on[0], want)
+        np.testing.assert_array_equal(on[1], np.ones((n, 3 * n + 1), dtype=want.dtype))
+        np.testing.assert_array_equal(on[2], np.full(n * 9, value, dtype=want.dtype))
+        if n >= 1500:
+            assert "io.write.explicit" in log_on and bytes_on > 0
+        if dtype == "bool":  # every padding bit zero: whole-word counts see the columns only
+            B = pc.full((n, n), True, dtype="bool")
+            assert int(pc.sum(B)) == n * n and int(pc.count_nonzero(B.T)) == n * n
+            B.fill(False)
+            assert int(pc.sum(B)) == 0
+
+
+def test_a_fill_takes_the_explicit_route_only_over_a_storage_never_written_through_its_mapping():
+    """A fill whose gate parts it from a view (copy on write) gets a new storage, not a copy of the
+    old bytes (each is written next): fresh, written explicitly. A copy (`A.copy()`), NumPy's
+    import and an unpickled matrix were written through their mappings: their fills are mapped,
+    never a direct write over dirty mapped pages (a write-through handle on Windows, whose pages
+    written back later would bring the old values back: PR 542's review)."""
+    n = 1500
+    a = np.random.default_rng(0).standard_normal((n, n))
+    with _Explicit():
+        native._set_explicit_writes(2)
+        A = pc.matrix(a)
+        V = A.T
+        native._debug_kernel_log_start()
+        A.fill(0.5)
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(to_np(A), np.full((n, n), 0.5))
+        np.testing.assert_array_equal(to_np(V), a.T)  # (the view keeps the old values)
+        import pickle
+        makers = (lambda: pc.matrix(a).copy(), lambda: pc.matrix(a), lambda: pickle.loads(pickle.dumps(pc.matrix(a))))
+        for make in makers:
+            B = make()
+            native._debug_kernel_log_start()
+            B.fill(0.25)
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+            assert "io.write.explicit" not in log, log
+            np.testing.assert_array_equal(to_np(B), np.full((n, n), 0.25))
+        Z = pc.zeros((n, n))  # (never written: its fill is explicit)
+        native._debug_kernel_log_start()
+        Z.fill(0.25)
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" in log, log
+        np.testing.assert_array_equal(to_np(Z), np.full((n, n), 0.25))
+
+
 def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_mapped():
     """E4 step 2: a new file's write route is decided once, when it is mapped, by its call's plan
     (core::Plan::writes): past the room it keeps its write handle and is written explicitly; the
@@ -262,6 +327,31 @@ def test_a_packed_principal_window_is_written_through_the_sink(kind):
         assert "io.write.explicit" in log_on and bytes_on > 0
 
 
+def test_byte_copies_into_a_new_storage_go_through_the_sink(tmp_path):
+    """A copy of the same class, `load_npy(mmap_mode=None)` and an unpickled payload copy bytes into a
+    new storage through the one sink (core::copy_into): explicit past the memory (no zero fill below
+    the mapping's writes on Windows: catalog 537), the same bytes on both routes."""
+    import pickle
+
+    n = 1300
+    a = np.random.default_rng(5).standard_normal((n, n))
+    np.save(tmp_path / "a.npy", a)
+    with _Explicit():
+        A = pc.matrix(a)
+        T = pc.triu(A)
+        for fn, want in [
+            (lambda: np.asarray(A.copy()), a),
+            (lambda: np.asarray(T.copy()), np.triu(a)),
+            (lambda: np.asarray(pc.load_npy(tmp_path / "a.npy", mmap_mode=None)), a),
+            (lambda: np.asarray(pickle.loads(pickle.dumps(A))), a),
+        ]:
+            (on, log_on, bytes_on), (off, log_off, _) = _routes(fn)
+            np.testing.assert_array_equal(on, want)
+            np.testing.assert_array_equal(off, want)
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            assert "io.write.explicit" not in log_off
+
+
 @pytest.mark.parametrize("n", [5, 70, 1300, 3001])
 def test_bool_results_stored_as_bits_go_through_the_sink(n):
     """A comparison or a predicate stored as bits (dense, a triangle) writes its words through the
@@ -319,3 +409,31 @@ def test_natural_labelling_writes_its_rows_through_the_sink():
         np.testing.assert_array_equal(on[0], off[0])
         np.testing.assert_array_equal(on[0], M[np.ix_(on[1], on[1])])
         assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+@pytest.mark.parametrize("n", [3, 900, 4100])
+def test_closures_write_their_rows_through_the_sink_and_read_them_back(n):
+    """A closure (and transitive percolation, its draws) writes each row once, from the last up,
+    through the result's sink, ORing rows above it read back from the sink (RangeWriter::read: the
+    stripe while held, the mapping once written through the cache). Through the mapping its rows
+    written backwards made Windows zero fill the file below the first (catalog 744). The same bits
+    on both routes, and NumPy's closure."""
+    rng = np.random.default_rng(n)
+    R = np.triu(rng.random((n, n)) < 3.0 / max(n, 1), 1)
+    with _Explicit():
+        direct = pc.triu(pc.matrix(R), 1)
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: to_np(native._closure(direct)).astype(bool))
+        np.testing.assert_array_equal(on, off)
+        C = R.copy()
+        while n <= 1000:  # (NumPy's closure: C | C @ C until it stops growing)
+            nxt = C | ((C.astype(np.int32) @ C.astype(np.int32)) > 0)
+            if (nxt == C).all():
+                break
+            C = nxt
+        if n <= 1000:
+            np.testing.assert_array_equal(on, C)
+        (on, log_on2, bytes_on2), (off, _, _) = _routes(lambda: to_np(native._percolation(n, 0.01, 7)).astype(bool))
+        np.testing.assert_array_equal(on, off)
+        if n * n // 16 >= 8192:
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            assert "io.write.explicit" in log_on2 and bytes_on2 > 0

@@ -35,7 +35,8 @@ access::Layout stored_rows_of(const MatrixBase& m) {
 
 }  // namespace
 
-Stored::Stored(MatrixBase& m, bool whole) : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole) {}
+Stored::Stored(MatrixBase& m, bool whole, bool read_back)
+    : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, read_back) {}
 
 Stored::~Stored() {
     for (const auto& [p, bytes] : buffers_) core::pool_release(p, static_cast<size_t>(bytes));
@@ -96,6 +97,10 @@ access::Bands Stored::held_rows(uint64_t row_bytes, uint64_t min_rows, uint64_t 
     b.rows = std::clamp<uint64_t>(b.claim.claimed() / row_bytes, min_rows, want_rows);
     sink_.widen(b.rows * row_bytes);  // (the rows held, the least band too: the bound counts them)
     return b;
+}
+
+void fill_whole(MatrixBase& m, const void* value, size_t width, void (*put)(char*, uint64_t, const void*)) {
+    write_whole(m, width, [&](char* p, uint64_t, uint64_t len) { put(p, len, value); });
 }
 
 }  // namespace pycauset::io

@@ -36,12 +36,25 @@ enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
 // The memory PyCauset holds only by choice, given back before a refusal: the temporaries still
-// being closed waited for (Held::closing), the pool's freed blocks returned to the system
-// (BufferPool.hpp). True when there was any. A plan or a claim that would refuse asks it once
+// being closed waited for (Held::closing), the write-behind's resident parts released
+// (Held::resident, Windows: write_behind_release_resident), the pool's freed blocks returned to
+// the system (BufferPool.hpp). True when there was any. A plan or a claim that would refuse asks it once
 // and reads the room again: a call straight after `del` of a large result, or after the pool
 // kept a freed one, was refused ("about 0 MB are free") with the room back 30-500 ms later.
+// PyCauset's own mapped file pages are a second, later step (GiveBack::files): every write-behind
+// view written and released, clean ones out of the page cache (catalog 723). Only when the first
+// did not make the room: a call's own operands are often among them, read again once dropped
+// (sum(A + B.T, axis=0) in a 1.5 GB cgroup, 0.3 s to 2.1 s with both at once).
 // Defined beside the Closer (MemoryMapper.cpp).
-bool give_back();
+// The file pages only while no call is running (no governing plan, no claim): a running call's
+// operands are among them, and paged out under it every slab came back from the disk (review
+// part 16: B.T.astype(int8) of an 804 MB file in 512 MB, 2.1x reads to 35.6x). So the outermost
+// plan about to refuse, or an export, asks it; a claim inside a call never does.
+enum class GiveBack { held, files };
+bool give_back(GiveBack what = GiveBack::held);
+// A call is running: a governing plan lives (MemoryPlan.cpp counts them) or a claim is held.
+void plan_governs(int delta);
+bool calls_running();
 // The room the held memory may use: room() with the held memory given back (what the write-behind
 // sizes its budget and the resident parts from, and the figure its passes are measured against).
 uint64_t room_for_held();

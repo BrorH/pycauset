@@ -48,8 +48,27 @@ computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense
 memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
 bits), and so does a pending element-wise result's walk for its operands: each operand's piece is
 read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
-13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). The panel routines are still on the
-mapped route.
+13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). An element-wise result's flat span
+(`C + 1`, `C * D`: a dense operand stored as one span into a dense result) walks its stored
+operands together (`map::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
+thin `C @ X`: `ooc::panel_gemm`) gives its walk the operand's route (`io::explicit_route`, the one
+route choice). A routine that reads a file's rows in place when they stay in memory, and by the
+source's pieces otherwise (`v @ H` of float16, `A @ v` of another dtype's dense file, a reduction
+of a file's stored values), asks `io::walk_of` once: none (in place at once), or the walk and its
+route. The explicit route's two buffers stay small beside the storage: a flat span's
+pieces are at most a 32nd of it, and a walk whose widest piece is more than an eighth of its bytes
+reads through the mapping (a 72 MB file past the memory). On Linux a piece is read as 4 MB preads,
+8 in flight (one 64 MB pread stream got ~1 GB/s from a cloud disk that gives many 2 GB/s). On a
+4-core cloud VM with a noisy disk (1.1-2.6 GB/s), the 18.4 GB file: `C + 1` 32.9 s mapped, 27.1 s
+explicit; `C @ v` 20.2 s, 16.1 s; `C * C` 28.5 s, 27.2 s (read 18.4 GB, write 18.4 GB). The packed
+matvec (`S @ v` of the symmetric family or a triangle) walks on the route too, each panel's layout
+the walk's piece (a symmetric float64 n = 48,000, 9.2 GB read cold past the budget: 8.2 s mapped,
+5.5 s explicit, 1.7 GB/s). Still on the mapped route: the tiled GEMM's strips (compute-bound; an
+explicit streamed strip would add two strip buffers beyond the plan's work bytes), the half and
+transposed solver matvecs (they read through a values reader, not the walk's piece). The packed
+substitution (`solve_triangular` of a triangle) reads each block's rows from the walk's piece too
+(a 9.2 GB float64 triangle, cold, past the budget: 7.2 s mapped, 5.2 s explicit, at the disk's
+1.8 GB/s). An operand given twice (`C * C`) is walked once.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -197,6 +216,16 @@ computes, and the prefetch hint cannot help them). The mapping's own limit on Li
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
 file (cloud VM, 4 threads, `benchmarks/disk_read_probe.py`-style reads of 4 MB).
 
+A walk made again (an iterative solver's products: `io::Passes::again`) keeps its first rows in
+memory on the explicit route as on the mapped one (`keep_from`, the plan's `keep`): they are the
+route's resident part, read through the mapping, so the budget counts their pages as the process's.
+On Linux every `pread` past them lets its pages go after the read (`posix_fadvise(DONTNEED)`, as the
+mapped route's `let_go` does); kept, the streamed part pushed the kept part out of the page cache at
+every pass and each pass read the whole file (`eigvalsh(S, k=4)` of the 8.5 GB packed n = 46,000 on
+15 GB with a 10 GiB balloon: 1,027 GB read in 638 s, now 833 GB in 507 s). A walk's buffers are
+claimed from the room; its own pages in memory (the kept part, clean, given up first) make up a
+short claim when no memory limit is set, so the kept part never sends a later walk to the mapping.
+
 Measured at n = 10^6 (the 62.5 GB causal matrix, 15.8 GB resident; 2026-12-06): a Pauli-Jordan
 product (one pass of `eigvals_arnoldi`) 27.3 s mapped -> 14.6 s explicit, row sums 26.8 -> 14.5 s;
 the disk at 2.8-3.0 GB/s for the whole pass, the CPU below half. Longest chain and layers
@@ -231,17 +260,38 @@ factors in buffers of their own and write each output through it in bands of row
   the file: the data's partial first and last units go through the mapping, so no page is written
   both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
   wait only while 32 complete stripes wait for the writers.
-- **Any order, bounded.** The bytes the sink holds in stripes (open ones, and on Windows complete
-  ones waiting for an earlier stripe, since NTFS is written in file order) are counted against a
-  bound: a 256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. At
-  the bound the sink makes room instead of growing: on Windows the waiting complete stripes are
-  written at once, out of order, the file first marked sparse (`FSCTL_SET_SPARSE`: no zero fill
-  below a write past the valid data; PC, 16 GB shuffled: 0.82 GB/s and 1.00x written sparse,
-  0.51 GB/s and 2.00x not); then open stripes no piece is being written into are spilled into the
-  mapping, and every later piece of a spilled stripe is the mapping's own bytes, on the
-  write-behind's budget. A producer's order (column blocks, tiles, a shuffle) changes its speed
-  only, never its bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
+- **Any order, bounded.** The bytes the sink holds in open stripes are counted against a bound: a
+  256 MiB floor, grown by claims of 256 MiB from the memory budget while it has room. A complete
+  stripe is queued at once on every system. At the bound the sink makes room instead of growing:
+  open stripes no piece is being written into are spilled, written at once as they are through the
+  file cache (coherent with the mapping; on Windows the file's own handle, not the direct one), and every
+  later piece of a spilled stripe goes into the mapping over those bytes, on the write-behind's
+  budget. A producer's order (column blocks, tiles, a shuffle) changes its speed only, never its
+  bytes, and nothing fails for it (`tests/test_range_writer.cpp`;
   `explicit_write_spilled_stripes`, `explicit_write_held_peak`).
+- **Builders that read their own rows back** (the closure and transitive percolation: each row,
+  from the last up, ORs rows above it) open the sink with `read_back`: `RangeWriter::read` (and
+  `io::Bits::row`) copies a range from its stripe while the sink holds it (open, or complete and
+  not yet written), else from the mapping, and such a sink writes its stripes through the file
+  cache (Windows: the file's own handle, as a spill), so the mapping sees them. Through the
+  mapping, the rows written from the last up made NTFS zero fill the whole file below the first
+  (4.95 GB written for a 2.50 GB causal matrix: catalog 744).
+- **Windows: sparse from the explicit pick on.** Backing files are plain: `SetEndOfFile` reserves
+  their clusters, so the open's room check (and the next file's) counts them. But NTFS keeps a
+  plain file's valid data at its first bytes and writes zeros over the whole gap below the first
+  write past them, synchronously (PC: one 4 KiB write at the end of a fresh 4 GiB file 1.7-3.7 s;
+  16 GB shuffled 0.51 GB/s and 2.00x written). So when the explicit route is picked (a fresh file
+  written whole, nothing written yet) `take_write_handle` marks the file sparse (`FSCTL_SET_SPARSE`:
+  0.00 s for that write; 0.82 GB/s and 1.00x shuffled). Marking keeps the reservation until the
+  first write past the valid data, which gives back the clusters not written (probe H): from then
+  on, another writer filling the disk makes one of the sink's writes fail, an `OSError`, and the
+  result is dropped. A write through the mapping into a hole of a sparse file on a full disk is no
+  error but an access violation that ends the process (0xC0000006, probe G), so no byte of such a
+  file goes through the mapping over a unit not written first: `take_write_handle` allocates the
+  data's partial first and last units (one cached `WriteFile` of their bytes each), a spilled
+  stripe is written before its later pieces go into the mapping, and `finish()` writes every stripe
+  no piece reached. Every other writer (the mapped route) keeps the plain, reserved file and pays
+  the zero fill until it moves onto the sink.
 
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
@@ -253,6 +303,14 @@ the explicit route (a stripe asked for after it was written is a `logic_error`).
 as `io.write.explicit` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 | 1 | 2)` switches it
 off, to the automatic rule (the default) or on for every fresh file (tests), and
 `_explicit_write_bytes()` counts the bytes written directly.
+
+A producer with no operand that writes a storage whole (`full`, `ones`, `fill` of a whole dense or
+bit storage, so a vector's too) goes through the same object: `io::write_whole(m, align, body)`
+(`core/Stored.hpp`) hands out the stored bytes in chunks taken in order by the pool's workers,
+`body` writes each, and every byte is put once; `io::fill_whole` is its form for one value. Its
+chunks depend on the storage's size only. A bit matrix's padding words past its last column are
+written as zeros in the same chunk, never in a second loop over the rows (that loop read a 10.5 GB
+result back past the memory: catalog 672).
 
 ## Keeping the machine responsive: write-behind
 

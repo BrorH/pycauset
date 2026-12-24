@@ -303,6 +303,18 @@ public:
         measure(buf, (i1 - i0) * a_.cols());
     }
 
+    // Rows [i0, i1) of a plain dense storage (no window, not transposed, not bits) from its stored
+    // bytes as a walk's piece holds them (`bytes`: row i0's, the rows side by side), through the
+    // view: the bytes themselves where they are C as they are, else buf (row-major, cols() wide).
+    // For a routine that walks the storage itself (io::StoredRows on the explicit route: its
+    // pieces read into the walk's buffers, not the mapping). reads_stored(): whether the class is one.
+    bool reads_stored() const { return stored_fn_ != nullptr; }
+    const C* from_stored(uint64_t i0, uint64_t i1, const void* bytes, C* buf) const {
+        const C* p = stored_fn_(*this, i0, i1, bytes, buf);
+        measure(p, (i1 - i0) * a_.cols());
+        return p;
+    }
+
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
     // them): a copy into the operand's own dtype is these bytes (half precision included). Null
@@ -513,8 +525,10 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+            if (!a_.is_subview() && !a_.is_transposed()) stored_fn_ = &Reader::stored_typed<In>;
+        }
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)  // (a bool one too: a byte an element)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>, mirror_kind_ = typed.kind();
@@ -810,6 +824,15 @@ private:
         return buf + j0;
     }
 
+    template <typename In>
+    static const C* stored_typed(const Reader& r, uint64_t i0, uint64_t i1, const void* bytes, C* buf) {
+        const In* x = static_cast<const In*>(bytes);
+        if constexpr (std::is_same_v<In, C>)
+            if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return x;
+        logical_span<C>(x, 1, buf, (i1 - i0) * r.a_.cols(), r.s_, r.conj_);
+        return buf;
+    }
+
     template <typename Src>
     static const void* raw_typed(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1) {
         if (r.s_ != std::complex<double>(1.0, 0.0) || r.conj_) return nullptr;
@@ -857,6 +880,7 @@ private:
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
     RawFn raw_fn_ = nullptr;
+    const C* (*stored_fn_)(const Reader&, uint64_t, uint64_t, const void*, C*) = nullptr;
     BlockFn block_fn_ = nullptr;
     bool resident_ = false;
     access::Layout layout_;
