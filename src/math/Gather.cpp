@@ -120,6 +120,26 @@ int64_t folded_int_factor(const MatrixBase& a) {
 
 // ---------------------------------------------------------------- dense grids
 
+// Rows [0, nr) of a transposed grid into dst (nc a row): (r, c) is base[cp[c] * bc + rp[r]], in
+// 32 x 32 tiles (the writes down a tile's columns stay in cache). Not inlined: inlined into the
+// band writer's loop it ran 2.3x slower (GCC 13 -O3; A.T[p] at n = 3,000: 10 ms -> 23 ms).
+template <typename T>
+PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, const uint64_t* rp, uint64_t nr, const uint64_t* cp, uint64_t nc,
+                     T* dst) {
+    constexpr uint64_t kTile = 32;
+    for (uint64_t r0 = 0; r0 < nr; r0 += kTile) {
+        const uint64_t r1 = std::min(nr, r0 + kTile);
+        for (uint64_t c0 = 0; c0 < nc; c0 += kTile) {
+            const uint64_t c1 = std::min(nc, c0 + kTile);
+            for (uint64_t c = c0; c < c1; ++c) {
+                const T* __restrict s = base + cp[c] * bc;
+                T* __restrict d = dst + c;
+                for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];
+            }
+        }
+    }
+}
+
 // get(i, j) reads storage (row_offset + i, col_offset + j), swapped when transposed: base points
 // at (row_offset, col_offset), `bc` storage columns a row.
 template <typename T>
@@ -136,19 +156,20 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
     const T* base = a.data() + a.row_offset() * bc + a.col_offset();
-    T* dst = out->data();
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
+    // The result's rows in bands through the shared band writer (io::write_rows): past the memory
+    // each stripe one explicit write, not dirty mapped pages.
     if (!a.is_transposed()) {
         const bool contiguous = is_run(cols);
         // A contiguous row is one memcpy: its work is its 8-byte words (int8 A[idx] of 64 rows of
         // 2,048 went to the pool as 2^17 elements: 90 us, NumPy's single-threaded copy 22).
         const uint64_t work = contiguous ? (nc * sizeof(T) + 7) / 8 : nc;
         run_loop(run, nr * nc, [&] {
-            ParallelBlocks(nr, work, [&](size_t r0, size_t r1) {
-                for (size_t r = r0; r < r1; ++r) {
+            io::write_rows<T>(*out, work, [&](uint64_t i0, uint64_t i1, T* dst) {
+                for (uint64_t r = i0; r < i1; ++r) {
                     const T* __restrict s = base + rp[r] * bc;
-                    T* __restrict d = dst + r * nc;
+                    T* __restrict d = dst + (r - i0) * nc;
                     if (contiguous) std::memcpy(d, s + cp[0], nc * sizeof(T));
                     else
                         for (uint64_t c = 0; c < nc; ++c) d[c] = s[cp[c]];
@@ -156,52 +177,89 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             });
         });
     } else {
-        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r], in tiles of 32 output rows
-        // (the writes down a tile's columns stay in cache) by bands of 4 KB of output columns: a band's
-        // tiles go down every output row, so its stored rows are read whole before the next band's
-        // and each output row gets 4 KB a band. The units (a band's 32 output rows) in parallel.
-        // Bands of 32 output rows instead read one value of every stored row each: A.T[p] of a
-        // 3.2 GB file under 2 GB read 330-413 GB in 458-544 s (catalog 677).
-        constexpr uint64_t kTile = 32, kBand = std::max<uint64_t>(kTile, 4096 / sizeof(T)) / kTile * kTile;
-        const uint64_t tr = (nr + kTile - 1) / kTile;
-        // Output columns [c0, c1), stored row cols[c] at s0 + (cols[c] - cols[c0]) * bc (a run) or
-        // at base + cols[c] * bc (s0 null).
-        auto columns = [&](uint64_t c0, uint64_t c1, const T* s0) {
-            const uint64_t bands = (c1 - c0 + kBand - 1) / kBand;
-            ParallelBlocks(bands * tr, kTile * kBand, [&](size_t u0, size_t u1) {
-                for (size_t u = u0; u < u1; ++u) {
-                    const uint64_t r0 = (u % tr) * kTile, r1 = std::min(nr, r0 + kTile);
-                    const uint64_t b0 = c0 + (u / tr) * kBand, b1 = std::min(c1, b0 + kBand);
-                    for (uint64_t c = b0; c < b1; ++c) {
-                        const T* __restrict s = s0 ? s0 + (cp[c] - cp[c0]) * bc : base + cp[c] * bc;
-                        T* __restrict d = dst + c;
-                        for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];
-                    }
-                }
-            });
-        };
-        // A run of stored rows of a file that does not stay in memory (A.T[p] of a file): by the
-        // stored-rows source in 16 MB pieces, on the explicit route read into the walk's buffer,
-        // else the next one asked for and the used ones let go. Read through the mapping, the
-        // whole file stayed mapped after the call and counted as used: the next 14 MB export in a
-        // 500 MB cgroup was refused (catalog 711). RAM, or a file that stays: in place at once.
+        // (i, j) is base[j * bc + i]: storage row cols[c] read at rows[r]. A run of stored rows of
+        // a file that does not stay in memory (A.T[p] of a file) is read by the stored-rows source
+        // in 16 MB pieces, on the explicit route into the walk's buffer, else the next one asked for
+        // and the used ones let go. Read through the mapping, the whole file stayed mapped after the
+        // call and counted as used: the next 14 MB export in a 500 MB cgroup was refused (catalog 711).
         const MemoryMapper* mp = pin.get();
         const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
         const bool walk = is_run(cols) && mp && !mp->is_pending() && pitch > 0;
-        const uint64_t at = static_cast<uint64_t>(base + cp[0] * bc - a.data()) * sizeof(T);
-        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(), at, nc * pitch) : std::nullopt;
+        const uint64_t at0 = static_cast<uint64_t>(base + cp[0] * bc - a.data()) * sizeof(T);
+        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(), at0, nc * pitch) : std::nullopt;
+        const bool ordered = std::is_sorted(rp, rp + nr) || std::is_sorted(rp, rp + nr, std::greater<>());
+        if (ordered && !by) {
+            // Rows in order (A.T[::2], A.T[::-3], a slice) of a source in memory: a band's rows in
+            // 32 x 32 tiles (the writes down a tile's columns stay in cache; a band of 32 rows at
+            // least, or a stored row's line was read a band of rows at a time).
+            constexpr uint64_t kTile = 32;
+            run_loop(run, nr * nc, [&] {
+                io::write_rows<T>(*out, nc, kTile, [&](uint64_t i0, uint64_t i1, T* dst) {
+                    transposed_rows<T>(base, bc, rp + i0, i1 - i0, cp, nc, dst);
+                });
+            });
+            return out;
+        }
+        // Rows out of order (A.T[p], p a permutation), or a source read by pieces. In selection
+        // order a band read a value of every stored row's page a row, each value its own page walk
+        // (A.T[p] at n = 40,000: 920 s on one thread); through the mapping in position order its
+        // rows landed anywhere in the result, and the write-behind flushed them while the call
+        // waited (PC: 85% of 33 s blocked in it, r2 17 s). So the result goes out in file order, in
+        // tall bands through the band writer (at least 64 MB, as tall as the plan grants past it,
+        // as access::bands), a band's rows taken by position inside it: 32 of them are
+        // neighbouring stored columns, read as one run of each stored row. A result of one band
+        // reads the source once, so a source read by pieces is (catalog 711); with more bands each
+        // band reads the whole source, copied out of the file each time by the pieces (n = 28,000
+        // under a 2 GB limit: 7.0-9.2 s in place, 11.8 s by pieces), so they read it in place.
+        constexpr uint64_t kTile = 32;
+        const uint64_t row = nc * sizeof(T);
+        constexpr uint64_t kHeld = uint64_t{64} << 20;
         run_loop(run, nr * nc, [&] {
-            if (by) {
-                const access::Layout L = io::pitched_rows(a.data(), mp->get_data_size() / pitch, pitch, true);
-                io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
-                               by->explicit_route())
-                    .for_each([&](const io::RowPiece& q) {
-                        columns(q.r0 - first, q.r1 - first,
-                                reinterpret_cast<const T*>(q.data) + a.col_offset());
-                    });
-            } else {
-                columns(0, nc, nullptr);
+            io::Stored s(*out, /*whole=*/true);
+            access::Bands band{0, core::Plan()};
+            uint64_t held = kHeld;
+            if (s.layout().file && nr * row > kHeld) {
+                band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
+                if (band.claim.claimed()) held = band.claim.claimed();
             }
+            band.rows = std::min(nr, std::max(kTile, held / row));
+            s.hold(band);
+            std::vector<uint64_t> o(band.rows);
+            for (uint64_t i0 = 0; i0 < nr; i0 += band.rows) {
+                const uint64_t i1 = std::min(nr, i0 + band.rows), m = i1 - i0;
+                for (uint64_t k = 0; k < m; ++k) o[k] = k;
+                std::sort(o.begin(), o.begin() + m, [&](uint64_t x, uint64_t y) { return rp[i0 + x] < rp[i0 + y]; });
+                const io::Span sp = s.write({i0, i1});
+                T* const dst = reinterpret_cast<T*>(sp.p);
+                // Output columns [c0, c1): stored row cols[c] at s0 + (cols[c] - cols[c0]) * bc (a
+                // piece of a run) or at base + cols[c] * bc (s0 null).
+                auto columns = [&](uint64_t c0, uint64_t c1, const T* s0) {
+                    ParallelBlocks((m + kTile - 1) / kTile, kTile * (c1 - c0), [&](size_t b0, size_t b1) {
+                        uint64_t at[kTile];
+                        T* d[kTile];
+                        for (size_t b = b0; b < b1; ++b) {
+                            const uint64_t q0 = b * kTile, h = std::min(m, q0 + kTile) - q0;
+                            for (uint64_t q = 0; q < h; ++q) at[q] = rp[i0 + o[q0 + q]], d[q] = dst + o[q0 + q] * nc;
+                            for (uint64_t c = c0; c < c1; ++c) {
+                                const T* __restrict src = s0 ? s0 + (cp[c] - cp[c0]) * bc : base + cp[c] * bc;
+                                for (uint64_t q = 0; q < h; ++q) d[q][c] = src[at[q]];
+                            }
+                        }
+                    });
+                };
+                if (by && band.rows >= nr) {
+                    const access::Layout L = io::pitched_rows(a.data(), mp->get_data_size() / pitch, pitch, true);
+                    io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
+                                   by->explicit_route())
+                        .for_each([&](const io::RowPiece& q) {
+                            columns(q.r0 - first, q.r1 - first, reinterpret_cast<const T*>(q.data) + a.col_offset());
+                        });
+                } else {
+                    columns(0, nc, nullptr);
+                }
+                s.done(sp);
+            }
+            s.finish();
         });
     }
     return out;
@@ -356,33 +414,29 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         const auto pin = a.shared_mapper();
         const uint64_t bc = a.base_cols();
         const T* base = a.data() + a.row_offset() * bc + a.col_offset();
-        T* dst = out->data();
+        // A row of a row-major source or a column of a transposed one: runs of its stored row.
+        const T* run_from = (rs == 0 && cs == 1 && !t && is_run(cols))  ? base + rp[0] * bc + cp[0]
+                            : (cs == 0 && rs == 1 && t && is_run(rows)) ? base + cp[0] * bc + rp[0]
+                                                                         : nullptr;
+        // Points of a file: each one's page asked for first, a chunk ahead of the reads (a
+        // fault's read-around read 32 pages a point: catalog 551).
+        const bool file = a.is_file_backed();
+        auto at = [&](size_t q) {
+            const uint64_t i = rp[q * rs], j = cp[q * cs];
+            return base + (t ? j * bc + i : i * bc + j);
+        };
+        // The values in bands through the shared band writer (io::write_rows).
         run_loop(run, count, [&] {
-            if (rs == 0 && cs == 1 && !t && is_run(cols)) {  // a row of a row-major source
-                std::memcpy(dst, base + rp[0] * bc + cp[0], count * sizeof(T));
-            } else if (cs == 0 && rs == 1 && t && is_run(rows)) {  // a column of a transposed one
-                std::memcpy(dst, base + cp[0] * bc + rp[0], count * sizeof(T));
-            } else {
-                // Points of a file: each one's page asked for first, a chunk ahead of the reads
-                // (a fault's read-around read 32 pages a point: catalog 551).
-                const bool file = a.is_file_backed();
-                auto at = [&](size_t q) {
-                    const uint64_t i = rp[q * rs], j = cp[q * cs];
-                    return base + (t ? j * bc + i : i * bc + j);
-                };
-                ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
-                    T* __restrict d = dst;
+            io::write_rows<T>(*out, 1, [&](uint64_t k0, uint64_t k1, T* dst) {
+                T* __restrict d = dst;
+                if (run_from) std::memcpy(d, run_from + k0, (k1 - k0) * sizeof(T));
+                else
                     core::runs_ahead_at(file, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
-                        for (size_t q = c0; q < c1; ++q) d[q] = *at(q);
+                        for (size_t q = c0; q < c1; ++q) d[q - k0] = *at(q);
                     });
-                });
-            }
-            if (k != 1) {
-                ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
-                    T* __restrict d = dst;
-                    for (size_t q = k0; q < k1; ++q) d[q] = scalar::wrap_scale(d[q], k);
-                });
-            }
+                if (k != 1)
+                    for (uint64_t q = 0; q < k1 - k0; ++q) d[q] = scalar::wrap_scale(d[q], k);
+            });
         });
         return out;
     }
@@ -403,21 +457,20 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
     const int64_t i0 = row_fixed ? static_cast<int64_t>(fixed) : start, j0 = row_fixed ? start : static_cast<int64_t>(fixed);
     const int64_t first = t ? j0 * bc + i0 : i0 * bc + j0;
     const int64_t delta = step * ((row_fixed != t) ? 1 : bc);
-    T* dst = out->data();
     const bool file = delta != 1 && a.is_file_backed();  // a value of each stored row: their pages only
     run_loop(run, count, [&] {
-        ParallelBlocks(count, 1, [&](size_t q0, size_t q1) {
+        io::write_rows<T>(*out, 1, [&](uint64_t q0, uint64_t q1, T* dst) {
             T* __restrict d = dst;
             if (delta == 1) {
-                std::memcpy(d + q0, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
+                std::memcpy(d, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
             } else {
                 core::runs_ahead(file, base + first, delta * static_cast<int64_t>(sizeof(T)), sizeof(T), q0, q1,
                                  [&](size_t k0, size_t k1) {
-                                     for (size_t q = k0; q < k1; ++q) d[q] = base[first + static_cast<int64_t>(q) * delta];
+                                     for (size_t q = k0; q < k1; ++q) d[q - q0] = base[first + static_cast<int64_t>(q) * delta];
                                  });
             }
             if (k != 1)
-                for (size_t q = q0; q < q1; ++q) d[q] = scalar::wrap_scale(d[q], k);
+                for (uint64_t q = 0; q < q1 - q0; ++q) d[q] = scalar::wrap_scale(d[q], k);
         });
     });
     return out;
@@ -517,13 +570,46 @@ void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const B
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
 
-// Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
-// complex128 for half precision (no compute type holds it; rounded once), their selected columns
-// into dst (rows.size() x cols.size(), row-major); consecutive rows as one tile.
+// Whether rows_into reads in the access planner's pieces (see there).
+template <typename R>
+bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
+    return reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed());
+}
+
+// Selected rows [r0, r1) of rows_into's row route, on this thread: read whole by the row reader,
+// consecutive rows as one tile, their selected columns into dst (row r0 first).
 template <typename T>
-void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
+void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
+    const uint64_t* cp = cols.data();
+    const bool contiguous = is_run(cols);
+    core::PoolScratch<R> buf(kRowTile * sc);
+    for (uint64_t r = r0; r < r1;) {
+        uint64_t e = r + 1;
+        while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
+        read_rows(a, rows[r], rows[r] + (e - r), buf.get());
+        for (uint64_t q = r; q < e; ++q) {
+            const R* s = buf.get() + (q - r) * sc;
+            T* d = dst + (q - r0) * nc;
+            if constexpr (std::is_same_v<R, T>) {
+                if (contiguous) {
+                    std::memcpy(d, s + cp[0], nc * sizeof(T));
+                    continue;
+                }
+            }
+            for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
+        }
+        r = e;
+    }
+}
+
+// rows_into's pieces route (rows_by_pieces): the selected values into dst (rows.size() x
+// cols.size(), row-major), in any order.
+template <typename T>
+void pieces_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
+    const uint64_t nc = cols.size();
     const uint64_t* cp = cols.data();
     // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
     // matrix): in the access planner's pieces (read_pieces), not rows a value of every stored row
@@ -536,52 +622,59 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     // past the memory read 481 GB in 600 s and had not finished; catalog 602: a random row order of
     // it, every row alone, the same. 512-square tiles read the storage 3-8 times through the read
     // gate (runs of 512 values: their pages read again by the next band's tiles). Consecutive rows
-    // with columns in another order are read whole as below in memory (the class's own row tiles:
+    // with columns in another order are read whole in memory (rows_band) (the class's own row tiles:
     // 3x faster there), by pieces from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
-    if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
-        debug_trace::set_last("gather_rows.pieces");
-        const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
-        const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
-        const std::vector<uint64_t> cc = chunks(cols, co, ~uint64_t{0}, access::kTile);
-        std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
-        for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
-        const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
-        access::Bands band{};  // (held for the bands)
-        row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T), band), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
-            for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
-                const uint64_t* const cb = cpos.data() + cc[y];
-                const uint64_t* const ce = cpos.data() + cc[y + 1];
-                for_each_piece_row<R>(a, i0, i1, *cb, ce[-1] + 1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
-                    const uint64_t* const c0 = std::lower_bound(cb, ce, x0);
-                    for (uint64_t q = at[i - i0]; q < at[i - i0 + 1]; ++q) {
-                        T* d = dst + ro[q] * nc;
-                        for (const uint64_t* c = c0; c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
-                    }
-                });
-            }
-        });
-        return;
-    }
-    const bool contiguous = is_run(cols);
-    ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
-        core::PoolScratch<R> buf(kRowTile * sc);
-        for (size_t r = r0; r < r1;) {
-            size_t e = r + 1;
-            while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-            read_rows(a, rows[r], rows[r] + (e - r), buf.get());
-            for (size_t q = r; q < e; ++q) {
-                const R* s = buf.get() + (q - r) * sc;
-                T* d = dst + q * nc;
-                if constexpr (std::is_same_v<R, T>) {
-                    if (contiguous) {
-                        std::memcpy(d, s + cp[0], nc * sizeof(T));
-                        continue;
-                    }
+    debug_trace::set_last("gather_rows.pieces");
+    const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
+    const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
+    const std::vector<uint64_t> cc = chunks(cols, co, ~uint64_t{0}, access::kTile);
+    std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
+    for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
+    const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
+    access::Bands band{};  // (held for the bands)
+    row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T), band), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
+        for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
+            const uint64_t* const cb = cpos.data() + cc[y];
+            const uint64_t* const ce = cpos.data() + cc[y + 1];
+            for_each_piece_row<R>(a, i0, i1, *cb, ce[-1] + 1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
+                const uint64_t* const c0 = std::lower_bound(cb, ce, x0);
+                for (uint64_t q = at[i - i0]; q < at[i - i0 + 1]; ++q) {
+                    T* d = dst + ro[q] * nc;
+                    for (const uint64_t* c = c0; c < ce && *c < x1; ++c) d[co[c - cpos.data()]] = narrow<T>(v[*c - x0]);
                 }
-                for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
-            }
-            r = e;
+            });
         }
+    });
+}
+
+// Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
+// complex128 for half precision (no compute type holds it; rounded once), their selected columns
+// into a new dense result of rows.size() x cols.size() values in C order, `width` values
+// a stored row (a matrix of that shape, a vector: 1, a reshape: its columns): selected rows read
+// in order go through the shared band writer (io::write_rows: past the memory each stripe one
+// explicit write), a band's values [f0, f1) from the selected rows holding them (a part of a row
+// at either end through a row of scratch); the planner's pieces put their values anywhere in the
+// result: through its mapping.
+template <typename T, typename Out>
+void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, uint64_t width) {
+    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
+    if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out.data());
+    const uint64_t nc = cols.size();
+    io::write_rows<T>(out, a.cols(), [&](uint64_t i0, uint64_t i1, T* dst) {
+        uint64_t f = i0 * width;
+        const uint64_t f1 = i1 * width;
+        auto part = [&](uint64_t r, uint64_t c0, uint64_t c1) {  // values [c0, c1) of selected row r
+            core::PoolScratch<T> row(nc);
+            rows_band<T>(a, rows, cols, r, r + 1, row.get());
+            std::memcpy(dst + (f - i0 * width), row.get() + c0, (c1 - c0) * sizeof(T));
+            f += c1 - c0;
+        };
+        if (f % nc) part(f / nc, f % nc, std::min(nc, f % nc + (f1 - f)));
+        if (const uint64_t r0 = f / nc, r1 = f1 / nc; r1 > r0) {
+            rows_band<T>(a, rows, cols, r0, r1, dst + (f - i0 * width));
+            f = r1 * nc;
+        }
+        if (f < f1) part(f / nc, 0, f1 - f);
     });
 }
 
@@ -966,7 +1059,7 @@ std::unique_ptr<DenseMatrix<T>> rows_matrix(const MatrixBase& a, Positions rows,
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
         }
-        if (nr && nc) rows_into<T>(a, rows, cols, out->data());
+        if (nr && nc) rows_into<T>(a, rows, cols, *out, nc);
         return out;
     }
 }
@@ -984,14 +1077,14 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseVector<T>>(n, std::string());
         }
-        if (n) rows_into<T>(a, rows, cols, out->data());
+        if (n) rows_into<T>(a, rows, cols, *out, 1);
         return out;
     }
 }
 
 // Paired positions (rows[k], cols[k]), k < count, of any class: each selected row read whole by
-// the row reader (once per run of equal rows), its selected columns picked. Chunks of 4096
-// positions (whole words of a bit result) in parallel.
+// the row reader (once per run of equal rows), its selected columns picked. The values in bands
+// through the shared band writer; a bit result's in chunks of 4096 positions (whole words).
 template <typename T>
 std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
     using R = wide_t<T>;
@@ -1004,21 +1097,28 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     }
     if (count == 0) return out;
     const uint64_t sc = a.cols();
-    constexpr uint64_t kChunk = 4096;
-    auto* o = out->data();
-    ParallelBlocks((count + kChunk - 1) / kChunk, kChunk * 8, [&](size_t c0, size_t c1) {
+    // Positions [k0, k1): a row read once per run of equal rows; put(k, x) places point k's value.
+    auto points = [&](uint64_t k0, uint64_t k1, auto&& put) {
         core::PoolScratch<R> buf(sc);
         uint64_t cur = ~uint64_t{0};
-        for (uint64_t k = c0 * kChunk; k < std::min(count, c1 * kChunk); ++k) {
+        for (uint64_t k = k0; k < k1; ++k) {
             if (rows[k] != cur) read_rows(a, rows[k], rows[k] + 1, buf.get()), cur = rows[k];
-            const R x = buf.get()[cols[k]];
-            if constexpr (rules::Rules<T>::is_bool) {
-                if (x != R(0)) o[k >> 6] |= uint64_t{1} << (k & 63);
-            } else {
-                o[k] = narrow<T>(x);
-            }
+            put(k, buf.get()[cols[k]]);
         }
-    });
+    };
+    if constexpr (rules::Rules<T>::is_bool) {
+        constexpr uint64_t kChunk = 4096;  // (whole words of the bits: through the mapping)
+        auto* o = out->data();
+        ParallelBlocks((count + kChunk - 1) / kChunk, kChunk * 8, [&](size_t c0, size_t c1) {
+            points(c0 * kChunk, std::min(count, c1 * kChunk), [&](uint64_t k, const R& x) {
+                if (x != R(0)) o[k >> 6] |= uint64_t{1} << (k & 63);
+            });
+        });
+    } else {
+        io::write_rows<T>(*out, 8, [&](uint64_t k0, uint64_t k1, T* d) {
+            points(k0, k1, [&](uint64_t k, const R& x) { d[k - k0] = narrow<T>(x); });
+        });
+    }
     return out;
 }
 
@@ -1213,16 +1313,26 @@ void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const Put& put) {
     }
 }
 
-template <class Put>
-void fill_rows(MaskBits& src, const uint64_t* off, const Put& put) {
+// Every mask row's set bits, by rows: row(q0, q1, fill) for each row, its set bits the result's
+// values [q0, q1); fill(put) calls put(q, i, j) for each (the q-th set bit, (i, j)). A writer
+// opens the row's slice of the result around it.
+template <class Row>
+void fill_rows_by(MaskBits& src, const uint64_t* off, const Row& row) {
     const uint64_t nr = src.rows(), band = src.band();
     for (uint64_t i0 = 0; i0 < nr; i0 += band) {
         const uint64_t i1 = std::min(nr, i0 + band);
         src.prepare(i0, i1);
         ParallelBlocks(i1 - i0, src.cols() / 8 + 1, [&](size_t r0, size_t r1) {
-            for (size_t r = r0; r < r1; ++r) fill_row(src.row(i0 + r), i0 + r, off[i0 + r], put);
+            for (size_t r = r0; r < r1; ++r) {
+                const uint64_t i = i0 + r;
+                row(off[i], off[i + 1], [&](const auto& put) { fill_row(src.row(i), i, off[i], put); });
+            }
         });
     }
+}
+template <class Put>
+void fill_rows(MaskBits& src, const uint64_t* off, const Put& put) {
+    fill_rows_by(src, off, [&](uint64_t, uint64_t, const auto& fill) { fill(put); });
 }
 
 // Pass 1 of every mask result: a popcount per row, then the prefix sum (each row's first
@@ -1310,9 +1420,19 @@ std::unique_ptr<VectorBase> masked_dense(const DenseMatrix<T>& a, MaskBits& src)
         const auto pin = a.shared_mapper();
         const access::Layout L = access::layout_of(a);  // (the window's rows and columns)
         const auto at = [&](uint64_t i, uint64_t j) { return *reinterpret_cast<const T*>(L.at(i, j)); };
-        T* const dst = out->data();
-        if (k == 1) fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = at(i, j); });
-        else fill_rows(src, off, [&](uint64_t q, uint64_t i, uint64_t j) { dst[q] = scalar::wrap_scale(at(i, j), k); });
+        // Each mask row's values into its slice of the result, through the shared writer (past the
+        // memory each stripe one explicit write).
+        io::Stored s(*out, /*whole=*/true);
+        auto w = s.rows<T>();
+        fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
+            if (q1 == q0) return;
+            T* const p = w.flat(q0, q1 - q0);
+            T* const d = p - q0;
+            if (k == 1) fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = at(i, j); });
+            else fill([&](uint64_t q, uint64_t i, uint64_t j) { d[q] = scalar::wrap_scale(at(i, j), k); });
+            w.put_flat(p, q0, q1 - q0);
+        });
+        s.finish();
         return out;
     }
 }
@@ -1659,7 +1779,7 @@ std::unique_ptr<MatrixBase> reshaped(const MatrixBase& a, Positions rows, Positi
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseMatrix<T>>(p, q, std::string());
         }
-        if (p && q) rows_into<T>(a, rows, cols, out->data());  // row-major: the flat order
+        if (p && q) rows_into<T>(a, rows, cols, *out, q);  // row-major: the flat order
         return out;
     }
 }

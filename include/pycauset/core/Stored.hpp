@@ -20,6 +20,7 @@
 // through this object (the explicit route is then allowed); else the mapping's bytes, reported to
 // the write-behind. (Until the plan opens it, E4: the caller says `whole`.)
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
@@ -29,12 +30,14 @@
 #include <bit>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/vector/VectorBase.hpp"
 
 namespace pycauset::io {
 
@@ -63,6 +66,7 @@ public:
     // (whole: the call made m and writes each stored byte once, through this; read_back: it reads
     // bytes it has done back, Bits::row: RangeWriter::read)
     Stored(MatrixBase& m, bool whole, bool read_back = false);
+    Stored(VectorBase& v, bool whole);  // a vector of values (not bits): n stored rows of one value
     ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
@@ -99,7 +103,7 @@ private:
     template <typename T>
     friend class Rows;
     friend class Bits;
-    MatrixBase& m_;
+    PersistentObject& m_;
     access::Layout L_;  // access::layout_of: the readers' description of the same storage
     core::RangeWriter sink_;
     std::mutex held_;  // the rectangles' buffers between write() and done()
@@ -162,6 +166,39 @@ private:
 template <typename T>
 Rows<T> Stored::rows() {
     return Rows<T>(*this);
+}
+
+// The one band writer of a result the call made and fills in order of its rows (whole = true):
+// fill(i0, i1, dst) writes stored rows [i0, i1), contiguous from row i0's first byte (a dense
+// result: row i at dst + (i - i0) * cols; a vector: values [i0, i1)), on any thread, as one
+// thread's work (a pool call inside runs inline). Bands of at most 4 MiB, at least 4 per thread,
+// each a multiple of `unit` rows but the last, in parallel (ParallelBlocks: `row_work` a row). In
+// RAM a band is the result's own bytes, no copy; a file past the memory gets each stripe once, as
+// an explicit write, never through dirty mapped pages. (Bit results are words, not values of T:
+// they go through io::Bits below.)
+template <typename T, typename Out, typename F>
+void write_rows(Out& out, uint64_t row_work, uint64_t unit, F&& fill) {
+    Stored r(out, /*whole=*/true);
+    const uint64_t rows = r.layout().stored_rows(), cols = r.layout().cols;
+    if (rows == 0 || cols == 0) return;
+    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
+    const uint64_t u = std::max<uint64_t>(unit, 1);
+    const uint64_t want = std::min<uint64_t>((uint64_t{4} << 20) / (cols * sizeof(T)), (rows + 4 * threads - 1) / (4 * threads));
+    const uint64_t band = std::min<uint64_t>(rows, std::max<uint64_t>(u, want / u * u));
+    const uint64_t bands = (rows + band - 1) / band;
+    ParallelBlocks(bands, band * std::max<uint64_t>(row_work, 1), [&](size_t b0, size_t b1) {
+        for (size_t b = b0; b < b1; ++b) {
+            const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
+            const Span s = r.write({i0, i1});
+            fill(i0, i1, reinterpret_cast<T*>(s.p));
+            r.done(s);
+        }
+    });
+    r.finish();
+}
+template <typename T, typename Out, typename F>
+void write_rows(Out& out, uint64_t row_work, F&& fill) {
+    write_rows<T>(out, row_work, 1, std::forward<F>(fill));
 }
 
 // A producer with no operand writing a storage whole (W9: `full`, `ones`, `fill`): the stored
