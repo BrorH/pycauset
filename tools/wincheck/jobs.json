@@ -1,15 +1,14 @@
 [
  {
-  "name": "msvc737-vs2022",
-  "os": "windows-2022",
-  "new": "c846a9b001e3667bd4e7f4d8bab5f94a378f5359",
-  "timeout": 120,
-  "run": "bash \"$WC/tools/wincheck/jobs/msvc737.sh\""
+  "name": "gather-15db-new",
+  "new": "15db73ee37fb4fefeda028d54c4ef1a4b3459a46",
+  "timeout": 300,
+  "run": "OPS=\"transposed rows mask\" bash \"$WC/tools/wincheck/jobs/gather587.sh\" 2"
  },
  {
-  "name": "msvc737-vs18",
-  "new": "c846a9b001e3667bd4e7f4d8bab5f94a378f5359",
-  "timeout": 120,
-  "run": "bash \"$WC/tools/wincheck/jobs/msvc737.sh\""
+  "name": "gather-15db-r2",
+  "new": "abfbd470e3213f8c62cd47aef94341d273f43048",
+  "timeout": 300,
+  "run": "OPS=\"rows mask transposed\" bash \"$WC/tools/wincheck/jobs/gather587.sh\" 1"
  }
 ]
