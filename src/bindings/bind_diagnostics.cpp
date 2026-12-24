@@ -86,6 +86,8 @@ void bind_diagnostics(py::module_& m) {
           py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
     m.def("_set_available_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_available_override(bytes); },
           py::arg("bytes"), "Internal (tests): every reading's available memory and commit room are `bytes`; 0: the system's.");
+    m.def("_set_file_pages_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_file_pages_override(bytes); },
+          py::arg("bytes"), "Internal (tests): every reading's process file pages in memory are `bytes`; 0: the system's.");
     m.def("_set_held_resident", [](uint64_t bytes) {
               using pycauset::core::budget::Held;
               const uint64_t previous = pycauset::core::budget::held(Held::resident);

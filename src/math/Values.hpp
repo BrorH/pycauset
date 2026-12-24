@@ -28,6 +28,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // kRunsAhead
+#include "pycauset/core/MemoryPlan.hpp"   // Plan::of
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -355,6 +356,9 @@ public:
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
+    // Where blocks(): whether its storage stays in memory for the call (core::Plan::of; the read
+    // gate's storage is streamed: read_gate::covers), so a routine may walk it in any order.
+    bool resident() const { return resident_; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
         const access::Region g{i0, i1, j0, j1};
         const uint64_t w = j1 - j0;
@@ -508,7 +512,9 @@ private:
     struct RowSink {
         void* ctx;
         void (*call)(void*, uint64_t, uint64_t, uint64_t, const C*);
-        C* tile = nullptr;  // where a mirror piece the region's width wide may be gathered (block())
+        // The caller's block for the region's values ((i, j) at tile[(i - i0) (j1 - j0) + j - j0]),
+        // where a piece may put them before the call (block(); a map's in-memory result).
+        C* tile = nullptr;
     };
     using BlockFn = void (*)(const Reader&, const access::Region&, const access::Piece&, RowSink);
 
@@ -539,6 +545,7 @@ private:
         // read its storage 16+ times through the read gate).
         if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
             if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
+        if (block_fn_) resident_ = core::Plan::of(*typed.require_mapper()) == core::Residency::Resident;
         // A file read a stored row after another: its rows by pieces that the stored-rows source
         // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
@@ -739,8 +746,10 @@ private:
         // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are
         // whole words, turned into values by select_words.
         const uint64_t groups = (w + 63) / 64;
-        const core::PoolScratch<uint64_t> blk(groups * 64);
-        const core::PoolScratch<C> row(w);
+        const core::PoolScratch<uint64_t> blk(groups * 64), bits(groups);
+        // (Given the caller's block, each row's values straight into it: a float64 result's extra
+        // copy of every value was a third of its time.)
+        const core::PoolScratch<C> row(sink.tile ? 0 : w);
         for (uint64_t at = g.i0 / 64; at * 64 < g.i1; ++at) {
             for (uint64_t k = 0; k < groups; ++k) {
                 uint64_t* b = blk.get() + k * 64;
@@ -749,9 +758,10 @@ private:
                 transpose_bits64(b);
             }
             for (uint64_t i = std::max(g.i0, at * 64); i < std::min(g.i1, at * 64 + 64); ++i) {
-                for (uint64_t k = 0; k < groups; ++k)
-                    select_words(blk.get() + k * 64 + (i - at * 64), 0, std::min<uint64_t>(64, w - k * 64), two[0], two[1], row.get() + k * 64);
-                sink.call(sink.ctx, i, p.r0, p.r1, row.get());
+                C* out = sink.tile ? sink.tile + (i - g.i0) * (g.j1 - g.j0) + (p.r0 - g.j0) : row.get();
+                for (uint64_t k = 0; k < groups; ++k) bits.get()[k] = blk.get()[k * 64 + (i - at * 64)];
+                select_words(bits.get(), 0, w, two[0], two[1], out);  // (the row's words in one call: a float64 row by tables)
+                sink.call(sink.ctx, i, p.r0, p.r1, out);
             }
         }
     }
@@ -876,6 +886,7 @@ private:
     RawFn raw_fn_ = nullptr;
     const C* (*stored_fn_)(const Reader&, uint64_t, uint64_t, const void*, C*) = nullptr;
     BlockFn block_fn_ = nullptr;
+    bool resident_ = false;
     access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;
     bool runs_file_ = false;  // a narrow window of a file (stored(): the runs of its read columns asked for)

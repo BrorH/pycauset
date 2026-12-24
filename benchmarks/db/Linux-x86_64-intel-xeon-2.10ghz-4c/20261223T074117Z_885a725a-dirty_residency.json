@@ -1,0 +1,159 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "885a725a3521c2b21efab754efeace3cbda8e0f4",
+  "time": "2026-12-23T06:37:17+00:00",
+  "author_time": "2026-12-23T06:37:17+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/band-floor-claim-487",
+  "subject": "487: the selections' pieces take no band floor (Floor::none): they hold no band memory, and taller bands slowed S[::3] / S[:, ::3] of a packed file past RAM (6.5 -> 7.4 GB read; the same with the floor's height unclaimed). Runs: the planner lane's four, the claim / height / none test build, the fix"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3473743872,
+    "peak_bytes": 3516309504,
+    "written_bytes": 25600040960,
+    "read_bytes": 33500749824,
+    "device_written_bytes": 25603911680,
+    "device_read_bytes": 33500893184,
+    "temp_files_peak": 2,
+    "write_behind_passes": 212,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 64.93034060699983,
+    "max": 64.93034060699983,
+    "mean": 64.93034060699983,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 64.93034060699983,
+    "iqr": 0.0,
+    "q1": 64.93034060699983,
+    "q3": 64.93034060699983,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 64.93034060699983,
+    "hd15iqr": 64.93034060699983,
+    "ops": 0.015401120503165737,
+    "total": 64.93034060699983,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8.T*2[80k]",
+   "fullname": "residency::transposed_copy::I8.T*2[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3478511616,
+    "peak_bytes": 3521097728,
+    "written_bytes": 12800499712,
+    "read_bytes": 12805017600,
+    "device_written_bytes": 12801560576,
+    "device_read_bytes": 12805160960,
+    "temp_files_peak": 1,
+    "write_behind_passes": 98,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 23.83130263000021,
+    "max": 23.83130263000021,
+    "mean": 23.83130263000021,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 23.83130263000021,
+    "iqr": 0.0,
+    "q1": 23.83130263000021,
+    "q3": 23.83130263000021,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 23.83130263000021,
+    "hd15iqr": 23.83130263000021,
+    "ops": 0.04196161726976446,
+    "total": 23.83130263000021,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T07:41:17.326235+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8.T*2[80k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5657112576,
+  "env": {
+   "PYCAUSET_GUARD_PID": "4574"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 96.651
+}

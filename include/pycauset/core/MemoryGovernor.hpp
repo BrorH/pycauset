@@ -130,6 +130,12 @@ public:
      * with ASan's 128 MB quarantine, against a test's 120 MB room).
      */
     void set_available_override(uint64_t bytes);
+    /**
+     * @brief Tests: the process's file pages in memory (PressureReading::process_file_resident)
+     * read `bytes` (0: the system's again), from the next reading on: past the memory they are all
+     * the cache there is (budget::room_giving_back_files), which a test cannot fill for real.
+     */
+    void set_file_pages_override(uint64_t bytes);
 
 private:
     MemoryGovernor();
@@ -144,6 +150,7 @@ private:
     mutable std::atomic<int> last_level_{0};
     std::atomic<int> pressure_override_{-1};
     std::atomic<uint64_t> available_override_{0};
+    std::atomic<uint64_t> file_pages_override_{0};
 
     // Cached system stats
     mutable std::atomic<uint64_t> cached_total_ram_{0};

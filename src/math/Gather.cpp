@@ -47,6 +47,7 @@
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "Values.hpp"  // values::Reader (a closure's rows: RowSource)
 
 namespace pycauset {
 
@@ -219,7 +220,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             access::Bands band{0, core::Plan()};
             uint64_t held = kHeld;
             if (s.layout().file && nr * row > kHeld) {
-                band.claim = core::Plan::step("gather.transposed_bands", kHeld, nr * row);
+                band.claim = core::Plan::step("gather.transposed_bands", 0, kHeld, nr * row);
                 if (band.claim.claimed()) held = band.claim.claimed();
             }
             band.rows = std::min(nr, std::max(kTile, held / row));
@@ -521,6 +522,49 @@ void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const B
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
 
+// Whole logical rows of `a` in R for the row routes below (read_rows), with one exception: a
+// closure C +- C^T read from its bits, whose lower half is C's stored columns. When the rows to be
+// read cover a sixteenth of it (`selected` of a.rows()), C^T is written out once as dense bits
+// (values::lower_bits: bit_words' 64 x 64 bit block transposes, a band of the stored rows at a
+// time) and each row is its runs of C's and of C^T's bits and the diagonal's value (Reader::bit_run).
+// Read by tiles of 16 rows, each tile read a word of every stored row of C: flatten, flip, a mask
+// and nonzero of C + C.T read its bits 16 times and more through the read gate (catalog 780).
+template <typename R>
+class RowSource {
+public:
+    RowSource(const MatrixBase& a, uint64_t selected) : a_(a) {
+        if (selected * 16 < a.rows()) return;
+        reader_ = std::make_unique<values::Reader<R>>(a);
+        lower_ = values::lower_bits(*reader_);  // (null but for a closure read from its bits)
+        if (!lower_) reader_.reset();
+    }
+    void rows(uint64_t i0, uint64_t i1, R* dst) const {
+        if (!lower_) return read_rows(a_, i0, i1, dst);
+        const uint64_t n = a_.cols();
+        R d{};
+        const bool dc = reader_->diagonal_constant(d);
+        for (uint64_t i = i0; i < i1; ++i) {
+            R* const o = dst + (i - i0) * n;
+            for (uint64_t j = 0; j < n;) {
+                typename values::Reader<R>::BitRun run;
+                if (reader_->bit_run(i, j, run)) {
+                    select_words(run.words, run.bit0, run.end - j, run.v0, run.v1, o + j);
+                    j = run.end;
+                } else if (dc && j == i) {
+                    o[j++] = d;
+                } else {
+                    throw std::logic_error("RowSource: a closure cell outside its bit runs");
+                }
+            }
+        }
+    }
+
+private:
+    const MatrixBase& a_;
+    std::unique_ptr<values::Reader<R>> reader_;
+    std::unique_ptr<MatrixBase> lower_;  // C^T's bits, alive while reader_ reads them
+};
+
 // Whether rows_into reads in the access planner's pieces (see there).
 template <typename R>
 bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
@@ -530,7 +574,8 @@ bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
 // Selected rows [r0, r1) of rows_into's row route, on this thread: read whole by the row reader,
 // consecutive rows as one tile, their selected columns into dst (row r0 first).
 template <typename T>
-void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
+void rows_band(const MatrixBase& a, const RowSource<std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>>& src,
+               Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
@@ -539,7 +584,7 @@ void rows_band(const MatrixBase& a, Positions rows, Positions cols, uint64_t r0,
     for (uint64_t r = r0; r < r1;) {
         uint64_t e = r + 1;
         while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-        read_rows(a, rows[r], rows[r] + (e - r), buf.get());
+        src.rows(rows[r], rows[r] + (e - r), buf.get());
         for (uint64_t q = r; q < e; ++q) {
             const R* s = buf.get() + (q - r) * sc;
             T* d = dst + (q - r0) * nc;
@@ -673,6 +718,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out);
     const uint64_t nc = cols.size();
+    const RowSource<R> src(a, rows.size());
     // The work of a stored row of `out`: its width / nc selected rows, each read whole (a flat
     // result's stored rows are single values: a.cols() a value put a 64 x 64 flatten on the pool,
     // 3.6 us to 47 us).
@@ -681,13 +727,13 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
         const uint64_t f1 = i1 * width;
         auto part = [&](uint64_t r, uint64_t c0, uint64_t c1) {  // values [c0, c1) of selected row r
             core::PoolScratch<T> row(nc);
-            rows_band<T>(a, rows, cols, r, r + 1, row.get());
+            rows_band<T>(a, src, rows, cols, r, r + 1, row.get());
             std::memcpy(dst + (f - i0 * width), row.get() + c0, (c1 - c0) * sizeof(T));
             f += c1 - c0;
         };
         if (f % nc) part(f / nc, f % nc, std::min(nc, f % nc + (f1 - f)));
         if (const uint64_t r0 = f / nc, r1 = f1 / nc; r1 > r0) {
-            rows_band<T>(a, rows, cols, r0, r1, dst + (f - i0 * width));
+            rows_band<T>(a, src, rows, cols, r0, r1, dst + (f - i0 * width));
             f = r1 * nc;
         }
         if (f < f1) part(f / nc, 0, f1 - f);
@@ -1281,12 +1327,13 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     }
     if (count == 0) return out;
     const uint64_t sc = a.cols();
+    const RowSource<R> src(a, count);
     // Positions [k0, k1): a row read once per run of equal rows; put(k, x) places point k's value.
     auto points = [&](uint64_t k0, uint64_t k1, auto&& put) {
         core::PoolScratch<R> buf(sc);
         uint64_t cur = ~uint64_t{0};
         for (uint64_t k = k0; k < k1; ++k) {
-            if (rows[k] != cur) read_rows(a, rows[k], rows[k] + 1, buf.get()), cur = rows[k];
+            if (rows[k] != cur) src.rows(rows[k], rows[k] + 1, buf.get()), cur = rows[k];
             put(k, buf.get()[cols[k]]);
         }
     };
@@ -1333,7 +1380,7 @@ uint64_t nonzero_bits(const R* x, uint64_t m) {
     return v;
 }
 template <typename T>
-void nonzero_words(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t* words, uint64_t stride) {
+void nonzero_words(const MatrixBase& a, const RowSource<read_t<T>>& src, uint64_t i0, uint64_t i1, uint64_t* words, uint64_t stride) {
     using R = read_t<T>;
     const uint64_t nc = a.cols(), nw = (nc + 63) / 64;
     if (reads_by_tiles<R>(a)) {
@@ -1354,7 +1401,7 @@ void nonzero_words(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t* word
         core::PoolScratch<R> buf(kRowTile * nc);
         for (size_t t = t0; t < t1; ++t) {
             const uint64_t r0 = i0 + t * kRowTile, r1 = std::min(i1, r0 + kRowTile);
-            read_rows(a, r0, r1, buf.get());
+            src.rows(r0, r1, buf.get());
             for (uint64_t r = r0; r < r1; ++r) {
                 const R* x = buf.get() + (r - r0) * nc;
                 uint64_t* w = words + (r - i0) * stride;
@@ -1459,7 +1506,9 @@ private:
     template <typename T>
     void set_nonzero_fill() {
         if constexpr (!rules::Rules<T>::is_bool)
-            fill_ = [this](uint64_t i0, uint64_t i1) { nonzero_words<T>(*a_, i0, i1, tile_->get(), stride_); };
+            fill_ = [this, src = std::make_shared<const RowSource<read_t<T>>>(*a_, rows_)](uint64_t i0, uint64_t i1) {
+                nonzero_words<T>(*a_, *src, i0, i1, tile_->get(), stride_);
+            };
     }
     void tile_rows() { band_ = std::clamp<uint64_t>(kBandBytes / (8 * std::max<uint64_t>(nw_, 1)), 1, std::max<uint64_t>(rows_, 1)); }
     void alloc_tile() {

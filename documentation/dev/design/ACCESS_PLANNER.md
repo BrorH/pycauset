@@ -436,7 +436,19 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
   as before), logged as `access.bands: a file's` (tests/engine/test_file_bands.py: a file logs it
   and a RAM operand does not, the values equal NumPy's; under a memory limit the claim grants
   less and the bands are shorter). Gate cells at n = 4,133 and 12,000 with bands that tall: 3.0
-  and 7.1 reads to 1.0.
+  and 7.1 reads to 1.0. Past the memory the room is near zero, so the claim has a floor granted
+  whatever the room (an overdraft, counted: `Plan::step`'s `min`, `budget::Min::overdraft`): two
+  pages of each stored row, 8192 / elem rows, logged as `access.bands: a file's, floor N` (catalog
+  487: a 6.4 GB int8 file's transposed copy fell to 512-row bands, 59 GB read in 84 s; 32 GB in 54 s
+  with the floor). The floor is memory a band holds (the sink's rows, a reduction's scratch); the
+  selections' pieces write straight into their result and take none (`access::Floor::none`): taller
+  bands there only crowded the cache (S[::3] of a 4.2 GB packed int8 file: 6.5 -> 7.4 GB read).
+  One rule for every band, file or RAM (catalogs 487 and 712): a band is as tall as the memory it
+  holds (64 MB, or its claim), never taller, and a band shorter than its floor is logged as
+  `access.bands: below the floor`. The floor's overdraft stays under `set_memory_limit`
+  (`budget::room_giving_back_files`: the pages given back were not PyCauset's to hold), so a tall
+  `A.T.copy()` under a limit takes what the limit leaves (an unclaimed 512-row floor went 265 MB past
+  a 300 MB limit). RAM asks its floor's rows (at least 512) and gets what its claim is granted.
 - **RAM keeps the 64 MB bands**: the RAM route's code is unchanged (an untimed trial of one band
   in RAM was slower; no committed run measures it). A
   file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs
@@ -473,3 +485,24 @@ after the week).
   any result class, not only a dense one (`tril(T)` of an upper triangle is `pack_as(T.T).T`: it
   read T's columns, 16+ reads; `triu(T.T)` and the `pack_as` cells of `T.T` the same): 1.0-1.24.
   Left: a bit triangle under a float factor (`tril(C * 0.5)`, 14-15 reads: the bit layouts).
+
+### As built: a transposed bit matrix into a result in memory by whole rows (2026-12-24)
+
+A map of a transposed `DenseMatrix<bool>` (`B.T.astype(...)`, `square`, `round`, ...) reads B by
+the planner's mirror pieces at every size (`values::Reader::piece_bits`, PR 677): one reader, no
+second route (PR 706 read B by `raw_rows` in memory, and lost 20-35% on narrow results). What its
+residency decides is only the shape of the walk. Where B stays in memory for the call
+(`Reader::resident`: `core::Plan::of`) and the result is dense and in memory (`io::Stored::direct`:
+its sink's bytes are the storage's own), `map::run` takes whole rows: about 32 bands of 64-row
+blocks, each band one piece as wide as the result, and a copy (`astype`) hands the piece the
+result's rows as its block, so `piece_bits` writes the values in place. Pieces `kWide` stored rows
+wide had the workers write parts of the same fresh rows, and a copy wrote each value twice.
+Past the memory a band reads a part of every stored page of B, so a band's height is a pass over
+B: the planner's bands and `kWide` pieces stay (in bands of 64 rows the read gate counts 16+
+passes). The read gate stands in for past the memory: a storage it covers is Streamed
+(`read_gate::covers`).
+
+In RAM at n = 20,000 (old r2 vs new, in turns, best of 5): astype(float64) 643-722 -> 303-317 ms,
+int32 435-461 -> 163-178, int8 195-221 -> 77-78, square 199-217 -> 68-70
+(`benchmarks/bool_transposed.py --ram`). Past the memory (n = 60,000 under 300 MB) unchanged:
+B read 30.3 times, about 20 s.

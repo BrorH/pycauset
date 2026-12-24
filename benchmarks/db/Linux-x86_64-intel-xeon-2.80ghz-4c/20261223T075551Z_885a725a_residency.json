@@ -1,0 +1,156 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "885a725a3521c2b21efab754efeace3cbda8e0f4",
+  "time": "2026-12-23T06:37:17+00:00",
+  "author_time": "2026-12-23T06:37:17+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "487: the selections' pieces take no band floor (Floor::none): they hold no band memory, and taller bands slowed S[::3] / S[:, ::3] of a packed file past RAM (6.5 -> 7.4 GB read; the same with the floor's height unclaimed). Runs: the planner lane's four, the claim / height / none test build, the fix"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt13b",
+   "name": "S[::3]",
+   "fullname": "residency::hunt13b::S[::3]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1828012032,
+    "peak_bytes": 1871933440,
+    "written_bytes": 2843717632,
+    "read_bytes": 6782107648,
+    "device_written_bytes": 2791493632,
+    "device_read_bytes": 6782242816,
+    "temp_files_peak": 1,
+    "write_behind_passes": 45,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 21.731747216999793,
+    "max": 21.731747216999793,
+    "mean": 21.731747216999793,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 21.731747216999793,
+    "iqr": 0.0,
+    "q1": 21.731747216999793,
+    "q3": 21.731747216999793,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 21.731747216999793,
+    "hd15iqr": 21.731747216999793,
+    "ops": 0.04601562819660188,
+    "total": 21.731747216999793,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "S[:,::3]",
+   "fullname": "residency::hunt13b::S[:,::3]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1857028096,
+    "peak_bytes": 1901056000,
+    "written_bytes": 2876059648,
+    "read_bytes": 6803570688,
+    "device_written_bytes": 2775441408,
+    "device_read_bytes": 6803570688,
+    "temp_files_peak": 1,
+    "write_behind_passes": 56,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 25.3420171089997,
+    "max": 25.3420171089997,
+    "mean": 25.3420171089997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 25.3420171089997,
+    "iqr": 0.0,
+    "q1": 25.3420171089997,
+    "q3": 25.3420171089997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 25.3420171089997,
+    "hd15iqr": 25.3420171089997,
+    "ops": 0.03946015803315319,
+    "total": 25.3420171089997,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T07:55:51.314569+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt13b",
+  "--only",
+  "S[::3]",
+  "S[:,::3]",
+  "--balloon",
+  "11.5",
+  "--dir",
+  "/home/user/work",
+  "--db",
+  "/home/user/db592",
+  "--python",
+  "/tmp/py_592new/"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/py_592new",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3782737920,
+  "env": {
+   "PYCAUSET_GUARD_PID": "7980"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 50.774
+}

@@ -1,0 +1,160 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "38942bcfff9f58791ce35664d5d524905892cf0c",
+  "time": "2026-12-23T02:56:38+00:00",
+  "author_time": "2026-12-23T02:56:38+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-10j7xu-gather' into claude/project-thread-10j7xu-bands"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3463606272,
+    "peak_bytes": 3506139136,
+    "written_bytes": 25600098304,
+    "read_bytes": 61824208896,
+    "device_written_bytes": 25601933312,
+    "device_read_bytes": 61824344064,
+    "temp_files_peak": 2,
+    "write_behind_passes": 181,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 83.75242971099988,
+    "max": 83.75242971099988,
+    "mean": 83.75242971099988,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 83.75242971099988,
+    "iqr": 0.0,
+    "q1": 83.75242971099988,
+    "q3": 83.75242971099988,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 83.75242971099988,
+    "hd15iqr": 83.75242971099988,
+    "ops": 0.011939952111844966,
+    "total": 83.75242971099988,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8.T*2[80k]",
+   "fullname": "residency::transposed_copy::I8.T*2[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3472793600,
+    "peak_bytes": 3515473920,
+    "written_bytes": 12800479232,
+    "read_bytes": 12805033984,
+    "device_written_bytes": 12801388544,
+    "device_read_bytes": 12805033984,
+    "temp_files_peak": 1,
+    "write_behind_passes": 71,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.81439155499993,
+    "max": 16.81439155499993,
+    "mean": 16.81439155499993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 16.81439155499993,
+    "iqr": 0.0,
+    "q1": 16.81439155499993,
+    "q3": 16.81439155499993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.81439155499993,
+    "hd15iqr": 16.81439155499993,
+    "ops": 0.059472862680103336,
+    "total": 16.81439155499993,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T04:23:47.690745+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8.T*2[80k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5478465536,
+  "env": {
+   "PYCAUSET_GUARD_PID": "3424"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3"
+ },
+ "duration_s": 107.174
+}
