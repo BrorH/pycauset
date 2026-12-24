@@ -206,7 +206,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
 static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const MatrixBase& b, DataType r) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (!is_int_dtype(r) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
-    if (!(is_int_dtype(da) || da == DataType::BIT) || !(is_int_dtype(db) || db == DataType::BIT)) return nullptr;
+    if (!is_integer_or_bit(da) || !is_integer_or_bit(db)) return nullptr;
     if (a.cols() == 0) return nullptr;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;
@@ -1182,8 +1182,7 @@ static uint64_t panel_work(const core::Plan& plan) { return std::min(plan.workin
 // kernels below decide).
 static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const MatrixBase& b, DataType r) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
-    if (!is_int_dtype(r) || !int_like(da) || !int_like(db) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
+    if (!is_int_dtype(r) || !is_integer_or_bit(da) || !is_integer_or_bit(db) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
     const Structure sa = a.get_structure(), sb = b.get_structure();
     auto scaling = [](Structure s) { return s == Structure::IDENTITY || s == Structure::DIAGONAL; };
     if (scaling(sa) || scaling(sb) || (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR)) return nullptr;
@@ -1305,7 +1304,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // route's result is new storage of its class, written there (operand copies set it aside).
     core::Destination::Aside dest(core::Destination::Aside::Keep::Fresh);
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
+    if (uint64_with_signed(da, db)) {
         // uint64 with a signed integer (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
         // bound is non-negative, else int64, where the exact accumulation raises past 64 bits.
         // Only when both operands' values fit the chosen type (a conversion must not wrap them);

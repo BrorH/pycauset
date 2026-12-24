@@ -237,10 +237,6 @@ std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
     throw std::logic_error(std::string("unary_math: no map for ") + math_fn_name(f));
 }
 
-DataType real_of_complex(DataType d) {
-    return d == DataType::COMPLEX64 ? DataType::FLOAT32 : DataType::FLOAT64;
-}
-
 [[noreturn]] void no_loop(MathFn f, DataType d) {
     throw dtype_error(std::string("ufunc '") + math_fn_name(f) + "' not supported for the input dtype '" +
                       dtype_name(d) + "'");
@@ -266,8 +262,8 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
         if (d == DataType::BIT) no_loop(f, d);
         return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Arithmetic), d, Math<MathFn::Sign>{}, "map.int");
     }
-    if (f == MathFn::Reciprocal) {  // (bool: NumPy's int8 loop)
-        const DataType r = d == DataType::BIT ? DataType::INT8 : d;
+    if (f == MathFn::Reciprocal) {
+        const DataType r = promotion::resolve_int_loop(d);
         return map::unary(a, algebra_of(f), promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic), r, Math<MathFn::Reciprocal>{}, "map.int");
     }
     // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps), in
@@ -413,10 +409,10 @@ const char* math_fn_name(MathFn f) { return info(f).name; }
 std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected, bool operator_form) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return scalar_power(x, s, reflected, operator_form); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType d = a.get_data_type();
-    if (s.beyond_64_bits && (d == DataType::BIT || is_int_dtype(d)))
+    if (s.beyond_64_bits && is_integer_or_bit(d))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
     const DataType result = promotion::resolve_power(d, s);
-    if (result == DataType::BIT || is_int_dtype(result)) return int_power(a, s, reflected, result);
+    if (is_integer_or_bit(result)) return int_power(a, s, reflected, result);
     return float_power(a, s, reflected, result, operator_form);
 }
 
@@ -466,19 +462,19 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
         case MathFn::Square: {
             // NumPy's square of bool is int8, and x * x = x for 0 and 1: the operand's values in int8
             // (one pass, the call's result: it takes an out=).
-            if (d == DataType::BIT) return convert(a, DataType::INT8, Keep::Structure);
+            if (d == DataType::BIT) return convert(a, promotion::resolve_int_loop(d), Keep::Structure);
             return elementwise_multiply(a, a);
         }
         case MathFn::Abs: case MathFn::Sign: case MathFn::Floor: case MathFn::Ceil: case MathFn::Trunc:
-            if (d == DataType::BIT || is_int_dtype(d)) return int_route(a, f);
+            if (is_integer_or_bit(d)) return int_route(a, f);
             if (cplx && f == MathFn::Abs)
-                return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Math), real_of_complex(d), ComplexAbs{}, "map.complex_abs");
+                return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Math), promotion::resolve_real(d), ComplexAbs{}, "map.complex_abs");
             if (cplx && f != MathFn::Sign) no_loop(f, d);
             if (f == MathFn::Abs)
                 if (auto out = lazy_abs(a)) return out;
             return float_map(a, f, d);
         case MathFn::Reciprocal:
-            if (d == DataType::BIT || is_int_dtype(d)) return int_route(a, f);
+            if (is_integer_or_bit(d)) return int_route(a, f);
             return float_map(a, f, d);
         case MathFn::Real: case MathFn::Imag: {
             // A real matrix is its own real part (NumPy's np.real returns it) and has zeros as
@@ -489,8 +485,8 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
                 return ObjectFactory::create_matrix(a.rows(), a.cols(), d, Structure::DENSE, std::string());
             }
             const DataType c = promotion::compute_dtype_for(d, d, promotion::Compute::Math);
-            if (f == MathFn::Real) return map::unary(a, algebra_of(f), c, real_of_complex(d), ComplexPart<false>{}, "map.real");
-            return map::unary(a, algebra_of(f), c, real_of_complex(d), ComplexPart<true>{}, "map.imag");
+            if (f == MathFn::Real) return map::unary(a, algebra_of(f), c, promotion::resolve_real(d), ComplexPart<false>{}, "map.real");
+            return map::unary(a, algebra_of(f), c, promotion::resolve_real(d), ComplexPart<true>{}, "map.imag");
         }
         case MathFn::Cbrt: case MathFn::Fabs: case MathFn::Deg2rad: case MathFn::Rad2deg:
             if (cplx) no_loop(f, d);
