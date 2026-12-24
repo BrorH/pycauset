@@ -819,14 +819,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
-    // A zero identity (a zero block) is a structural zero everywhere: the product is 0 whatever the
-    // other operand holds, inf and nan too (ViewValue.hpp's rule; through its diagonal it read
-    // 0 * inf = nan), the zero of the product's dtype, with no storage. Float and complex products
-    // (an integer one is 0 already, in the dtype its value bounds give).
-    if (cls::zero_identity(a, b)) {
-        const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
-        if (is_real_float_dtype(r) || is_complex_dtype(r)) return ObjectFactory::create_zero(a.rows(), b.cols(), r);
-    }
+    // A zero block on either side: the zero of the product's dtype (pattern::zero_result).
+    if (auto z = pattern::zero_result(promotion::BinaryOp::Matmul, a, b, a.rows(), b.cols())) return z;
     // A scaled rectangular identity: (s I) @ X = I @ (s X), each result element one term s x, so
     // the factor goes to the other operand and the identity keeps its structural zeros (the
     // guards below would write it out dense: (I[2, 3] * inf) @ X would have nan where X's inf met

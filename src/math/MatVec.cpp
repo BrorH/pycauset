@@ -966,21 +966,26 @@ std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const Ve
 // triangular, diagonal, dense; integer overflow raises) applies. Structure rule: a lazy
 // closure C +- C^T over causal bits keeps its two-pass bit kernel (no materialisation) when
 // the result is float64.
-// A zero identity (a zero block) with a float or complex vector: matmul's structural-zero rule
-// (dispatch_matmul), 0 against inf / nan; an integer product is 0 on the usual route.
-static bool zero_product(const MatrixBase& m, const VectorBase& v) {
-    return cls::zero_identity(m) && (!is_integer_or_bit(m.get_data_type()) || !is_integer_or_bit(v.get_data_type()));
+// A zero block times v (v times it): the zero vector of the product's dtype (pattern::zero_result's
+// product rule, 0 against inf / nan in v). Null for anything else.
+static std::unique_ptr<VectorBase> zero_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    auto vm = as_row_matrix(v);
+    if (!left) vm->set_transposed(true);
+    const auto z = left ? pattern::zero_result(promotion::BinaryOp::Matmul, *vm, m, 1, m.cols())
+                        : pattern::zero_result(promotion::BinaryOp::Matmul, m, *vm, m.rows(), 1);
+    return z ? ObjectFactory::create_vector(left ? m.cols() : m.rows(), z->get_data_type(), Structure::VECTOR) : nullptr;
 }
 
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
-    if (block::grid_of(m) || zero_product(m, v)) {  // a grid: its product with v as an n x 1 matrix (BlockOps.hpp), gathered; a zero identity: matmul's rule
+    if (block::grid_of(m)) {  // a grid: its product with v as an n x 1 matrix (BlockOps.hpp), gathered
         auto col = as_row_matrix(v);
         col->set_transposed(true);
-        const auto p = block::grid_of(m) ? block::matmul(m, *col) : dispatch_matmul(m, *col);
+        const auto p = block::matmul(m, *col);
         return as_vector(convert(*p, p->get_data_type()));
     }
     const core::Plan plan(matvec_cost(m, v, false));
+    if (auto r = zero_product(m, v, false)) return r;
     if (auto r = rect_identity_product(m, v, false)) return r;
     // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
     // O(n) in one pass, where its dtype is the product's (floats and complex; integers: int_matvec_rule's exact
@@ -1363,8 +1368,8 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
 }
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
-    if ((block::grid_of(m) || zero_product(m, v)) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered; a zero identity: matmul's rule
-        const auto p = block::grid_of(m) ? block::matmul(*as_row_matrix(v), m) : dispatch_matmul(*as_row_matrix(v), m);
+    if (block::grid_of(m) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered
+        const auto p = block::matmul(*as_row_matrix(v), m);
         return as_vector(convert(*p, p->get_data_type()));
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
@@ -1376,6 +1381,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             return r;
         }
     }
+    if (auto r = zero_product(m, v, true)) return r;
     if (auto r = rect_identity_product(m, v, true)) return r;
     if (uint64_with_signed(v.get_data_type(), m.get_data_type()))  // (dot's comment)
         return as_vector(dispatch_matmul(*as_row_matrix(v), m));

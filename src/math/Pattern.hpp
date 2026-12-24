@@ -5,7 +5,11 @@
 
 #include <cstdint>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -132,5 +136,24 @@ struct StructuralRule {
         }
     }
 };
+
+// The zero matrix (a zero block, cls::zero_identity) is a structural zero all through (ViewValue.hpp's
+// rule; Differences from NumPy): f of it, for an f with f(0) = 0 (a map, a conversion, a product
+// with a scalar), is the zero of `result` in its shape, with no storage, whatever f does to inf or
+// nan. Null where `a` is not one or `result` holds no factor (bool).
+inline std::unique_ptr<MatrixBase> zero_result(const MatrixBase& a, DataType result) {
+    if (!rules::holds_factor(result) || !cls::zero_identity(a)) return nullptr;
+    return ObjectFactory::create_zero(a.rows(), a.cols(), result);
+}
+// The same for a product of two operands (`op`: a matmul, rows x cols; an element-wise product of
+// one shape), where either is the zero matrix: 0 against inf and nan in the other. Float and
+// complex results (an integer product is 0 already, in the dtype its value bounds give).
+inline std::unique_ptr<MatrixBase> zero_result(promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b, uint64_t rows,
+                                               uint64_t cols) {
+    if (!cls::zero_identity(a, b)) return nullptr;
+    const DataType r = promotion::resolve(op, a.get_data_type(), b.get_data_type()).result_dtype;
+    if (rules::int_bits(r) != 0 || !rules::holds_factor(r)) return nullptr;
+    return ObjectFactory::create_zero(rows, cols, r);
+}
 
 }  // namespace pycauset::pattern
