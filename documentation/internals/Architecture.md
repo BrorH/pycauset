@@ -715,7 +715,9 @@ From `watch_from_elements()` (2^18 operand elements, or the equivalent work) the
 engine call under `run_watched` (`core/LongRun.hpp`), on the calling thread: it polls Ctrl-C,
 sets the stop flag that loops (`ParallelFor` pieces, `throw_if_stopped`) and panelled BLAS calls
 read, and draws the progress line after 5 s, named by the outermost `core::OperationName`
-(`_internal/operation_names.py` names every public function; the bindings name the operators).
+(`_internal/operation_names.py` names every public function; the bindings name the operators),
+its time left from `core/TimeLeft` (the recent rate, a slowing one extrapolated; an iterative
+solver reports units of work, `core::report_work`).
 Below the threshold the call is not watched and only `ParallelFor`'s own ticks poll Ctrl-C. A
 blocking step estimated at 0.5 s or more (a single LAPACK routine: `cpu::blocking`) runs on a
 thread of its own while the calling thread watches it; `compute/cpu/WorkEstimate` estimates its
@@ -788,6 +790,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Destination.hpp` / `Destination.cpp` | `out=` and in-place results |
 | `LazyRecipe.hpp` | the recipe interface of pending storage |
 | `LongRun.hpp` / `LongRun.cpp` | Ctrl-C, progress line, watched steps |
+| `TimeLeft.hpp` | the progress line's time left (one estimator for every operation) |
 | `ParallelUtils.hpp` / `ParallelUtils.cpp` | the thread pool, `ParallelFor`, the plan carried into workers |
 | `DebugTrace.hpp` / `DebugTrace.cpp` | kernel and IO traces, debug events |
 | `Targets.hpp` | the elements a block write selects |
