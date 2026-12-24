@@ -165,7 +165,7 @@ public:
                const core::ReadRoute* route = nullptr);
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
-    // next piece is asked for while f runs; a used piece is let go past what stays resident.
+    // next piece is asked for while f runs; a used piece is let go unless it is kept (choose_kept).
     template <class F>
     void for_each(F&& f) const {
         for_each_while([&f](const RowPiece& q) { return f(q), true; });
@@ -202,18 +202,15 @@ public:
     // inputs), in the first walk's order: go(p, at) for every piece p, at[k] walk k's piece p (its
     // row r0's bytes), each walk on its own route: on the explicit one its piece read into a
     // cursor's buffer (the next one read while go runs), else asked for in the mapping and let go
-    // past what stays resident. A false from go: an early stop (no later piece is read).
+    // unless it is kept. A false from go: an early stop (no later piece is read).
     template <class F>
     static void together(size_t np, const std::vector<const StoredRows*>& walks, F&& go) {
         if (np == 0) return;
         const size_t nw = walks.size();
         const bool back = nw && walks[0]->pieces_.backward;
-        std::vector<uint64_t> keep(nw);
         std::vector<std::unique_ptr<Cursor>> read(nw);
-        for (size_t k = 0; k < nw; ++k) {
+        for (size_t k = 0; k < nw; ++k)
             if (walks[k]->explicit_walk()) read[k] = std::make_unique<Cursor>(*walks[k], *walks[k]->route_);
-            else keep[k] = walks[k]->keep_from();
-        }
         std::vector<const char*> at(nw);
         for (size_t i = 0; i < np; ++i) {
             const size_t p = back ? np - 1 - i : i;
@@ -230,7 +227,7 @@ public:
             }
             const bool more = go(p, at);
             for (size_t k = 0; k < nw; ++k)
-                if (!read[k]) walks[k]->let_go(p, keep[k]);
+                if (!read[k]) walks[k]->let_go(p);
             if (!more) return;
         }
     }
@@ -292,10 +289,14 @@ public:
 private:
     bool explicit_walk() const { return route_ && route_->explicit_route(); }  // for_each reads on it
     uint64_t widest() const;       // the widest piece's bytes
-    uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
+    void choose_kept();            // kept_ (a walk made again of a file), from the memory plan
+    bool kept(size_t p) const { return keep_all_ || kept_part(p); }
+    // A piece of a part kept (not the whole walk): the explicit route reads it through the mapping.
+    // (A walk kept whole is on the explicit route only when explicit reads are forced: it reads.)
+    bool kept_part(size_t p) const { return !kept_.empty() && kept_[p]; }
     void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
-    void let_go(size_t p, uint64_t keep) const;
+    void let_go(size_t p) const;   // piece p's pages, unless it is kept (the mapped route)
     access::Layout layout_;
     Pieces pieces_;
     Passes passes_;
@@ -303,6 +304,10 @@ private:
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
     std::optional<core::ReadRoute> route_;
     std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
+    // The pieces that stay in memory from one walk to the next (choose_kept): all of them (no
+    // file, one piece, or the walk fits), none (one pass), or kept_[p] for piece p.
+    bool keep_all_ = false;
+    std::vector<char> kept_;
 };
 
 }  // namespace pycauset::io

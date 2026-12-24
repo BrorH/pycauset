@@ -109,31 +109,37 @@ void fused4_complex(const R* __restrict p0, const R* __restrict p1, const R* __r
 // columns a stored element): the four rows' gathers a[q * WD + c] += row_q . X[:, c] and the
 // scatter ds[k * WD + c] += sum_q row_q[k] X[r_q, c], each stored element read once for all WD
 // columns. WD is the block width (4, 8 or 16), a template argument of this loop only. Real W.
+// GCC and Clang compile it for the baseline and as an AVX2 copy chosen at run time (the same
+// sums: each column's in the same order, no fused multiply-add); the baseline alone is SSE2, and
+// S @ X with X 16 wide of the 8.5 GB packed n = 46,000 took 1.7 s in RAM, 1.1 with the copy
+// (eigvalsh(S, k=4) 209 s, 169). MSVC: the lanes below.
+#define PYCAUSET_FUSED4_WIDE_BODY                                                                                           \
+    W g[4][WD] = {};                                                                                                        \
+    for (uint64_t k = 0; k < len; ++k) {                                                                                    \
+        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k];                                                             \
+        const W* xk = xs + k * WD;                                                                                          \
+        if constexpr (G) {                                                                                                  \
+            _Pragma("omp simd")                                                                                             \
+            for (int c = 0; c < WD; ++c) {                                                                                  \
+                g[0][c] += v0 * xk[c];                                                                                      \
+                g[1][c] += v1 * xk[c];                                                                                      \
+                g[2][c] += v2 * xk[c];                                                                                      \
+                g[3][c] += v3 * xk[c];                                                                                      \
+            }                                                                                                               \
+        }                                                                                                                   \
+        if constexpr (S) {                                                                                                  \
+            W* dk = ds + k * WD;                                                                                            \
+            _Pragma("omp simd")                                                                                             \
+            for (int c = 0; c < WD; ++c) dk[c] += v0 * xq[c] + v1 * xq[WD + c] + v2 * xq[2 * WD + c] + v3 * xq[3 * WD + c]; \
+        }                                                                                                                   \
+    }                                                                                                                       \
+    if constexpr (G)                                                                                                        \
+        for (int q = 0; q < 4; ++q)                                                                                         \
+            for (int c = 0; c < WD; ++c) a[q * WD + c] += g[q][c];
 template <typename W, bool G, bool S, int WD>
 void fused4_wide(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2, const W* __restrict p3,
                  const W* __restrict xs, W* __restrict ds, uint64_t len, const W* xq, W* a) {
-    W g[4][WD] = {};
-    for (uint64_t k = 0; k < len; ++k) {
-        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k];
-        const W* xk = xs + k * WD;
-        if constexpr (G) {
-#pragma omp simd
-            for (int c = 0; c < WD; ++c) {
-                g[0][c] += v0 * xk[c];
-                g[1][c] += v1 * xk[c];
-                g[2][c] += v2 * xk[c];
-                g[3][c] += v3 * xk[c];
-            }
-        }
-        if constexpr (S) {
-            W* dk = ds + k * WD;
-#pragma omp simd
-            for (int c = 0; c < WD; ++c) dk[c] += v0 * xq[c] + v1 * xq[WD + c] + v2 * xq[2 * WD + c] + v3 * xq[3 * WD + c];
-        }
-    }
-    if constexpr (G)
-        for (int q = 0; q < 4; ++q)
-            for (int c = 0; c < WD; ++c) a[q * WD + c] += g[q][c];
+    PYCAUSET_FUSED4_WIDE_BODY
 }
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
 #define PYCAUSET_HAS_AVX2_FUSED4 1
@@ -149,7 +155,14 @@ __attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0,
                                                          uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
     PYCAUSET_FUSED4_COMPLEX_BODY
 }
+template <typename W, bool G, bool S, int WD>
+__attribute__((target("avx2"))) void fused4_wide_avx2(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2,
+                                                      const W* __restrict p3, const W* __restrict xs, W* __restrict ds,
+                                                      uint64_t len, const W* xq, W* a) {
+    PYCAUSET_FUSED4_WIDE_BODY
+}
 #endif
+#undef PYCAUSET_FUSED4_WIDE_BODY
 #undef PYCAUSET_FUSED4_REAL_BODY
 #undef PYCAUSET_FUSED4_COMPLEX_BODY
 #if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
@@ -332,6 +345,9 @@ auto pick_fused4_wide() -> decltype(&fused4_wide<W, G, S, WD>) {
         if (cpu_has_avx2()) return fused4_wide_lanes<Avx, G, S, WD>;
     return fused4_wide_lanes<Sse, G, S, WD>;
 #else
+#ifdef PYCAUSET_HAS_AVX2_FUSED4
+    if (cpu_has_avx2()) return fused4_wide_avx2<W, G, S, WD>;
+#endif
     return fused4_wide<W, G, S, WD>;
 #endif
 }
