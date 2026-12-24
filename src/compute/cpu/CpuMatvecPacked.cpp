@@ -524,16 +524,19 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // A window reads the stored rows [lo, hi) only: the rows in it up to its last column
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
+        // By panels when the rows are made (each panel's into scratch) or the walk reads by pieces
+        // (io::walk_of: a file past the memory, each panel read into the walk's buffer on the
+        // explicit route); L is the walk's piece (made, read, or in the mapping).
+        const char* first_row = reinterpret_cast<const char*>(L.stored_row(lo).ptr);
+        const std::optional<io::Walk> walk =
+            mp ? io::walk_of(m, mp->get_data(), first_row - static_cast<const char*>(mp->get_data()), offset(hi) - offset(lo)) : std::nullopt;
         std::vector<uint64_t> starts{lo, hi};
-        if (src || io::read_by_pieces(L.file, L.stored_row(lo).ptr, offset(hi) - offset(lo))) {
+        if (src || walk) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
-        // A file past the memory on the explicit route (io::explicit_route): each panel read into
-        // the walk's buffer. L is the walk's piece (made, read, or in the mapping).
-        const std::optional<core::ReadRoute> route = mp ? io::explicit_route(&m, mp->get_data()) : std::nullopt;
         auto panels = [&](auto&& body) {
-            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}, route ? &*route : nullptr)
+            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
                 .for_each([&](const io::RowPiece& q) {
                     L = rows_at.rebased(q.data, q.r0);
                     body(q.index, q.r0, q.r1);
@@ -849,10 +852,10 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const core::ReadRoute* route) {
+void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const std::optional<io::Walk>& walk) {
     const uint64_t n = L.rows;
     const bool lower = L.transposed;
-    access::Layout P = L;  // the walk's piece (read on `route`, the storage's explicit route, or mapped)
+    access::Layout P = L;  // the walk's piece (read on the walk's explicit route, or mapped)
     auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(P.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
     auto offset = [&](uint64_t i) { return L.offset(i); };
     auto pivot = [](T d) {
@@ -860,11 +863,9 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const
         return d;
     };
     std::copy(b, b + n * k, x);  // (updated in place, then divided)
-    const std::vector<uint64_t> starts = io::read_by_pieces(L.file, L.base + offset(0), offset(n) - offset(0))
-                                             ? ooc::panel_starts(n, kSolveBlock, offset)
-                                             : std::vector<uint64_t>{0, n};
+    const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, route).for_each([&](const io::RowPiece& q) {
+    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr).for_each([&](const io::RowPiece& q) {
         const uint64_t p0 = q.r0, p1 = q.r1;
         P = L.rebased(q.data, p0);  // (a block's rows read only their own stored rows)
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
@@ -954,11 +955,10 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
             const MemoryMapper* mp = a.require_mapper();
-            const std::optional<core::ReadRoute> route = io::explicit_route(&a, mp->get_data());
-            cpu_detail::packed_solve_t<T>(access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
-                                                                mp->get_data_size(), a.is_transposed()),
-                                          cls::expect<DenseMatrix<T>>(b).data(), b.cols(),
-                                          cls::expect<DenseMatrix<T>>(x).data(), route ? &*route : nullptr);
+            const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
+                                                           mp->get_data_size(), a.is_transposed());
+            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(), b.cols(), cls::expect<DenseMatrix<T>>(x).data(),
+                                          io::walk_of(a, mp->get_data(), L.offset(0), L.offset(n) - L.offset(0)));
             done = true;
         }
     });

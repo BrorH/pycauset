@@ -23,7 +23,6 @@
   },
   "read_loops": {
     "include/pycauset/math/Access.hpp": 6,
-    "src/compute/cpu/CpuMatvecPacked.cpp": 2,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Gather.cpp": 2,
