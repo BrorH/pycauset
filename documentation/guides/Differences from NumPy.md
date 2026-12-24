@@ -206,6 +206,13 @@ at the bottom right (`2 * 4 + 0 * inf`). The same holds for complex products: a 
 zero is `0 + 0j` against `inf + 0j`, where NumPy's `(0 + 0j) * (inf + 0j)` is `nan + nanj`. A
 zero that is stored, such as a `False` in a causal matrix, follows NumPy.
 
+A zero block (`None` in [`pc.block`](../docs/functions/pycauset.block.md), `None` or `0` in a
+[`pc.matrix`](../docs/functions/pycauset.matrix.md) grid) is structural all through: a
+product, an element-wise product or a scalar product with it is 0 there, `inf` and `nan`
+included, so `pc.block([[A, None], [None, B]]) @ x` with an `inf` in `x` is `A @ x[:n]` on the
+first rows (NumPy's `np.block` with zeros gives `nan` on every row of that block). A zero block
+from `pc.zeros` is stored and follows NumPy.
+
 ## Linear algebra
 
 * **Single-precision input is solved in single precision**
