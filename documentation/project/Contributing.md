@@ -7,6 +7,8 @@ Before you start, read the project protocols:
 - [[project/protocols/index|project/protocols/]]
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
 
+Then read the [[internals/Architecture|engine map]]: every component of the engine, how they fit together, and where to read more.
+
 ## Getting Started
 
 ### Prerequisites

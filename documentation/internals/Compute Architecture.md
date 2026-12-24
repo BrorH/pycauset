@@ -1,17 +1,16 @@
 # Compute Architecture
 
-How an operation reaches a kernel. R1 runs on the CPU only; the CUDA backend is parked in
+Box in the engine map: kernels, cpu ([[internals/Architecture|Architecture]], section 5.3; [[internals/engine-map/Linear algebra|Linear algebra]]).
+
+How an operation reaches a kernel. The engine runs on the CPU only; the CUDA backend is parked in
 `experimental/cuda`, with the dispatch layer it needs (a device interface, a router with a
 cost model, a plugin loader, a hardware profile). The core has none of it.
 
 ## The path of an operation
 
-```mermaid
-flowchart LR
-    Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
-    Bind --> Entry["engine entry function<br/>(result dtype and class)"]
-    Entry --> Solver["cpu:: kernels<br/>(on RAM or mapped storage)"]
-```
+The whole path, from the binding through the shared layers to the kernel, is drawn in
+[[internals/Architecture|the engine map]] (sections 3 and 5.3); this page lists the kernels.
+
 
 - **Entry function.** Each operation has one: it resolves the result's dtype and class (the
   class from the operation's algebra) and allocates the result; the family reads views in
@@ -19,20 +18,10 @@ flowchart LR
   procedure is [[project/protocols/Adding Operations|Adding Operations]].
 - **The kernels** (`pycauset::cpu`, declared in `include/pycauset/compute/cpu/CpuSolver.hpp`):
   free functions the entry function calls directly (there is one device, the CPU), on RAM or
-  mapped storage alike, split by family:
-
-| File | Kernels |
-|---|---|
-| `CpuMatmul.cpp` | dense GEMM (BLAS; a call of more than 2 x 10^10 flops and 512 rows runs as row panels, `gemm_watched`, for Ctrl-C and progress), structured and bit matmul (`popcount`) |
-| `CpuLinalg.cpp` | every dense LAPACK kernel, behind one contract check (`with_lapack_input`): eigensolvers (`eigh`, `eig`), `cholesky`, `lu`, `qr`, `svd`, `solve`, `solve_triangular`, `lstsq` and the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
-| `CpuSolver.cpp` | `dot`, `compute_k` |
-| `CpuSolverMatvec.cpp` | matrix-vector products: the dispatch, dense BLAS gemv, bits (the rules, then the order layer's products and counts families), lazy closures, diagonals, the blocked row reader |
-| `CpuMatvecPacked.cpp` | the packed matrix-vector kernel: triangular, diagonal and mirrored storage, gather and scatter in one pass (see below) |
-| `CpuMatvecHalf.cpp` | float16 storage times a narrow vector, rows converted to float in L1-sized pieces |
-| `CpuIterative.cpp` | `cpu::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input in memory), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
-| `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input and general input read past the memory (a symmetric, antisymmetric or general projection), which `eig_topk` calls, with the Ritz vectors it checks |
-| `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
-| `CpuKernelsCommon.hpp` | shared helpers |
+  mapped storage alike, split by family. Every kernel file and what it holds: the engine map's
+  file index ([[internals/Architecture|Architecture]], section 7), and its chapters
+  [[internals/engine-map/Linear algebra|Linear algebra]] and
+  [[internals/engine-map/Runtime and verification|Runtime and verification]].
 
 Bit matrices (a causal matrix, its links, any `DenseMatrix<bool>`) are read through the order
 layer (`include/pycauset/order`, `src/order`; `documentation/internals/Order Layer.md`): a
@@ -40,17 +29,7 @@ layer (`include/pycauset/order`, `src/order`; `documentation/internals/Order Lay
 out of core through a stored-rows cursor (`io::StoredRows::Cursor`), the next block read ahead; `EmbeddedPoints`: n sorted
 points and their space, each block made by the space's row test, `CausalSpacetime::row_test`,
 into a buffer of its own), and each family is one kernel over those blocks, whatever produced
-them:
-
-| File | Family |
-|---|---|
-| `order/families/Products.cpp` | bits times real or integer vectors and blocks, and the lazy closures `C +- C^T`, summed exactly on int64 digit lanes (`math/ExactSum.hpp`): the row pass, byte tables and a serial loop, chosen by size (Algorithms: "Bit matrix times a vector") |
-| `order/families/Counts.cpp` | bits times a bool vector (popcounts; bit-sliced column counters) and the relation count |
-| `order/families/Ranks.cpp` | chain ranks of a naturally labelled order, row blocks in label order |
-| `order/families/Materialise.cpp` | a relation written out as stored bits (`TriangularMatrix<bool>`), ranges of rows in parallel: the bits of a points-backed set, built once when a family reads rows many times |
-| `order/families/Sweeps.cpp` | the dominance shortcuts: for a relation with a dominance chart (2D Minkowski points), products and counts as two sweeps with a Fenwick tree, O(n w log n), plus a pair test for each pair near the light cone; the chart's margin makes its decisions the pair test's (`MinkowskiDiamond::dominance_chart`) |
-| `order/families/Reduction.cpp` | the links (transitive reduction), rows on demand, with the transitivity check |
-| `order/families/Closure.cpp` | the transitive closure of direct relations (the synthetic orders, poset strings) and transitive percolation's draws, rows back to front |
+them (the families: [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]]).
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
 the bulk reader (`math/RawRows.hpp`: stored values a tile of rows at a time, transposes
@@ -62,13 +41,16 @@ buffers per thread).
 
 ## Out-of-core execution
 
-The kernels run on mapped storage; the OS pages; there is no tiled streaming path. Details:
-[[internals/Out of Core|Out of Core]].
+Past RAM the products and factorizations run on the out-of-core kernels in `src/compute/ooc/`
+(the tiled GEMM, the panel product, the slab LU and Cholesky), reading through the stored-rows
+source; which routine uses which piece is the adoption table of
+[[internals/Architecture|the engine map]]. Details: [[internals/Out of Core|Out of Core]].
 
 ## Ctrl-C and progress
 
-A call over 2^18 operand elements runs on a worker thread watched by the calling thread
-(`core/LongRun.hpp`). Loops (`ParallelFor`) and the panels of large BLAS calls (`gemm_watched`
+A call over 2^18 operand elements runs watched (`core/LongRun.hpp`), on the calling thread; a
+single LAPACK step estimated at 0.5 s or more runs on a thread of its own while the calling
+thread watches it (`cpu::blocking`). Loops (`ParallelFor`) and the panels of large BLAS calls (`gemm_watched`
 in `CpuMatmul.cpp`, the LU's column panels in `LuFactor.hpp`, the blocked triangular inverse)
 check for Ctrl-C and report progress; a single LAPACK routine runs whole, its time estimated by
 `WorkEstimate.cpp`. Details: [[internals/Out of Core|Out of Core]], "Ctrl-C and progress".
@@ -76,11 +58,11 @@ check for Ctrl-C and report progress; a single LAPACK routine runs whole, its ti
 ## LAPACK
 
 Factorizations and eigen problems call LAPACKE in the operand's precision (single stays
-single, as in NumPy) and need the matrix in memory (the top-k eigen functions do not: see
+single, as in NumPy) and need the matrix in memory, except LU, Cholesky and their solves, which
+run past it by slabs (`ooc/SlabLu`), and the top-k eigen functions (see
 [[internals/Algorithms|Algorithms]]). They are called **column-major on the row-major buffer**
 (`?geev` excepted, below), which is the column-major transpose `A^T`, so LAPACKE never transposes
-operands in and out (row-major calls did, and that cost about half of each factorization;
-F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
+operands in and out (row-major calls did, and that cost about half of each factorization). Each routine is chosen so that `A^T` gives `A`'s answer:
 
 | Operation | LAPACK |
 |---|---|
@@ -90,8 +72,8 @@ F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 | `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuLinalg.cpp) |
 | `inv` of an upper triangle (not transposed, no window) | `?trtri` on a dense copy, blocked above n = 1024 into `?trmm` panels with Ctrl-C between them (`triangular_inverse`) |
 | `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
-| `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
-| `cholesky` | `?potrf('U')` on `A^T`: `L` lands in the buffer's lower triangle |
+| `lu` | the cached `lu_factor` slabs unpacked (`slab_lu_unpack`; the factors of `A` itself are returned) |
+| `cholesky` | the slab Cholesky (`SlabLu.cpp`): `?potrf('L')` on column-major slabs with `?herk` updates |
 | `qr` | `?geqrf` + `?orgqr` / `?ungqr` on a column-major copy (NumPy's routine and layout: its signs, also of zero pivots) |
 | `pinv` | via `svd` (a diagonal or identity matrix: from its diagonal, as `svdvals`, `eigvalsh`, `inv`, `eigvals` and `det`) |
 | `lstsq` | `?gelsd` (NumPy's routine and cutoff), on column-major copies |
@@ -105,11 +87,11 @@ small matrices (n = 384 on a 10-core CPU: 4.4 ms on ten threads, 1.4 ms on one);
 count is process-wide and is never changed around a call (another Python thread may be inside
 OpenBLAS, and its sums are split by the count: `?gemv`, `?getrf`, `?gelsd` give other bits on
 another count, so a count that followed the load would make a call's bits depend on the other
-threads; catalog 698), so the factorization is split in the engine and the products pick their
+threads), so the factorization is split in the engine and the products pick their
 threads by size. Factorizations and products from several Python threads take turns instead
 (`BlasTurn`, ParallelUtils.hpp: the `Work::Cubic` calls of bindings_common.hpp, once the GIL is
 let go): four threads each calling `det` of 600 x 600 with the whole budget at once were 4.5x
-slower than the same calls in a row (catalog 680: OpenBLAS's workers taken four times over); in
+slower than the same calls in a row (OpenBLAS's workers taken four times over); in
 turns they take as long as in a row. The turn is a flag under a short-held lock, not a lock held
 for the call: a call of little work (below 2^24, about a 256 x 256 factorization) takes none, so
 it never waits behind a long one (a 120 x 120 `det` beside three `eigvals` of 1,500 waited up to
@@ -117,7 +99,7 @@ it never waits behind a long one (a 120 x 120 `det` beside three `eigvals` of 1,
 poll) runs in that turn; integer and bit products take none (no BLAS); a fork neither takes nor
 waits for it (its holder may be waiting for the GIL the forking thread holds), and the child
 makes a fresh one. Those calls let the GIL go by their work (rows x cols x
-min(rows, cols) per operand), not their elements (catalog 681: eig of 500 x 500 kept it for
+min(rows, cols) per operand), not their elements (eig of 500 x 500 kept it for
 0.2 s). Triangles up to order 64 (32 for complex) are solved by a loop: `?trsm` wakes its
 threads for an order of 8. Row exchanges of 4,096 elements or more go to `?laswp`, which shares
 the columns among OpenBLAS's threads: after a threaded `?gemm` the block is in the worker
@@ -157,8 +139,8 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   counter); a fork, and the exit before OpenBLAS's destructor, wait until no thread is busy and
   hold new calls (until the fork is done; at exit for good, except on the exiting thread).
   POSIX only: Windows has no fork and ends the other threads before unloading libraries.
-- **SIMD:** dense float32 / float64 `+ - * /` have AVX2 kernels, chosen at run time
-  (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
+- **SIMD:** every real same-dtype zip functor has an AVX2 copy (`zip_span_avx2` in
+  `ZipFamily.hpp`), beside 18 other `target` copies, chosen at run time (`cpuid`); other dtypes use compiler-vectorised loops. Bit matrices use hardware
   `popcount` (AVX-512 VPOPCNTDQ or POPCNT copies). Half-precision storage converts in spans
   (`halves_to_floats` / `floats_to_halves` in `CpuKernelsCommon.hpp`: F16C where present,
   else branch-free scalar conversions, bit for bit the same) and computes in float or double.
@@ -167,7 +149,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
 - **Lane kernels (MSVC only):** MSVC has no `target` attribute and leaves two loops that
   matter scalar, so under `_MSC_VER` they are written over SSE2 or AVX lanes with
   intrinsics (which MSVC compiles without an `/arch` switch), chosen at run time, without
-  fused multiply-add: `minmax_lanes` in `Reductions.cpp` (float `min` / `max`: `MINPS` /
+  fused multiply-add: `minmax_lanes` in `ReduceAccumulators.hpp` (float `min` / `max`: `MINPS` /
   `MAXPS` are the scalar loop's selects, nan handling included) and `fused_lanes` in
   `CpuMatvecPacked.cpp` (the complex packed matrix-vector product, the parts left
   interleaved; the scalar loop's values bit for bit). Neither is compiled by GCC or Clang:

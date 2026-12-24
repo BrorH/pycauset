@@ -1,5 +1,7 @@
 # Out of Core
 
+Box in the engine map: [[internals/engine-map/Memory and IO|Memory and I/O]] and [[internals/engine-map/Linear algebra|Linear algebra]] ([[internals/Architecture|Architecture]], sections 5.2 and 5.3).
+
 How PyCauset works with matrices larger than RAM: the storage is memory-mapped and the
 kernels run on it; the operating system pages data in and out.
 
@@ -88,8 +90,8 @@ Integer products keep their exact k-panels (`cpu::int_product_panels`). Their fo
 (B's k-panel, A's row block, its product, A's whole rows) are the working memory of the entry's
 plan (`cpu::int_panel_route`): wanted a 64 MB panel each, shorter k-panels and row blocks with
 less room (exact sums in any panels: the same values), at least 16 MB held whatever the grant. They
-took 256 MB whatever the room, and a 300 MB container's int32 product at n = 6,000 was killed
-(catalog 695); it runs there in 6 s. A float panel product's (`cpu::product_panels`, the thin
+took 256 MB whatever the room, and a 300 MB container's int32 product at n = 6,000 was killed;
+it runs there in 6 s. A float panel product's (`cpu::product_panels`, the thin
 route) are the shape's alone, claimed by its plan (`cpu::panel_route`).
 
 ## Dense factorizations: the slab LU and Cholesky
@@ -131,7 +133,7 @@ the LU kernel's whole call, with no chunk buffers. The plans name the route (`ra
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
 the reader's block (a sixteenth of a slab: about 400 MB in all for 256 MiB slabs) and refuse below that.
 Past the memory the slabs go a **group** at a time, as many as the plan's claim holds
-(`ooc::slab_group`; the route's want is every slab): the group's slabs are read from A, each
+(`ooc::slab_group`; the route's want is half the slabs, and a nested plan, as `lu` inside `lu_factor`, claims nothing and gets one slab): the group's slabs are read from A, each
 earlier group's chunks are read once and applied to every slab of the group, and the group's own
 earlier slabs are used from memory (the Cholesky puts those chunks, whose grid crosses the slabs'
 boundaries, into the layout a slab alone reads them in: one chunk buffer more). Each slab still
@@ -303,7 +305,7 @@ call waited (33 s, 85% of it blocked there, against r2's 17 s). In file order at
   not yet written), else from the mapping, and such a sink writes its stripes through the file
   cache (Windows: the file's own handle, as a spill), so the mapping sees them. Through the
   mapping, the rows written from the last up made NTFS zero fill the whole file below the first
-  (4.95 GB written for a 2.50 GB causal matrix: catalog 744).
+  (4.95 GB written for a 2.50 GB causal matrix).
 - **Windows: sparse from the explicit pick on.** Backing files are plain: `SetEndOfFile` reserves
   their clusters, so the open's room check (and the next file's) counts them. But NTFS keeps a
   plain file's valid data at its first bytes and writes zeros over the whole gap below the first
@@ -338,7 +340,7 @@ bit storage, so a vector's too) goes through the same object: `io::write_whole(m
 `body` writes each, and every byte is put once; `io::fill_whole` is its form for one value. Its
 chunks depend on the storage's size only. A bit matrix's padding words past its last column are
 written as zeros in the same chunk, never in a second loop over the rows (that loop read a 10.5 GB
-result back past the memory: catalog 672).
+result back past the memory).
 
 ## Keeping the machine responsive: write-behind
 
@@ -425,7 +427,8 @@ Values never depend on any of it.
 matrix method between `_native._operation_enter(name)` and `_operation_exit()`, `operation_names.py`; the bindings name the
 operators, the export and lazy computations). **Watched calls.** The bindings' one adapter,
 `without_gil` (and `watched`, its form for a whole binding), runs an engine call of 2^18 operand elements or
-more through `core::run_watched`: the work on a thread of its own, the Python thread watching.
+more through `core::run_watched`: the work on the calling thread, which watches it; only a
+blocking step of 0.5 s or more (`cpu::blocking`) runs on a thread of its own.
 Every 100 ms the watcher asks the registered poll function (Python's signals) for Ctrl-C; on one
 it raises the operation's stop flag and shows a notice. **Checks.** `long_run_tick` (ParallelFor
 after each piece; pieces of a chunk double while under 10 ms, so items of very different cost
