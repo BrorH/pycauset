@@ -20,6 +20,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -257,6 +258,9 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
         throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") + dtype_name(dt) + ")");
     detail::require_square(s, a.rows(), a.cols());
     debug_trace::set_last("has_structure");
+    // One plan over the call's reads of a and a^T (residency and read route decided once).
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("has_structure", in, 0);
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
     return r;
@@ -289,6 +293,9 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
             if (differs(0, k) || (k + 1 < n && differs(k, k + 1))) return false;
     }
     debug_trace::set_last("has_exact_structure");
+    // One plan over the call's reads of a and a^T (residency and read route decided once).
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("has_exact_structure", in, 0);
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true, by_class}); });
     return r;
@@ -298,6 +305,8 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     const uint64_t rows = a.rows(), cols = a.cols();
     debug_trace::set_last("causal_input_check");
     if (rows == 0 || cols == 0) return {false, false};
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("causal_input_check", in, 0);
     std::atomic<bool> lower{false};
     // Bits whose clear and set bits read 0 and 1 (the usual input, a NumPy bool array, and a
     // causal matrix): only "lower" can hold. Dense bits: read from the words of columns 0 .. i of

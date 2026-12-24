@@ -151,18 +151,26 @@ std::unique_ptr<MatrixBase> cached_matrix(const MatrixBase& m, const char* quant
         [](const std::unique_ptr<MatrixBase>& r) { return derived_cache::keepable(*r); });
 }
 
-// (values, vectors) pairs: eig, eigh.
+// (values, vectors) pairs: eig, eigh, and the top-k solvers (`params`: k, the tolerance, ...; their
+// values only: the vectors null).
 template <typename F>
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(const MatrixBase& m, const char* quantity,
-                                                                                F&& compute) {
+                                                                                const std::string& params, F&& compute) {
     using derived_cache::clone_as;
     using Held = std::pair<std::shared_ptr<const VectorBase>, std::shared_ptr<const MatrixBase>>;
     using Result = std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>>;
     return derived_cache::cached_if<Held>(
-        derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, "", std::forward<F>(compute),
-        [](const Result& r) { return Held(clone_as(*r.first), clone_as(*r.second)); },
-        [](const Held& h) { return Result(clone_as(*h.first), clone_as(*h.second)); },
-        [](const Result& r) { return derived_cache::keepable(*r.first) && derived_cache::keepable(*r.second); });
+        derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, params, std::forward<F>(compute),
+        [](const Result& r) { return Held(clone_as(*r.first), r.second ? Held::second_type(clone_as(*r.second)) : nullptr); },
+        [](const Held& h) { return Result(clone_as(*h.first), h.second ? clone_as(*h.second) : nullptr); },
+        [](const Result& r) {
+            return r.first && derived_cache::keepable(*r.first) && (!r.second || derived_cache::keepable(*r.second));
+        });
+}
+template <typename F>
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(const MatrixBase& m, const char* quantity,
+                                                                                F&& compute) {
+    return cached_pair(m, quantity, std::string(), std::forward<F>(compute));
 }
 
 // Tuples of factors (lu, qr, the full svd): every part kept or none.
