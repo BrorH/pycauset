@@ -4,6 +4,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
@@ -45,6 +46,14 @@ struct Plan::State {
     };
     std::mutex kept_m;
     std::vector<Kept> kept;  // keep()'s answers for the call (workers ask too)
+    // Under the I/O check (core/IoLedger.hpp): the declared operands, their bytes and their reads
+    // before the call, compared with their reads after it at the plan's end.
+    struct Watched {
+        const void* data;
+        uint64_t bytes, before;
+    };
+    std::vector<Watched> watched;
+    double passes = 1.0;
 };
 
 namespace {
@@ -212,6 +221,17 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             if (cost.operands[j].storage == o.storage) bytes = std::max(bytes, cost.operands[j].bytes);
         record(gov, *o.storage, bytes);
     }
+    if (io_ledger::checking()) {
+        s.passes = s.route.passes_at ? s.route.passes_at(working()) : s.route.passes;
+        for (int i = 0; i < cost.n_operands; ++i) {
+            const Operand& o = cost.operands[i];
+            if (!o.storage || !o.bytes || o.storage->is_pending() || o.storage->is_heap()) continue;
+            const void* d = o.storage->get_data();
+            bool seen = false;
+            for (const State::Watched& w : s.watched) seen |= w.data == d;
+            if (!seen) s.watched.push_back({d, o.bytes, io_ledger::totals(d).read});
+        }
+    }
     if (debug_trace::logging()) {
         char line[256];
         std::snprintf(line, sizeof line, "plan: %s; route %s; claim %llu; result %llu; passes %.2f", s.op,
@@ -222,6 +242,21 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
 }
 
 Plan::~Plan() {
+    // The I/O check: an operand read past its declared passes and one more (a sector's rounding,
+    // a prefetch called off) is a breach, recorded and logged; nothing else changes.
+    if (s_ && !s_->watched.empty() && io_ledger::checking())
+        for (const State::Watched& w : s_->watched) {
+            const uint64_t read = io_ledger::totals(w.data).read - w.before;
+            const double allowed = (s_->passes + 1.0) * static_cast<double>(w.bytes) + double(uint64_t{16} << 20);
+            if (static_cast<double>(read) <= allowed) continue;
+            char line[320];
+            std::snprintf(line, sizeof line,
+                          "io check: %s read an operand of %llu bytes %.2f times (declared %.2f passes; route %s)",
+                          s_->op, static_cast<unsigned long long>(w.bytes),
+                          static_cast<double>(read) / static_cast<double>(w.bytes), s_->passes, s_->route.name);
+            io_ledger::breach(line);
+            debug_trace::log_only(line);
+        }
     if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
 }

@@ -11,6 +11,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -199,7 +200,7 @@ void bind_diagnostics(py::module_& m) {
     // (matrices, vectors; views share their base's) taken away page by page, a `window` share of
     // them given back at a time; stop returns the counts.
     m.def("_debug_read_gate_supported", []() { return pycauset::core::read_gate::supported(); });
-    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap) {
+    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap, bool files) {
         std::vector<pycauset::core::read_gate::Region> regions;
         for (const py::handle& h : operands) {
             const PersistentObject* o = nullptr;
@@ -207,11 +208,40 @@ void bind_diagnostics(py::module_& m) {
             else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
             else throw py::type_error("_debug_read_gate_start: matrices and vectors only");
             const ::MemoryMapper* mp = o->require_mapper();
-            if (!mp->is_heap()) throw py::value_error("_debug_read_gate_start: RAM storage only");
+            // (A file's mapping too, for the I/O ledger: its explicit reads do not fault, its mapped
+            // reads do; tests/engine/io_ledger.py adds the two.)
+            if (!mp->is_heap() && !files) throw py::value_error("_debug_read_gate_start: RAM storage only");
             regions.push_back({mp->get_data(), mp->get_data_size()});
         }
         pycauset::core::read_gate::start(regions, window, cap);
-    }, py::arg("operands"), py::arg("window"), py::arg("cap"));
+    }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
+    // The I/O ledger (core/IoLedger.hpp): a window's counts per storage, keyed as _storage_key.
+    m.def("_io_ledger_start", []() { pycauset::core::io_ledger::start(); });
+    m.def("_io_ledger_stop", []() {
+        py::list out;
+        for (const auto& e : pycauset::core::io_ledger::stop()) {
+            py::dict d;
+            d["key"] = reinterpret_cast<uintptr_t>(e.storage);
+            d["read"] = e.read;
+            d["put"] = e.put;
+            d["written"] = e.written;
+            d["created"] = e.created;
+            out.append(d);
+        }
+        return out;
+    });
+    m.def("_io_ledger_checking", []() { return pycauset::core::io_ledger::checking(); });
+    m.def("_io_ledger_set_checking", [](bool on) { pycauset::core::io_ledger::set_checking(on); }, py::arg("on"));
+    m.def("_io_ledger_breaches", []() { return pycauset::core::io_ledger::take_breaches(); });
+    m.def("_storage_key", [](const py::handle& h) -> py::object {
+        const PersistentObject* o = nullptr;
+        if (py::isinstance<pycauset::MatrixBase>(h)) o = h.cast<const pycauset::MatrixBase*>();
+        else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
+        else return py::none();
+        const ::MemoryMapper* mp = o->require_mapper();
+        if (mp->is_pending()) return py::none();  // (never computed to be named)
+        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data()), static_cast<uint64_t>(mp->get_data_size()));
+    }, py::arg("obj"));
     m.def("_debug_read_gate_stop", []() {
         const auto c = pycauset::core::read_gate::stop();
         py::dict d;
@@ -220,6 +250,7 @@ void bind_diagnostics(py::module_& m) {
         d["distinct"] = c.distinct;
         d["jumps"] = c.jumps;
         d["capped"] = c.capped;
+        d["per_region"] = c.per_region;
         return d;
     });
 }
