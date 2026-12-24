@@ -180,3 +180,19 @@ def test_path_counts_read_the_relation(d):
     np.testing.assert_array_equal(CC.astype(np.int64), a @ a)
     l = (a & ~((a @ a) > 0)).astype(np.int64)
     np.testing.assert_array_equal(LL.astype(np.int64), l @ l)
+
+
+@requires_lazy
+@pytest.mark.parametrize("seed", [1, 2])
+def test_pauli_jordan_top_eigenvalues_match_a_reference_outside_the_engine(seed):
+    # eigvals_skew of the Pauli-Jordan matrix against NumPy on a causal
+    # matrix built from the coordinates by NumPy's own light-cone test, dense eigvalsh of (i/2)(C - C^T).
+    c = MinkowskiDiamond(2).sprinkle(1500, seed=seed)
+    pts = np.asarray(c.coordinates())
+    t, x = pts[:, 0], pts[:, 1]
+    A = ((t[None, :] - t[:, None]) > np.abs(x[None, :] - x[:, None])).astype(np.float64)
+    A -= A.T
+    ref = np.linalg.eigvalsh(0.5j * A)
+    top = np.sort(ref[np.argsort(-np.abs(ref))[:10]])
+    got = np.sort(np.real_if_close(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 10))).real)
+    np.testing.assert_allclose(got, top, rtol=1e-12, atol=1e-10 * np.abs(top).max())
