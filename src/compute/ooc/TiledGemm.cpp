@@ -122,7 +122,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
             auto ts = std::chrono::steady_clock::now();
             const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
             t_stream += secs(ts);
-            auto tb = std::chrono::steady_clock::now();
+            auto tk = std::chrono::steady_clock::now();
             const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
             const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
             const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
@@ -131,7 +131,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
                     gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
                                   j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
-            t_blocks += secs(tb);
+            t_blocks += secs(tk);
             // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
             if (tracked) out.account(r0, r1, c0, c1);
             core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
@@ -143,7 +143,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     if (const char* log = std::getenv("PYC_TILED_LOG")) {
         if (FILE* f = std::fopen(log, "a")) {
             std::fprintf(f, "tiled_gemm M=%d N=%d K=%d work=%llu wh=%d ws=%d hold_a=%d explicit=%d held_copy=%.1fs streamed_copy=%.1fs blocks=%.1fs total=%.1fs\n",
-                         (int)M, (int)N, (int)K, (unsigned long long)work, (int)wh, (int)ws, (int)hold_a, (int)explicit_c, t_held,
+                         (int)M, (int)N, (int)K, (unsigned long long)work, (int)wh, (int)ws, (int)hold_a, 0, t_held,
                          t_stream, t_blocks, secs(started));
             std::fclose(f);
         }
