@@ -1,30 +1,9 @@
 [
  {
-  "name": "sc2-rows-1-2",
-  "new": "d6b18201aa8e0a1a193a1c2fdada5b0c34f094e7",
-  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '1:A@v' '1:A.T@v' '1:sum(A)' '1:sum(A,axis=0)' '1:sum(A.T,axis=0)' '1:A+1' '2:A@X4' '2:A@X64'"
- },
- {
-  "name": "sc2-rows-4-7-8-9",
-  "new": "d6b18201aa8e0a1a193a1c2fdada5b0c34f094e7",
-  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '4:A+A.T' '4:A.T.copy()' '4:symmetric(A)' '7:save(A)' '7:save_npy(A)' '8:A+=1' '9:(A+A)@v' '9:sum(C,axis=1)[150k]' '9:(C+2C)@v[100k]'"
- },
- {
-  "name": "sc2-rows-3-6",
-  "new": "d6b18201aa8e0a1a193a1c2fdada5b0c34f094e7",
-  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '3:A@A[30k]' '6:trace(A@A)'"
- },
- {
-  "name": "sc2-rows-5-11-12",
-  "new": "d6b18201aa8e0a1a193a1c2fdada5b0c34f094e7",
-  "old": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
-  "timeout": 345,
-  "run": "bash \"$WC/tools/wincheck/jobs/scorecard.sh\" '5:eigvalsh_k4(S)' '11:det(A)' '11:solve(A,v)' '11:inv(A)' '11:eigvals_skew(PJ,4)[50k]' '12:A@B[ram,8k]'"
+  "name": "gather-587-15db",
+  "new": "15db73ee37fb4fefeda028d54c4ef1a4b3459a46",
+  "old": "abfbd470e3213f8c62cd47aef94341d273f43048",
+  "timeout": 300,
+  "run": "OPS=\"transposed rows mask\" bash \"$WC/tools/wincheck/jobs/gather587.sh\" 2"
  }
 ]

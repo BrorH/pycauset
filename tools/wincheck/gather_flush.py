@@ -1,4 +1,4 @@
-"""A.T[p] (or A[p]: --op rows) of a float64 n x n matrix past a memory limit, timed through the
+"""A.T[p] (or A[p]: --op rows; A[mask], a random half of the rows: --op mask) of a float64 n x n matrix past a memory limit, timed through the
 flush: the call, then the write-behind flush, and the disk's bytes written and read over both (the
 volume's counters: a mapped file's page writes are paging I/O, outside the process's own), the
 process's counters and the explicit route's bytes. 16 random rows of the result are checked
@@ -19,7 +19,7 @@ ap.add_argument("tree")
 ap.add_argument("--dir", required=True)
 ap.add_argument("--n", type=int, default=40000)
 ap.add_argument("--limit", type=float, default=4e9)
-ap.add_argument("--op", choices=["transposed", "rows"], default="transposed")
+ap.add_argument("--op", choices=["transposed", "rows", "mask"], default="transposed")
 a = ap.parse_args()
 tree = os.path.abspath(a.tree)
 sys.path[:0] = [os.path.join(tree, "python"), os.path.join(tree, "benchmarks")]
@@ -50,12 +50,14 @@ for r0 in range(0, n, panel):
 pc._native._write_behind_flush_now()
 print(f"A {8 * n * n / 1e9:.1f} GB made in {time.perf_counter() - t:.0f} s", flush=True)
 p = np.random.default_rng(2026).permutation(n)
-probe = np.random.default_rng(7).choice(n, 16, replace=False)
+mask = np.random.default_rng(11).random(n) < 0.5
+sel = np.flatnonzero(mask) if a.op == "mask" else p  # the result's rows: operand rows sel[i]
+probe = np.random.default_rng(7).choice(len(sel), 16, replace=False)
 time.sleep(5)
 ewb = getattr(pc._native, "_explicit_write_bytes", lambda: 0)
 d0, p0, e0 = psutil.disk_io_counters(), psutil.Process().io_counters(), ewb()
 t0 = time.perf_counter()
-R = A.T[p] if a.op == "transposed" else A[p]
+R = A.T[p] if a.op == "transposed" else (A[p] if a.op == "rows" else A[mask])
 t1 = time.perf_counter()
 pc._native._write_behind_flush_now()
 t2 = time.perf_counter()
@@ -63,10 +65,10 @@ d1, p1, e1 = psutil.disk_io_counters(), psutil.Process().io_counters(), ewb()
 if a.op == "transposed":
     bad = sum(not np.array_equal(np.asarray(R[int(i)]), noise(cols, np.uint64(p[i]))[:, 0]) for i in probe)
 else:
-    bad = sum(not np.array_equal(np.asarray(R[int(i)]), noise(np.array([p[i]], dtype=np.uint64))[0]) for i in probe)
+    bad = sum(not np.array_equal(np.asarray(R[int(i)]), noise(np.array([sel[i]], dtype=np.uint64))[0]) for i in probe)
 GB = 1e9
 res = {
-    "op": a.op, "n": n, "result_GB": round(8 * n * n / GB, 2), "limit_GB": round(a.limit / GB, 2),
+    "op": a.op, "n": n, "result_GB": round(8 * n * len(sel) / GB, 2), "limit_GB": round(a.limit / GB, 2),
     "call_s": round(t1 - t0, 1), "flush_s": round(t2 - t1, 1), "seconds": round(t2 - t0, 1),
     "written_GB": round((d1.write_bytes - d0.write_bytes) / GB, 2),
     "read_GB": round((d1.read_bytes - d0.read_bytes) / GB, 2),

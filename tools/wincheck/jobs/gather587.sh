@@ -5,7 +5,7 @@ set -u
 st=0
 for round in $(seq 1 "${1:-3}"); do
     for t in "$OLD" "$NEW"; do
-        for op in transposed rows; do
+        for op in ${OPS:-transposed rows}; do
             echo "=== round $round: $op on $(cat "$t/BUILT_FROM")"
             python "$WC/tools/wincheck/gather_flush.py" "$t" --dir "$WORK/g" --n 40000 --limit 4e9 --op $op || st=1
             rm -rf "$WORK/g"
