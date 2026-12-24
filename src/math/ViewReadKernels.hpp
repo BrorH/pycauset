@@ -404,8 +404,12 @@ void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uin
     const values::Reader<C> r(a);
     const access::Region g{i0, i1, j0, j1};
     const auto pieces = access::plan(r.layout(), g);
-    ParallelFor(0, pieces.size(), [&](size_t t) {
-        r.piece(g, pieces[t], [&](uint64_t i, uint64_t x0, uint64_t x1, const C* x) { f.fn(f.ctx, i, x0, x1, x); });
+    // By the region's work, not the pieces' count: ParallelFor took any 32 pieces to the pool, so
+    // a 64 x 64 symmetric region (S[p], S.flatten()) woke it for microseconds of work (35 us to 117).
+    const uint64_t cells = (i1 - i0) * (j1 - j0);
+    ParallelBlocks(pieces.size(), std::max<uint64_t>(1, cells / std::max<size_t>(pieces.size(), 1)), [&](size_t t0, size_t t1) {
+        for (size_t t = t0; t < t1; ++t)
+            r.piece(g, pieces[t], [&](uint64_t i, uint64_t x0, uint64_t x1, const C* x) { f.fn(f.ctx, i, x0, x1, x); });
     });
 }
 template <typename C>

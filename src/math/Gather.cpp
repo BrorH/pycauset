@@ -507,7 +507,10 @@ void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const B
                 }
         const uint64_t i1 = pos(q1 - 1) + 1;
         at.resize(i1 - i0 + 1);
-        ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_from(q0, q1, i0 + r); });
+        // (A binary search a row: by its work, not the rows' count, which took 32 rows to the pool.)
+        ParallelBlocks(i1 - i0, std::bit_width(q1 - q0), [&](size_t r0, size_t r1) {
+            for (size_t r = r0; r < r1; ++r) at[r] = first_from(q0, q1, i0 + r);
+        });
         at[i1 - i0] = q1;
         band(i0, i1, at);
         q0 = q1;
@@ -632,21 +635,26 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, Out& resul
     std::vector<T*> dst;
     walk_pieces<R>(a, rows, cols, ro, h, sizeof(R), [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
         dst.assign(i1 - i0, nullptr);
-        ParallelFor(0, i1 - i0, [&](size_t r) {
-            if (at[r + 1] > at[r]) dst[r] = out.flat(ro[at[r]] * nc, nc);
+        // (A band's rows by their work, nc values each, not their count: ParallelFor took any 32
+        // rows to the pool, so S[p] of a 64 x 64 symmetric matrix went 35 us to 117.)
+        ParallelBlocks(i1 - i0, nc, [&](size_t r0, size_t r1) {
+            for (size_t r = r0; r < r1; ++r)
+                if (at[r + 1] > at[r]) dst[r] = out.flat(ro[at[r]] * nc, nc);
         });
     }, [&](uint64_t r, const uint64_t* c, const uint64_t* e, const uint64_t* k, uint64_t x0, const R* v) {
         T* const d = dst[r];
         for (; c < e; ++c, ++k) d[*k] = narrow<T>(v[*c - x0]);
     }, [&](uint64_t, uint64_t, const std::vector<uint64_t>& at) {
-        ParallelFor(0, dst.size(), [&](size_t r) {
-            if (!dst[r]) return;
-            for (uint64_t q = at[r] + 1; q < at[r + 1]; ++q) {
-                T* const p = out.flat(ro[q] * nc, nc);
-                std::memcpy(p, dst[r], nc * sizeof(T));
-                out.put_flat(p, ro[q] * nc, nc);
+        ParallelBlocks(dst.size(), nc, [&](size_t r0, size_t r1) {
+            for (size_t r = r0; r < r1; ++r) {
+                if (!dst[r]) continue;
+                for (uint64_t q = at[r] + 1; q < at[r + 1]; ++q) {
+                    T* const p = out.flat(ro[q] * nc, nc);
+                    std::memcpy(p, dst[r], nc * sizeof(T));
+                    out.put_flat(p, ro[q] * nc, nc);
+                }
+                out.put_flat(dst[r], ro[at[r]] * nc, nc);
             }
-            out.put_flat(dst[r], ro[at[r]] * nc, nc);
         });
     });
     s.finish();
@@ -665,7 +673,10 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out);
     const uint64_t nc = cols.size();
-    io::write_rows<T>(out, a.cols(), [&](uint64_t i0, uint64_t i1, T* dst) {
+    // The work of a stored row of `out`: its width / nc selected rows, each read whole (a flat
+    // result's stored rows are single values: a.cols() a value put a 64 x 64 flatten on the pool,
+    // 3.6 us to 47 us).
+    io::write_rows<T>(out, std::max<uint64_t>(1, width * a.cols() / nc), [&](uint64_t i0, uint64_t i1, T* dst) {
         uint64_t f = i0 * width;
         const uint64_t f1 = i1 * width;
         auto part = [&](uint64_t r, uint64_t c0, uint64_t c1) {  // values [c0, c1) of selected row r

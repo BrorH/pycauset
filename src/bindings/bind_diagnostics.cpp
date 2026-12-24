@@ -18,6 +18,10 @@
 
 #include <string>
 
+namespace pycauset::detail {
+uint64_t pool_loops();  // (ParallelUtils.cpp: loops handed to the pool's workers so far)
+}
+
 void bind_diagnostics(py::module_& m) {
     // Test-only: the governor's RAM safety margin. A huge margin makes every operation
     // "not fit in RAM": every new object is file-backed (tests/engine/test_out_of_core.py).
@@ -27,6 +31,8 @@ void bind_diagnostics(py::module_& m) {
         [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_safety_margin(bytes); },
         py::arg("bytes"));
     // Write-behind (core/WriteBehind.hpp): passes so far, a pass now, the throttle flag (tests).
+    m.def("_pool_loops", []() { return pycauset::detail::pool_loops(); },
+          "Loops handed to the thread pool's workers so far (a test that small work runs inline).");
     m.def("_write_behind_passes", []() { return pycauset::core::write_behind_passes(); });
     m.def("_set_gemm_panel_flops", [](double flops) { return pycauset::ooc::set_gemm_panel_flops(flops); },
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
