@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import pinned_room, to_np
+from tests.engine._own_memory import own_memory_env
 
 native = pc._native
 MIB = 1 << 20
@@ -482,9 +483,6 @@ def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the repros read /proc (hunt 18)")
-@pytest.mark.skipif("libasan" in os.environ.get("LD_PRELOAD", ""),
-                    reason="the sanitizer's allocator keeps freed memory resident (its quarantine, the shadow): "
-                    "here 250 MB that nothing can give back, past the test's 100 MB room over the start")
 @pytest.mark.parametrize("case", ["closing", "pool"])
 def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     # Hunt 18 H18-1, H18-2 (E4 site 23): a call straight after det of a file-backed matrix was
@@ -516,8 +514,10 @@ else:
         pc.slogdet(A)  # straight after: the scratch file still closing
 print("ok")
 """
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
-    r = subprocess.run([sys.executable, "-c", code, case], env=env, capture_output=True, text=True, timeout=300)
+    # (A child whose memory is PyCauset's own: under ASan the sanitizer's quarantine held 250 MB
+    # past the room that nothing could give back; _own_memory.py.)
+    r = subprocess.run([sys.executable, "-c", code, case], env=own_memory_env(), capture_output=True, text=True,
+                       timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
 
 
@@ -625,12 +625,16 @@ def test_a_refused_call_first_gets_back_the_resident_part_of_a_written_operand()
     native._set_pressure_override(0)
     try:
         time.sleep(0.1)  # (past the kept reading's 50 ms)
-        pc.set_memory_limit(native._memory_pressure()["process_private"] + 768 * MIB)
+        # (A limit about the operand's size: its resident part, 3/4 of the room but at most the
+        # file, then leaves less than the slab LU's route needs, as at n = 16,000 under 1 GB.)
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + 352 * MIB)
         A = pc.zeros((n, n), dtype=pc.float64, storage="disk")
         for r0 in range(0, n, 1000):
             A[r0:r0 + 1000, :] = M[r0:r0 + 1000]
         held = native._memory_pressure()["held_resident"]
-        assert held >= 256 * MIB, held  # (the case: the operand's resident part holds the room)
+        assert held >= 200 * MIB, held  # (the case: the operand's resident part holds the room)
+        room = native._memory_budget()[0]
+        assert room < 200 * MIB, (room, held)  # (below the ~230 MB the slab LU needs, until it is given back)
         sign, logdet = pc.slogdet(A)
         assert sign == expected[0]
         assert abs(logdet - expected[1]) <= 1e-9 * abs(expected[1])

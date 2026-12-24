@@ -367,10 +367,8 @@ What the reductions still read past 2.5 times through the gate after the budgets
 - **Dense axis 0 without lanes** (`argmax`, `argmin`, `var`, `std`, `prod`; plain and scaled
   views, and the `T` views' axis 1, which is the same pass): budgeted in RAM (below, "As built: one
   split for RAM and a file"); a file reads them in runs.
-- **Whole `argmax` / `argmin` of a transposed dense or triangular view** (and complex `max` / `min`
-  of them, whose first nan is positional): `run` reads the view's rows. The fix is `run`'s mirror
-  route for positions: the stored rows with `at(s, step = n)`; `reduce_row`'s bit path and `covers`
-  assume positions grow within a part and must treat ties strictly there.
+- **Whole `argmax` / `argmin` of a transposed dense or triangular view**: done (below, "As built:
+  a transpose in stored order").
 - **Bit matrices along axis 0**: done (below, "As built: one split").
 
 ### As built: one split for RAM and a file, a file's columns in runs (2026-12-22)
@@ -465,3 +463,14 @@ machine's noise, int8 included, where the SSE transposes had been measured again
 and not against the planner's 8-row gather). What still reads whole rows and not `tiles()`: a
 triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
 after the week).
+
+### As built: a transpose in stored order (2026-12-23)
+- **Positions** (ReduceFamily.hpp `Transposed`): `run` gives a positional accumulator of a
+  transposed dense matrix or triangle (plain, scaled, conjugated) its storage, read in stored order;
+  the adapter maps storage (i, j) to the logical (j, i), cuts a span at its stored row, and never
+  stops early (positions come out of C order: the accumulator keeps the first of equal values, or
+  the first nan, by position). `argmax` / `argmin` of these views: 16+ reads to 1.0 in the gate.
+- **A triangle's transpose into a triangle** (Values.hpp `tiles()`): the mirror tiles take it for
+  any result class, not only a dense one (`tril(T)` of an upper triangle is `pack_as(T.T).T`: it
+  read T's columns, 16+ reads; `triu(T.T)` and the `pack_as` cells of `T.T` the same): 1.0-1.24.
+  Left: a bit triangle under a float factor (`tril(C * 0.5)`, 14-15 reads: the bit layouts).
