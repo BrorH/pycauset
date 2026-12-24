@@ -88,6 +88,10 @@ void set_write_budget_override(uint64_t bytes);
 // busy" at a third of its bandwidth). A hint that never changes a value; on Windows it blocks
 // its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/ReadRoute.hpp).
 void read_ahead(const void* p, size_t bytes);
+// The random-access hint on a range of a file mapping (on), or back to the default (off): its
+// page faults read no pages beside their own (RangeWriter's scattered route). Linux and macOS;
+// Windows has no per-view hint (its faults read a small cluster).
+void random_access(const void* p, size_t bytes, bool on);
 // The bytes from `base` (a registered view's start) the write-behind keeps resident: its `keep`,
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.
 uint64_t write_behind_keep(const void* base);

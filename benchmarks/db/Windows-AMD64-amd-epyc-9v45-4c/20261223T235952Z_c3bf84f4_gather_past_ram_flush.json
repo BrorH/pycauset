@@ -1,0 +1,168 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "2025Server",
+  "machine": "AMD64",
+  "processor": "AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "AMD EPYC 9V45 96-Core Processor",
+   "count": 4,
+   "flags": []
+  },
+  "ram_bytes": 17174360064,
+  "ci": {
+   "runner": "GitHub Actions 1000020632",
+   "image": "win25-vs2026",
+   "run": "51460631361"
+  }
+ },
+ "commit_info": {
+  "id": "c3bf84f498382605505b16a4dc92a5c987ade9c5",
+  "time": "2026-12-23T16:59:51Z",
+  "author_time": "2026-12-23T16:59:51Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-r2dd12",
+  "subject": "Complex dtypes by their new names after merging r2 (591's rename script)"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "transposed[n=40000]",
+   "fullname": "gather_past_ram_flush::gather::transposed[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 459075584,
+    "files_bytes": 12800000000,
+    "read_bytes": 2568966041088,
+    "written_bytes": 20687697920,
+    "passes": 200.7,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5211.796873500001,
+    "max": 5211.796873500001,
+    "mean": 5211.796873500001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5211.796873500001,
+    "iqr": 0.0,
+    "q1": 5211.796873500001,
+    "q3": 5211.796873500001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5211.796873500001,
+    "hd15iqr": 5211.796873500001,
+    "ops": 0.00019187240490599672,
+    "total": 5211.796873500001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "rows[n=40000]",
+   "fullname": "gather_past_ram_flush::gather::rows[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 376360960,
+    "files_bytes": 12800000000,
+    "read_bytes": 7925891584,
+    "written_bytes": 12810391552,
+    "passes": 0.619,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 59.73404760000085,
+    "max": 59.73404760000085,
+    "mean": 59.73404760000085,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 59.73404760000085,
+    "iqr": 0.0,
+    "q1": 59.73404760000085,
+    "q3": 59.73404760000085,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 59.73404760000085,
+    "hd15iqr": 59.73404760000085,
+    "ops": 0.01674087124810852,
+    "total": 59.73404760000085,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T23:59:52.334025+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram_flush",
+ "argv": [
+  "--n",
+  "40000",
+  "--engine-limit",
+  "4G",
+  "--ops",
+  "transposed",
+  "rows",
+  "--dir",
+  "D:/wc_work/g"
+ ],
+ "profile": {
+  "name": "gha-windows-runner",
+  "timer": "time.perf_counter",
+  "n": 40000,
+  "memory_limit_bytes": null,
+  "ram_bytes": 17174360064,
+  "engine_limit": "4G",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "D:/wc_work/out/db",
+   "PYCAUSET_BENCH_PROFILE": "gha-windows-runner",
+   "PYCAUSET_GUARD_PID": "8504"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.5.5",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=24",
+   "threads": 2
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-2025Server-10.0.26100-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.5.5",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 17174360064,
+   "git": "review-archive-1000-gc3bf84f49838"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 5297.575
+}

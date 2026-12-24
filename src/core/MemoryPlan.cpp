@@ -297,19 +297,6 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
 }
 
-bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
-
-uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
-    State* const s = t_governing;
-    if (!s) return budget::keep_resident(p, bytes, in_flight);
-    std::lock_guard<std::mutex> lock(s->kept_m);  // (held while asking: one scan of a range, not one a worker)
-    for (const State::Kept& k : s->kept)
-        if (k.p == p && k.bytes == bytes && k.in_flight == in_flight) return k.keep;
-    const uint64_t keep = budget::keep_resident(p, bytes, in_flight);
-    s->kept.push_back({p, bytes, in_flight, keep});
-    return keep;
-}
-
 Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
     Plan p;
     const uint64_t more = std::min(want, budget::room() / 2);
@@ -325,6 +312,18 @@ Plan Plan::step(const char* op, uint64_t useful, uint64_t want) {
     p.s_->route.name = op;
     p.s_->claim = std::move(claim);
     return p;
+}
+bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
+
+uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
+    State* const s = t_governing;
+    if (!s) return budget::keep_resident(p, bytes, in_flight);
+    std::lock_guard<std::mutex> lock(s->kept_m);  // (held while asking: one scan of a range, not one a worker)
+    for (const State::Kept& k : s->kept)
+        if (k.p == p && k.bytes == bytes && k.in_flight == in_flight) return k.keep;
+    const uint64_t keep = budget::keep_resident(p, bytes, in_flight);
+    s->kept.push_back({p, bytes, in_flight, keep});
+    return keep;
 }
 
 void Plan::serve_only() { t_serves = true; }

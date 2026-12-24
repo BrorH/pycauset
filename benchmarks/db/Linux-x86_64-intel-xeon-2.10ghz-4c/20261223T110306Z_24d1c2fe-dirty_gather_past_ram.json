@@ -1,0 +1,175 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "24d1c2fedec6a9240b0c2ebec201215c04298be4",
+  "time": "2026-12-23T07:23:56+00:00",
+  "author_time": "2026-12-23T07:23:56+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Stored::hold: the band's claim is a core::Plan since 546 (claimed()), W2 merged from r2"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "sym_rows[n=20000]",
+   "fullname": "gather_past_ram::gather::sym_rows[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 2125824,
+    "files_bytes": 3200000000,
+    "read_bytes": 3189710848,
+    "written_bytes": 3505311744,
+    "passes": 0.997,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.637266789000023,
+    "max": 10.637266789000023,
+    "mean": 10.637266789000023,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.637266789000023,
+    "iqr": 0.0,
+    "q1": 10.637266789000023,
+    "q3": 10.637266789000023,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.637266789000023,
+    "hd15iqr": 10.637266789000023,
+    "ops": 0.09400911153550252,
+    "total": 10.637266789000023,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "sym_cols[n=20000]",
+   "fullname": "gather_past_ram::gather::sym_cols[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 32768,
+    "files_bytes": 3200000000,
+    "read_bytes": 1698889728,
+    "written_bytes": 3200352256,
+    "passes": 0.531,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.439192835999165,
+    "max": 9.439192835999165,
+    "mean": 9.439192835999165,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.439192835999165,
+    "iqr": 0.0,
+    "q1": 9.439192835999165,
+    "q3": 9.439192835999165,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.439192835999165,
+    "hd15iqr": 9.439192835999165,
+    "ops": 0.10594126186152306,
+    "total": 9.439192835999165,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T11:03:06.717122+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram",
+ "argv": [
+  "--n",
+  "20000",
+  "--ops",
+  "sym_rows",
+  "sym_cols",
+  "--mem-limit",
+  "2G",
+  "--dir",
+  "/home/user/gbench",
+  "--db",
+  "/home/user/pycauset/benchmarks/db"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 20000,
+  "memory_limit_bytes": 2147483648,
+  "ram_bytes": 16868503552,
+  "engine_limit": null,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "30692",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a2a23d-f273-7625-a375-8970cce26e14/claude-code-bash/pycauset-memtest-30690/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "2147483648"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 2147483648
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 50.218
+}

@@ -609,6 +609,16 @@ void read_ahead(const void* p, size_t bytes) {
 #endif
 }
 
+void random_access(const void* p, size_t bytes, bool on) {
+#ifndef _WIN32
+    if (p == nullptr || bytes == 0) return;
+    const uintptr_t page = 4096, a = reinterpret_cast<uintptr_t>(p) & ~(page - 1);
+    posix_madvise(reinterpret_cast<void*>(a), bytes + (reinterpret_cast<uintptr_t>(p) - a), on ? POSIX_MADV_RANDOM : POSIX_MADV_NORMAL);
+#else
+    (void)p, (void)bytes, (void)on;
+#endif
+}
+
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().passes_on.store(write_behind);
     state().read_ahead_on.store(read_ahead_hints);
