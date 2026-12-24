@@ -1,0 +1,198 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "0e62e03f9e2b8b7c0a4c2d393c4acc8ede1de266",
+  "time": "2026-12-24T01:58:08+00:00",
+  "author_time": "2026-12-24T01:58:08+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ey7nyx",
+  "subject": "Band floor: bounded by all of PyCauset's file pages in memory again (the cache past RAM is an operand read by the call before: the range and held bound granted no floor on Linux, 148 s / 84 GB as r2); the test drops each result before the next bound"
+ },
+ "benchmarks": [
+  {
+   "group": "limit_transpose",
+   "name": "A.T.copy()[100k x 1k, 300 MB limit]",
+   "fullname": "residency::limit_transpose::A.T.copy()[100k x 1k, 300 MB limit]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 486735872,
+    "peak_bytes": 611913728,
+    "written_bytes": 400060416,
+    "read_bytes": 339968,
+    "device_written_bytes": 400048128,
+    "device_read_bytes": 339968,
+    "temp_files_peak": 2,
+    "write_behind_passes": 8,
+    "pressure": 0,
+    "observed": "anon peak +136 MB",
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24339774800046143,
+    "max": 0.24339774800046143,
+    "mean": 0.24339774800046143,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.24339774800046143,
+    "iqr": 0.0,
+    "q1": 0.24339774800046143,
+    "q3": 0.24339774800046143,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.24339774800046143,
+    "hd15iqr": 0.24339774800046143,
+    "ops": 4.108501447589828,
+    "total": 0.24339774800046143,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "limit_transpose",
+   "name": "A.T.copy()[400k x 1k, 1024 MB limit]",
+   "fullname": "residency::limit_transpose::A.T.copy()[400k x 1k, 1024 MB limit]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1935998976,
+    "peak_bytes": 2060062720,
+    "written_bytes": 1600094208,
+    "read_bytes": 618496,
+    "device_written_bytes": 1600110592,
+    "device_read_bytes": 618496,
+    "temp_files_peak": 2,
+    "write_behind_passes": 24,
+    "pressure": 0,
+    "observed": "anon peak +381 MB",
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8601440909997109,
+    "max": 0.8601440909997109,
+    "mean": 0.8601440909997109,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8601440909997109,
+    "iqr": 0.0,
+    "q1": 0.8601440909997109,
+    "q3": 0.8601440909997109,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8601440909997109,
+    "hd15iqr": 0.8601440909997109,
+    "ops": 1.1625959074342302,
+    "total": 0.8601440909997109,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "limit_transpose",
+   "name": "A.T.copy()[1000k x 1k, 2048 MB limit]",
+   "fullname": "residency::limit_transpose::A.T.copy()[1000k x 1k, 2048 MB limit]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 4680081408,
+    "peak_bytes": 4777508864,
+    "written_bytes": 4000182272,
+    "read_bytes": 458752,
+    "device_written_bytes": 4000178176,
+    "device_read_bytes": 458752,
+    "temp_files_peak": 2,
+    "write_behind_passes": 57,
+    "pressure": 0,
+    "observed": "anon peak +1113 MB",
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.1766267900002276,
+    "max": 2.1766267900002276,
+    "mean": 2.1766267900002276,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.1766267900002276,
+    "iqr": 0.0,
+    "q1": 2.1766267900002276,
+    "q3": 2.1766267900002276,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.1766267900002276,
+    "hd15iqr": 2.1766267900002276,
+    "ops": 0.4594264871654435,
+    "total": 2.1766267900002276,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T01:59:50.051906+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "limit_transpose",
+  "--dir",
+  "/tmp/rw"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD_PID": "16029"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 41.639
+}
