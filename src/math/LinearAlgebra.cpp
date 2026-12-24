@@ -1288,8 +1288,9 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         throw std::invalid_argument("Dimension mismatch");
     }
     // The call's destination is its result's alone (the dense kernel's): no operand copy or
-    // other step on the way writes into it.
-    core::Destination::Aside dest;
+    // other step on the way writes into it. A fresh one (a save's section) stays open: every
+    // route's result is new storage of its class, written there (operand copies set it aside).
+    core::Destination::Aside dest(core::Destination::Aside::Keep::Fresh);
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (uint64_with_signed(da, db)) {
         // uint64 with a signed integer (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
