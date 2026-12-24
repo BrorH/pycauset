@@ -91,7 +91,8 @@ def run_cell(c) -> dict:
                 m = L.measure(lambda: op.run(x, y), window=R.WINDOW, cap=R.CAP, **stored)
         except Exception as e:  # noqa: BLE001 - a refusal reads nothing
             return dict(row, outcome="raises", error=f"{type(e).__name__}: {str(e)[:160]}")
-    problems = judge(c, m)
+    # The engine's own breaches for the cell (plans' declared passes, placements with no plan).
+    problems = judge(c, m) + L.breaches()
     return dict(row, outcome="problem" if problems else "ok", problems=problems, seconds=round(m.seconds, 3),
                 storages=[dict(vars(s)) for s in m.storages])
 
@@ -115,6 +116,8 @@ def main(argv=None) -> int:
     views = tuple(take("--views", ",".join(VIEWS)).split(","))
     out = take("--json", "")
     T._OPERANDS.clear()  # (operands made under past_memory: files)
+    L._native._io_ledger_set_checking(True)
+    L.breaches()  # (none from before the column)
     rows, t0 = [], time.time()
     for c in cells(tuple(argv), dtypes, views):
         r = run_cell(c)
