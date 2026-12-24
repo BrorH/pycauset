@@ -872,7 +872,11 @@ uint64_t count(const MatrixBase& m, bool not_nan) {
     // count_nonzero(c.L) at n = 10^6 built the 62.5 GB link bits, catalog 854).
     if (!not_nan && m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == DataType::BIT &&
         !m.is_subview() && m.get_scalar() != std::complex<double>(0.0, 0.0))
-        if (const auto* t = cls::bit_triangle(m)) return static_cast<uint64_t>(count_ones(*t));
+        if (const auto* t = cls::bit_triangle(m)) {
+            const uint64_t c = static_cast<uint64_t>(count_ones(*t));
+            debug_trace::set_last("reduce.count");
+            return c;
+        }
     uint64_t c = 0;
     reduce_entry(m, value_kind(m), "reduce.count", [&](const MatrixBase& a, auto ct) {
         using C = decltype(ct);
