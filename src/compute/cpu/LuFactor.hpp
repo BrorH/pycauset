@@ -156,9 +156,7 @@ static lapack_int lu_factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int*
     if (m <= 0 || n <= 0) return 0;
     // The whole factorization as one step of the operation's progress line (its BLAS calls
     // check for Ctrl-C between them).
-    constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
-    const double work = double(m) * double(n) * double(std::min(m, n)) * (cplx ? 4.0 : 1.0);
-    return cpu::blocking(cpu::Work::Lu, work, [&] { return lu_detail::factor<T>(m, n, a, lda, ipiv); });
+    return cpu::blocking(cpu::Work::Lu, blas::units<T>(blas::cost::getrf(m, n)), [&] { return lu_detail::factor<T>(m, n, a, lda, ipiv); });
 }
 
 }  // namespace pycauset

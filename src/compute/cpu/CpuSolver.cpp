@@ -102,8 +102,8 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         debug_trace::set_last("cpu.compute_k.trtri");
         const lapack_int ln = static_cast<lapack_int>(n);
         // A blocking step (seconds at n = 16,000): Ctrl-C noticed and the progress line drawn.
-        const lapack_int info = cpu::blocking(cpu::Work::Triangular, double(n) * n * n / 3.0,
-                                              [&] { return LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln); });
+        const lapack_int info = cpu::blocking(cpu::Work::Triangular, blas::units<double>(blas::cost::trtri(ln)),
+                                              [&] { return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln); });
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
         ParallelFor(0, n, [&](size_t i) {
             double* k = reinterpret_cast<double*>(Lk.writable_row(i, PYCAUSET_RAW));
