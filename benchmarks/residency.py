@@ -1726,6 +1726,10 @@ def main(argv=None) -> int:
         for name, (setup, code, limit) in table.items():
             if a.only and name not in a.only:
                 continue
+            # Shown as an interactive session (tools/pc_watch.py tails it): the setup, then the timed statement.
+            print(f'# {case}  {name}', flush=True)
+            for line in (setup + code).splitlines():
+                print(('>>> ' if line[:1] not in (' ', '\t') else '... ') + line, flush=True)
             try:
                 rs = []
                 for _ in range(repeat):

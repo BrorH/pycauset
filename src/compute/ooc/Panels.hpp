@@ -31,6 +31,34 @@ inline constexpr uint64_t kPanelBytes = uint64_t{64} << 20;
 // Rows of `row_bytes` each in one panel: at least one.
 inline uint64_t panel_rows(uint64_t row_bytes) { return std::max<uint64_t>(1, kPanelBytes / std::max<uint64_t>(row_bytes, 1)); }
 
+// The row blocks of an untransposed row-major ?gemv (rows x cols) whose sums are the bits of one
+// ?gemv call over the whole matrix, NumPy's M @ x of the same values (PanelProduct.cpp): starts,
+// starts.front() = 0, starts.back() = rows, each block at most block_rows rows (rounded down to a
+// multiple of 4, at least 4). `threads_split` false: a single-threaded call's (the same bits
+// whatever the thread count). Every untransposed matrix-vector product runs its rows as these
+// blocks, so its sums never depend on where M lives, how it is read or the block size.
+std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads_split, uint64_t block_rows);
+
+// Blocks grouped into pieces of whole blocks for a walk of the stored rows: block `first[p]` ..
+// `first[p + 1]` in piece p, whose first stored row is rows[p] (rows.back(): the end). A piece is
+// at most `cap` bytes of rows `row_bytes` apart (at least one block). gemv_piece_cap: for a file
+// read by pieces (io::walk_of), a sixteenth of the operand, so a file under 512 MB is read on the
+// explicit route too (its pieces within the walk's eighth), at most a panel; else the whole
+// matrix, one ?gemv (gemv_blocks), NumPy's own call.
+struct GemvPieces {
+    std::vector<uint64_t> rows;
+    std::vector<size_t> first;
+};
+GemvPieces gemv_pieces(const std::vector<uint64_t>& blocks, uint64_t row_bytes, uint64_t cap);
+inline uint64_t gemv_piece_cap(bool by_pieces, uint64_t bytes) { return by_pieces ? std::min(kPanelBytes, bytes / 16) : UINT64_MAX; }
+// Rows of a block of `cols` columns when the rows are used as stored: an eighth of a piece, so a
+// piece's blocks keep the workers busy, and below OpenBLAS's threading size (115200 x 4
+// elements), so each block's ?gemv is single-threaded (a threaded one splits its rows again: other
+// sums).
+inline uint64_t gemv_block_rows(uint64_t cols, uint64_t row_bytes, uint64_t cap) {
+    return std::min(cap / 8 / std::max<uint64_t>(row_bytes, 1), (uint64_t{115200} * 4 - 1) / std::max<uint64_t>(cols, 1));
+}
+
 // The panels of `rows` stored rows whose row i starts at byte offset(i) (rows of varying length:
 // a packed triangle), in units of `unit` rows (a group the routine takes whole, 4 for the packed
 // kernels): starts[p] .. starts[p + 1], starts.front() = 0, starts.back() = rows. A new panel

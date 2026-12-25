@@ -40,9 +40,14 @@ merged PRs, next to CI, and a failure opens a `batch-ci-failure` issue listing t
 does not start for a push to main that changes only prose (`documentation/`, Markdown files) or
 another workflow. CI has two tiers, chosen by a small `scope` job in `ci.yml`. **Every push
 to a pull request**: ruff and the other lint checks, the documentation build and, when the PR
-changes code, the build, the suites, the atlas and the RAM test on Linux and Windows. **The
+changes code, the build and **the tests its changed paths can affect**, and the RAM test
+(`tools/select_tests.py`: for a change to the engine, the build or the package's core, the whole
+engine suite and the atlas on Linux and the platform tests, files, mapping, memory, threads and
+processes, on Windows; for a test file, that file; for the causal-set and order code, the plots,
+a tool or a benchmark, that area's tests; plus three smoke files; an unknown path counts as an
+engine change). **The
 batch** (r2, every 5 merged PRs, through `batch-bench.yml`) **and a PR labelled `full-ci`**:
-all of that, plus the read gate, the suites with lazy results disabled, the parity report and
+the whole suite on both systems with the atlas, plus the read gate, the suites with lazy results disabled, the parity report and
 the C++ unit tests on Linux and Windows (together ~70 of the ~155 runner minutes a push took, when about 20 threads
 pushed to 40 PRs and runs queued for an hour). The label is for one push: add it just before the push
 meant to merge, on a PR that changes what those gates measure (the read path, lazy evaluation, the
@@ -54,7 +59,10 @@ another branch (they run when its base becomes r2 or `main`), or for a PR changi
 `benchmarks/db/`. A newer push to a pull request cancels its older runs in every PR
 workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
-that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
+that changes a few sources recompiles those. Only r2 saves it: every push to r2 runs `ci.yml` as a
+build alone on both systems, and pull requests restore that cache and never save their own (a
+PR's cache is visible to that PR only and crowded r2's out of the store: 7-12% hits on
+2026-12-25); the wheels workflow builds through pip's isolated
 build, as a user would. There is no macOS job (macOS is not supported yet).
 
 **The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are

@@ -174,6 +174,7 @@ double watch_from_elements() { return g_watch_from.load(); }
 OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
     if (!t_name) {
         t_name = name;
+        io_ledger::call_begin(name);  // (the call boundary's I/O check: core/IoLedger.hpp)
         if (io_ledger::g_on.load(std::memory_order_relaxed)) {
             try {
                 io_ledger::seen(name);
@@ -188,6 +189,7 @@ std::atomic<OperationEndHook> g_operation_end{nullptr};
 void set_operation_end_hook(OperationEndHook hook) { g_operation_end.store(hook, std::memory_order_release); }
 OperationName::~OperationName() {
     t_name = previous_;
+    if (!previous_) io_ledger::call_end();
     if (!previous_)
         if (const OperationEndHook hook = g_operation_end.load(std::memory_order_acquire)) hook();
 }

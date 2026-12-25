@@ -1,0 +1,316 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "654e174e03c9104ca19d5437af774c71a9fa98f4",
+  "time": "2026-12-25T09:12:53+00:00",
+  "author_time": "2026-12-25T09:12:53+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-tkiok0",
+  "subject": "I/O column snapshot after part 5: 4,120 -> 3,998 problem cells, 7,607 -> 7,413 problems"
+ },
+ "benchmarks": [
+  {
+   "group": "products",
+   "name": "A@B float64[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@B float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-gemv-blocks"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.104007826999805,
+    "max": 4.270084480999685,
+    "mean": 3.682004747666421,
+    "stddev": 0.583103711259277,
+    "rounds": 3,
+    "median": 3.671921934999773,
+    "iqr": 0.5830383269999402,
+    "q1": 3.387964880999789,
+    "q3": 3.971003207999729,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 3.104007826999805,
+    "hd15iqr": 4.270084480999685,
+    "ops": 0.27159117614766237,
+    "total": 11.046014242999263,
+    "iterations": 1,
+    "data": [
+     4.270084480999685,
+     3.671921934999773,
+     3.104007826999805
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v float64[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v float64[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-gemv-blocks"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009457391000069038,
+    "max": 0.013488491000316571,
+    "mean": 0.01071427585715615,
+    "stddev": 0.0013531471178282563,
+    "rounds": 7,
+    "median": 0.010732079999797861,
+    "iqr": 0.001036592499986,
+    "q1": 0.009812195999984397,
+    "q3": 0.010848788499970397,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.009457391000069038,
+    "hd15iqr": 0.01096313200014265,
+    "ops": 93.3334191999632,
+    "total": 0.07499993100009306,
+    "iterations": 1,
+    "data": [
+     0.013488491000316571,
+     0.01096313200014265,
+     0.010732079999797861,
+     0.009457391000069038,
+     0.009911856000144326,
+     0.009712535999824468,
+     0.010734444999798143
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v float32[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v float32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-gemv-blocks"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004492686999583384,
+    "max": 0.007260801000484207,
+    "mean": 0.00570192814276587,
+    "stddev": 0.0008500224228005706,
+    "rounds": 7,
+    "median": 0.005568306999521155,
+    "iqr": 0.0005743150004491326,
+    "q1": 0.005360767999718519,
+    "q3": 0.005935083000167651,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.005253489999631711,
+    "hd15iqr": 0.006109015999754774,
+    "ops": 175.37927082941522,
+    "total": 0.03991349699936109,
+    "iterations": 1,
+    "data": [
+     0.005761150000580528,
+     0.007260801000484207,
+     0.005568306999521155,
+     0.006109015999754774,
+     0.005468045999805327,
+     0.004492686999583384,
+     0.005253489999631711
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v int32[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v int32[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-gemv-blocks"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009079667000150948,
+    "max": 0.016147331999491144,
+    "mean": 0.011491201142754497,
+    "stddev": 0.002429180498681931,
+    "rounds": 7,
+    "median": 0.010501045999262715,
+    "iqr": 0.0024929975002123683,
+    "q1": 0.009931091999987984,
+    "q3": 0.012424089500200353,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.009079667000150948,
+    "hd15iqr": 0.016147331999491144,
+    "ops": 87.02310468479844,
+    "total": 0.08043840799928148,
+    "iterations": 1,
+    "data": [
+     0.016147331999491144,
+     0.010501045999262715,
+     0.012067001000104938,
+     0.012781178000295768,
+     0.01011354999991454,
+     0.009079667000150948,
+     0.009748634000061429
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "A@v complex128[size=past,n=6000]",
+   "fullname": "ab_sweep::products::A@v complex128[size=past,n=6000]",
+   "params": {
+    "size": "past",
+    "n": 6000
+   },
+   "param": "past,6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "head-gemv-blocks"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03762345500035735,
+    "max": 0.10635965299934469,
+    "mean": 0.06619339057163286,
+    "stddev": 0.028712375582683573,
+    "rounds": 7,
+    "median": 0.05605919099980383,
+    "iqr": 0.04305095150039051,
+    "q1": 0.04430238300028577,
+    "q3": 0.08735333450067628,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.03762345500035735,
+    "hd15iqr": 0.10635965299934469,
+    "ops": 15.107248493606392,
+    "total": 0.46335373400143,
+    "iterations": 1,
+    "data": [
+     0.07081686300080037,
+     0.05605919099980383,
+     0.04172337599993625,
+     0.03762345500035735,
+     0.04688139000063529,
+     0.1038898060005522,
+     0.10635965299934469
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-25T10:23:54.706117+00:00",
+ "version": "5.1.0",
+ "suite": "ab_sweep",
+ "argv": [
+  "--label",
+  "head-gemv-blocks",
+  "--only",
+  "products",
+  "--past-ram",
+  "/tmp/pr",
+  "--budget",
+  "3"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "head-gemv-blocks",
+  "pycauset": "/tmp/newpy/pycauset",
+  "threads": 4,
+  "past_ram": true,
+  "memory_limit_mb": 256,
+  "disk_mbs": "",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "29647"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 28.997
+}

@@ -132,7 +132,8 @@ bool bulk(const zip::Side<R>& S) {
 template <typename R>
 uint64_t band_of(const zip::Side<R>& S, uint64_t rows, uint64_t n, uint64_t most) {
     if (bulk(S)) return std::clamp<uint64_t>(kPageRun / sizeof(R), std::min<uint64_t>(rows, 32), std::max<uint64_t>(rows, 1));
-    return std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most);
+    // (Bands the walk can hold: values::walk_tile.)
+    return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most));
 }
 // Rows [i0, i1) into buf (n wide): in bulk where the reader reads so, else a row at a time in pieces.
 template <typename R>
@@ -202,18 +203,22 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
         const uint64_t band = band_of(S, rows, n, 256);
         const core::PoolScratch<R> buf(band * n);
         Run<R, Out, F> run{f, R{}, false, name, dt};
-        for (uint64_t i0 = 0; i0 < rows; i0 += band) {
-            const uint64_t i1 = std::min(rows, i0 + band);
-            read_band(S, i0, i1, n, buf.get());
-            for (uint64_t i = i0; i < i1; ++i)
-                for (uint64_t j0 = 0; j0 < n; j0 += kPiece) {
-                    const uint64_t j1 = std::min(n, j0 + kPiece);
-                    Out* o = dst.flat(i * n + j0, j1 - j0) - j0;
-                    run.values(buf.get() + (i - i0) * n + j0, j1 - j0, o + j0);
-                    dst.put_flat(o + j0, i * n + j0, j1 - j0);
-                }
-            core::long_run_check_interrupt();
-        }
+        // (Its bands held by the stored-rows source where the operand is a file past the memory:
+        // values::walk_bands, ONE_READ_PATH.md.)
+        values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
+            for (uint64_t b = b0; b < b1; ++b) {
+                const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
+                read_band(S, i0, i1, n, buf.get());
+                for (uint64_t i = i0; i < i1; ++i)
+                    for (uint64_t j0 = 0; j0 < n; j0 += kPiece) {
+                        const uint64_t j1 = std::min(n, j0 + kPiece);
+                        Out* o = dst.flat(i * n + j0, j1 - j0) - j0;
+                        run.values(buf.get() + (i - i0) * n + j0, j1 - j0, o + j0);
+                        dst.put_flat(o + j0, i * n + j0, j1 - j0);
+                    }
+                core::long_run_check_interrupt();
+            }
+        }, S.r);
         result_io.finish();
         debug_trace::set_last("scan.flat");
         return out;
@@ -242,10 +247,12 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
             }
         }
     };
-    const uint64_t tiles = (rows + tile - 1) / tile;
-    ParallelBlocks(tiles, tile * n, [&](size_t b0, size_t b1) {
-        for (size_t t = b0; t < b1; ++t) one_tile(t);
-    });
+    // The tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
+        ParallelBlocks(t1 - t0, tile * n, [&](size_t b0, size_t b1) {
+            for (size_t t = b0; t < b1; ++t) one_tile(t0 + t);
+        });
+    }, S.r);
     result_io.finish();
     debug_trace::set_last("scan.rows");
     return out;
@@ -269,7 +276,8 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
     const core::PoolScratch<R> buf(band * n), lanes(n);
     R* z = lanes.get();
     const uint64_t span = 256, spans = (n + span - 1) / span;
-    for (uint64_t i0 = 0; i0 < rows; i0 += band) {
+    values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
+    for (uint64_t i0 = b0 * band; i0 < std::min(rows, b1 * band); i0 += band) {
         const uint64_t i1 = std::min(rows, i0 + band);
         read_band(S, i0, i1, n, buf.get());
         ParallelBlocks(spans, (i1 - i0) * span, [&](size_t s0, size_t s1) {
@@ -293,6 +301,7 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
         });
         core::long_run_check_interrupt();
     }
+    }, S.r);  // (the bands held by the stored-rows source: ONE_READ_PATH.md)
     result_io.finish();
     debug_trace::set_last("scan.columns");
     return out;

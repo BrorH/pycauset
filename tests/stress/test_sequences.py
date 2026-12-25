@@ -16,3 +16,11 @@ def test_short_sequences_are_clean(tmp_path):
     rc = sequences.main(["run", "0:2", "--steps", "40", "--n", "300", "--limit", "16M",
                          "--step-timeout", "120", "--out", str(out), "--refusals-ok"])
     assert rc == 0, (out / "findings.md").read_text()
+
+
+def test_short_big_sequences_are_clean(tmp_path):
+    """The --big steps (formula-valued objects, tests/stress/big.py) at a small size."""
+    out = tmp_path / "stress-big"
+    rc = sequences.main(["run", "0:2", "--steps", "40", "--n", "400", "--limit", "16M", "--big",
+                         "--step-timeout", "120", "--out", str(out), "--refusals-ok"])
+    assert rc == 0, (out / "findings.md").read_text()

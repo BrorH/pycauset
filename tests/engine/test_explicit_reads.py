@@ -26,7 +26,9 @@ class _Explicit:
     """Inside: file-backed storage for every new object, a read handle for every file, explicit
     reads on for any size (mode 2), no resident part (a small file would lie inside it whole and be
     read through the mapping: no direct read at all), the derived-value cache off (a cached
-    relation count would not read the file again)."""
+    relation count would not read the file again) with value ranges still kept, as by default (with
+    neither, an integer op's dtype rule scans its operand before the op reads it: two reads that the
+    I/O check names, of a setting no user runs)."""
 
     def __enter__(self):
         self.threshold = pc._native._set_thread_placement(-1)
@@ -35,6 +37,7 @@ class _Explicit:
         native._set_explicit_reads(2, 0)
         native._set_io_hints(True, True, False)
         native._set_derived_cache(False)
+        native._keep_value_ranges(True)
         return self
 
     def __exit__(self, *exc):
@@ -42,6 +45,7 @@ class _Explicit:
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
         pc._native._set_thread_placement(self.threshold)
         native._set_derived_cache(True)  # (on by default; no getter)
+        native._keep_value_ranges(False)  # (off by default)
         return False
 
 
@@ -125,7 +129,8 @@ def test_reductions_of_a_dense_file_and_of_pending_results_are_the_same_on_both_
         assert on[3][0] == pytest.approx((a.astype(np.float64) * np.flip(a, 0)).sum(), rel=1e-5)
 
 
-@pytest.mark.parametrize("shape,dtype", [((1100, 900), np.float64), ((700, 300), np.int32), ((3100, 3100), np.float64)])
+@pytest.mark.parametrize("shape,dtype", [((1100, 900), np.float64), ((700, 300), np.int32), ((3100, 3100), np.float64),
+                                         ((1400, 300), np.int32)])  # (past 1 MiB: judged by the I/O check on Linux too)
 def test_element_wise_results_of_dense_files_are_the_same_on_both_routes(shape, dtype):
     # An element-wise result's flat span (E2): its stored operands walked together by the
     # stored-rows source, read on the explicit route in pieces of whole tasks (3100 x 3100 float64:

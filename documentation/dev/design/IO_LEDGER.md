@@ -41,8 +41,11 @@ ledger is on (`_io_ledger_seen`). That record is the basis of the coverage check
 - `tests/atlas/io_column.py` runs every atlas cell (op x dtype x structure x view) on files past
   the memory, with the ledger. It holds each cell to one read per operand, every file made
   written once and through the writer, no temporary, and reads through the stored-rows source.
-  `DECLARED` (more passes or temporaries, each with a reason) and `KNOWN` (today's breaches, which
-  may only shrink) are the one place for the test side. The operator registry that "Audit
+  `DECLARED` (more passes or temporaries, each with a reason) and the snapshot
+  `documentation/dev/atlas/io.json.gz` (today's problems, readable in `IO.md`; it may only shrink)
+  are the one place for the test side. CI runs the column on every PR in four shards, fails on a
+  problem the snapshot does not hold or that grew, and fails when the PR's snapshot holds more
+  problems than its base branch's (`--ratchet`). The operator registry that "Audit
   routines bypassing shared layers" is building will replace `DECLARED`.
 - `tools/io_ledger_sweep.py` covers the routines the atlas does not: top-k, save and load, and the
   causal sets.
@@ -81,16 +84,38 @@ decides the read route only for walks that ask it. So:
    single as the write side will be after D2.
 2. Raw storage access needs a capability: the audit thread's `key::RawStorage`. A kernel cannot
    read or write mapped bytes except through the source or the sink.
-3. The ledger gate fails CI on any cell outside `DECLARED` and `KNOWN`. Together with the
+3. The ledger gate fails CI on any cell outside `DECLARED` and the snapshot. Together with the
    operation names `OperationName` records, it fails on any public operation that no measured
    case reaches.
 
+## The call boundary (every public call, on in the test suites)
+
+`core::OperationName`, outermost, is the call boundary: every public function and causal-set
+method (python/pycauset/_internal/operation_names.py) and every operator (named in the bindings)
+has one, so an operation added later is covered without opting in. Under the check
+(`PYCAUSET_IO_CHECK`, on in `tests/conftest.py` for every suite; `=0` turns it off) each call is
+a ledger window, and when it ends every storage it touched is held to the strict default:
+
+- read at most (passes + 0.15) x its bytes, passes 1 unless a plan of the call declared more for
+  it (`Cost::operands`; `io_ledger::declare`);
+- a file it made written at most 1.15 x its size through the shared writer;
+- a file of 1 MiB or more it made with nothing put through the writer: a raw write.
+
+A breach fails the test that caused it (the `_io_check` fixture), named. The boundary sees
+explicit reads only: a read through the mapping is a page fault no counter sees outside the read
+gate, which is why the reads move onto one path (ONE_READ_PATH.md) and the I/O column runs every
+cell under the gate meanwhile.
+
+## The gates are tested
+
+`tests/engine/test_io_gate.py` plants four violations (`_debug_io_plant`: a double read through
+the stored-rows source, a read past it through the mapping, a double write, a raw write) and
+requires each to be flagged by the boundary (all but the mapped read) and by the column's judge.
+
 ## Not done yet
 
-- Default-on call-boundary checks for every public call, with a coverage test that every public
-  function is in `_io_ledger_seen` after the column and the sweep, or exempt with a reason.
-- The deliberate failure tests (a double read, a double write and a raw read must each fail),
-  and the column as a CI job with `KNOWN` filled in.
+- The coverage check: every public operation in `_io_ledger_seen` after the column and the sweep,
+  or exempt with a reason.
 - The swap from PR 775: its 16 cases and 12 KNOWN entries move here, and
   `read_gate::declare` / `Counts::declared` are deleted.
 - Splitting the 7.8 TB between `require_skew` (`has_exact_structure` without `by_class`, element

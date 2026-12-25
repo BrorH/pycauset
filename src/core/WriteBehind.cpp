@@ -160,6 +160,8 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
 #endif
 }
 
+bool release_resident_locked(State& s);  // (below: the one release of the resident parts)
+
 // Bytes a pass would have released and did not, because a running call's plan holds them.
 std::atomic<uint64_t> s_spared{0};
 
@@ -420,10 +422,15 @@ void run(State& s) {
         // by itself (PSI: the page cache it streams through is reclaimed all the time), and its
         // private memory grows a band at a time: A + A.T of a 16 GB file stood still about a
         // second a band, 12 of its 26 s.
+        // Given back: nothing left that PyCauset could still give. Unwritten bytes count only
+        // while passes run to write them: with the passes switched off nothing ever took them
+        // off, so a pause that began under a lasting shortage never ended (inv at n = 54,000 on
+        // Windows with _set_io_hints(False, True, False): 2.5 hours at 0 CPU and 0 I/O, every
+        // worker waiting here; bug catalog 855).
         const auto now = std::chrono::steady_clock::now();
         uint64_t kept = 0;
         for (const View& v : s.views) kept += v.keep;
-        const bool given_back = s.pending.load() == 0 && kept == 0;
+        const bool given_back = (s.pending.load() == 0 || !s.passes_on.load()) && kept == 0;
         if (!s.throttled.load()) {
             if (high && (grew_dirty || (grew && !given_back))) {
                 set_throttled(s, true);
@@ -627,9 +634,16 @@ void random_access(const void* p, size_t bytes, bool on) {
 }
 
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
-    state().passes_on.store(write_behind);
-    state().read_ahead_on.store(read_ahead_hints);
-    state().resident_on.store(resident);
+    State& s = state();
+    s.passes_on.store(write_behind);
+    s.read_ahead_on.store(read_ahead_hints);
+    // Switched off, the resident parts go (the held step's release): kept, they stayed in the
+    // ledger and in the views while write_behind_keep, resident_bytes and resident_part read 0,
+    // and the passes, which only change them while switched on, never let them go. A pause then
+    // waited for them forever (bug catalog 855). Switched on again, they regrow a slice at a time.
+    std::lock_guard<std::mutex> lk(s.m);
+    s.resident_on.store(resident);
+    if (!resident) release_resident_locked(s);
 }
 
 void write_behind_set_keep(const void* p, uint64_t bytes) {

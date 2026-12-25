@@ -401,3 +401,37 @@ def test_a_factor_a_little_over_one_slab_is_two_even_slabs(rng):
         pc.set_memory_limit(old)
     need = int(str(info.value).split("needs about ")[1].split(" MB")[0]) * 10**6
     assert need < n * n * 8, str(info.value)
+
+
+@pytest.mark.parametrize("group", [0, 2, 3])
+def test_inverse_skips_the_identitys_zeros_same_bits(group, rng):
+    """inv past one slab solves A^T Y = I from each block's first row (the identity's zeros above it
+    stay zero under U^-T) and writes Y's columns as X's rows, with L in its slabs' order (the
+    interchanges in reverse as the backward pass leaves each slab). Slabs of 576 columns and chunks
+    of 128 (chunks cross the slabs' edges, and the groups' first columns fall inside chunks): the
+    same bits in memory, past it and for every group, NumPy's values."""
+    n = 1300
+    native._set_slab_bytes(576 * n * 8)  # (the fixture restores it)
+    a = rng.standard_normal((n, n)) + 2 * np.eye(n)
+    one = pc.inv(pc.matrix(a))
+    previous = native._set_slab_group(group)
+    try:
+        ram, disk = _both(pc.inv, lambda: pc.matrix(a))
+    finally:
+        native._set_slab_group(previous)
+    _same_bits(one, ram)
+    _same_bits(one, disk)
+    ref = np.linalg.inv(a)
+    assert np.allclose(_np(one), ref, rtol=1e-9, atol=1e-9 * np.abs(ref).max())
+
+
+def test_inverse_by_slabs_counts_n_cubed(rng):
+    """The inverse's arithmetic past one slab: the LU's n^3 / 3, the backward pass's n^3 / 2 and the
+    forward pass's n^3 / 6 (a block from column c0 on rows [c0, n) only): n^3 in all, where the
+    identity solved as a full right-hand side took 4 n^3 / 3."""
+    n = 600
+    a = pc.matrix(rng.standard_normal((n, n)) + 4 * np.eye(n))
+    before = native._work_counted("")
+    np.asarray(pc.inv(a))
+    w = native._work_counted("") - before
+    assert 0.95 * n**3 <= w <= 1.1 * n**3, w / n**3
