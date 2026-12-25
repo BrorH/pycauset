@@ -1486,6 +1486,16 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         const MatrixBase& A = ha ? *ha : a;
         const MatrixBase& B = hb ? *hb : b;
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
+            // The call's plan before the result is placed: A and B read, the triangle placed by it;
+            // a float or complex triangle's ?gemm scratch (two dense copies and a row block,
+            // cpu triangular_gemm) its working memory. (An integer one sums row by row in the
+            // pool's per-row buffers.)
+            const MatrixBase* in[] = {&A, &B};
+            const uint64_t block = std::min<uint64_t>(m, std::max<uint64_t>(128, (m / 8 + 63) / 64 * 64));
+            const uint64_t scratch = !mm_int(tc) && m >= 128 ? 2 * result_bytes_of(m, m, tc, Structure::DENSE) +
+                                                                  result_bytes_of(block, m, tc, Structure::DENSE)
+                                                            : 0;
+            const core::Plan plan = entry_plan("matmul", in, result_bytes_of(m, m, tc, Structure::TRIANGULAR), true, scratch);
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
             auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
             cpu::matmul(A, B, *res);
