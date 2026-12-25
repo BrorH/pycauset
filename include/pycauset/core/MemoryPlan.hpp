@@ -270,6 +270,17 @@ public:
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
     static bool derived_fits(uint64_t bytes);
+    // The scratch a call held against what it claimed (LAYER_ENFORCEMENT.md §2.3), for the meter:
+    // the last governing plan's, recorded when it ended. `claimed`: its claim and its steps' at
+    // their largest together; `peak`: the pool scratch (PoolScratch) its threads held at once;
+    // `over`: the most that scratch stood above the claims held at that moment. `unplanned`: the
+    // most scratch held at once by threads with no governing plan since the last reset. A reset
+    // also forgets the record, so a call that makes no plan reads as an empty `op`.
+    struct ScratchRecord {
+        std::string op;
+        uint64_t claimed = 0, peak = 0, over = 0, unplanned = 0;
+    };
+    static ScratchRecord last_scratch(bool reset_unplanned = false);
     // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
     // (budget::keep_resident), asked once per call: under the governing plan the first answer for
     // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine

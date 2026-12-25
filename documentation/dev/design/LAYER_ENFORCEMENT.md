@@ -99,6 +99,15 @@ file leaves the list when its family reads through the source.
 counts acquisitions against the claim at run time. Large `std::vector` and `new[]` in kernels are
 a rule of the syntax-tree checker (§5).
 
+*The meter is built* (2026-12-25; the key itself waits for a guard-file change): every
+`PoolScratch` is charged to the governing plan of the thread that takes it (workers included)
+and held against the claims made while the call runs, its own and its steps'
+(`Plan::last_scratch`, `_native._plan_scratch`); scratch taken with no plan is counted apart.
+`tests/engine/test_scratch_meter.py` runs 20 cases past the memory: the linear algebra, the
+gathers, the structure check, the element-wise and comparison kernels stay within their claims
+(beside 1 MiB of small tiles); the axis reductions make no plan and take 1.5 to 2.9 MB of
+scratch at n = 3000, on its strict `KNOWN` list.
+
 ### 2.4 Storage without a plan, and result dtypes: one-maker types, phases 2 and 3
 
 - `ObjectFactory::create_matrix` / `create_vector` take the call's plan (`const core::Plan&`, or
@@ -620,7 +629,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 |---|---|---|
 | 1 | `key::Raw` on writable storage; planted cases; the table of locks and its checks; the guards' rules; the protocol | **built** |
 | 1b | the read key (§2.2) | after the reader rewrite's first PR |
-| 1c | the scratch key and `plan.scratch` (§2.3) | next |
+| 1c | the scratch key and `plan.scratch` (§2.3) | the meter **built**; the key next (a guard-file change) |
 | 2 | the factories take the call's plan (§2.4) | next |
 | 3 | `ResultDType` (§2.4) | with the dtype table |
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |

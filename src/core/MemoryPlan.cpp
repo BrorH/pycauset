@@ -1,6 +1,7 @@
 // The plan at an operation's entry; see include/pycauset/core/MemoryPlan.hpp.
 #include "pycauset/core/MemoryPlan.hpp"
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -25,6 +26,10 @@
 namespace pycauset::core {
 
 struct Plan::State {
+    // The governing plan's scratch tally; a step's claim, the tally it counts in (allowance).
+    ScratchTally* scratch = nullptr;
+    ScratchTally* step_of = nullptr;
+    uint64_t step_bytes = 0;
     Route route;
     const char* op = "";
     std::unique_ptr<budget::Claim> claim;
@@ -78,6 +83,33 @@ namespace {
 // Per thread: an operation is planned on the thread that called it; its pool workers carry it for
 // their chunks (OnWorker), a watched step's thread writes its caller's state.
 thread_local Plan::State* t_governing = nullptr;
+}  // namespace
+
+// The scratch a call holds (BufferPool.hpp): charged by every PoolScratch of its threads, held
+// against the claims made while it runs. Shared by the plan and its buffers: the last to go frees it.
+struct ScratchTally {
+    std::atomic<int64_t> in_use{0}, allowance{0};
+    std::atomic<uint64_t> peak{0}, over{0}, allowance_peak{0};
+    std::atomic<int> refs{1};
+    void raise(std::atomic<uint64_t>& m, uint64_t v) {
+        uint64_t cur = m.load(std::memory_order_relaxed);
+        while (v > cur && !m.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
+    }
+    void moved() {
+        const int64_t u = in_use.load(std::memory_order_relaxed), a = allowance.load(std::memory_order_relaxed);
+        raise(peak, static_cast<uint64_t>(std::max<int64_t>(u, 0)));
+        raise(allowance_peak, static_cast<uint64_t>(std::max<int64_t>(a, 0)));
+        if (u > a) raise(over, static_cast<uint64_t>(u - a));
+    }
+    void unref() {
+        if (refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete this;
+    }
+};
+
+namespace {
+ScratchTally g_unplanned;  // (never freed: refs stays above 0)
+std::mutex g_last_scratch_m;
+Plan::ScratchRecord g_last_scratch;
 
 uint64_t sat_add(uint64_t a, uint64_t b) {
     return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
@@ -713,6 +745,9 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             s.bound = std::max(sat_add(cost.result_bytes, std::max(temp_bound, declared - std::min(declared, cost.result_bytes))), room);
         }
         s.file_room->store(room > claimed() ? room - claimed() : 0);
+        s.scratch = new ScratchTally;
+        s.scratch->allowance.fetch_add(static_cast<int64_t>(claimed()), std::memory_order_relaxed);
+        s.scratch->moved();
         s.governing_before = t_governing;
         t_governing = &s;
         s.resident_room = room > claimed() ? room - claimed() : 0;
@@ -779,6 +814,20 @@ Plan::~Plan() {
         std::lock_guard<std::mutex> lock(g_held_m);
         g_held.erase(std::remove_if(g_held.begin(), g_held.end(), [&](const HeldRange& h) { return h.owner == s_.get(); }),
                      g_held.end());
+    }
+    if (s_ && s_->step_of) {
+        s_->step_of->allowance.fetch_sub(static_cast<int64_t>(s_->step_bytes), std::memory_order_relaxed);
+        s_->step_of->unref();
+    }
+    if (s_ && s_->scratch) {
+        {
+            std::lock_guard<std::mutex> lock(g_last_scratch_m);
+            g_last_scratch.op = s_->op ? s_->op : "";
+            g_last_scratch.claimed = s_->scratch->allowance_peak.load(std::memory_order_relaxed);
+            g_last_scratch.peak = s_->scratch->peak.load(std::memory_order_relaxed);
+            g_last_scratch.over = s_->scratch->over.load(std::memory_order_relaxed);
+        }
+        s_->scratch->unref();
     }
     if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
@@ -928,9 +977,42 @@ Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     p.s_->op = op;
     p.s_->route.name = op;
     p.s_->claim = std::move(claim);
+    if (t_governing && t_governing->scratch) {  // (the step's claim covers its scratch too)
+        p.s_->step_of = t_governing->scratch;
+        p.s_->step_of->refs.fetch_add(1, std::memory_order_relaxed);
+        p.s_->step_bytes = p.claimed();
+        p.s_->step_of->allowance.fetch_add(static_cast<int64_t>(p.s_->step_bytes), std::memory_order_relaxed);
+        p.s_->step_of->moved();
+    }
     return p;
 }
 bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
+
+ScratchTally* scratch_charge(size_t bytes) {
+    Plan::State* s = t_governing;
+    ScratchTally* t = s && s->scratch ? s->scratch : &g_unplanned;
+    if (t != &g_unplanned) t->refs.fetch_add(1, std::memory_order_relaxed);
+    t->in_use.fetch_add(static_cast<int64_t>(bytes), std::memory_order_relaxed);
+    t->moved();
+    return t;
+}
+
+void scratch_discharge(ScratchTally* t, size_t bytes) {
+    if (!t) return;
+    t->in_use.fetch_sub(static_cast<int64_t>(bytes), std::memory_order_relaxed);
+    if (t != &g_unplanned) t->unref();
+}
+
+Plan::ScratchRecord Plan::last_scratch(bool reset_unplanned) {
+    std::lock_guard<std::mutex> lock(g_last_scratch_m);
+    ScratchRecord r = g_last_scratch;
+    r.unplanned = g_unplanned.peak.load(std::memory_order_relaxed);
+    if (reset_unplanned) {
+        g_unplanned.peak.store(static_cast<uint64_t>(std::max<int64_t>(g_unplanned.in_use.load(), 0)));
+        g_last_scratch = {};
+    }
+    return r;
+}
 
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     State* const s = t_governing;
