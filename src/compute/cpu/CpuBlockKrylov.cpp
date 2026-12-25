@@ -177,9 +177,10 @@ class BlockKrylov {
 public:
     BlockKrylov(const MatrixBase& a, cpu::TopkKind kind, uint64_t w, uint64_t mcap, const std::string& op)
         : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap),
-          basis_(std::make_unique<DenseMatrix<double>>(2 * mcap, n_, std::string())),
-          V_(basis_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
-          W_(basis_->data() + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
+          vstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
+          wstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
+          V_(vstore_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
+          W_(wstore_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
           op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
@@ -504,9 +505,10 @@ public:
     uint64_t n_;
     cpu::TopkKind kind_;
     uint64_t w_, mcap_;
-    // V and W (n x mcap each, column-major): one storage placed by the plan (krylov_cost), in RAM
-    // on its RAM route, in a file past the room.
-    std::unique_ptr<DenseMatrix<double>> basis_;
+    // V and W (n x mcap each, column-major), placed by the plan (krylov_cost) in this order: both
+    // in RAM, V in RAM and W in a file (V is read every pass, W written a block an expansion and
+    // read whole only at a restart), or both in files.
+    std::unique_ptr<DenseMatrix<double>> vstore_, wstore_;
     MapMat V_, W_;
     Mat H_;
     uint64_t cols_ = 0;
@@ -535,26 +537,31 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
-// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (2 n mcap doubles) and
-// its working memory, the projected problem (H and its eigensolves: about 4 mcap^2 doubles) and a
-// restart's residual block (n mcap). The RAM route holds the basis in memory; past the room the
-// basis is a file (the second route: its scratch only claimed). Working memory below a panel
-// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Past the
-// file route's minimum: MemoryError with the numbers before anything is allocated (it was
-// std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
-core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op) {
-    const double d = sizeof(double);
-    const double basis = 2.0 * d * static_cast<double>(n) * static_cast<double>(mcap);
-    double work = d * (4.0 * static_cast<double>(mcap) * static_cast<double>(mcap) + static_cast<double>(n) * static_cast<double>(mcap));
+// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (n mcap doubles each)
+// and its working memory: the projected problem (H and its eigensolves: about 4 mcap^2 doubles),
+// the Ritz vectors of the wanted values (n x at most k + 2w columns; the check's products a pass
+// at a time) and a few n x w blocks. Working memory below a panel (ooc/Panels.hpp: 64 MB, the
+// scale of every routine's own scratch) is not claimed. Routes: all of it in RAM; V in RAM (part
+// of the claim) and W a file, which costs a block written and read back an expansion and W read
+// and written once a restart (n = 10^6, k = 1000: 16 GB in RAM where both took 32 GB); both
+// files, V then read from its file every pass. Past the last one's minimum: MemoryError with the
+// numbers before anything is allocated (it was std::bad_alloc, or an OOM kill, at n = 10^5,
+// k = 20,000).
+core::Cost krylov_cost(uint64_t n, uint64_t mcap, uint64_t k, uint64_t w, const char* op) {
+    const double d = sizeof(double), nd = static_cast<double>(n), m = static_cast<double>(mcap);
+    const double half = d * nd * m;  // V or W
+    const double cols = static_cast<double>(std::min<uint64_t>(mcap, k + 2 * w)) + 4.0 * static_cast<double>(w);
+    double work = d * (4.0 * m * m + nd * cols);
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    c.routes[0] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, 1.0, false};
-    c.routes[1] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), 1.0, false};
-    c.n_routes = 2;
+    c.routes[0] = core::Route{"ram.block_krylov", bytes(2 * half + work), bytes(2 * half + work), 0, 1.0, false};
+    c.routes[1] = core::Route{"ooc.krylov_w_file", bytes(half + work), bytes(half + work), bytes(half), 1.0, false};
+    c.routes[2] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(2 * half), 1.0, false};
+    c.n_routes = 3;
     c.bound_storage = false;  // (the products' storage is their own plans')
-    c.why = "the block Krylov basis's projected problem and restart block";
+    c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
     return c;
 }
@@ -579,7 +586,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // chart the points are faster than bits (2D: ~8x).
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1));
-    const core::Plan plan(krylov_cost(n, mcap, op_name));
+    const core::Plan plan(krylov_cost(n, mcap, static_cast<uint64_t>(k), w, op_name));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32
@@ -663,7 +670,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // at which the start block first converged: until then the solve goes on (a copy that has not
     // grown yet is below the cut; with a repeated 9 filling it, 5 copies of -10 gave 4 and 9).
     uint64_t probes = 0, first_depth = 0, hold_until = 0;
-    bool probe = false;
+    bool probe = false, probed = false;  // (probed: a probe so far, see the restart below)
     int restarts = 0;
     // The progress line in block products (core::report_work): those done, and those the
     // residuals' trend over the newer half of them says are left (the slowest wanted value's
@@ -865,26 +872,38 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
                                      " (the Krylov basis spans the whole space)" + advice);
         }
         Mat Z, S;
+        bool restarted = false;
         if (bk.cols_ + w > mcap && values >= kk) {
             if (++restarts > kMaxRestarts) {
                 throw std::runtime_error(op + " did not converge to tol=" + tol_str(tol) +
                                          " (block Krylov-Schur, k=" + std::to_string(k) + ", m=" + std::to_string(mcap) +
                                          ")" + advice);
             }
+            // The kept part's residual (W - V H) Yq over all its columns is R Yq[new, :] (the
+            // columns before the newest block have theirs in the basis), so it spans no more than
+            // R: the next block from R (no n x p array), its V^T made afresh against the new basis.
+            // Not after a probe, whose fresh directions took the place of a block's residual: then
+            // the residual of all of it (catalog 641's copies).
             bk.restart(r, need);
-            Z = bk.residual_block(0, S);
+            if (probed) {
+                Z = bk.residual_block(0, S);
+            } else {
+                Z = std::move(R);
+                restarted = true;
+            }
         } else {
             Z = std::move(R);
             S = std::move(RS);
         }
         const bool probe_used = probe;
+        probed = probed || probe;
         if (probe) {  // fresh directions, from a stream of their own (after the restart: its basis)
             probe = false;
             Z.resize(static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(w));
             for (Eigen::Index j = 0; j < Z.cols(); ++j)
                 Z.col(j) = random_vec((uint64_t{1} << 40) + probes * 64 + static_cast<uint64_t>(j), static_cast<Eigen::Index>(n));
         }
-        grow(std::move(Z), probe_used ? nullptr : &S, values);
+        grow(std::move(Z), probe_used || restarted ? nullptr : &S, values);
     }
 }
 

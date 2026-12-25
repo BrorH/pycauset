@@ -91,7 +91,9 @@ H, so everything n-long stays real.
   Rayleigh-Ritz direction).
 - Restart (basis full): keep the leading items' real columns (about half the basis, never
   fewer than the wanted ones): V Y, W Y, H = Y^T H Y. **No product, no recurrence**: the kept
-  part's residual W - V H has rank <= b and is the next block.
+  part's residual (W - V H) Y is R Y[new, :], R the newest block's residual, so the next block is
+  made from R (n x b; it was the n x p residual of all of it). After a probe, whose fresh
+  directions took the place of a block's residual, the residual of all of it.
 - Convergence: the wanted values' residuals within half the threshold (§4.4), every step from
   the residual block R = W[:, new] - V H(:, new) (n x b; the older columns' residuals are in the
   basis already, each block's residual having made the next block): W y - theta V y = R y[new]
@@ -110,7 +112,9 @@ H, so everything n-long stays real.
   n = 10^5, 168 s of 234 s) and the projected solve ran in Eigen on one thread (23 s a step at
   c = 2016, k = 1000).
 - Memory: V and W, 2 n m doubles: n = 10^6, m = 64: 1 GB (today: Spectra's m + 1 vectors, 0.25
-  GB). Stated in the docstring.
+  GB). Stated in the docstring. Where both do not fit, V stays in RAM and W is a file
+  (`ooc.krylov_w_file`): n = 10^6, k = 1000 (m = 2016) holds 16 GB of basis and 8 GB of Ritz
+  vectors in RAM, not 32 + 16 GB.
 
 Why W and not a three-term block Lanczos: residuals from real products (the recurrence's
 estimates are what fails under loss of orthogonality), restarts that are plain algebra, no
