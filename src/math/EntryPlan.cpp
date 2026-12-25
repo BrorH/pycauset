@@ -34,18 +34,20 @@ void storages_of(const MatrixBase& m, std::vector<core::Operand>& out) {
 }
 }  // namespace
 
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file) {
+core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
+                      uint64_t work) {
     std::vector<core::Operand> ops;
     ops.reserve(in.size());
     for (const MatrixBase* m : in)
         if (m) storages_of(*m, ops);
-    bool tiny = result < core::budget::kSmallBytes;
+    bool tiny = result < core::budget::kSmallBytes && work < core::budget::kSmallBytes;
     for (const core::Operand& o : ops) tiny = tiny && o.bytes < core::budget::kSmallBytes;
     if (tiny) return core::Plan();
     core::Cost cost;
     cost.op = op;
     cost.result_bytes = result;
     cost.routes[0] = core::Route{"rows"};
+    cost.routes[0].work_min = cost.routes[0].work_want = work;
     // (The families' temporaries, an operand's bits or a packed copy of a view over them, are not
     // declared: the storage they make is not bounded by the plan.)
     cost.bound_storage = false;

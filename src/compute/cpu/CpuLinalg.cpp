@@ -814,7 +814,7 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
     with_lapack_input("symmetric_inverse", {&a}, [&](auto tag) {
         using T = typename decltype(tag)::type;
         constexpr bool cplx = rules::Rules<T>::is_complex;
-        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), false);
+        const double work = double(n) * n * n * (cplx ? 4.0 : 1.0);  // (both calls: n^3 / 3 + 2 n^3 / 3)
         T* p = cls::expect<DenseMatrix<T>>(a).data();
         // An inf or nan element: not factored here (?sytrf would stop at it as at a zero pivot); the
         // caller's LU solve gives NumPy's values for it.
@@ -831,12 +831,17 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
         // The row-major buffer read column-major is A^T (conj(A) for a Hermitian A), whose inverse is
         // the transpose (conjugate) of A^-1: its lower triangle is A^-1's upper one, row-major.
         std::vector<lapack_int> ipiv(n);
-        lapack_int info = herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                               : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        // Each call a blocking step (Ctrl-C noticed, the progress line drawn), as the other inverses'.
+        lapack_int info = cpu::blocking(cpu::Work::Triangular, work / 3, [&] {
+            return herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
-        info = herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                    : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        info = cpu::blocking(cpu::Work::Triangular, 2 * work / 3, [&] {
+            return herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
         // The row-major upper triangle mirrored below (n^2, against n^3), and every zero made +0.0

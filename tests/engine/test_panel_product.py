@@ -204,6 +204,7 @@ def test_the_block_krylov_basis_is_planned():
     assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
     pc.set_memory_limit(1)  # no room: the basis is a file
+    s = pc.matrix(a + a.T)  # (a new storage: the first answer is kept in the old one's derived-value cache)
     native._debug_kernel_log_start()
     try:
         got = pc.eigvalsh(s, k=3)

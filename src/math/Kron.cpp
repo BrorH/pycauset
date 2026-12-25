@@ -24,11 +24,11 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ValueBounds.hpp"
@@ -156,17 +156,10 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     const bool bits = is_integer_or_bit(r) && !is_int_dtype(r);
     const DataType c = bits ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     const Store store = bits ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
-    // The plan (core/MemoryPlan.hpp): the result placed by it (refused before anything is written
-    // past the disk), each operand's storage read once (a row of A's against B's rows).
-    core::Cost cost;
-    cost.op = "kron";
-    cost.result_bytes = ObjectFactory::storage_bytes(m * p, n * q, r, Structure::DENSE);
-    cost.routes[0] = {.name = "kron.rows", .passes = 1.0};
-    core::Operand operands[2];
-    for (const MatrixBase* x : {&a, &b})
-        if (const auto mp = x->shared_mapper(); mp && !mp->is_pending()) operands[cost.n_operands++] = {mp.get(), mp->get_data_size()};
-    cost.operands = operands;
-    const core::Plan plan(cost);
+    // The call's plan before its result (m p x n q: an outer product of two 10^5 vectors is 80 GB):
+    // the result's place and disk room, the operands' residency, decided once.
+    const MatrixBase* in[] = {&a, &b};
+    const core::Plan plan = entry_plan("kron", in, result_bytes_of(m * p, n * q, r, Structure::DENSE));
     std::unique_ptr<MatrixBase> out;
     {
         UninitializedStorage u;  // every element (bool: every word of a row) is written below

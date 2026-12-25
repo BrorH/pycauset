@@ -812,6 +812,8 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
     // the LAPACK dtype), the upper part packed. Singular when a diagonal entry is zero.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
+        // The call's plan before the copy (its RAM, the result's place), as the other inverses'.
+        const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, 0, dt, {&a}));
         auto d = convert(a, dt);
         cpu::triangular_inverse(*d);
         return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
@@ -967,6 +969,8 @@ static std::unique_ptr<MatrixBase> real_form(const MatrixBase& a, std::complex<d
 // eigvals_arnoldi). Structure rule there, next to the result order it shares: a triangular,
 // diagonal or identity matrix (no window, every element finite) gives its diagonal entries,
 // exactly, with no iteration. The zero matrix gives zeros (its Krylov start is 0 / 0).
+static std::unique_ptr<VectorBase> eigvals_arnoldi_compute(const MatrixBase& a, int k, int m, double tol);
+
 std::unique_ptr<VectorBase> eigvals_arnoldi(
     const MatrixBase& a,
     int k,
@@ -983,6 +987,13 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
+    // Through the derived-value cache, as eig_topk's values.
+    char params[64];
+    std::snprintf(params, sizeof params, "%d|%d|%a", k, m, tol);
+    return cached_vector(a, "arnoldi", params, [&] { return eigvals_arnoldi_compute(a, k, m, tol); });
+}
+
+static std::unique_ptr<VectorBase> eigvals_arnoldi_compute(const MatrixBase& a, int k, int m, double tol) {
     std::complex<double> factor;
     if (const auto b = real_form(a, factor, "eigvals_arnoldi")) return scaled(*eigvals_arnoldi(*b, k, m, tol), factor);
 
@@ -1079,6 +1090,11 @@ static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::com
 // antisymmetric (the Pauli-Jordan operator); real values, float64 vectors for a real matrix and
 // complex128 for iD. General: any real matrix, or iD / i(C + C^T); complex128 values and vectors.
 // `vectors` false: the values only (the second result is null).
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk_compute(
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const char* op);
+
+// Through the derived-value cache (DERIVED_CACHE.md): the hours-long top-k solves of a large set
+// are computed once per storage version and question (k, m, the tolerance, values or vectors).
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     const MatrixBase& a,
     int k,
@@ -1089,6 +1105,17 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     const char* name
 ) {
     const char* op = name ? name : hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
+    char params[96];
+    std::snprintf(params, sizeof params, "%d|%d|%a|%d", k, m, tol, int(hermitian));
+    // (The values alone are a vector entry, the pair another: each saved with the file as it is.)
+    if (vectors)
+        return cached_pair(a, "topk", params, [&] { return eig_topk_compute(a, k, m, tol, true, hermitian, op); });
+    return {cached_vector(a, "topk_values", params, [&] { return eig_topk_compute(a, k, m, tol, false, hermitian, op).first; }),
+            nullptr};
+}
+
+static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk_compute(
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const char* op) {
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
     if (m < 0) throw std::invalid_argument(std::string(op) + ": m must be positive, got " + std::to_string(m));
     // (tol >= 1 returned values that were not eigenvalues: a residual as large as |w| proves nothing.)
@@ -1463,7 +1490,14 @@ static std::unique_ptr<MatrixBase> diagonal_pinv(const MatrixBase& a) {
     return out;
 }
 
+static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a);
+
+// Through the derived-value cache and its algebra, as inv: pinv(r op(A)) = (1 / r) op'(pinv(A)).
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
+    return derived_algebra::inverse(a, "pinv", [&] { return pinv_compute(a); });
+}
+
+static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
     if (auto p = diagonal_pinv(a)) return p;
     // The call's plan: the SVD's (nested in it) and the factors and product after it. Without
     // it they were placed on the room after the SVD's plan had ended: pinv of a bool 3,000 in a
