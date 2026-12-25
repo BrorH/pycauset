@@ -78,7 +78,7 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
 
 // The causal bits a whole-matrix count asks the order layer about (any orientation; a subview is
 // counted by the reduce family); null for any other matrix.
-const TriangularMatrix<bool>* causal_counted(const MatrixBase& m) { return m.is_subview() ? nullptr : cls::bit_triangle(m); }
+const TriangularMatrix<bool>* causal_counted(const MatrixBase& m) { return m.is_subview() ? nullptr : cls::as<TriangularMatrix<bool>>(m); }
 
 }  // namespace
 
