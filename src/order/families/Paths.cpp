@@ -102,23 +102,12 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
     // rows of B), ~16 per thread, each read front to back from A's pass; the result through its
     // stored-data object (core/Stored.hpp: each row once, explicit past the memory).
     const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-    const uint64_t parts = std::min<uint64_t>(n - 1, 16 * threads);
-    std::vector<uint64_t> cut{0};
-    {
-        const double total = double(n) * double(n) * double(n) / 3.0;
-        double acc = 0.0;
-        for (uint64_t i = 0, k = 1; i + 1 < n && k < parts; ++i) {
-            acc += double(n - 1 - i) * double(n - 1 - i);
-            if (acc * double(parts) >= total * double(k)) {
-                cut.push_back(i + 1);
-                while (k < parts && acc * double(parts) >= total * double(k)) ++k;
-            }
-        }
-        if (cut.back() != n) cut.push_back(n);
-    }
+    const std::unique_ptr<RowPass> pass = a.pass();  // on the calling thread (stored bits: the read route)
+    const std::vector<uint64_t> cut = row_ranges(*pass, a.layout(), 16 * threads, [](uint64_t i, uint64_t rows) {
+        return double(rows - 1 - i) * double(rows - 1 - i);
+    });
     io::Stored res(out, true);
     io::Rows<O> rows = res.template rows<O>();
-    const std::unique_ptr<RowPass> pass = a.pass();  // on the calling thread (stored bits: the read route)
     const std::atomic<bool>* stop = core::stop_flag();
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         InOrderRows arows(*pass, cut[p], cut[p + 1]);

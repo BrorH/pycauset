@@ -151,11 +151,11 @@ sequenceDiagram
 | Reduction family | `src/order/families/Reduction.cpp` | links walk, probe walk, transitivity check | `links`, `links_without_rows`, `links_by_probe`, `kProbeLinksFrom` | `transitive_reduction`, `_order_family` | cursor, probe, `dominance_links`, `EdgesBuilder` | Order Layer.md |
 | Intervals family | `src/order/families/Intervals.cpp` | walk vs rows-and-columns schedule | `intervals`, `walk_is_cheaper`, `columns_of`, `walk_rows` | `interval_counts`, `_order_family` | `InOrderRows` (pass), cursor (futures), `family_plan`, `PoolScratch`, `popcount_and_until`, `EdgesBuilder` | Order Layer.md |
 | Materialise family | `src/order/families/Materialise.cpp` | bits of any relation | `materialise` | the pending producer, `_order_family` | `RowPass`, `io::Stored` | Order Layer.md "Derived values" |
-| Restriction family | `src/order/families/Restriction.cpp` | sub-orders as bits | `restriction` | `_restrict_bits` | cursor, `io::Stored` | Order Layer.md |
+| Restriction family | `src/order/families/Restriction.cpp` | sub-orders as bits | `restriction` | `_restrict_bits` | `ChosenRows` (pass around the chosen rows out of core; else cursor), `io::Stored` | Order Layer.md |
 | Paths family | `src/order/families/Paths.cpp` | path counts A B (`C @ C`): A's rows in order, B's on demand | `path_counts<O>` | `bit_triangular_kernel` (CpuMatmul.cpp) | `InOrderRows`, cursor, `family_plan`, `io::Rows`, `PoolScratch`, `throw_if_stopped`, AVX2 adders | Order Layer.md |
 | Closure family | `src/order/families/Closure.cpp` | transitive closure; percolation draws | `closure`, `percolation`, `close_rows` | `_closure`, `_percolation` | cursor, `io::Stored` (read back), `io::Bits`, `throw_if_stopped` | Order Layer.md |
 | Exact sums | `include/pycauset/math/ExactSum.hpp` | fixed and count domains | `grid_of`, `lift`, `combine`, `lower<F>`, `to_integer<I>`, `kMaxParts`, `kOneDigit` | products family; `MatVec.cpp` (parts), `CpuSolverMatvec.cpp` | | Order Layer.md "Compute domains" |
-| Relation matrix and planner | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` | pending storage; the route; planned builds; the build notice hook; edits; moved points | `relation_matrix`, `pending_relation`, `relation_of`, `Route`, `set_route`, `PlannedBuild`, `build_planned`, `build_for_passes`, `build_for_rows_on_demand`, `edit_violation`, `moved_matrix`, `bits_bytes`, `set_build_notice`, `family_plan`, `triangle_bytes`, `RelationRecipe::realized` (built bits keep the chart and lists) | every engine caller below; bindings | `MemoryMapper::pending/ensure`, `core::Plan::derived_fits`, `debug_trace::log_only`, `materialise`, `io::Stored` | Order Layer.md "The planner", "The causal matrix as a matrix"; `LAZY.md` L3 |
+| Relation matrix and planner | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` | pending storage; the route; planned builds; the build notice hook; edits; moved points | `relation_matrix`, `pending_relation`, `relation_of`, `Route`, `set_route`, `PlannedBuild`, `build_planned`, `build_for_passes`, `build_for_rows_on_demand`, `edit_violation`, `moved_matrix`, `bits_bytes`, `set_build_notice`, `family_plan`, `triangle_bytes`, `row_ranges` (the families' worker ranges), `RelationRecipe::realized` (built bits keep the chart and lists) | every engine caller below; bindings | `MemoryMapper::pending/ensure`, `core::Plan::derived_fits`, `debug_trace::log_only`, `materialise`, `io::Stored` | Order Layer.md "The planner", "The causal matrix as a matrix"; `LAZY.md` L3 |
 | Causal-matrix kernels | `include/pycauset/math/CausalMatrix.hpp`, `src/math/CausalMatrix.cpp` | the links planner rule; derived-value keys; non-natural ranks; natural labelling | `transitive_reduction`, `interval_counts`, `chain_ranks(MatrixBase)`, `longest_chain`, `natural_labelling` | `bind_math.cpp`, `bind_order.cpp` | `cached`, `relation_of`, families, `write_out`, `io::Stored` | Order Layer.md |
 | Spaces | `include/pycauset/causet/Spacetime.hpp`, `src/causet/Spacetime.cpp` | the pair test, row test, list test, chart, sampling, volume | `CausalSpacetime`, `MinkowskiDiamond`, `ConformalDiamond`, `DominanceCube`, `uniform01` | sprinkler, EmbeddedPoints | | Order Layer.md "Spaces" |
 | Sprinkler | `include/pycauset/causet/Sprinkler.hpp`, `src/causet/Sprinkler.cpp` | block seeds, time sort | `Sprinkler::sprinkle_points` | `_sprinkle_points` | `generate_point`, `long_run_check_interrupt` | `causet.py` `_stream_seed` |
@@ -255,12 +255,13 @@ sequenceDiagram
   walk keeps `K = kmax + 1` bit planes in `PoolScratch` (`:108`) and checks transitivity; the
   rows-and-columns schedule builds `Columns` (n^2 / 16 bytes, a `std::vector`, `:46-87`) and does
   **not** check transitivity. No chart, lists or probe shortcut.
-- **materialise** (`Materialise.cpp:19-53`): up to 256 byte-balanced ranges, one `pass()` source
+- **materialise** (`Materialise.cpp`): up to 256 byte-balanced ranges (`row_ranges`), one `pass()` source
   each, written through `io::Stored` (`res.write`, `res.done`). The result is a
   `TriangularMatrix<bool>(n, "")` whose RAM or file placement is the object factory's
   (initialize_storage). Schedule: any order.
-- **restriction** (`Restriction.cpp:19-51`): a cursor row per kept element, m^2 / 2 bit reads,
-  rows written through `io::Stored`.
+- **restriction** (`Restriction.cpp`): the kept elements' rows through `ChosenRows` (out of core:
+  ranges of the pass around them; else a cursor row each), m^2 / 2 bit reads, rows written
+  through `io::Stored`.
 - **closure / percolation** (`Closure.cpp:41-99`): one kernel `close_rows`, rows claimed back
   to front by an atomic counter, a row waiting (spin and `yield`) for rows it ORs; written
   through `io::Stored(..., read_back = true)` and read back through `io::Bits::row` (the range

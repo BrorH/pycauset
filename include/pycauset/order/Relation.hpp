@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -70,6 +71,9 @@ public:
         (void)i1;
         return false;
     }
+    // Whether the pass reads a file with explicit reads (stored bits out of core): each range it
+    // is asked for is read on its own, rounded out to whole sectors (order::row_ranges).
+    virtual bool explicit_reads() const { return false; }
 };
 
 // Rows [i0, i1) of a pass asked one at a time in increasing order (a family's in-order walk over its
@@ -167,6 +171,38 @@ protected:
     void strict_triangle(uint64_t n);
     BitRows layout_;
     std::shared_ptr<const TriangularLayout> table_;  // strict_triangle's
+};
+
+// Chosen rows rows[0] < rows[1] < ... of a relation asked in that order (a restriction's rows).
+// On a pass with explicit reads (stored bits out of core) the chosen rows are read through the
+// pass, a run of them at a time: rows whose stored gap is at most `gap` bytes share one range read
+// front to back (the rows between come along), a farther row starts the next range, so the file is
+// read only around the chosen rows. Elsewhere (memory, points, lists) a cursor: one row on demand.
+// Row rows[t]'s words are valid until a later t is asked for. One per thread.
+class ChosenRows {
+public:
+    ChosenRows(const Relation& r, const RowPass& pass, const uint64_t* rows, size_t count, uint64_t gap = uint64_t{1} << 20)
+        : layout_(r.layout()), pass_(pass), rows_(rows), count_(count), gap_(gap) {
+        if (!pass.explicit_reads()) cursor_ = r.cursor();
+    }
+    const uint64_t* words(size_t t) {
+        if (cursor_) return cursor_->words(rows_[t]);
+        if (!run_ || t >= end_) {
+            end_ = t + 1;
+            while (end_ < count_ && layout_.offset(rows_[end_]) - layout_.row_end(rows_[end_ - 1]) <= gap_) ++end_;
+            run_.emplace(pass_, rows_[t], rows_[end_ - 1] + 1);
+        }
+        return run_->words(rows_[t]);
+    }
+
+private:
+    const BitRows& layout_;
+    const RowPass& pass_;
+    const uint64_t* rows_;
+    size_t count_, end_ = 0;
+    uint64_t gap_;
+    std::unique_ptr<RowCursor> cursor_;
+    std::optional<InOrderRows> run_;
 };
 
 // A dominance chart (documentation/internals/Order Layer.md, "Spaces"): two coordinates a, b per
