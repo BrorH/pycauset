@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include <any>
 #include <atomic>
 #include <functional>
@@ -72,7 +74,7 @@ public:
                  bool private_writes = false, bool section = false);
     ~MemoryMapper();
 
-    void* get_data();
+    void* get_data(pycauset::key::Raw);
     const void* get_data() const;
     
     size_t get_data_size() const;

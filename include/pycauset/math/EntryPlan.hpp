@@ -27,7 +27,15 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved
 // file). The trivial plan (no state) when nothing it touches is past
 // budget::kSmallBytes: every answer is RAM / Resident then by the same rule, and a small call
-// reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds).
-core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true);
+// reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds). `work`: the
+// working memory the call holds beside its result (an operand copied whole into the heap),
+// claimed for the call (refused past the room, before anything is made).
+core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
+                      uint64_t work = 0);
+
+// The same plan from the storages read directly (the order layer's families read a relation's
+// storage, not a matrix: order::family_plan), each read `passes` times.
+core::Plan entry_plan(const char* op, std::span<const core::Operand> in, uint64_t result, bool result_file = true,
+                      uint64_t work = 0, double passes = 1.0);
 
 }  // namespace pycauset

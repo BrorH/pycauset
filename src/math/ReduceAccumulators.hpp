@@ -387,7 +387,7 @@ inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v,
     }
     if (is_signed && fit64) {
         auto out = std::make_unique<DenseVector<int64_t>>(v.size(), std::string());
-        for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<int64_t>(v[q]);
+        for (size_t q = 0; q < v.size(); ++q) out->data(PYCAUSET_RAW)[q] = static_cast<int64_t>(v[q]);
         return out;
     }
     if (!fitu)
@@ -395,7 +395,7 @@ inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v,
                                   (std::string(name) == "prod" ? " product" : " sum") + " does not fit " +
                                   (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
     auto out = std::make_unique<DenseVector<uint64_t>>(v.size(), std::string());
-    for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<uint64_t>(v[q]);
+    for (size_t q = 0; q < v.size(); ++q) out->data(PYCAUSET_RAW)[q] = static_cast<uint64_t>(v[q]);
     return out;
 }
 
@@ -406,7 +406,7 @@ std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType 
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>) {  // T sums in W
             auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
-            for (size_t q = 0; q < v.size(); ++q) o->data()[q] = T(v[q]);  // rounded once
+            for (size_t q = 0; q < v.size(); ++q) o->data(PYCAUSET_RAW)[q] = T(v[q]);  // rounded once
             out = std::move(o);
         }
     });
@@ -595,7 +595,7 @@ static constexpr uint64_t kSquaresBlock = 8192;
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
-        s += cblas_ddot(c, x + o, 1, x + o, 1);
+        s += blas::dot(c, x + o, 1, x + o, 1, false, false);
     }
     return s;
 }

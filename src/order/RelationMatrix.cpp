@@ -3,6 +3,7 @@
 #include "pycauset/order/RelationMatrix.hpp"
 
 #include <algorithm>
+#include <any>
 #include <atomic>
 #include <bit>
 #include <complex>
@@ -16,6 +17,8 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
@@ -37,11 +40,49 @@ public:
     std::unique_ptr<RowPass> pass() const override { return r_->pass(); }
     std::unique_ptr<RowCursor> cursor() const override { return r_->cursor(); }
     const BitRows* resident() const override { return r_->resident(); }
+    const MemoryMapper* storage() const override { return r_->storage(); }
 
 private:
     std::shared_ptr<const Relation> r_;
 };
+
+// Stored bits built from a relation with shortcuts: rows from the bits, the pair test, chart and
+// lists from the relation (both in RAM; the bits may be a file past the memory).
+class BuiltWithShortcuts final : public Relation {
+public:
+    BuiltWithShortcuts(StoredBits bits, std::shared_ptr<const Relation> r) : bits_(std::move(bits)), r_(std::move(r)) {
+        layout_ = bits_.layout();
+    }
+    bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
+    std::unique_ptr<RowPass> pass() const override { return bits_.pass(); }
+    std::unique_ptr<RowCursor> cursor() const override { return bits_.cursor(); }
+    const BitRows* resident() const override { return bits_.resident(); }
+    const DominanceChart* dominance() const override { return r_->dominance(); }
+    const SparseRows* sparse() const override { return r_->sparse(); }
+    const SparseRows* sparse_transposed() const override { return r_->sparse_transposed(); }
+    const MemoryMapper* storage() const override { return bits_.storage(); }
+
+private:
+    StoredBits bits_;
+    std::shared_ptr<const Relation> r_;
+};
+
+// The relation a built causal matrix's bits were made from (RelationRecipe::realized), while the
+// storage is unwritten; null otherwise.
+std::shared_ptr<const Relation> kept_relation(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || mp->is_pending()) return nullptr;
+    std::any v;
+    if (!mp->cache_get(RelationRecipe::kKeptKey, v)) return nullptr;
+    const auto* r = std::any_cast<std::shared_ptr<const Relation>>(&v);
+    return r ? *r : nullptr;
+}
 }  // namespace
+
+void RelationRecipe::realized(MemoryMapper& storage) const {
+    if (relation->dominance() || relation->sparse())
+        storage.cache_put(kKeptKey, storage.version(), std::shared_ptr<const Relation>(relation));
+}
 
 void Relation::strict_triangle(uint64_t n) {
     static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
@@ -56,6 +97,52 @@ Route route() { return g_route.load(std::memory_order_relaxed); }
 
 PlannedBuild::PlannedBuild() { ++t_planned; }
 PlannedBuild::~PlannedBuild() { --t_planned; }
+
+core::Plan family_plan(const char* op, const Relation& in, uint64_t result, double passes) {
+    core::Operand o[1];
+    int k = 0;
+    if (const MemoryMapper* mp = in.storage()) o[k++] = {mp, bits_bytes(in)};
+    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
+}
+
+core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uint64_t result, double passes) {
+    core::Operand o[2];
+    int k = 0;
+    for (const Relation* r : {&a, &b})
+        if (const MemoryMapper* mp = r->storage(); mp && !(k == 1 && o[0].storage == mp)) o[k++] = {mp, bits_bytes(*r)};
+    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
+}
+
+core::Plan family_plan(const char* op, uint64_t result) {
+    return entry_plan(op, std::span<const core::Operand>(), result, true);
+}
+
+uint64_t triangle_bytes(uint64_t n) { return result_bytes_of(n, n, DataType::BIT, Structure::TRIANGULAR); }
+
+std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {
+    const uint64_t n = b.rows;
+    std::vector<uint64_t> cut{0};
+    if (n == 0) return cut;
+    auto bytes_to = [&](uint64_t i) { return b.row_end(i) - b.offset(0); };  // rows [0, i]'s stored bytes
+    auto w = [&](uint64_t i) { return weight ? weight(i, n) : double(b.row_end(i) - b.offset(i)); };
+    const uint64_t least = pass.explicit_reads() ? io::kScanPieceBytes : 0;
+    parts = std::max<uint64_t>(1, std::min<uint64_t>(parts, n));
+    if (least) parts = std::clamp<uint64_t>(bytes_to(n - 1) / least, 1, parts);
+    double total = 0.0;
+    for (uint64_t i = 0; i < n; ++i) total += w(i);
+    double acc = 0.0;
+    uint64_t k = 1;
+    for (uint64_t i = 0; i + 1 < n && k < parts; ++i) {
+        acc += w(i);
+        const uint64_t since = bytes_to(i) - (cut.back() ? bytes_to(cut.back() - 1) : 0);
+        if (acc * double(parts) >= total * double(k) && since >= least) {
+            cut.push_back(i + 1);
+            while (k < parts && acc * double(parts) >= total * double(k)) ++k;
+        }
+    }
+    cut.push_back(n);
+    return cut;
+}
 
 uint64_t bits_bytes(const Relation& r) {
     const BitRows& L = r.layout();
@@ -115,6 +202,12 @@ std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
     }
     auto s = StoredBits::of(m);
     if (!s) return nullptr;
+    if (route() == Route::Auto)
+        if (auto kept = kept_relation(m)) {
+            debug_trace::log_only(kept->sparse() ? "order.route: built bits, with the lists"
+                                                 : "order.route: built bits, with the dominance chart");
+            return std::make_shared<const BuiltWithShortcuts>(std::move(*s), std::move(kept));
+        }
     return std::make_shared<const StoredBits>(std::move(*s));
 }
 

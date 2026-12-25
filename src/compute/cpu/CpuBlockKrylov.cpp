@@ -6,6 +6,8 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/WorkCount.hpp"
+#include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -52,6 +54,7 @@ using CRef = Eigen::Ref<const Mat>;
 // each block its own rows of the result.
 Mat par_mul(const CRef& A, const CRef& B) {
     const Eigen::Index n = A.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64);
+    work::add(blas::cost::gemm(n, B.cols(), A.cols()));
     Mat out(n, B.cols());
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
@@ -63,6 +66,7 @@ Mat par_mul(const CRef& A, const CRef& B) {
 // A^T B (A n x c, B n x p): the blocks' partial products added in block order.
 Mat par_tmul(const CRef& A, const CRef& B) {
     const Eigen::Index n = A.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64);
+    work::add(blas::cost::gemm(A.cols(), B.cols(), n));
     std::vector<Mat> part(static_cast<size_t>(blocks));
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
@@ -77,6 +81,7 @@ Mat par_tmul(const CRef& A, const CRef& B) {
 // old ones, so the values are par_mul's): no n x p copy of the basis at a restart.
 void mul_in_place(MapMat& M, Eigen::Index c, const Mat& Y) {
     const Eigen::Index n = M.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64), p = Y.cols();
+    work::add(blas::cost::gemm(n, p, c));
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
         const Mat part = M.block(r0, 0, r1 - r0, c) * Y;
@@ -179,8 +184,8 @@ public:
         : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap),
           vstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
           wstore_(std::make_unique<DenseMatrix<double>>(mcap, n_, std::string())),
-          V_(vstore_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
-          W_(wstore_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
+          V_(vstore_->data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
+          W_(wstore_->data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
           op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
@@ -224,6 +229,7 @@ public:
 
     // The coefficients U (Z U orthonormal) of Z's leading directions from its Gram matrix G.
     static Mat gram_directions(const Mat& G, Eigen::Index limit, double abs_floor) {
+        work::add(blas::cost::heevd(true, G.rows()));
         Eigen::SelfAdjointEigenSolver<Mat> es(G);
         const Eigen::VectorXd ev = es.eigenvalues();  // ascending
         const double smax = std::sqrt(std::max(ev(ev.size() - 1), 0.0));
@@ -245,6 +251,8 @@ public:
     Mat fused_pass(Eigen::Index c, Mat& Z, const Mat* S, bool want_t, Mat* G) const {
         constexpr Eigen::Index kChunk = 128;
         const Eigen::Index n = Z.rows(), q = Z.cols(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64);
+        work::add((S ? blas::cost::gemm(n, q, c) : 0.0) + (want_t ? blas::cost::gemm(c, q, n) : 0.0) +
+                  (G ? blas::cost::gemm(q, q, n) : 0.0));
         std::vector<Mat> pt(static_cast<size_t>(blocks)), pg(static_cast<size_t>(blocks));
         ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
             const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
@@ -392,6 +400,7 @@ public:
     // vector of a + ib, a unit y. Order: |value| descending, ties by the larger real part.
     Ritz ritz_general(Eigen::Index c) const {
         Ritz r;
+        work::add(blas::cost::geev(true, c));
         Eigen::EigenSolver<Mat> es(H_.topLeftCorner(c, c));
         if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
         const Eigen::VectorXcd z = es.eigenvalues();
@@ -451,6 +460,7 @@ public:
         if (mx == 0.0) return res;
         if (!std::isfinite(mx)) return std::vector<double>(count, INFINITY);
         const double s = pow2_toward_one(mx);
+        work::add(blas::cost::geqrf(R.rows(), R.cols()));
         const Eigen::HouseholderQR<Mat> qr(R * s);
         const Eigen::Index q = R.cols(), rr = std::min<Eigen::Index>(R.rows(), q);
         const Mat T = qr.matrixQR().topRows(rr).triangularView<Eigen::Upper>();
@@ -481,6 +491,7 @@ public:
         Mat Y = r.Yr.leftCols(take);
         // An orthonormal basis of the items' span (the planes (Re y, Im y) are orthogonal to each
         // other; within one, Re y and Im y are orthogonal and of equal norm, near 0 one may vanish).
+        work::add(blas::cost::gemm(Y.cols(), Y.cols(), c));
         Mat E = Y.transpose() * Y;
         Eigen::VectorXd ev(E.rows());
         hermitian_solve(E, ev);
@@ -537,29 +548,36 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
-// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (n mcap doubles each)
-// and its working memory: the projected problem (H and its eigensolves: about 4 mcap^2 doubles),
-// the Ritz vectors of the wanted values (n x at most k + 2w columns; the check's products a pass
-// at a time) and a few n x w blocks. Working memory below a panel (ooc/Panels.hpp: 64 MB, the
-// scale of every routine's own scratch) is not claimed. Routes: all of it in RAM; V in RAM (part
-// of the claim) and W a file, which costs a block written and read back an expansion and W read
-// and written once a restart (n = 10^6, k = 1000: 16 GB in RAM where both took 32 GB); both
-// files, V then read from its file every pass. Past the last one's minimum: MemoryError with the
-// numbers before anything is allocated (it was std::bad_alloc, or an OOM kill, at n = 10^5,
-// k = 20,000).
-core::Cost krylov_cost(uint64_t n, uint64_t mcap, uint64_t k, uint64_t w, const char* op) {
+// The plan of the block solver (core/MemoryPlan.hpp; 472) and Spectra's Arnoldi: the bases
+// (V and W, n mcap doubles each; Arnoldi's one) and the working memory: the projected problem (H
+// and its eigensolves: about 4 mcap^2 doubles) and n x ritz_cols doubles (the block solver: the
+// Ritz vectors of the wanted values, at most k + 2w columns, the check's products a pass at a
+// time, and a few n x w blocks; 0: n mcap, a restart's block). Working memory below a panel
+// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Routes: all
+// of it in RAM; with two bases, V in RAM (part of the claim) and W a file, which costs a block
+// written and read back an expansion and W read and written once a restart (n = 10^6, k = 1000:
+// 16 GB in RAM where both took 32 GB); the bases files, V then read from its file every pass.
+// Past the last one's minimum: MemoryError with the numbers before anything is allocated (it
+// was std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
+core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes, int bases,
+                       bool basis_file, uint64_t ritz_cols) {
     const double d = sizeof(double), nd = static_cast<double>(n), m = static_cast<double>(mcap);
-    const double half = d * nd * m;  // V or W
-    const double cols = static_cast<double>(std::min<uint64_t>(mcap, k + 2 * w)) + 4.0 * static_cast<double>(w);
-    double work = d * (4.0 * m * m + nd * cols);
+    const double half = d * nd * m;  // one basis
+    const double basis = static_cast<double>(bases) * half;
+    double work = d * (4.0 * m * m + nd * (ritz_cols ? static_cast<double>(ritz_cols) : m));
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    c.routes[0] = core::Route{"ram.block_krylov", bytes(2 * half + work), bytes(2 * half + work), 0, 1.0, false};
-    c.routes[1] = core::Route{"ooc.krylov_w_file", bytes(half + work), bytes(half + work), bytes(half), 1.0, false};
-    c.routes[2] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(2 * half), 1.0, false};
-    c.n_routes = 3;
+    int r = 0;
+    c.routes[r++] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, passes, false};
+    if (basis_file && bases == 2)
+        c.routes[r++] = core::Route{"ooc.krylov_w_file", bytes(half + work), bytes(half + work), bytes(half), passes, false};
+    if (basis_file) c.routes[r++] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), passes, false};
+    c.n_routes = r;
+    // A, read once a block product: declared, so its residency is the plan's from the start (it
+    // was settled by the first product's own plan, after the basis had taken its room).
+    if (a && a->storage) c.operands = a, c.n_operands = 1;
     c.bound_storage = false;  // (the products' storage is their own plans')
     c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
@@ -586,7 +604,12 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // chart the points are faster than bits (2D: ~8x).
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1));
-    const core::Plan plan(krylov_cost(n, mcap, static_cast<uint64_t>(k), w, op_name));
+    // A's storage, read by every block product: at least the first basis's mcap / w products (each
+    // restart more; how many is not known before), the passes declared to the plan.
+    core::Operand stored;
+    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
+    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, true,
+                                        std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32

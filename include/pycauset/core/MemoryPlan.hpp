@@ -61,6 +61,11 @@ struct Route {
     // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
     // takes a route that claims the buffers it then needs (catalog 658).
     bool result_in_ram = false;
+    // The route reads its declared temporaries many times (the slab solves' factor, once a group of
+    // X's blocks): the RAM route only while they fit in memory beside its result, else a route
+    // past it, which sizes its groups from its claim (an inverse at n = 54,000 took the RAM route
+    // with X in RAM and its 23 GB factor in a file, read 7 times: catalog 852).
+    bool temps_in_ram = false;
     // The working memory still held while the result is written, where it is less than work_min
     // (a LAPACK routine's workspace is freed before its factors are written out): the RAM route
     // with its result in a file holds this beside the writer's stripes. Unset: work_min.
@@ -161,6 +166,10 @@ public:
     // for the call: a range freed and mapped again at the same address in a long call gets the first
     // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
     static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
+    // The bytes of [p, p + bytes) that a running call's plan holds resident (its operands' Resident
+    // records): the run-time controllers write such pages but never release them during the call
+    // (the write-behind's passes; LAYER_ENFORCEMENT.md §4.10). 0 outside every call.
+    static uint64_t held(const void* p, uint64_t bytes);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

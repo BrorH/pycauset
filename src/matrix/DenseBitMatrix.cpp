@@ -112,7 +112,7 @@ void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
     uint64_t bit_index = j % 64;
 
     uint64_t byte_offset = i * stride_bytes_ + word_index * 8;
-    auto* base_ptr = static_cast<char*>(require_mapper()->get_data());
+    auto* base_ptr = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
     uint64_t* data_ptr = reinterpret_cast<uint64_t*>(base_ptr + byte_offset);
     
     if (value) {

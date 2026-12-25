@@ -14,6 +14,9 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/Operators.hpp"
+#include "pycauset/core/ReadBound.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/TimeLeft.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -236,6 +239,40 @@ PYBIND11_MODULE(_pycauset, m) {
          "_operation_exit() -> None\n\nInternal: end the innermost operation name of this thread."},
         {nullptr, nullptr, 0, nullptr}};
     if (PyModule_AddFunctions(m.ptr(), operation_functions) != 0) throw py::error_already_set();
+    m.def("_operators", []() {
+        py::list out;
+        for (const pycauset::ops::Row& r : pycauset::ops::table()) {
+            py::list reads;
+            for (size_t b = 0; b < std::size(pycauset::ops::kReadsNames); ++b)
+                if (r.reads & (1u << b)) reads.append(py::str(std::string(pycauset::ops::kReadsNames[b])));
+            out.append(py::make_tuple(py::str(std::string(r.label)), r.tier == pycauset::ops::Tier::Core, py::tuple(reads),
+                                      py::str(std::string(r.exempt))));
+        }
+        return out;
+    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, exempt): "
+       "the name the call boundary reports, whether it is of the core tier, the read classes its cost may "
+       "contain beyond once ('product', 'factor', 'iterative'), and why no measured case is required of it "
+       "('' when one is).");
+    m.def("_work_counted", [] { return pycauset::work::total(); },
+          "Internal: the multiply-adds every BLAS / LAPACK call of this process has counted so far "
+          "(core/WorkCount.hpp; 4 per complex one): a meter takes the difference over a call.");
+    m.def("_bound", [](const std::vector<std::string>& reads, const std::vector<uint64_t>& operands, uint64_t result,
+                       uint64_t room, uint64_t result_rows, uint64_t factor, uint64_t applied, uint64_t blocks, uint64_t work) {
+        uint8_t bits = 0;
+        for (const std::string& r : reads) {
+            size_t b = 0;
+            while (b < std::size(pycauset::ops::kReadsNames) && pycauset::ops::kReadsNames[b] != r) ++b;
+            if (b == std::size(pycauset::ops::kReadsNames)) throw std::invalid_argument("_bound: no read class '" + r + "'");
+            bits |= static_cast<uint8_t>(1u << b);
+        }
+        pycauset::ops::Sizes s{operands, result, result_rows, factor, applied, blocks, work};
+        const pycauset::ops::Bound b = pycauset::ops::bound(bits, s, room);
+        return py::make_tuple(b.read, b.write);
+    }, py::arg("reads"), py::arg("operands"), py::arg("result"), py::arg("room"), py::arg("result_rows") = 0,
+       py::arg("factor") = 0, py::arg("applied") = 0, py::arg("blocks") = 1, py::arg("work") = 0,
+       "Internal: the bound of a read class (core/ReadBound.hpp), (read, written) device bytes of a call whose cost "
+       "may contain the classes `reads` (of _operators()' names; empty: once), with the operands' and the result's "
+       "bytes, at `room` bytes of memory.");
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner).

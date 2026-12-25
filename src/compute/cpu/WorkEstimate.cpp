@@ -11,22 +11,24 @@
 namespace pycauset::cpu {
 
 namespace {
-// n^3 of work per (rate x second), measured on the development machine (i9-10850K, 20 threads, a
-// dgemm at 243 GFLOP/s) at the sizes where a call takes seconds (n = 3000-16,000: small calls
-// use the machine worse): the first estimate of each kind, until a call of it has run.
+// Multiply-adds (blas::cost, the count's own formula) per (rate x second), measured on the
+// development machine (i9-10850K, 20 threads, a dgemm at 243 GFLOP/s) at the sizes where a call
+// takes seconds (n = 3000-16,000: small calls use the machine worse): the first estimate of each
+// kind, until a call of it has run. (Measured against n^3 of work; rescaled by the formula's
+// ratio to n^3 for a square matrix.)
 constexpr double kFirstFactor[] = {
-    1.3,     // Lu (n = 16,000: 13 s)
-    2.0,     // Cholesky (n = 14,000: 4.8 s)
-    0.23,    // Qr (9000: 13 s a step)
-    0.016,   // SvdValues (5000-6000: 31-56 s)
-    0.0125,  // SvdVectors (4000: 21 s)
-    0.12,    // EighValues (complex 6000: 30 s)
-    0.04,    // EighVectors
-    0.014,   // EigValues
-    0.011,   // EigVectors (3000: 10 s)
-    0.014,   // Lstsq (9000 x 6000: 95 s)
-    0.3,     // Triangular
-    0.011,   // Schur (as EigVectors until measured)
+    1.3 / 3,          // Lu (n = 16,000: 13 s); getrf n^3 / 3
+    2.0 / 6,          // Cholesky (n = 14,000: 4.8 s); potrf n^3 / 6
+    0.23 * 2 / 3,     // Qr (9000: 13 s a step); geqrf 2 n^3 / 3
+    0.016 * 4 / 3,    // SvdValues (5000-6000: 31-56 s); gesdd 4 n^3 / 3
+    0.0125 * 10.5,    // SvdVectors (4000: 21 s); gesdd with vectors 10.5 n^3
+    0.12 * 2 / 3,     // EighValues (complex 6000: 30 s); heevd 2 n^3 / 3
+    0.04 * 8 / 3,     // EighVectors; heevd with vectors 8 n^3 / 3
+    0.014 * 5,        // EigValues; geev 5 n^3
+    0.011 * 13,       // EigVectors (3000: 10 s); geev with vectors 13 n^3
+    0.014 * 7 / 3,    // Lstsq (9000 x 6000: 95 s); gelsd, as many right-hand sides as columns
+    0.3 / 2,          // Triangular; trtri n^3 / 6 (was n^3 / 3)
+    0.011 * 12.5,     // Schur (as EigVectors until measured); gees 12.5 n^3
 };
 static_assert(sizeof(kFirstFactor) / sizeof(double) == static_cast<size_t>(Work::Count),
               "one first factor per kind of Work, in the enum's order");
@@ -47,7 +49,7 @@ double rate() {
         constexpr int n = 1024;
         std::vector<double> a(static_cast<size_t>(n) * n, 0.5), b(a), c(a);
         const auto t0 = std::chrono::steady_clock::now();
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a.data(), n, b.data(), n, 0.0, c.data(), n);
+        blas::raw::cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n, n, n, 1.0, a.data(), n, b.data(), n, 0.0, c.data(), n);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         g_rate = s > 0.0 ? 2.0 * n * double(n) * n / s : 1e11;
     });

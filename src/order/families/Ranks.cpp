@@ -25,6 +25,7 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     const uint64_t n = L.rows;
     std::vector<uint32_t> r(n, 1);
     if (n == 0) return r;
+    const core::Plan plan = family_plan("chain_ranks", m, 0);
     if (const DominanceChart* ch = m.dominance())  // the chart's sweeps (Sweeps.cpp), the same ranks
         if (dominance_ranks(m, *ch, r.data())) return r;
     if (const SparseRows* s = m.sparse()) {  // the lists in label order: O(edges), the same pushes

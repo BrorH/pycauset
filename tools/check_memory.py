@@ -39,6 +39,11 @@ Two kinds of count:
      `WriteFile`, `CreateFile`, `MapViewOfFile`, `madvise`, `posix_fadvise`, `sync_file_range`,
      `msync`, `fsync`, `PrefetchVirtualMemory`, `VirtualUnlock`, `FlushViewOfFile`, ...) outside
      core: only the source's and the sink's routes talk to the file.
+   - `raw_keys`: uses of the key to a storage's writable bytes (`PYCAUSET_RAW`, core/Keys.hpp) outside the
+     key's own files (Keys.hpp's kLayerFiles): a kernel writing a result's storage itself. Only a file on
+     the legacy list (core/LegacyRawGrants.inc) compiles with one; here its uses are counted, so a legacy
+     file cannot grow a new raw writer, and a file on the list with no use left fails until its grant is
+     removed (the list only shrinks: LAYER_ENFORCEMENT.md §2.5).
    A `budget::` question asked through a namespace alias or a using-directive counts (the alias or
    the directive itself), and string literals are left out before comments are, so neither a
    string holding "//" nor a call's name in a string changes a count. Python's `_memory_fits` /
@@ -65,6 +70,8 @@ FIGURES = re.compile(
     r"\bMemoryGovernor\.instance\s*\("
 )
 SHARED = ("src/core/", "include/pycauset/core/")
+KEYS_HPP = ROOT / "include" / "pycauset" / "core" / "Keys.hpp"
+RAW_GRANTS = ROOT / "include" / "pycauset" / "core" / "LegacyRawGrants.inc"
 # The governor's diagnostics, bound for Python and the tests.
 FIGURE_FILES = {"src/bindings/bind_core.cpp", "src/bindings/bind_diagnostics.cpp"}
 # Files whose matches are not stored data, each with its reason.
@@ -113,11 +120,33 @@ RATCHETED_CPP = {
         r"\bstd::(?:i|o)?fstream\b|\bstd::filebuf\b"
     ),
 }
+# (After the others: counted outside the key's layer files, which are more than SHARED.)
+RAW_KEY = re.compile(r"\bPYCAUSET_RAW\b")
 RATCHETED_PY = {
     # The binding by any route: an attribute, an import, getattr's string.
     "python_fit": re.compile(r"\b_memory_(?:fits|budget)\b"),
 }
-KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer")
+KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer", "raw_keys")
+
+
+def _quoted(text: str) -> list[str]:
+    return re.findall(r'"([^"\n]+)"', re.sub(r"//[^\n]*", "", text))
+
+
+def key_layer_files() -> tuple[str, ...]:
+    """Keys.hpp's kLayerFiles: the files that hold the key to writable storage by right."""
+    body = re.search(r"kLayerFiles\[\]\s*=\s*\{(.*?)\};", KEYS_HPP.read_text(), re.S)
+    if not body:
+        sys.exit("check_memory.py: kLayerFiles not found in include/pycauset/core/Keys.hpp")
+    return tuple(_quoted(body.group(1)))
+
+
+def raw_grants() -> list[str]:
+    return _quoted(RAW_GRANTS.read_text())
+
+
+def _in_key_layer(rel: str, layer: tuple[str, ...]) -> bool:
+    return any(rel.startswith(e) if e.endswith("/") else rel == e for e in layer)
 
 
 def figures() -> list[str]:
@@ -141,7 +170,11 @@ def sources():
 
 def counts() -> dict[str, dict[str, int]]:
     per_file: dict[str, dict[str, int]] = {key: {} for key in KEYS}
+    layer = key_layer_files()
     for rel, text in sources():
+        if not rel.endswith(".py") and not _in_key_layer(rel, layer):
+            if n := len(RAW_KEY.findall(_strip_cpp(text))):
+                per_file["raw_keys"][rel] = n
         if rel.startswith(SHARED):
             # The shared layer is a list of files, not a directory: a core file that asks the budget or does
             # I/O is named in the ratchet (1 each), so an operation's private loop put in a new core file fails.
@@ -170,6 +203,8 @@ WHERE = {
     "writer reporting to the write-behind",
     "raw_io": "only the source's and the sink's routes (src/core/) move file data or steer the page cache",
     "python_fit": "the Python side asks the engine's plan (or a binding that does), not the budget",
+    "raw_keys": "a result's storage is written through the sink (io::Stored / io::write_rows, the family's sink), "
+    "not through a pointer this file takes with PYCAUSET_RAW (LAYER_ENFORCEMENT.md)",
     "shared_layer": "a new file of the shared layer that asks the budget or does I/O: say in the PR which shared piece "
     "it is (the budget, the plan, the source, the sink, the mapper), then add it with --update",
 }
@@ -191,6 +226,18 @@ def ratchet_ok(now: dict[str, dict[str, int]]) -> bool:
     return ok
 
 
+def grants_ok(now: dict[str, dict[str, int]]) -> bool:
+    """The legacy list and the files that use the key agree: no grant without a use left."""
+    granted, using = set(raw_grants()), set(now["raw_keys"])
+    for f in sorted(granted - using):
+        print(f"raw_keys: {f} is on the legacy list (core/LegacyRawGrants.inc) and no longer uses PYCAUSET_RAW: "
+              f"remove its line (the list only shrinks)")
+    for f in sorted(using - granted):
+        print(f"raw_keys: {f} uses PYCAUSET_RAW and is not on the legacy list: it does not compile; "
+              f"write through the sink")
+    return granted == using
+
+
 def main() -> int:
     now = counts()
     if "--update" in sys.argv:
@@ -205,6 +252,7 @@ def main() -> int:
     else:
         print("figures: none read outside the budget")
     bad = not ratchet_ok(now) or bad
+    bad = not grants_ok(now) or bad
     return 1 if bad else 0
 
 

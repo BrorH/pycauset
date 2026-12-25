@@ -3,6 +3,7 @@
 #pragma once
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
@@ -59,6 +60,13 @@ namespace pycauset::cpu_detail {
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind);
+    // The plan of a Krylov solver over A (core/MemoryPlan.hpp): `bases` n x mcap bases of doubles
+    // (the block solver's V and W, Spectra's Arnoldi basis), the projected problem and a restart's
+    // block; A's storage (`a`, null: none stored) declared, read `passes` times at least. The
+    // second route, past the room, puts the bases in a file (the block solver's only:
+    // `basis_file`).
+    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
+                           int bases = 2, bool basis_file = true, uint64_t ritz_cols = 0);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
@@ -197,98 +205,6 @@ namespace pycauset::cpu_detail {
 
     inline bool is_broadcast_compatible_dim(uint64_t in_dim, uint64_t out_dim) {
         return (in_dim == out_dim) || (in_dim == 1);
-    }
-
-    // Reads element (i, j) of a dense real operand as the result type T, a real float, honouring
-    // the view (transpose, offsets, broadcasting, scale factor). Built once per operation. (Its
-    // one user reads into double: int_matmul_via_dgemm, CpuMatmul.cpp.)
-    template <typename T>
-    struct StridedReader {
-        static_assert(std::is_floating_point_v<T>, "StridedReader: a real float result only");
-        using RowFn = void (*)(const StridedReader&, uint64_t, uint64_t, uint64_t, T*);
-        const void* data = nullptr;
-        int64_t base = 0, si = 0, sj = 0;
-        std::complex<double> scalar = 1.0;
-        int64_t kf = 1;  // integer factor of an integer view (applied with wrapping in U)
-        bool scaled = false;
-        RowFn row_fn = nullptr;
-        // Fills out[0 .. j1-j0) with elements (i, j0) .. (i, j1-1).
-        void row(uint64_t i, uint64_t j0, uint64_t j1, T* out) const { row_fn(*this, i, j0, j1, out); }
-    };
-
-    template <typename T, typename U>
-    void strided_row(const StridedReader<T>& r, uint64_t i, uint64_t j0, uint64_t j1, T* out) {
-        const U* src = static_cast<const U*>(r.data) + r.base + static_cast<int64_t>(i) * r.si;
-        const int64_t sj = r.sj;
-        const uint64_t n = j1 - j0;
-        src += static_cast<int64_t>(j0) * sj;
-        if constexpr (rules::Rules<U>::is_int) {
-            // Integer operand: the view's value is wrap(x * k) in U, then converted to T.
-            if (r.scaled) {
-                const int64_t k = r.kf;
-                for (uint64_t q = 0; q < n; ++q) {
-                    const U v = pycauset::scalar::wrap_scale(src[static_cast<int64_t>(q) * sj], k);
-                    out[q] = static_cast<T>(static_cast<double>(v));
-                }
-                return;
-            }
-        }
-        if (r.scaled) {
-            const double s = r.scalar.real();
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
-        } else if constexpr (std::is_same_v<T, U>) {
-            if (sj == 1) {
-                std::memcpy(out, src, n * sizeof(T));
-            } else {
-                for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
-            }
-        } else {
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
-        }
-    }
-
-    // Which operands U the strided path handles: real ones (the result is a real float).
-    template <typename T, typename U>
-    constexpr bool strided_supported_v = !pycauset::is_complex_storage_v<U>;
-
-    template <typename T, typename U>
-    bool try_strided(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
-        if constexpr (!strided_supported_v<T, U>) {
-            return false;
-        } else {
-            const auto* data = cls::data<U>(m);
-            if (data == nullptr) return false;
-            if constexpr (rules::Rules<U>::is_int) {
-                // Integer operands carry only exact integer factors (integer views).
-                if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
-                r.kf = static_cast<int64_t>(m.get_scalar().real());
-            }
-            if (m.get_scalar().imag() != 0.0) return false;
-            const int64_t bc = static_cast<int64_t>(m.base_cols());
-            const bool tr = m.is_transposed();
-            int64_t si = tr ? 1 : bc, sj = tr ? bc : 1;
-            if (m.rows() == 1 && rows != 1) si = 0;  // broadcasting
-            if (m.cols() == 1 && cols != 1) sj = 0;
-            r.data = data;
-            r.base = static_cast<int64_t>(m.row_offset()) * bc + static_cast<int64_t>(m.col_offset());
-            r.si = si;
-            r.sj = sj;
-            r.scalar = m.get_scalar();
-            r.scaled = r.scalar != std::complex<double>(1.0, 0.0);
-            r.row_fn = &strided_row<T, U>;
-            return true;
-        }
-    }
-
-    template <typename T>
-    bool make_strided_reader(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
-        if (m.get_structure() != Structure::DENSE) return false;
-        bool ok = false;  // bits: the row readers
-        visit_dtype(m.get_data_type(), [&](auto tag) {
-            using U = typename decltype(tag)::type;
-            if constexpr (!rules::Rules<U>::is_bool) ok = try_strided<T, U>(m, rows, cols, r);
-        });
-        return ok;
     }
 
     // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A

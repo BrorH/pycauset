@@ -213,7 +213,7 @@ py::object export_numpy(const MatrixBase& mat) {
     if (h && h->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*h) && h->rows() == rows &&
         h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt &&
         h->holds_storage_alone() && !h->require_mapper()->is_private()) {
-        void* data = h->require_mapper()->get_data();
+        void* data = h->require_mapper()->get_data(PYCAUSET_RAW);
         py::capsule owner(h.release(), [](void* p) { delete static_cast<MatrixBase*>(p); });
         return py::array(py::dtype(np_dt->name), shape, data, owner);
     }

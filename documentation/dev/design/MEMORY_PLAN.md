@@ -90,6 +90,29 @@ uint64_t room();                    // diagnostics and the planner; never read b
   signal shrinks it while the run is on (claims already granted are kept; the write-behind's
   pause still applies). Values never depend on the budget, only routes and places do.
 
+- **One account (2026-12-25).** Every figure of room (`room`, `machine_room`, `room_for_files`,
+  `room_giving_back_files`, `room_for_held`, `keep_resident`, `fits`, the refusal's text) is
+  arithmetic on one `Account`: one reading of the OS (the governor's `PressureReading`) and the
+  engine's own ledger (claims, how much of them the pool has lent, the holds, the limit). Before,
+  each figure combined the readings and the ledger its own way, read the OS several times at
+  different ages, and each fix of the record restored one term of one figure (521, 607, 615, 638,
+  660, 688, 723, 831). One term was still wrong on the machine's bound: a claim was counted again
+  once its memory was allocated (607 had been fixed under the limit only, PR 649), so a call that
+  claimed and then allocated B lost 2B of room. By the account's rule a drawn claim is in the
+  process's memory once. The invariants are tests against the OS's real figures, on the Linux and
+  Windows runners (`tests/engine/test_room_conservation.py`): holding B bytes lowers the room by
+  B once; a deleted value, a closed claim, a finished call give it back; every figure moves with
+  the same ledger; and a write-behind pass never releases a range a running call's plan holds
+  resident (`Plan::held`: the pass writes those pages and leaves them; the third invariant of
+  §4.10, "nothing acts on a call's memory but its plan", with a control in which the same pass
+  releases them; on Windows the same for the resident parts given back before a refusal,
+  `write_behind_release_resident`). One stays open as an xfail: a freed block the pool keeps is no room until
+  a refusal gives it back (660's fix); counting it as room now would let a plan count it for a
+  file's pages, which the pool cannot hand out, so it waits for owned buffers.
+  `tests/engine/test_ledger_equals_device.py` holds the I/O ledger against the device's counters
+  per call past RAM (Linux reads and writes, Windows writes): the routes that still move bytes
+  through a mapping are its strict-xfail record (LAYER_ENFORCEMENT.md §4.10).
+
 ### 3.2 The plan (`include/pycauset/core/MemoryPlan.hpp`)
 An operation declares its cost as data, next to its algebra and dtype rule:
 ```cpp
@@ -163,7 +186,19 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   answer, on Linux and Windows alike (four budget readings before, a moment apart).
 - **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
   passes and the result's place. `benchmarks/residency.py` checks measured passes against the
-  declared ones (§7's gate).
+  declared ones (§7's gate). In the tests the read gate records the most passes any plan declared
+  while it ran (`read_gate::Counts::declared`, from `Plan`), and
+  `tests/engine/test_declared_passes.py` fails a multi-pass routine whose measured reads exceed
+  them: a routine that sizes its passes from the shape alone, outside the plan, is caught there.
+- **Every multi-pass routine takes its passes from the plan** (2026-12-24, catalog 851-852): a
+  route whose reads depend on the memory it holds declares `Route::passes_at`, and the routine
+  sizes the blocks it holds from what the plan grants, never from the shape alone. The tiled
+  product (strips held), the slab LU and Cholesky (`slab_group`: the earlier groups read
+  P / (2 G) times), the slab solves (`solve_group`: X's blocks a group at a time, the factor read
+  once a group; on the RAM route with the factor streamed all the same, a `Plan::step` claim
+  beside it). Shapes still fix the BLAS calls (slabs, blocks, chunks), so values never depend on
+  the grant. The block Krylov solver and `trace(A @ B)`'s blocks declare their operands
+  (`Cost::operands`), so their residency is the plan's from the start.
 
 ### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
 One way for every routine to read an operand past the memory: the value reader (Values.hpp),

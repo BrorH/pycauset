@@ -82,6 +82,25 @@ Residency classify(const MemoryMapper& m, uint64_t bytes, uint64_t& room_left) {
     return Residency::Resident;
 }
 
+// The file ranges the running calls' plans hold resident (their Resident records): the run-time
+// controllers (the write-behind's passes) act on none of them during the call
+// (LAYER_ENFORCEMENT.md §4.10, "nothing acts on a call's memory but its plan": four times in the
+// record a pass wrote out or released pages a kernel was using, one a freeze, 324 a dgemm at 236 s
+// against 17). Few entries: one per resident operand of a running call.
+struct HeldRange {
+    const Plan::State* owner;
+    const char* p;
+    uint64_t bytes;
+};
+std::mutex g_held_m;
+std::vector<HeldRange> g_held;
+
+void hold_range(const Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
+    if (m.is_heap() || m.get_data() == nullptr || bytes == 0) return;
+    std::lock_guard<std::mutex> lock(g_held_m);
+    g_held.push_back({&s, static_cast<const char*>(m.get_data()), bytes});
+}
+
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
 // Storage not made yet (a pending result, computed into its own place when first read) has no
 // record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
@@ -95,6 +114,7 @@ Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
         if (k == &m) return r;
     const Residency r = classify(m, bytes, s.resident_room);
     s.records.emplace_back(&m, r);
+    if (r == Residency::Resident) hold_range(s, m, bytes);
     return r;
 }
 }  // namespace
@@ -151,11 +171,14 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             passes[i] = r.passes_at ? r.passes_at(std::min(r.work_want, std::max(r.work_min, avail))) : r.passes;
         }
         const uint64_t first = cost.routes[0].result_in_ram ? room : avail;
-        if (in_ram && (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= first)) pick = 0;
+        const uint64_t ram_need = sat_add(cost.routes[0].work_want,
+                                          sat_add(cost.result_bytes, cost.routes[0].temps_in_ram ? cost.routes[0].temp_bytes : 0));
+        if (in_ram && (!known || ram_need <= first)) pick = 0;
         if (pick < 0) {
             for (int i = 0; i < cost.n_routes; ++i)
                 if (!cost.routes[i].result_in_ram &&
                     (cost.routes[i].work_min < budget::kSmallBytes || with_writer(i) <= avail) &&
+                    (!cost.routes[i].temps_in_ram || sat_add(with_writer(i), cost.routes[i].temp_bytes) <= avail) &&
                     (pick < 0 || passes[i] < passes[pick]))
                     pick = i;
         }
@@ -169,6 +192,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     }
     s.route = cost.routes[pick];
     s.route.passes = passes[pick];
+    read_gate::declare(s.route.passes);  // (the read check's: a routine reading past them decides its passes itself)
 
     // The claim: the route's working memory, and the result beside it on the RAM route while
     // they fit (the result's storage is then drawn from it: placed in RAM), its declared
@@ -257,6 +281,11 @@ Plan::~Plan() {
             io_ledger::breach(line);
             debug_trace::log_only(line);
         }
+    if (s_) {
+        std::lock_guard<std::mutex> lock(g_held_m);
+        g_held.erase(std::remove_if(g_held.begin(), g_held.end(), [&](const HeldRange& h) { return h.owner == s_.get(); }),
+                     g_held.end());
+    }
     if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
 }
@@ -329,6 +358,19 @@ Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
     std::shared_ptr<std::atomic<uint64_t>> from = s->file_room;
     share = std::shared_ptr<void>(nullptr, [from, bytes](void*) { from->fetch_add(bytes, std::memory_order_relaxed); });
     return Writes::Mapped;
+}
+
+uint64_t Plan::held(const void* p, uint64_t bytes) {
+    const auto* lo = static_cast<const char*>(p);
+    const char* hi = lo + bytes;
+    uint64_t sum = 0;
+    std::lock_guard<std::mutex> lock(g_held_m);
+    for (const HeldRange& h : g_held) {
+        const char* b = std::max(lo, h.p);
+        const char* e = std::min(hi, h.p + h.bytes);
+        if (b < e) sum += static_cast<uint64_t>(e - b);
+    }
+    return sum;
 }
 
 Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get_data_size()); }

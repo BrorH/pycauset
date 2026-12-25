@@ -2,6 +2,8 @@
 // rows converted to float in L1-sized pieces and dotted at once.
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/LongRun.hpp"
+#include <optional>
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -216,8 +218,10 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             };
             if (!copied) {
                 const uint64_t workers = std::min<uint64_t>(nb, std::max<size_t>(1, ThreadPool::get_num_threads()));
+                const std::atomic<bool>* stop = core::stop_flag();  // (one item per worker: checked per panel)
                 ParallelForFew(workers, [&](size_t t) {
                     for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+                        core::throw_if_stopped(stop);
                         const uint64_t p1 = std::min(cols, p0 + pr);
                         for (uint64_t b = nb * t / workers; b < nb * (t + 1) / workers; ++b) block(S + p0 * rows, p0, p1, b);
                     }
@@ -266,19 +270,20 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
         ParallelFor(0, (r1 - r0 + tr - 1) / tr, [&](size_t blk) {
             const uint64_t i0 = r0 + blk * tr, i1 = std::min(r1, i0 + tr);
             const uint16_t* at = src ? src + (i0 - r0) * cols : nullptr;
-            std::unique_ptr<float16_t[]> raw;
+            std::optional<core::PoolScratch<float16_t>> raw;  // (the pool's: a tile past 128 KiB from new[]
+                                                               // gave its pages back on Windows each time)
             const uint16_t* hb = at;
             if (!at || rounded) {
-                raw.reset(new float16_t[(i1 - i0) * cols]);
+                raw.emplace((i1 - i0) * cols);
                 if (real_factor && at) {
-                    scaled_halves(at, (i1 - i0) * cols, rs, reinterpret_cast<uint16_t*>(raw.get()));
+                    scaled_halves(at, (i1 - i0) * cols, rs, reinterpret_cast<uint16_t*>(raw->get()));
                 } else if (rounded) {
-                    rounded_rows(*rounded, i0, i1, raw.get());
-                } else if (!raw_rows<float16_t>(typed, i0, i1, raw.get())) {
+                    rounded_rows(*rounded, i0, i1, raw->get());
+                } else if (!raw_rows<float16_t>(typed, i0, i1, raw->get())) {
                     ok = false;
                     return;
                 }
-                hb = reinterpret_cast<const uint16_t*>(raw.get());
+                hb = reinterpret_cast<const uint16_t*>(raw->get());
             }
             for (uint64_t i = i0; i < i1; ++i) y[i] = s * static_cast<double>(dot(hb + (i - i0) * cols, cols, x.data()));
         });
@@ -330,7 +335,7 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     visit_matrix(m, [&](const auto& typed) {
         if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
-            ok = half_matvec_rows(typed, rows, cols, x, s, out->data(), rounded ? &m : nullptr);
+            ok = half_matvec_rows(typed, rows, cols, x, s, out->data(PYCAUSET_RAW), rounded ? &m : nullptr);
         }
     });
     if (!readable) return false;

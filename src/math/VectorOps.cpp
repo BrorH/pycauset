@@ -123,7 +123,7 @@ std::unique_ptr<VectorBase> linear_of(const MatrixBase& seed, uint64_t n, bool d
         UninitializedStorage u;  // every element is written below
         out = std::make_unique<DenseVector<C>>(n, std::string());
     }
-    C* p = out->data();
+    C* p = out->data(PYCAUSET_RAW);
     ParallelBlocks(n, 1, [&](size_t i0, size_t i1) {
         for (size_t i = i0; i < i1; ++i) p[i] = R::add(a, R::mul(static_cast<C>(i), d));
     });
@@ -158,7 +158,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
                                      std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
         // The reader's type is the dtype (the wide types, and complex64): straight into the result.
         if constexpr (std::is_same_v<T, W> || std::is_same_v<T, std::complex<float>>) {
-            if (n) read_diagonal(a, offset, static_cast<DenseMatrix<T>&>(*row).data());
+            if (n) read_diagonal(a, offset, static_cast<DenseMatrix<T>&>(*row).data(PYCAUSET_RAW));
             return;
         }
         // The wide values: up to 2048 on the stack (a heap block of this size and its zeroing
@@ -171,7 +171,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         if (n) read_diagonal(a, offset, buf);
         if constexpr (rules::Rules<T>::is_bool) {
             // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
-            uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();
+            uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data(PYCAUSET_RAW);
             for (uint64_t j0 = 0; j0 < n; j0 += 64) {
                 uint64_t word = 0;
                 const uint64_t e = std::min<uint64_t>(64, n - j0);
@@ -179,7 +179,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
                 w[j0 / 64] = word;
             }
         } else {
-            T* p = static_cast<DenseMatrix<T>&>(*row).data();
+            T* p = static_cast<DenseMatrix<T>&>(*row).data(PYCAUSET_RAW);
             if constexpr (std::is_same_v<T, float16_t>) {
                 // Rounded as T(double) does (to float, then to half), the halves in bulk (F16C
                 // where present).

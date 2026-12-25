@@ -76,7 +76,7 @@ void IOAccelerator::prefetch(size_t offset, size_t size) {
     pycauset::debug_trace::set_last_io("io.prefetch");
     if (!mapper_) return;
     
-    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data());
+    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data(PYCAUSET_RAW));
     if (!base) return;
 
     // Clamp to valid range
@@ -97,7 +97,7 @@ void IOAccelerator::discard(size_t offset, size_t size) {
     // dropping them would throw the writes away.
     if (mapper_->is_private()) return;
 
-    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data());
+    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data(PYCAUSET_RAW));
     if (!base) return;
 
     size_t max_size = mapper_->get_data_size();
