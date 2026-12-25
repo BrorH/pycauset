@@ -544,7 +544,8 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
 // storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
-// read through the value reader; b null: the identity's n columns (the inverse). No interchanges
+// read through the value reader; b null: the inverse, the transposed view of X^T's storage (its
+// columns written whole: ooc::slab_lu_solve). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
 // `own_order`: lu's L in its slabs' order (lu_factor_u's; slab_lu_solve).
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
@@ -566,7 +567,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
                               cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work,
                               own_order);
     });
-    return x;
+    return b ? std::move(x) : x->transpose();  // (the inverse: X^T's rows written, X its transpose)
 }
 
 
@@ -574,10 +575,10 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
 // right-hand sides (`temps`: what the call writes out beside X): the slab solve's for a slabbed
 // factor, else LAPACK's in memory.
 static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps,
-                             const MatrixBase* factor) {
+                             const MatrixBase* factor, bool inverse = false) {
     if (ooc::slabbed(n, n, lapack_elem(dt))) {
         const core::Operand f = operand_of(factor, n * n * lapack_elem(dt));
-        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f));
+        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f, inverse));
     }
     return core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
 }
@@ -838,7 +839,8 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     std::unique_ptr<MatrixBase> x;
     if (!bunch_kaufman && ooc::slabbed(n, n, lapack_elem(dt))) {
         // A factor past one slab (ooc/SlabLu.hpp): the identity's columns solved by blocks (none
-        // written out). One plan of two parts, the factor (lu_factor's) then the solve, sharing F:
+        // written out), each block's forward pass from its first row, X the transposed view of the
+        // rows written (slab_lu_solve's inverse). One plan of two parts, the factor (lu_factor's) then the solve, sharing F:
         // it places A, F and X together by what each costs past the memory (F, read once a group
         // of X's blocks, stays before X, written once: an inverse at n = 54,000 kept X in RAM and
         // read its 23 GB factor from a file 7 times, catalog 852). Each part's own plan, made
@@ -849,7 +851,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // interchanges as it reaches it, so the factor makes no fix-up pass over L, a read and a
         // write of F fewer.)
         const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1}, {}, false);
-        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f);  // (a copy of F, if not in dt)
+        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f, true);  // (a copy of F, if not in dt)
         const core::Temp f_temp{"factor", nn};
         const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
         const core::Part parts[] = {{&factor, factor_map}, {&solving, solve_map}};
@@ -867,7 +869,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         const auto [f, piv] = lu_factor_u(a);
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
         const std::vector<int64_t> p(ip, ip + n);
-        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get());
+        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
         const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
