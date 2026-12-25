@@ -99,6 +99,15 @@ file leaves the list when its family reads through the source.
 counts acquisitions against the claim at run time. Large `std::vector` and `new[]` in kernels are
 a rule of the syntax-tree checker (§5).
 
+*The meter is built* (2026-12-25; the key itself waits for a guard-file change): every
+`PoolScratch` is charged to the governing plan of the thread that takes it (workers included)
+and held against the claims made while the call runs, its own and its steps'
+(`Plan::last_scratch`, `_native._plan_scratch`); scratch taken with no plan is counted apart.
+`tests/engine/test_scratch_meter.py` runs 20 cases past the memory: the linear algebra, the
+gathers, the structure check, the element-wise and comparison kernels stay within their claims
+(beside 1 MiB of small tiles); the axis reductions make no plan and take 1.5 to 2.9 MB of
+scratch at n = 3000, on its strict `KNOWN` list.
+
 ### 2.4 Storage without a plan, and result dtypes: one-maker types, phases 2 and 3
 
 - `ObjectFactory::create_matrix` / `create_vector` take the call's plan (`const core::Plan&`, or
@@ -287,6 +296,12 @@ regime (the result fits, the factor does not fit beside it) had never been run i
   bit classes, 54,000 and beyond for dense), rooms and thread counts, and holds
   predicted <= bound and predicted peak <= room. This is the link that would have failed on
   that `inv` before anything ran.
+  *Built* (`tests/engine/test_plan_grid.py`): inverse, linear solve, LU and the product at
+  n = 8,000 and 20,000 over rooms of 0.3 to 8 matrices, the bound from `ops::bound` with the
+  call's working memory beside what it holds. First run (2026-12-25): 47 of 57 cells under their
+  bound; 10 on its strict `KNOWN` list with two causes (the slab LU reads A's column slabs out of
+  a row-major file, 1.25 to 1.6 passes and growing with n; the product reads 3 passes at any room
+  below one operand). n = 54,000 waits for preview operands that skip the disk check.
 - **Regime coverage.** A decision has a signature (route, each storage's place, groups: one, few,
   many). Every signature the grid reaches must be one the meter has measured at small scale, by a
   room and slab size chosen to reproduce it. An unmeasured regime fails with the case to add. So
@@ -614,7 +629,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 |---|---|---|
 | 1 | `key::Raw` on writable storage; planted cases; the table of locks and its checks; the guards' rules; the protocol | **built** |
 | 1b | the read key (§2.2) | after the reader rewrite's first PR |
-| 1c | the scratch key and `plan.scratch` (§2.3) | next |
+| 1c | the scratch key and `plan.scratch` (§2.3) | the meter **built**; the key next (a guard-file change) |
 | 2 | the factories take the call's plan (§2.4) | next |
 | 3 | `ResultDType` (§2.4) | with the dtype table |
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
@@ -677,7 +692,7 @@ Every shared layer, how it is locked and what is left. Generated: `python tools/
 | `read.values` | the value reader and typed row readers (math/Values, math/ViewRead) | a kernel reads values through the storage's own pointer with the view rule re-derived | **open**: phase 1b: the read key (the const pointers locked; the value reader and the source hand rows out) |  |
 | `read.access` | the access planner: where a logical element is stored (math/Access) | stored offsets of a packed or windowed storage computed by hand | ratchet: counted, only goes down | packed_offsets 6, dense_origin 20 |
 | `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a private read loop with I/O hints of its own, or file I/O outside core | ratchet: counted, only goes down | read_loops 16, raw_io 0 |
-| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 51, DECLARED 0 |
+| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 53, DECLARED 0 |
 | `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a kernel reads the mapped bytes through the const pointer (about 200 sites in 26 files: VALIDATION.md) | **open**: phase 1b: the read key, its legacy list shrinking with the reader rewrite (thread: Find why reads and writes repeat, part 3) |  |
 | `read.route_direct` | the read route asked directly, beside the source (core/ReadRoute) | the read route asked beside the source | tracks a bypass of `read.stored_rows` |  |
 | `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a memory or placement decision made below the entry | ratchet: counted, only goes down | fit_questions 1, placement_questions 34, python_fit 0 |
@@ -688,7 +703,7 @@ Every shared layer, how it is locked and what is left. Generated: `python tools/
 | `plan.questions` | the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits) | the plan's static questions asked below the entry | tracks a bypass of `plan.entry` |  |
 | `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a kernel takes a writable pointer into a result's storage | **key** `PYCAUSET_RAW`: does not compile (7 planted violations) | 33 legacy files, raw_keys 161 |
 | `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | file I/O outside core | ratchet: counted, only goes down | raw_io 0 |
-| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 51, DECLARED 0 |
+| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 53, DECLARED 0 |
 | `write.private` | a private writer reporting to the write-behind (to move onto the sink) | a private writer reporting to the write-behind | tracks a bypass of `write.sink` | write_loops 11 |
 | `write.destination` | out= and in-place results (core/Destination) | an operation that takes out= or works in place with a destination rule of its own | **open**: phase 4: the registry's out= column, checked against the Python signatures |  |
 | `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | an operation that computes a lazy operand itself or returns a pending result outside the recipes | **open**: phase 4: the registry's lazy column, run by the atlas with PYCAUSET_LAZY on and off |  |
