@@ -64,7 +64,8 @@ PRELUDE = textwrap.dedent(
 
 def _child(body: str, timeout: float = 240) -> None:
     code = PRELUDE + textwrap.dedent(body)
-    r = subprocess.run([sys.executable, "-c", code], env=own_memory_env(), capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run([sys.executable, "-c", code], env=own_memory_env(), capture_output=True, text=True,
+                       timeout=timeout)
     assert r.returncode == 0, (r.stdout + r.stderr)[-4000:]
 
 
@@ -118,8 +119,8 @@ def test_a_claim_and_what_it_allocates_lower_the_room_once(limit):
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no process reading")
-@pytest.mark.xfail(strict=True, reason="the pool's kept blocks are private memory, room only once a refusal gives them back "
-                   "(give_back, 660's fix); they become room by the account's rule with the owned buffers of §4.10")
+@pytest.mark.xfail(strict=True, reason="the pool's kept blocks are private memory, room only once a refusal "
+                   "gives them back (give_back, 660's fix); room by the account's rule with §4.10's owned buffers")
 def test_freed_storage_the_pool_keeps_is_room():
     # A freed result the pool keeps for reuse is PyCauset's to hand out again: it is room, at once,
     # not only once a refusal gives it back (660: a call straight after a pooled result was freed
@@ -206,3 +207,4 @@ def test_a_deleted_file_backed_value_gives_its_pages_back():
         attempts(body)
         """
     )
+
