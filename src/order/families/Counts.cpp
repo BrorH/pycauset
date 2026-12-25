@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Families.hpp"
 #include "Sweeps.hpp"
@@ -33,6 +34,7 @@ inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64
 }  // namespace
 
 void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y) {
+    const core::Plan plan = family_plan("count_product", m, 0);
     const BitRows* all = m.resident();
     if (!all) {
         // Rows made on demand (embedded points): the products family's row pass over x as 0 / 1
@@ -174,10 +176,13 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     }
     if (cuts.back() != sel.size() || cuts.size() == 1) cuts.push_back(sel.size());
     const uint64_t workers = par ? std::min<uint64_t>(blocks, std::max<size_t>(1, ThreadPool::get_num_threads())) : 1;
+    const std::atomic<bool>* stop = core::stop_flag();
     auto worker = [&](size_t t) {
-        for (size_t q = 0; q + 1 < cuts.size(); ++q)
+        for (size_t q = 0; q + 1 < cuts.size(); ++q) {
+            core::throw_if_stopped(stop);  // per band (one worker covers every band: minutes on a file)
             for (uint64_t blk = blocks * t / workers; blk < blocks * (t + 1) / workers; ++blk)
                 one_block(blk, cuts[q], cuts[q + 1], q + 2 == cuts.size());
+        }
     };
     if (workers > 1) ParallelForFew(workers, worker);
     else worker(0);
@@ -192,6 +197,7 @@ uint64_t relation_count(const Relation& m) {
     const uint64_t n = b.rows;
     if (n == 0) return 0;
     if (const SparseRows* s = m.sparse()) return s->edges();  // the lists' length
+    const core::Plan plan = family_plan("relation_count", m, 0);
     if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
         const std::vector<int64_t> ones(n, 1);
         std::vector<int64_t> up(n);

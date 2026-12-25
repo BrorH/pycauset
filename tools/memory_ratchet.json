@@ -29,7 +29,7 @@
     "src/compute/cpu/CpuBlockKrylov.cpp": 2,
     "src/compute/cpu/CpuIterative.cpp": 1,
     "src/compute/cpu/CpuLinalg.cpp": 11,
-    "src/compute/cpu/CpuMatmul.cpp": 16,
+    "src/compute/cpu/CpuMatmul.cpp": 15,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 8,
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
     "src/compute/cpu/CpuMatvecPacked.cpp": 3,

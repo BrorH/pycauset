@@ -160,6 +160,9 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
 #endif
 }
 
+// Bytes a pass would have released and did not, because a running call's plan holds them.
+std::atomic<uint64_t> s_spared{0};
+
 // False when a slice could not be written: it is left in place (not released) for the next pass.
 bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool evict = false) {
     auto* base = static_cast<char*>(v.p);
@@ -171,7 +174,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool e
         unsigned long error = 0;
         const bool written = !v.writable || flush_range(base + off, len, 50, error);
         all = all && written;
-        const bool release = release_ok && off >= keep && written;
+        // Never a range a running call's plan holds resident (Plan::held): only the plan decides
+        // what of a call's memory stays. Written, its pages stay where the kernel uses them.
+        const bool planned = release_ok && off >= keep && written && Plan::held(base + off, len) != 0;
+        if (planned) s_spared.fetch_add(len, std::memory_order_relaxed);
+        const bool release = release_ok && off >= keep && written && !planned;
 #ifdef _WIN32
         (void)drop;
         // VirtualUnlock on pages that are not locked removes them from the working set (and
@@ -735,6 +742,8 @@ bool write_behind_release_resident() {
     std::lock_guard<std::mutex> lk(s.m);
     return release_resident_locked(s);
 }
+
+uint64_t write_behind_spared() { return s_spared.load(std::memory_order_relaxed); }
 
 void write_behind_flush_now() {
     State& s = state();

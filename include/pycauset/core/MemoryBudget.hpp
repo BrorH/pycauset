@@ -2,16 +2,17 @@
 // The memory budget: the one figure every placement question and kernel asks
 // (documentation/dev/design/MEMORY_PLAN.md §3.1).
 //
-// room() is the memory PyCauset may still take: the governor's available figure (the OS's, a
-// cgroup's room if tighter; PyCauset's own mapped files counted once) less the reserve, less the
-// working memory that running calls have claimed. Code outside core/ never reads the governor's
-// figures itself (tools/check_memory.py): it asks whether something fits, or claims what it will
-// allocate for the length of the call.
+// One account (MemoryBudget.cpp): every figure below is arithmetic on one reading of the OS's
+// memory (the governor's, the only place it comes in) and the engine's own ledger: the claims of
+// running calls (counted until the pool lends their memory, then in the process's memory), the
+// holds and set_memory_limit. Room is conserved by construction: holding
+// B bytes lowers every figure by B once, and what is given back comes back
+// (tests/engine/test_room_conservation.py, on the Linux and Windows runners).
 //
-// A claim counts in full while it lives, also once its memory is allocated (and so already gone
-// from the OS's figure): that errs on the safe side, by at most the claims of running calls.
-// Held memory already in memory (the write-behind's resident parts, Windows) is outside the OS's
-// figure and is not taken off it again; the cap counts it.
+// room() is the memory PyCauset may still take: the free figure less the reserve and what is
+// still owed to the engine (claims not drawn, the dirty budget, held pages not yet in memory),
+// within the cap less what the process holds. Code outside core/ never reads the governor's figures itself (tools/check_memory.py): it
+// asks whether something fits, or claims what it will allocate for the length of the call.
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>

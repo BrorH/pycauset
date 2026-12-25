@@ -484,6 +484,12 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         return;
     }
 
+    // One plan over the call (Spectra's basis in RAM, A declared: read at least once a basis
+    // vector), as the block solver's; its products' plans nest in it.
+    core::Operand stored;
+    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
+    const core::Plan plan(cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
+                                                  static_cast<double>(ncv), 1, false));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);

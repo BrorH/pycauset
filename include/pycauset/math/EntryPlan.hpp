@@ -33,4 +33,9 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure
 core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
                       uint64_t work = 0);
 
+// The same plan from the storages read directly (the order layer's families read a relation's
+// storage, not a matrix: order::family_plan), each read `passes` times.
+core::Plan entry_plan(const char* op, std::span<const core::Operand> in, uint64_t result, bool result_file = true,
+                      uint64_t work = 0, double passes = 1.0);
+
 }  // namespace pycauset

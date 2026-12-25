@@ -26,6 +26,7 @@ public:
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
     const BitRows* resident() const override { return &all_; }
+    const MemoryMapper* storage() const override { return mapper_; }
 
 private:
     StoredBits() = default;

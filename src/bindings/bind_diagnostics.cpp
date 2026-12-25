@@ -4,11 +4,13 @@
 #include "../compute/ooc/SlabLu.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/core/AccessCounter.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
 #include "pycauset/core/IoLedger.hpp"
@@ -121,6 +123,56 @@ void bind_diagnostics(py::module_& m) {
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });
+    // The budget's figures and the terms of its one account (tests/engine/test_room_conservation.py).
+    m.def("_budget_figures", []() {
+        namespace b = pycauset::core::budget;
+        py::dict d;
+        d["room"] = b::room();
+        d["machine_room"] = b::machine_room();
+        d["room_for_files"] = b::room_for_files();
+        d["room_giving_back_files"] = b::room_giving_back_files();
+        d["room_for_held"] = b::room_for_held();
+        d["claimed"] = b::claimed();
+        d["pool_in_use"] = pycauset::core::pool_in_use();
+        d["pool_held"] = pycauset::core::pool_held();
+        return d;
+    }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
+    // A write-behind pass while a call's plan holds `a` resident (hold) or while no plan does: what
+    // the pass released of it (the process's file pages before and after) and what it spared
+    // (tests/engine/test_room_conservation.py: nothing acts on a call's memory but its plan).
+    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold) {
+        namespace core = pycauset::core;
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        auto& gov = core::MemoryGovernor::instance();
+        const uint64_t spared0 = core::write_behind_spared();
+        py::dict d;
+        {
+            core::Plan plan;
+            if (hold) {
+                core::Cost cost;
+                cost.op = "a test's plan";
+                plan = core::Plan(cost);
+                d["residency"] = core::Plan::of(*mapper) == core::Residency::Resident ? "resident" : "streamed";
+            }
+            gov.forget_reading();
+            d["before"] = gov.read_pressure().process_file_resident;
+            core::write_behind_flush_now();
+            gov.forget_reading();
+            d["after"] = gov.read_pressure().process_file_resident;
+        }
+        d["spared"] = core::write_behind_spared() - spared0;
+        return d;
+    }, py::arg("a"), py::arg("hold"));
+    // A claim of working memory held from open to close, as a call's plan holds one.
+    m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
+        auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
+        return reinterpret_cast<uintptr_t>(c);
+    }, py::arg("min"), py::arg("want"));
+    m.def("_budget_claim_bytes", [](uintptr_t id) { return reinterpret_cast<pycauset::core::budget::Claim*>(id)->bytes(); },
+          py::arg("id"));
+    m.def("_budget_claim_close", [](uintptr_t id) { delete reinterpret_cast<pycauset::core::budget::Claim*>(id); },
+          py::arg("id"));
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
@@ -308,6 +360,7 @@ void bind_diagnostics(py::module_& m) {
         d["distinct"] = c.distinct;
         d["jumps"] = c.jumps;
         d["capped"] = c.capped;
+        d["declared"] = c.declared;
         d["per_region"] = c.per_region;
         return d;
     });
