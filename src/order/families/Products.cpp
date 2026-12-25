@@ -9,11 +9,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -495,11 +497,20 @@ void sparse_sums(const SparseRows& s, const SparseRows* t, const int64_t* x, uin
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
     const core::Plan plan = family_plan("the order layer's product", rel, 0);
+    // The work of the route taken (core/WorkCount.hpp, kernels: an operator application of the
+    // iterative eigensolvers comes here), per direction asked: a lane of each stored pair.
+    const double sides = double(gather) + double(scatter), lanes = double(w);
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
-        if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) return;
-    if (const SparseRows* s = rel.sparse())  // the lists: O(edges w)
+        if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) {
+            const double n = double(std::max(rel.rows(), rel.cols()));
+            return work::add(sides * lanes * n * std::max(1.0, std::ceil(std::log2(n))), work::Kind::kernels);
+        }
+    if (const SparseRows* s = rel.sparse()) {  // the lists: O(edges w)
+        work::add(sides * lanes * double(s->edges()), work::Kind::kernels);
         return sparse_sums(*s, scatter ? rel.sparse_transposed() : nullptr, x, w, gather ? up : nullptr,
                            scatter ? down : nullptr);
+    }
+    work::add(sides * lanes * double(rel.layout().stored()), work::Kind::kernels);
     if (const BitRows* b = rel.resident()) {
         if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
         if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {

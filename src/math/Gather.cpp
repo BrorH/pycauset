@@ -8,6 +8,7 @@
 // large one; a scatter keeps it: Gather.hpp). Loops are scheduled by ParallelBlocks (on the
 // calling thread below 2^17 elements).
 #include "../compute/cpu/Popcount.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/EntryPlan.hpp"
@@ -278,6 +279,7 @@ void dense_typed(const MatrixBase& a, F&& f) {
 // it has counted its values.
 inline core::Plan gather_plan(const char* name, const MatrixBase& a, uint64_t rows, uint64_t cols) {
     const MatrixBase* const in[] = {&a};
+    work::add(double(rows) * double(cols), work::Kind::kernels);  // (the values gathered: core/WorkCount.hpp)
     return entry_plan(name, in, result_bytes_of(rows, cols, a.get_data_type(), Structure::DENSE));
 }
 

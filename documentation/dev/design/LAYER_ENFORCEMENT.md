@@ -524,10 +524,25 @@ line's first estimate of a blocking call is that same formula (`WorkEstimate`'s 
 so there is one count, not two. The block eigensolver counts its Eigen products and projected
 problems too. Measured on the counter: a product is m n k exactly, `inv` 4 n^3 / 3, `eigvalsh`
 2 n^3 / 3; the skew top-k solver's own arithmetic is linear in n and about k^2 (k 80 -> 160 at
-n = 20,000: x4.5), not k^3. Still uncounted: the families' tiles and the operator's
-applications inside the iterative solvers (a bit matrix's products), the rest of Eigen. The
-complexity gate (`tests/engine/test_work_count.py`) holds the solves to n^3 and the skew solver
-to n k^2 at CI scale.
+n = 20,000: x4.5), not k^3. The complexity gate (`tests/engine/test_work_count.py`) holds the
+solves to n^3 and the skew solver to n k^2 at CI scale.
+
+**Built** (2026-12-25, later): the engine's own work, as the counter's second kind (`kernels`;
+`_native._work_counted("library" | "kernels" | "")`), each piece of arithmetic counted once, where
+it is done. The families count the values their loop walks (`pattern::count_loop`: map, zip and
+its n-ary form, scan, reduce with its row and column lines, and every gather through
+`gather_plan`). The operator applications that reach no library count by their route in the one
+function every order-layer product goes through (`lanes_product`: a lane of each stored pair per
+direction, the edges' lists, or the dominance chart's sweeps at n log n), in the bit counts
+(`count_product`) and in the packed and half-precision matrix-vector kernels; a stored float
+operator's applications are BLAS calls and count there. So an iterative eigensolver's
+applications are counted whatever its operator. Measured: a 2D Pauli-Jordan operator's
+application is its sweeps (n 3000 -> 6000: x2.12), and at n = 3000 its applications for k = 40
+are 14.7 M units against the solver's own 491 M: the solver's dense arithmetic, not its operator,
+is the cost (the Christmas miracle's remaining time). Still uncounted: the engine's own product
+kernels (integer, bit-by-bit and triangular products that take no BLAS), the integer and
+diagonal matrix-vector routes, the order families other than the products (ranks, links,
+intervals, restriction, closure), and the rest of Eigen.
 
 ### 4.10 Tested against the record: the third this design did not cover
 

@@ -510,6 +510,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     }
     const MatrixBase* const in[] = {&a};
     const core::Plan plan = entry_plan("reduce", in, 0);
+    pattern::count_loop(a);
     if (a.shared_mapper() && a.shared_mapper()->is_pending())
         if (const auto src = elementwise_rows(a))
             if (auto r = run_rows<C>(*src, a, init)) return *r;
@@ -927,6 +928,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(rows, init);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(a);
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
@@ -1066,6 +1068,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(a);
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t j, C v) { diagonal_line(out[j], j, v, S.r.zero(), rows); })) return out;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None) return mirrored_lines<C, Acc>(S, n, init, m, false);
