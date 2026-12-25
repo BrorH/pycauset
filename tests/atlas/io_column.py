@@ -198,10 +198,25 @@ def main(argv=None) -> int:
         snap, bad = snapshot_of(rows), []
         print(f"{len(rows)} cells, {len(snap)} with problems")
         if against:
-            bad = worse(rows, load(against))
+            known = load(against)
+            bad = worse(rows, known)
+            if bad:
+                # A cell found worse is measured again, alone, twice; it fails only if every run
+                # is worse (a pass count at the line moves with the runner's timing: 7 of 21,736
+                # cells crossed it on CI and not here). The speed gate re-checks the same way.
+                keys = {b.split(":", 1)[0] for b in bad}
+                again = [c for c in cells((), DTYPES, VIEWS) if c.key() in keys]
+                T._OPERANDS.clear()
+                L._native._io_ledger_set_checking(True)
+                L.breaches()
+                for _ in range(2):
+                    redo = [run_cell(c) for c in again]
+                    still = {b.split(":", 1)[0] for b in worse(redo, known)}
+                    again = [c for c in again if c.key() in still]
+                bad = [b for b in bad if b.split(":", 1)[0] in {c.key() for c in again}]
             for b in bad:
                 print(b)
-            print(f"against {against}: {len(bad)} new or worse problems")
+            print(f"against {against}: {len(bad)} new or worse problems (each measured three times)")
         if ratchet and os.path.exists(ratchet):
             def total(path):
                 return sum(len(v) for v in load(path).values())
