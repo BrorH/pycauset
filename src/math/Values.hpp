@@ -392,13 +392,13 @@ public:
     // (Each run measured as it is handed over, under a MeasuredReads scope.)
     template <typename F>
     void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
-        const auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+        auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
             measure(x, b - a);
             f(i, a, b, x);
         };
         using G = decltype(measured);
-        block_fn_(*this, g, p, {const_cast<void*>(static_cast<const void*>(&measured)), [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
-                                    (*static_cast<const G*>(c))(i, a, b, x);
+        block_fn_(*this, g, p, {&measured, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<G*>(c))(i, a, b, x);
                                 }, tile});
     }
 
@@ -719,7 +719,8 @@ private:
         const core::PoolScratch<C> buf(g.j1 - g.j0);
         const bool plain = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
         const Structure kind = kind_of(m);
-        access::read<In>(r.layout_, g, p, into ? reinterpret_cast<In*>(sink.tile) : tile.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
+        In* const scratch = into ? reinterpret_cast<In*>(sink.tile) : tile.get();
+        access::read<In>(r.layout_, g, p, scratch, [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
             const uint64_t len = j1 - j0;
             if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
                 const C zero = rule_value_as<C>({});
@@ -736,7 +737,7 @@ private:
             }
             const bool diagonal = kind != Structure::DENSE && kind != Structure::SYMMETRIC && j0 <= i && i < j1;
             if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
-                if (mirrored) mirror_run(kind, const_cast<In*>(run), len);  // (run is the piece's scratch)
+                if (mirrored) mirror_run(kind, scratch + (run - scratch), len);  // (a mirrored run lies in the piece's scratch)
             }
             if (plain && !diagonal) return sink.call(sink.ctx, i, j0, j1, reinterpret_cast<const C*>(run));
             logical_span<C>(run, 1, buf.get(), len, r.s_, r.conj_);

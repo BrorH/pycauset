@@ -864,7 +864,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
             auto& d = static_cast<DenseMatrix<bool>&>(out);
-            mirror_upper_bits(d.data(), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
+            mirror_upper_bits(d.data(PYCAUSET_RAW), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
         }
     }
     bounds.record(out);

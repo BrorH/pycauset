@@ -24,6 +24,10 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   derived values; the gates, and which of them CI does not run). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
+- `documentation/project/protocols/Adding Shared Layers.md`: **the procedure for adding or
+  extending a shared layer** (the fit test; its key, planted violations, registry column and
+  run-time probe; every fitting routine moved in the same PR). The design and the scorecard of
+  every layer's lock: `documentation/dev/design/LAYER_ENFORCEMENT.md`.
 - `documentation/internals/Order Layer.md`: **how causal sets hold and answer their order**
   (representations produce tiles, one family kernel per question consumes them, exact sums so
   every route agrees) and, in "Extending it", the procedure for adding a spacetime, a question,
@@ -66,6 +70,14 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   documentation/ (Architecture.md, its design note) or carries `docs-unchanged`.
   `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
   documentation/dev/WHAT_CHANGED.md.
+- The shared layers are locked (LAYER_ENFORCEMENT.md): a writable pointer into storage takes a key
+  (`data(PYCAUSET_RAW)`, core/Keys.hpp) that compiles only in the layer's files and in the files of
+  the legacy list. When your code does not compile for want of a key, write through the layer
+  (`io::Stored`, `io::write_rows`, the family's sink). Never add a file to a `Legacy*Grants.inc`,
+  raise a count of `tools/memory_ratchet.json` / `dispatch_*.json` with `--update`, add a layer to
+  `tools/layers.json` as `open`, or change a guard file (`GUARDS` in tools/check_layers.py) to get
+  past one. The labels `layer-guards` and `layer-exception` are Bror's: ask in your thread with
+  the reason, never add one yourself.
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
   units, with one unit's settings.

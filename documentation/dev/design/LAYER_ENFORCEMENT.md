@@ -1,0 +1,681 @@
+# Layer enforcement: making a bypass of a shared layer impossible
+
+Maintainer request (2026-12-24, after the shared-layer audit): "It should be impossible in the
+future for us to implement something which bypasses these shared layers ... this is the main
+priority of the entire development." And: "Also need protocols for asserting that future shared
+layers can fit into this scheme."
+
+The audit (project files `analysis/shared-layer-audit/`) found that every shared layer had
+routines that fit it and went around it. The independent measurement
+(`analysis/one-pass/VALIDATION.md`) found the same from the other side: 1,974 of 2,788 atlas
+cells read their operands past the shared reader, and a structure check held 40 GB of scratch
+no plan knew about. The guards we had (regex counts in `tools/check_*.py`, review, CLAUDE.md
+rules) did not stop it: they see spellings, not behaviour, and anyone could raise a count with
+`--update`.
+
+This note is the plan of record for the enforcement. The procedure for a new layer is
+`documentation/project/protocols/Adding Shared Layers.md`. The run-time half (the I/O ledger and
+the CI meter) is built by the "reads and writes repeat" work (`IO_LEDGER.md`, `ONE_READ_PATH.md`);
+this note owns the build-time half and the table both halves read. §4 states what "reads once"
+means and how the two halves and the plan hold it together.
+
+## 1. What "impossible" means here
+
+A bypass must fail **the build or CI**, by construction, not by someone noticing. Three kinds of
+bypass were found, and each needs its own kind of lock:
+
+| Kind | Example | Why the old guards missed it | Lock |
+|---|---|---|---|
+| **Goes around** a layer | a kernel writes its result through `data()`; `kron` allocated with no plan | the call site looks like any other pointer use | a **key** (§2): the bypass does not compile |
+| **Uses it in part** | the slab LU makes a plan and sizes its tiles from the shape; a structure check has a plan and 40 GB of scratch outside it | the layer is called, so every check is satisfied | a **registry column** held at run time by the ledger and the meter (§3, §4) |
+| **Decides again** what the layer decides | about 45 result-dtype rules outside the resolver | the decision is ordinary code | a **one-maker type** (§2.4) and the syntax-tree checker (§5) |
+| **Nothing is bypassed and the layer decides badly** | `inv` at n = 54,000, fully on the plan, read 7.3 passes: the plan kept the result in memory and sent the factor, which the solve sweeps, to a file | every lock is satisfied; only the device's byte count shows it | the layer's own decision is **predicted, bounded and measured** (§4) |
+
+The honest limit: no mechanism stops a person with write access who sets out to defeat it. So
+the guards are a short, named set of files (§6); changing one takes a label that is not the
+author's to give, is judged by the base branch's copy of the check, and is written to a log the
+maintainer reads. A bypass can be deliberate. It cannot be an accident, and it cannot be quiet.
+
+## 2. Keys: the bypass does not compile
+
+A function that hands out what only a layer may hold (a writable pointer into storage) takes a
+**key**. A key is a type that only its macro makes, and the macro compiles only in the layer's
+own files and in the files of a legacy list:
+
+```cpp
+T* DenseMatrix<T>::data(key::Raw);            // writable storage: the sink's to hand out
+const T* DenseMatrix<T>::data() const;        // reading (open until the read key, §2.2)
+uint64_t* w = bits.data(PYCAUSET_RAW);        // compiles in a layer file or a legacy file only
+```
+
+How a key knows its file (`include/pycauset/core/Keys.hpp`):
+
+- `key::Raw::here(std::source_location = current())` is a `consteval` function. The file comes
+  from the compiler, never from an argument, so a key cannot be made for another file's name.
+- It compares that file with the layer's files (`kLayerFiles`) and the legacy list, anchored at
+  the repository root (`PYCAUSET_SOURCE_DIR`, set by `cmake/enforcement/Enforcement.cmake`). A
+  file not on either list gets a compile error that says where to write instead.
+- The compiler is given paths in three forms and all three resolve to the same file: absolute
+  (Makefiles; MSVC with `/FC`), relative to the build directory (Ninja with the build inside the
+  tree, as CI builds; ccache's base directory), relative to the root (a packager's prefix map).
+  `cmake/enforcement/path_forms.cpp` holds every form and every look-alike as `static_assert`s.
+- A path that resolves to none of them is refused: the build then fails loudly, in the layer's
+  own files first. It never passes silently.
+
+A key is copyable on purpose: a granted file may pass its key to a helper. The file that made
+the key stays accountable for the write.
+
+### 2.1 Writable storage (the shared writer): built
+
+`key::Raw` is on every writable storage pointer: the non-const `data()` of the dense, bit,
+symmetric, triangular and diagonal classes and the vectors, `MemoryMapper::get_data()`,
+`access::Layout::writable_row()`, `with_blas_data`. The const forms stay open: a non-const object
+asking `data()` without a key gets the read pointer.
+
+Layer files: `core/`, `matrix/`, `vector/`, `math/Access.hpp`. Legacy list
+(`core/LegacyRawGrants.inc`): 33 files with 161 uses, the audit's W list. A file leaves the list
+the day its writes go through `io::Stored` / `io::write_rows`.
+
+Per-file grants alone would let a legacy file grow a new raw writer. So the uses are counted
+(`raw_keys` in `tools/check_memory.py`): a file's count only goes down, and a file on the list
+with no use left fails until its line is removed.
+
+What the compiler does not see is closed by `tools/check_layers.py`: no `const_cast` outside the
+layer files (the read pointer made writable; the four that existed are gone), no
+`std::source_location` and no `#line` in the engine, no key type used otherwise than as a
+parameter, no definition of the macros that anchor the grants.
+
+### 2.2 Reading storage (the stored-rows source): the read key, phase 1b
+
+The same key on the const pointers (`data() const`, `get_data() const`, `Layout::at`,
+`stored_row`). Its legacy list is the reader rewrite's work list (about 200 sites in 26 files,
+`ONE_READ_PATH.md`); it is added after that work's first PR so the two do not collide, and each
+file leaves the list when its family reads through the source.
+
+### 2.3 Working memory (the plan's claim): the scratch key, phase 1c
+
+`core::PoolScratch` and `pool_acquire` take a key; a kernel gets scratch from the governing plan
+(`plan.scratch<T>(n)`, drawn from its claim, or `Plan::step` for a step's own claim). The ledger
+counts acquisitions against the claim at run time. Large `std::vector` and `new[]` in kernels are
+a rule of the syntax-tree checker (§5).
+
+### 2.4 Storage without a plan, and result dtypes: one-maker types, phases 2 and 3
+
+- `ObjectFactory::create_matrix` / `create_vector` take the call's plan (`const core::Plan&`, or
+  `core::Plan::outside()` for storage that is the user's). A routine cannot make a result without
+  naming the plan it is under. At run time the ledger reports storage of 1 MiB or more placed
+  with no governing plan (`PYCAUSET_IO_CHECK`).
+- `ResultDType`, which only `promotion::` functions make. The factories take it, not a
+  `DataType`. A routine that picks a dtype itself has nothing to pass.
+
+### 2.5 Migration without a flag day
+
+Every key arrives with its legacy list holding every existing user, so the build passes on day
+one and nothing has changed. Each move onto the layer deletes a line. The list and the counts
+only shrink (§6). This is the compile-time form of the old ratchets, with two differences: a new
+file can never join, and nobody can raise it with `--update`.
+
+## 3. The operator table: what each public operation may cost
+
+`include/pycauset/core/Operators.inc`, one row per name the call boundary reports (the progress
+label of a public function, method or operator: `core::OperationName`,
+`_internal/operation_names.py`). Read by the engine (`ops::find`, `core/Operators.hpp`) and by
+Python (`_native._operators()`), so the boundary check, the meter and the tests use one table.
+
+Built (phase 4a):
+- **The row**: `ROW(label, tier, reads, exempt)`. `tier` is how closely the cost is held (§4.9);
+  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `exempt` says
+  why no measured case is required of it (drawing, a space's geometry). 229 rows: 30 of the core
+  tier, 31 with a class, 12 exempt.
+- **The default is the strictest, and the only one free to write.** `ROW("x", Once, "")` needs
+  nothing. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
+  with `layer-exception`. `Operators.hpp`, where a class is defined, is a guard file.
+- **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
+  package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
+  names the engine gives in C++ to rows as well. A new public function fails CI until it has a
+  row, so it is under the default from its first commit.
+- **One operation, one name.** Building the table found that a ufunc called through NumPy
+  reported NumPy's spelling (`floor_divide`) beside the Python layer's label (`floor divide`).
+  The bindings now give the label (`OperationNamedAsNumpy`).
+- **A column has no default.** `ROW` takes every column, so a new one fails the build until each
+  row has answered (Adding Shared Layers.md §3).
+
+Next columns (phase 4b), each the lock of a layer that is open in the scorecard: the family the
+operation runs through, `out=`, lazy operands, the derived-value cache quantity, the long-run
+watch. Each arrives with its probe.
+
+What the table does not say: the class of a route. That is the cost's (`Cost`, with the plan's
+redesign, §4.3): a row lists what its operation's cost may contain, and the boundary check holds
+the governing plan's class to the row.
+
+## 4. Reads and writes: what "once" means and how it is held
+
+Maintainer question (2026-12-24): "the issue is that we keep reading stuff multiple times we
+don't ought to. Will this be fixed by the plan?" The answer has to cover a case the locks above
+cannot see. `inv` at n = 54,000 (PR 775, the maintainer's PC) is on the plan in every respect and
+still read 7.3 passes where about 3 were expected, because of the plan's own choice. "Uses the
+plan" is not "reads once". So the property itself is stated and held, in three links.
+
+### 4.1 The measure and the chain
+
+For one public call, at its outermost boundary: the **device bytes** it reads and writes, and its
+peak memory. Not passes per plan, and not per routine: a routine that runs its passes as separate
+inner calls, each "reading once", is one call that read many times.
+
+```
+measured  <=  predicted  <=  bound
+```
+
+| Link | Says | Held by | When |
+|---|---|---|---|
+| measured <= predicted | the routine does what its cost said (slack: alignment only, 0.15 of a pass and at most 16 MiB, never a whole pass) | the ledger at every call's end, in every suite; the memory-capped meter in CI on real device bytes; the PC scorecard at full size | run time |
+| predicted <= bound | the plan's choice is as good as the operation's class allows | the plan's preview over a grid of real sizes, rooms and thread counts (§4.4) | CI, no data read |
+| bound | what the operation ought to cost | the registry's read class (§4.2) | review, the maintainer's label |
+
+Each link alone leaves a hole. Without the first a cost can lie. Without the second the plan can
+choose badly and predict it honestly (that `inv`). Without the third a routine can declare
+whatever it happens to do.
+
+**The default needs no declaration.** A call that says nothing is class `once`: every operand
+read once through the cheapest exact form the value has (§4.8: its class, a kept recipe, a cached
+answer, and only then its stored bytes), its result written once, nothing read back, no temporary
+file, scratch within its claim.
+The budget is in total bytes, so a temporary that is written and read back (the factor above was
+one, not an input) and a result read back for its checksum count against it.
+
+### 4.2 More than once: a class with a formula, not a number
+
+Some algorithms cannot read once past the memory. The honest figure is not a constant: an LU that
+needs about two passes when the matrix is about the size of the room needs more as the matrix
+grows, in proportion to (bytes that must be held together) / room. A constant declared today is
+wrong at the next size. So an operation declares a **class**, and the class owns one formula:
+
+| Class | Operations | Bound, in sweeps of what does not fit |
+|---|---|---|
+| `once` | element-wise, reductions, scans, conversions, gathers, saves, checks | 1 |
+| `product` | products of two stored operands | 1 while one of the three fits beside the work; past that, one sweep of the other two per room-sized part of the smallest |
+| `factor` | factorizations, and solves and inverses by one | the operand once; the factor never read from the device while it fits, else once per room-sized group of what it is applied to; the result once |
+| `iterative` | Krylov and power iterations | the operand resident if it fits (then once); else one sweep per block of applications, and the applications are counted by the ledger, not reported by the routine |
+
+The formulas above are the draft; their constants are fixed with the plan's owner from the
+preview at n = 54,000 and are the maintainer's to approve.
+
+What keeps this from being the loophole:
+- The set of classes is closed and lives in core beside the plan (one function,
+  `bound(class, sizes, room)`), with the argument for each bound in its comment. A new class is
+  a guard-file change.
+- `once` is the default and takes nothing. Every other row is listed in the scorecard and counted:
+  the count goes up only with `layer-exception`, which is the maintainer's.
+- A class is held from both sides. A route's formula (`Route::passes_at`) above its class's bound
+  fails the preview; a routine reading above its route's formula fails the ledger. A generous
+  declaration has nowhere to sit.
+- The meter's snapshot of every cell's measured bytes only shrinks. A change that stays inside
+  its class and still reads more than before fails.
+- The known breaches (`KNOWN`: today 12 of the 16 multi-pass routines of PR 775, the 219
+  re-reading cells) are a list that only shrinks, under the same rule as the legacy lists (§6).
+
+### 4.3 The plan decides by predicted device bytes (the missing piece)
+
+What the plan does today (`src/core/MemoryPlan.cpp`), and why `inv` went wrong:
+
+1. It takes its first route, the RAM route, whenever that route's work and the result fit, without
+   comparing reads. Passes are compared only among the other routes.
+2. `Route::passes` is one figure for "the operands". A temporary the call makes and sweeps (the
+   factor) and the result are not in it.
+3. Residency is first come, first kept: operands in the order they were declared. The claim
+   holds the result first and the temporaries only when all of it fits, so the result took the
+   room and the factor went to a file.
+4. A nested step (the solve inside the inverse) plans for itself with what is left of its
+   caller's claim. The caller's cost does not contain it.
+
+PR 775's follow-up adds a flag (`Route::temps_in_ram`: the RAM route only while the temporaries fit
+beside the result). That fixes this case and is one more special rule. The general form, which
+this note asks of the plan's owner:
+
+- **A cost lists every storage the call touches**, operands, temporaries and the result alike,
+  each with its bytes and its sweeps as a function of the working memory.
+- **The plan minimizes predicted device bytes** over every candidate, the RAM route included:
+  the route, the working memory and what stays resident. Kept storage costs its load (an operand
+  not in memory) or its one final write (a result). Streamed storage costs its bytes times its
+  sweeps.
+- **What is swept most stays in memory; what is written once goes to disk first.** That is the
+  whole residency rule (the saving per byte kept is the sweeps it avoids), and it holds for a
+  part of a storage too (ONE_PASS.md D3's resident share). For the inverse it keeps the factor and
+  streams the result: the opposite of what ran. The multi-pass work confirms it is possible at
+  n = 54,000: the operand read about once, the factor never read from the device, the result
+  written about 1.6 times its size (a column block of a row-major result dirties two pages of
+  every row), against 3 passes with the flag. It is the candidate the flag never considers, and
+  the flag is deleted when this lands.
+- **Costs compose.** An entry that runs other entries (inverse = factor, then solve) declares them
+  as steps of its own cost, with the storage they share. A nested plan takes its step's share
+  from the governing plan. It does not decide again ("a call never re-decides halfway", E4, is
+  already the rule for residency). Under the I/O check a nested plan that is no declared step is
+  a breach, on a list that only shrinks.
+- **One record of the decision**: the route, each storage's place, the groups, the predicted read
+  and written bytes. The ledger compares against it, the log prints it, the preview returns it.
+
+Routines then have nothing left to choose: `Residency` and a group size come only from the plan
+(one-maker values, §2.4; `placement_questions` and `fit_questions` of `check_memory.py` go to
+zero), bytes only from the reader (§2.2), scratch only from the claim (§2.3).
+
+### 4.4 Scale: the preview, and every regime measured
+
+CI cannot run n = 54,000, and the plan's choices change with the ratio of sizes to room and with
+the thread count (the structure check's scratch was per thread: 40 GB on 20 threads). The `inv`
+regime (the result fits, the factor does not fit beside it) had never been run in a test.
+
+- **Preview.** `Plan::preview(cost, room, threads)` is the plan's decision as a pure function, and
+  the constructor is that function at the budget's figures. In preview mode a public call runs to
+  its governing plan, records the decision and unwinds, so any call can be previewed with no code
+  of its own. Operands are sparse files of real size: nothing is read. A read before the plan
+  (a check walking the data) is itself a breach.
+- **The grid test** runs the preview for every registry row over real sizes (to n = 10^6 for the
+  bit classes, 54,000 and beyond for dense), rooms and thread counts, and holds
+  predicted <= bound and predicted peak <= room. This is the link that would have failed on
+  that `inv` before anything ran.
+- **Regime coverage.** A decision has a signature (route, each storage's place, groups: one, few,
+  many). Every signature the grid reaches must be one the meter has measured at small scale, by a
+  room and slab size chosen to reproduce it. An unmeasured regime fails with the case to add. So
+  the first link is proven in every regime the second link reasons about.
+- **The same figures on both systems.** With every read explicit (§2.2), the ledger's counts are
+  the same on Linux and Windows by construction, and the snapshot is one file for both. The PC
+  scorecard records the measured bytes of every class other than `once` beside the preview's
+  prediction for that machine; a mismatch is a catalog bug in the cost.
+
+### 4.5 What catches what
+
+| What goes wrong | Caught by |
+|---|---|
+| a kernel reads the mapping itself | the read key (does not compile); the meter's device bytes |
+| a routine sweeps its operand in a loop of inner calls | the boundary total against the governing plan's prediction |
+| a temporary or the result is written, then read back | the total-bytes budget (default: nothing read back) |
+| a check re-verifies what the class guarantees | the same budget: a check is part of its call |
+| scratch outside the plan pushes the machine into paging | the scratch key; the meter's peak memory |
+| the reader falls back to the mapping when its buffers find no room | a counted breach now; the end state is the buffers in the claim's floor, so no fallback exists (agreed with the reader's owner) |
+| the plan keeps the wrong thing in memory | predicted <= bound on the grid |
+| a cost promises less than the routine does | measured <= predicted |
+| a routine declares a generous class | the label; the class's bound from both sides |
+| a regime only real sizes reach | the grid and regime coverage; the PC scorecard |
+| a new operation | `once` from its first commit: the registry's completeness test feeds the meter |
+| the snapshot, `KNOWN` or the registry is loosened | guard files and only-down counts (§6) |
+
+### 4.6 Owners (agreed with both threads, 2026-12-25)
+
+| Piece | Owner |
+|---|---|
+| keys (write: built; read; scratch), one-maker values, the registry and its read classes, the guards over `KNOWN` / the snapshot / the registry, the grid and regime-coverage tests | this work |
+| the one read path, the ledger, the boundary check, the memory-capped meter and its snapshot | "Find why reads and writes repeat, part 3" |
+| the cost's storages and sweeps, the choice by predicted bytes, composition, the decision record, `Plan::preview` | a fresh thread from the multi-pass work's handoff (project files `handoff/multipass-plan-handoff-1.md`); its `temps_in_ram` is the special case |
+| measured against predicted at full size | the PC scorecard |
+
+### 4.7 Limits
+
+- The property is per call. Two calls that each read A read it twice, unless the derived-value
+  cache holds the first answer.
+- Going around the reader cannot compile. Reading once is held by measurement, which is as
+  strong as its coverage: every operation in every regime the plan can reach. That is what §4.4
+  is for; it narrows the gap to a wrong cost formula that small and full scale agree on by
+  accident, which the PC scorecard then shows.
+- An iterative method over an operand that does not fit reads it once per block of applications.
+  No plan removes that. A cheaper form of the operand does (ONE_PASS.md D4).
+- Nothing of this section is merged yet: the ledger (PR 778) and the multi-pass work (PR 775)
+  are open, the meter, the registry, the read key and the preview are not built.
+
+### 4.8 The cheapest form: what the Christmas miracle teaches
+
+The Christmas miracle (24 December 2026, the maintainer's PC, n = 1,000,000, 2D sprinkle): `eigvals_skew(c.pauli_jordan(), 10)`
+went from 4 h 13 min and 7.8 TB read to 13.9 s and no bytes read. After `save(C)` it is still
+28 min and 1.3 TB until PR 779 lands. Three causes, checked against PR 776, PR 779 and
+VALIDATION.md:
+
+1. **A check read what the class already knew** (3 h 45 min). `require_skew` asked the shared
+   `has_exact_structure` without `by_class`, so the property that `C - C^T` has by construction was
+   verified element by element, the bits were built to do it, and 2 GB of scratch per thread sat
+   outside the plan. The shared check had the free answer and gave it only to callers that passed
+   a flag. PR 776 makes it the answer for every caller.
+2. **Materializing dropped the cheaper form** (28 min). `save(C)` built the bits, and
+   `MemoryMapper::take_produced` dropped the recipe: the points and their chart. Every later product
+   streamed a 62.5 GB file where a sweep over coordinates takes 0.1 s. PR 779 keeps the relation
+   in the storage's derived-value cache (`LazyRecipe::realized`), dropped by a write.
+3. **Nothing measured either**, so both shipped.
+
+How the 4 h 13 min split between the first two at n = 10^6 is **not settled**: commit `7fff5ea0`
+reads the same log as the solve ending at 3 h 45 min, catalogue 854 blames the products, and the
+measurement that puts 93% of the bytes in the check (VALIDATION.md) is at n = 60,000. Both PRs
+removed work, so the result and the rules below stand; the times in brackets wait for one
+instrumented run (the ledger around `has_exact_structure`, after `save(C)`).
+
+The lesson for §4: "read once" was the wrong floor here. A check that reads the operand once and
+a product that streams the bits once per application both read "once" by their own plan. The
+right floor was zero, because a cheaper exact form of the value existed. So:
+
+- **Every value has forms**, from cheapest to dearest: what its class says (structure, dtype:
+  an integer is finite), a derived answer kept in the cache, a recipe (points and a chart, the
+  factors of a `kron` or an outer product, a generator, a compact source such as bits behind a
+  float copy), its stored bytes. The first four exist today as four mechanisms (the class
+  questions, the derived-value cache, the lazy recipes, the order layer's representations).
+- **A question is answered by the cheapest form that gives the same bits.** That limit matters:
+  a float product re-associated through its factors is not the same bits and is not a form
+  (values never depend on the plan). The exact domains qualify: structure facts, cached answers,
+  the order layer, integers and bits, element-wise recipes read in the stored order.
+- **A form is dropped only by a write to the value**, in one place. Materializing adds a form.
+- **An ability of a shared layer is never opt-in.** `by_class` (the free answer, for callers that
+  asked) and `realized` (keeping the recipe, for recipes that override it) are the same slip: the
+  layer learned something and only the callers that knew used it. A layer's cheapest answer is
+  what every caller gets; a question a subclass must answer has no default
+  (Adding Shared Layers.md §3).
+- **A check is part of its call**: counted in the call's bytes, never the cause of a build its
+  operation does not need, and what it had to read is kept (a "finite" answer is a derived
+  value, or measured by the sink in the pass that writes the bytes), so it is read once per value
+  and not once per call.
+
+**Three relations the meter holds for every operation.** They need no table and no bound, only
+two measured runs of the same call, so they cover analogues nobody has thought of:
+
+| Relation | Would have failed on | Analogues it covers |
+|---|---|---|
+| **Materializing never raises a later call's bytes.** The call on a value before and after it is built, saved, loaded or realized | cause 2: after `save(C)`, 13 passes of the bits against 0 | a realized `kron` or outer product, a dense copy of a triangle or a symmetric matrix, a float copy of bits, a generator's result written out, a lazy result realized by `out=` |
+| **A more specific class never costs more than the general one** for the same values | cause 1: the closure cost more to check than a dense matrix | structure checks, `det` / `inv` / `solve` of triangular and diagonal classes, reductions over a symmetric half, conversions between packed classes |
+| **A question asked twice of an unchanged value reads nothing the second time**, for derived quantities and checks | cause 1 on every later call | symmetry and nan checks before `eigh` / `eigvals_skew` / `cholesky` on stored matrices, norms, ranks, determinants, top-k answers |
+
+**How each link of the scheme would have stopped this run**, had it existed:
+
+| What happened | Stopped by |
+|---|---|
+| the check read the bits element by element | the read key: bytes only through the reader, where the ledger counts them (§2.2) |
+| 7.8 TB read where the cheapest form predicts 0 | measured <= predicted at the call's boundary (§4.1); the sweep runs the causal sets |
+| the bits were built only for the check | the default budget: no temporary (§4.1) |
+| 2 GB of scratch per thread, 40 GB on 20 threads | the scratch key (§2.3); the preview at n = 10^6 and 20 threads: peak above the room (§4.4) |
+| the free answer was behind a flag | no opt-in abilities; the second relation |
+| the recipe was dropped by the build | the first relation, at small n in CI; dropping a form outside the write path does not compile (a key, with the registry) |
+
+Asked of the owners: the three relations go into the meter (the reader's thread); `realized`
+becomes a question every recipe answers, with no default (the order layer's PR 779); the plan's
+candidates include a value's forms, costed in predicted device bytes (the plan's thread).
+
+### 4.9 One cost per call: bytes, memory and work
+
+The maintainer's reading (2026-12-25): the linear algebra is strong, and it keeps breaking in
+memory management. It is right, and it has two causes, one under the other.
+
+1. **A stored matrix is a mapping and a kernel takes a pointer.** A kernel written for memory is
+   then an I/O pattern nobody chose: the order it touches elements in is the order the device is
+   read in. It compiles, gives the right values and is slow only past RAM, where no test runs.
+   The keys of §2 remove the pointer.
+2. **Every routine decides its own expensive work**, nothing predicts it and nothing measures it
+   at real size. In the tree today: 36 files make a plan, and a cost is written in 13 places
+   in 9 files outside the plan's own; the plan takes its first route where that fits, without
+   comparing (§4.3); and beside the plan's cost there
+   are five more estimates of the same work, none checked against another: the progress line's
+   (`cpu::WorkEstimate`: a flop count for 12 kinds of LAPACK call and a learned rate, blind to
+   the device), a solver's own forecast (`core::report_work`), the BLAS turn's threshold, the
+   bindings' element thresholds (GIL, watch), and the block solver's rule for when to solve its
+   projected problem.
+
+The second cause is wider than the device. The block eigenvalue solver takes its Ritz step after
+every expansion at n = 10^6 (the vectors `V Y`, `W Y`: about 2 n c k flops for a basis of c, and
+the projected problem's c^3), and the expansions grow with k: about n k^3 / w in all, in memory,
+with no byte read. A meter of bytes is blind to it. It is also **not a memory fault**, and is
+counted apart (the look-back's class of uncosted work: 89 entries), or the memory count is
+inflated and the algorithmic hot spots are missed. One model covers both because the decisions
+trade one for the other (the solver's stride trades flops for memory; so does a resident share).
+So the chain of §4.1 holds for three quantities, not one:
+
+| Quantity | Predicted by | Measured by | A gate in CI |
+|---|---|---|---|
+| device bytes read and written | the route's storages and sweeps (§4.3) | the ledger | yes |
+| peak memory | the plan's claim | the pool's and the process's high-water mark | yes |
+| work units | the route's formula (m n k for a product, n^3 for a factorization, elements for a family) | counted where the work is handed out: the BLAS / LAPACK wrapper and the families' tiles | yes |
+| seconds | work / rate + bytes / device speed, the rates learned on the machine | the clock | **no** |
+
+Seconds are derived, never gated: they differ by machine and by load, and a predicted time warns
+("predicted 3 h: k = 300 costs n k^3") and ranks routes that give the same bits. The three counts are exact,
+so the same test passes on any runner, and a **complexity gate** works at CI scale: the counted
+work at two sizes against the declared formula catches a term of the wrong order (a c^3 per step
+where c per step was declared) long before a clock would.
+
+**One model.** `Cost` gains each route's work; `WorkEstimate`'s formulas become the counter and
+its learned rates the conversion to seconds; the turn's and the bindings' thresholds read the
+governing plan's work. The decision record of §4.3 then says, before the call starts, what it
+will read, write, hold and compute. **The progress line reads that record**: the total is the
+prediction, the part done is the counts so far, the time left is what remains over the learned
+rates. `report_work` stays as the way an iterative solver corrects its forecast (the number of
+iterations is not known beforehand), in the cost's units. There is no second estimate to drift.
+
+**Two tiers** (the table's `tier` column, built). Exact everywhere is neither possible nor
+needed. `Core` is the 30 operations everything hinges on: the products (matrix product,
+matrix-vector, vector-matrix, dot product), the solves (inverse, linear and triangular solve,
+determinant, log-determinant, LU, Cholesky, `compute k`), the eigenvalues (all five labels), the
+causal set's own (causal set, causal matrix, sprinkle, build, Pauli-Jordan matrix, links, interval
+abundances, relation fraction, longest chain, layers, Myrheim-Meyer dimension) and save and load.
+A core row:
+- has its cost declared in all three quantities, as a formula of the sizes, the dtype, the
+  structure and the room;
+- has every form the structure offers among the plan's candidates (a bit-packed or triangular
+  operand, a class fact, a recipe: §4.8), so the cheap route is found by cost and not by a
+  special case someone remembered;
+- is measured at real size on the reference machine in each regime the plan can reach, and the
+  measurement kept beside the prediction in the scorecard: bytes within the slack of §4.1, memory
+  under the claim, work within the formula, and the time left within a stated factor once a
+  tenth of the run is done;
+- is never exempt and never on the meter's list of known breaches.
+The set only grows (`floors` in `tools/layers.json`; leaving it needs `layer-exception`). `Rest`
+keeps the default contract of its read class, at CI scale.
+
+**How this section is tested.** Design made tonight was wrong three times when measured, so this
+one is held to evidence before more is built on it. (1) The catalogue of past memory faults
+(the look-back, project files `analysis/memory-faults-history/`): each fault is put against the
+link that would have caught it and the size at which it would; a fault no link catches is a hole
+here and is fixed first. (2) One core operation end to end on the reference machine before the
+model is spread: the inverse at n = 54,000 and the largest 300 eigenvalues, predicted against
+measured in all three quantities. (3) Then the other core rows.
+
+Limits: work units are a model (cache behaviour, thread scaling and what BLAS does inside a call
+are not in them), so the time left is an estimate and the gates are on the counts. Nothing of
+this section but the tier column is built.
+
+### 4.10 Tested against the record: the third this design did not cover
+
+The look-back of 2026-12-25 (project files `analysis/memory-faults-history/`) classed the
+catalogue's 156 memory entries of 18 to 24 December by the decision that was wrong, and found 80
+more resource faults in the earlier catalogue filed as speed or dtype bugs. Held against §1-§4.9:
+
+| Class (entries of the week) | Caught by | State |
+|---|---|---|
+| passes decided locally (15), temporaries written whole (15), a result placed late or written twice (9) | the chain of §4.1, the read classes, the plan before the work | the meter and the choice are not built |
+| access against the storage's layout (29) | the read key and the one reader | not built (the reader is in rewrite) |
+| a cheaper form dropped (9) | §4.8 | `realized` built |
+| writes outside the sink (4) | the write key | **built** |
+| memory outside any budget (9) | the scratch key; the memory link of §4.9 | not built |
+| **wrong memory figures and refusals (23), residency (8), page behaviour that differs by OS (18), copy-on-write (2)** | **nothing above** | **a hole** |
+| storage correctness (9), measurement blind spots (6) | not a layer's matter. The counts of §4.9 do not depend on the disk's health; the real-size runs do, and need a protocol | |
+
+A third of the week's memory faults (51 of 156) lies outside everything above. It holds the
+class that two reviews called removed and that then had its largest day (the figures: 12 entries
+on 12-23, when tight limits were first tested). Seven fixes went to one formula, "what is free",
+each to one of its terms.
+
+**Its cause: past RAM the engine computes in memory it does not own.** A stored matrix is a
+mapping, so the working set is the operating system's page cache. Which pages stay, when dirty
+ones are written and what is read ahead, the pager decides. The engine learns what happened from
+counters that differ by OS and container (`MemoryGovernor`), derives five figures of room from
+them (`MemoryBudget`: `room`, `machine_room`, `room_for_files`, `room_giving_back_files`,
+`room_for_held`), and steers with hints and a background writer (`WriteBehind`, `keep_resident`,
+`give_back`). Two deciders for one resource, one of them seen only through its counters. The
+record's chains are the forms this takes: one figure counted twice (a dozen PRs), the
+write-behind writing out or pausing what a kernel was using (four times, one a freeze),
+the keep rule re-reading a resident file 2,000 times (reverted), a mapped write on a full volume
+killing the process, 25 PRs for Windows' differences. Database engines met the same faults and
+left the mapping for a buffer pool of their own (Crotty, Leis and Pavlo, "Are You Sure You Want
+to Use MMAP in Your Database Management System?", CIDR 2022).
+
+**The rule that closes it: past RAM, the engine computes only in memory it allocated.** Data
+moves between the device and buffers under the plan's claim, by explicit reads and writes (the
+reader, the sink). Then:
+- "what is free" is the limit less the engine's own claims: arithmetic on one ledger, with
+  nothing to count twice. An OS counter answers one question, how much the machine gives the
+  process, in one place;
+- residency is the plan's decision, carried out by holding or freeing a buffer. No hint the OS
+  may ignore, and no background writer racing a kernel;
+- Linux and Windows differ in the read and the write call, and nowhere else.
+In RAM nothing changes: a value that fits is held whole, and the same kernels run on it.
+
+Three tests hold it, on Linux and on Windows runners both (a Linux-only meter passes every
+Windows chain of the record):
+- **Room is conserved.** Holding a value of B bytes lowers the room by B once, whether it is
+  mapped, loaded or resident; a call that ends gives back what it took; a deleted value returns
+  its bytes. Run under a known limit (a cgroup, a job object). These are the invariants each of
+  the dozen figure fixes restored for one term.
+- **The ledger equals the device.** Per call, the bytes the engine asked for against the
+  process's and the device's own counters. Zero fill below a file's valid length, a page-in
+  through a mapping, a deleted file's dirty pages written and a copy-on-write commit are the
+  OS's bytes: the ledger cannot see them, the difference does. With explicit reads and writes
+  only, the two agree by construction and the test says so.
+- **Nothing acts on a call's memory but its plan.** Until the write-behind and the keep rules
+  are gone, each is a row with a bound: what it may write out, pause or release during a call
+  (never a range the governing plan holds).
+
+This is a third redesign beside the two of §7b, and mostly a deletion (the governor's readings,
+the budget's figures and the write-behind are about 1,900 lines of core, their hints are called
+from 27 files). **It is a hypothesis until measured.** The record also holds explicit reads
+slower than the mapping for column bands (12-22), reads without read-around at a third of the
+disk's speed (PR 212), and a product that writes once and is 1.5 to 1.9 times slower on the
+reference machine (PR 720). So the order is: one core operation, the inverse past RAM, on owned
+buffers only, end to end, its bytes, memory and work predicted and then measured on the reference
+machine. Its mapped route is deleted when the owned one runs at the disk's speed, and not before.
+Then the other core rows. The mapping past RAM goes when the legacy lists are empty.
+
+## 5. A syntax-tree checker for what has no accessor (phase 5)
+
+`tools/check_layers.py` grows rules over libclang (the real compile flags of
+`compile_commands.json`), so another spelling or a macro cannot slip past:
+- no `dynamic_cast` / `typeid` / `switch` on `DataType` or `Structure` outside the dispatch files;
+- no static or member container that keeps results outside `DerivedCache.hpp`;
+- no `new[]` / sized `std::vector` in a kernel's parallel body;
+- no level-3 BLAS or LAPACK call outside `cpu::blocking` or a `BlasTurn`;
+- no cast that drops `const` from a storage pointer (C-style casts included).
+Python gets the same with `ast`: operands through `_import_operand`, warnings through the
+package's `warn`, no NumPy computation behind a PyCauset call.
+It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as each reaches zero.
+
+## 6. Guarding the guards
+
+- **Planted cases** (`cmake/enforcement/`, compiled by the configure step of every build on
+  every system): each violation goes past a lock and must not compile; each control must. A pair
+  compiles the same statement from a granted and an ungranted path under a mock root
+  (`cmake/enforcement/root/`), so a violation cannot fail for another reason than its key. If a
+  lock is weakened, its violation compiles and the configure fails.
+- **The table of locks** (`tools/layers.json`): for every layer of the engine map, what going
+  around it looks like and what stops it. `check_layers.py` holds it to the code and writes the
+  scorecard below.
+- **The guard files** (`GUARDS` in `tools/check_layers.py`): the keys, the planted cases, the
+  table, the checks, their workflows. A PR that changes one carries `layer-guards`.
+- **Only down:** without `layer-exception`, no file joins a legacy list, no bypass count rises in
+  total (a ratchet's count, or the entries of a hand-kept list of allowed breaches: the meter's
+  `KNOWN` and `DECLARED`), no layer is added with an open lock, no lock is opened or removed
+  (`tools/check_pr_rules.py`).
+- **The check cannot be changed by the PR it judges:** `.github/workflows/layer-guards.yml` runs
+  on `pull_request_target`, from the base branch's copy of the tools, reading the PR as data.
+- **Both labels are the maintainer's.** Every use is written to the issue "Layer guards: labels
+  used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
+  label: the rule and the log are what holds this.)
+- Still to ask of the maintainer: make "R2 rules" and "Layer guards" required status checks on
+  the branch, so GitHub itself refuses a merge while either is red.
+
+## 7. Phases
+
+| Phase | What | State |
+|---|---|---|
+| 1 | `key::Raw` on writable storage; planted cases; the table of locks and its checks; the guards' rules; the protocol | **built** |
+| 1b | the read key (§2.2) | after the reader rewrite's first PR |
+| 1c | the scratch key and `plan.scratch` (§2.3) | next |
+| 2 | the factories take the call's plan (§2.4) | next |
+| 3 | `ResultDType` (§2.4) | with the dtype table |
+| 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
+| 4 | the meter reading the table; the next columns (§3, §4.1, §4.2) | with the meter's owner |
+| 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
+| 4c | the grid and regime-coverage tests (§4.4) | after 4 and 4b |
+| 4d | work in the cost and counted; the complexity gate; the progress line from the decision record; the core tier measured at real size (§4.9) | the tier column **built**; the rest with the plan's owner, after the look-back's catalogue |
+| 4e | memory past RAM owned by the engine: one core operation on owned buffers, measured; then the figures, the write-behind and the hints go (§4.10) | to be proven first |
+| 5 | the syntax-tree checker and the Python rules (§5) | |
+
+Each phase moves the routines it touches onto the layer in the same PR where that is small, and
+otherwise leaves them on the legacy list, so the list is the live record of what is left.
+
+## 7b. Scope: adoption, a contract change or a rewrite
+
+The maintainer (2026-12-25): a fundamental rewrite is on the table if the evidence calls for it,
+and that is permission, not a preference. The evidence, piece by piece:
+
+| Piece | Size | Verdict | Why |
+|---|---|---|---|
+| The kernels' mathematics (`src/math`, `src/compute`, `src/order`) | about 34,000 of the engine's 62,800 lines | **keep** | The faults found are about who decides and who measures I/O, not about values. The atlas checks every operation x dtype x structure x view against NumPy; that is the asset a rewrite would put at risk for nothing |
+| How kernels get their bytes (the reader, the writer, the read route, the value reader) | about 2,200 lines, used by about 10 family files; 200 raw read sites, 162 raw writes | **rewrite the layer, then adopt** | 1,974 of 2,788 cells went around it: the layer was the exception. Under way in "Find why reads and writes repeat, part 3" (its first step: 1,974 to 864 cells) |
+| The plan's contract (`Cost`, `Route`, the choice, residency) | 407 lines; a cost written in 13 places in 9 files; 36 files that make a plan | **redesign the contract** | One `passes` figure, a preferred first route, first-come residency and eight special flags cannot express "keep what is swept most". Each real-scale failure added a flag (§4.3) |
+| A value's forms (class, recipe, cache, the order layer's representations) | four mechanisms | **a contract over them, not a merge** | The hook exists (`LazyRecipe::realized`, the derived-value cache). What was missing is the rule and its measurement (§4.8). Merging the four would be a rewrite with no measured gain |
+| Checks and validations | a few files | **a contract change** | steps of their call, answered by the class, kept |
+| Who owns memory past RAM (`MemoryGovernor`, `MemoryBudget`'s figures, `WriteBehind`, the residency hints) | about 1,900 lines of core, called from 27 files | **replace, after one measured proof** | A third of the week's memory faults (§4.10). With owned buffers most of it is deleted, not rewritten |
+| The enforcement (keys, registry, meter, preview) | new | **build** | |
+
+So: no rewrite of the engine. Three deep, contained redesigns (the access layer, the plan's
+contract and the ownership of memory past RAM, together about 7% of the lines), and everything else is adoption that the locks force
+and the scorecard counts. The reason is in the measurements: one central change moves hundreds of
+cells (the band walk: 1,110 cells; one plan change: `inv` from 95 passes to 7; a 22-line change
+to one shared check: 4 h 13 min to 14 s). That is what a contract problem looks like. A kernel
+problem would need hundreds of changes for the same effect.
+
+What would change this verdict: the legacy lists. Each file on a key's list leaves it when its
+kernel takes its bytes from the reader or the sink. If the lists stop shrinking because a kernel
+cannot be written over bands and tiles (a routine that needs the whole matrix behind one
+pointer), then the kernel interface itself is wrong and is rewritten: for those kernels, and on
+that evidence.
+
+## 8. The scorecard
+
+Every shared layer, how it is locked and what is left. Generated: `python tools/check_layers.py --update`.
+
+<!-- layers:scorecard:begin (generated by tools/check_layers.py --update; do not edit) -->
+30 shared layers: 1 locked by a key, 8 by a ratchet, 4 trackers, **26 locks still open**.
+
+| layer | what it is | going around it | stopped by | left |
+|---|---|---|---|---|
+| `dtype.promotion` | result and compute dtypes (core/PromotionResolver) | a routine decides its result or compute dtype itself (about 45 rules outside the resolver: the audit's D list) | **open**: phase 3: a ResultDType only the resolver makes, taken by the factories; the rules are being moved into one table first (thread: Move result dtype rules into one table) |  |
+| `dtype.dispatch` | runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions) | a hand-written dtype switch, class question or compile-time type branch | ratchet: counted, only goes down | dtype_switches 0, class_questions 0, type_branches 15, class_named 197, dtype_tests 422 |
+| `dtype.bounds` | integer results widened by value range (math/ValueBounds) | an integer result's dtype widened by a rule of the routine's own | **open**: phase 3, with dtype.promotion: the bounded dtype is part of the ResultDType the resolver makes |  |
+| `op.structure` | the result's class from the operation's algebra (core/StructureResolver, math/Pattern) | a per-operation structure rule (get_structure() compared or switched on outside the resolver) | ratchet: counted, only goes down | structure_tests 199 |
+| `op.map` | the map family (math/MapFamily) | an element-wise operation written outside its family, or one that uses the family for part of its work | **open**: phase 4: the operator registry (every public operation names its family; the completeness test fails on one that does not) |  |
+| `op.zip` | the zip family (math/ZipFamily, math/ZipEntry) | a binary operation written outside its family | **open**: phase 4: the operator registry |  |
+| `op.reduce` | the reduce family (math/ReduceFamily) | a reduction written outside its family | **open**: phase 4: the operator registry |  |
+| `op.scan` | the scan family (math/ScanFamily) | a cumulative operation written outside its family | **open**: phase 4: the operator registry |  |
+| `op.grid` | block-matrix grids lowered onto leaves (math/BlockOps) | a block-matrix operation that lowers its tiles itself | **open**: phase 4: the operator registry |  |
+| `read.values` | the value reader and typed row readers (math/Values, math/ViewRead) | a kernel reads values through the storage's own pointer with the view rule re-derived | **open**: phase 1b: the read key (the const pointers locked; the value reader and the source hand rows out) |  |
+| `read.access` | the access planner: where a logical element is stored (math/Access) | stored offsets of a packed or windowed storage computed by hand | ratchet: counted, only goes down | packed_offsets 6, dense_origin 20 |
+| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a private read loop with I/O hints of its own, or file I/O outside core | ratchet: counted, only goes down | read_loops 16, raw_io 0 |
+| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 0, DECLARED 0 |
+| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a kernel reads the mapped bytes through the const pointer (about 200 sites in 26 files: VALIDATION.md) | **open**: phase 1b: the read key, its legacy list shrinking with the reader rewrite (thread: Find why reads and writes repeat, part 3) |  |
+| `read.route_direct` | the read route asked directly, beside the source (core/ReadRoute) | the read route asked beside the source | tracks a bypass of `read.stored_rows` |  |
+| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a memory or placement decision made below the entry | ratchet: counted, only goes down | fit_questions 1, placement_questions 34, python_fit 0 |
+| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | storage made with no plan governing the call | **open**: phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK) |  |
+| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | the cost of a call (device bytes, peak memory, arithmetic) decided inside the routine: predicted by no one before it runs and held against no measurement after; the route chosen without comparing costs; a second estimate of the same work beside the plan's (the progress line's, the BLAS turn's, the bindings' thresholds, a solver's own forecast) | **open**: phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size | core 30 (only grows) |
+| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | memory past RAM that the engine does not own: what is free answered from the OS's counters by several figures (a term counted twice), and a controller (the write-behind, the keep rule, give-back) writing out, pausing or releasing during a call beside its plan | **open**: phase 4e (LAYER_ENFORCEMENT.md 4.10): room conserved and the ledger equal to the device, tested on Linux and Windows; one core operation on owned buffers measured at real size; then the figures, the write-behind and the hints go |  |
+| `plan.sizes` | pass, panel or band sizes taken from the plan (working memory, a step's claim) | a pass, panel or band size fixed in the kernel instead of read from the plan's grant | **open**: phase 4: the registry's passes column, held by the CI meter (each operand once unless declared) |  |
+| `plan.questions` | the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits) | the plan's static questions asked below the entry | tracks a bypass of `plan.entry` |  |
+| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a kernel takes a writable pointer into a result's storage | **key** `PYCAUSET_RAW`: does not compile (7 planted violations) | 33 legacy files, raw_keys 162 |
+| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | file I/O outside core | ratchet: counted, only goes down | raw_io 0 |
+| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 0, DECLARED 0 |
+| `write.private` | a private writer reporting to the write-behind (to move onto the sink) | a private writer reporting to the write-behind | tracks a bypass of `write.sink` | write_loops 11 |
+| `write.destination` | out= and in-place results (core/Destination) | an operation that takes out= or works in place with a destination rule of its own | **open**: phase 4: the registry's out= column, checked against the Python signatures |  |
+| `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | an operation that computes a lazy operand itself or returns a pending result outside the recipes | **open**: phase 4: the registry's lazy column, run by the atlas with PYCAUSET_LAZY on and off |  |
+| `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | a build, a save or a realization drops a value's cheaper form (its recipe: points and a chart, factors, a generator), so later calls read the stored bytes | **open**: phase 4: the meter's relation (materializing never raises a later call's bytes: LAYER_ENFORCEMENT.md 4.8); a recipe answers `realized` with no default; a form is dropped only by a write |  |
+| `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a result kept between calls outside the derived-value cache | **open**: phase 5: the AST checker (no static or member cache of values outside DerivedCache.hpp) |  |
+| `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers | **open**: phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8) |  |
+| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | large working memory taken from the heap or the pool with no claim (40 GB in a structure check at n = 10^6: VALIDATION.md) | **open**: phase 1c: the scratch key (PoolScratch only through the plan's claim) and the ledger's count of acquisitions against the claim |  |
+| `run.long` | Ctrl-C and progress inside a routine (core/LongRun) | a long loop or LAPACK call that Ctrl-C cannot stop and the progress line does not see | **open**: phase 4: the registry's watched column, held by a test that interrupts each long operation |  |
+| `run.threads` | the thread pool and its loop helpers (core/ParallelUtils) | a thread, an OpenMP region or a thread count of the routine's own | **open**: phase 5: the AST checker (std::thread, omp parallel and openblas_set_num_threads outside core) |  |
+| `run.blas_turn` | one BLAS caller at a time for cubic work (BlasTurn, core/ParallelUtils, cpu/BlasGuard) | cubic BLAS work started beside the turn | **open**: phase 5: the AST checker (level-3 BLAS and LAPACK calls only under cpu::blocking or a BlasTurn) |  |
+| `run.trace` | kernel and IO traces, debug events (core/DebugTrace) | none that changes a result: a routine without a trace is invisible to the atlas's kernel column | **open**: phase 4: the atlas fails a cell whose kernel names no route (tests/atlas) |  |
+| `order.layer` | the order layer's relations and families (order/) | a kernel per representation and question, or a product of causal matrices that does not go through relation_of | **open**: the order layer's own procedure (Order Layer.md, Extending it); its plans and walks are with the thread Move the order layer onto shared plans; its key follows the read key |  |
+| `py.import_operand` | the operand rule for array-likes (ops._import_operand) | a public function that converts an array-like itself | **open**: phase 5: the Python AST rules (every public function's operands pass through ops._import_operand) |  |
+| `py.native` | calls into the extension module (_native., _ctx.native., native.) | none: the listing of which package file calls the extension | **open**: phase 4: the registry names the binding each public operation calls |  |
+| `py.numpy_values` | values or dtypes computed with NumPy outside printing and export (each a candidate for the engine) | values or dtypes computed with NumPy behind a PyCauset call | tracks a bypass of `py.native` |  |
+<!-- layers:scorecard:end -->

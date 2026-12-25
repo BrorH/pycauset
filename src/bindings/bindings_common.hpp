@@ -2,6 +2,8 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include <optional>
+#include <string>
+#include <string_view>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/gil_safe_call_once.h>
@@ -58,6 +60,24 @@ void bind_order(py::module_& m);
 #include "pycauset/core/DTypeDispatch.hpp"
 
 namespace pycauset_bindings {
+
+// An operation the engine names by NumPy's name for it (a ufunc reached as np.<name>(M), a function
+// the Python layer passes by name): the label the Python layer gives the same function
+// (operation_names.label: underscores are spaces), so an operation has one name at the call
+// boundary and one row in core/Operators.inc (np.floor_divide(M, 2) reported "floor_divide" beside
+// pc.floor_divide's "floor divide").
+class OperationNamedAsNumpy {
+public:
+    explicit OperationNamedAsNumpy(std::string_view numpy_name) : label_(numpy_name), name_(spaced(label_)) {}
+
+private:
+    static const char* spaced(std::string& s) {
+        std::replace(s.begin(), s.end(), '_', ' ');
+        return s.c_str();
+    }
+    std::string label_;  // (before name_: the engine holds a pointer to it while the operation runs)
+    pycauset::core::OperationName name_;
+};
 
 // The Python class of an object is its structure's base class (the tag names it: ClassQuestions.hpp).
 template <typename Base, typename Obj>

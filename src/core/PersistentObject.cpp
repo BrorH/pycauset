@@ -136,7 +136,7 @@ void PersistentObject::copy_storage_now(bool bytes) {
     // catalog 538). Empty: null pointers.
     // A whole write next (`bytes` false): a new storage, not a copy (every byte is overwritten,
     // and an unwritten file stays fresh for the sink's explicit route).
-    if (bytes && size > 0) pycauset::ParallelCopy(copy->get_data(), mapper_->get_data(), size);
+    if (bytes && size > 0) pycauset::ParallelCopy(copy->get_data(PYCAUSET_RAW), mapper_->get_data(PYCAUSET_RAW), size);
     mapper_ = std::move(copy);
     accelerator_.reset();
 }

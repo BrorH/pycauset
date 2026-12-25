@@ -289,7 +289,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
     const char job = v ? 'V' : 'N';
     const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
-                                          [&] { return heevd<T>(job, n, a.data(), wv.data()); });
+                                          [&] { return heevd<T>(job, n, a.data(), wv.data(PYCAUSET_RAW)); });
     // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
@@ -325,13 +325,13 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
-        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
+        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(PYCAUSET_RAW), nullptr, vr.data(), ldvr); });
         std::vector<T>().swap(a);
         if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { transpose_rows<false, T>(vr.data(), n, n, i0, i1, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
-        C* wp = wv.data();
+        C* wp = wv.data(PYCAUSET_RAW);
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
         // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
         // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
@@ -420,12 +420,12 @@ void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
     const T* a = cls::expect<DenseMatrix<T>>(in).data();
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
-    T* c = out_matrix<T>(f).data();
+    T* c = out_matrix<T>(f).data(PYCAUSET_RAW);
     transpose_into<false, T>(a, static_cast<size_t>(m), static_cast<size_t>(n), c);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
     debug_trace::set_last("cpu.lu_factor");
     if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
-    int32_t* p = out_vector<int32_t>(piv).data();
+    int32_t* p = out_vector<int32_t>(piv).data(PYCAUSET_RAW);
     for (lapack_int i = 0; i < k; ++i) p[i] = static_cast<int32_t>(ipiv[i] - 1);
 }
 
@@ -498,7 +498,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     std::vector<T> uf(std::max<uint64_t>(m * uc, 1)), vf(std::max<uint64_t>(vr * n, 1));
     const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
     const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
-        return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(),
+        return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(PYCAUSET_RAW),
                            uf.data(), (lapack_int)std::max<uint64_t>(1, m), vf.data(), (lapack_int)std::max<uint64_t>(1, vr));
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge");
@@ -599,7 +599,7 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
                 bool singular_raises) {
     const T* fa = cls::expect<DenseMatrix<T>>(f).data();
     const T* bp = cls::expect<DenseMatrix<T>>(b).data();
-    T* xp = out_matrix<T>(x).data();
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
     if (singular_raises)
@@ -638,7 +638,7 @@ template <typename T>
 void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
     const T* fa = cls::expect<DenseMatrix<T>>(c).data();
     const T* bp = cls::expect<DenseMatrix<T>>(b).data();
-    T* xp = out_matrix<T>(x).data();
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.cho_solve");
     const uint64_t n = c.rows(), nrhs = b.cols();
     std::copy(bp, bp + n * nrhs, xp);
@@ -710,7 +710,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     const T* ap = A->data();
     for (uint64_t i = 0; i < n; ++i)
         if (ap[i * n + i] == T(0)) throw pycauset::linalg_error("Singular matrix");
-    T* xp = X->data();
+    T* xp = X->data(PYCAUSET_RAW);
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
@@ -792,7 +792,7 @@ void cpu::triangular_inverse(MatrixBase& a) {
         using R = typename rules::Rules<T>::Real;
         // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
         core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0)), true);
-        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        T* p = cls::expect<DenseMatrix<T>>(a).data(PYCAUSET_RAW);
         const lapack_int info = trtri_blocked<T>(ln, p, ln);
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
@@ -814,8 +814,8 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
     with_lapack_input("symmetric_inverse", {&a}, [&](auto tag) {
         using T = typename decltype(tag)::type;
         constexpr bool cplx = rules::Rules<T>::is_complex;
-        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), false);
-        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        const double work = double(n) * n * n * (cplx ? 4.0 : 1.0);  // (both calls: n^3 / 3 + 2 n^3 / 3)
+        T* p = cls::expect<DenseMatrix<T>>(a).data(PYCAUSET_RAW);
         // An inf or nan element: not factored here (?sytrf would stop at it as at a zero pivot); the
         // caller's LU solve gives NumPy's values for it.
         for (uint64_t q = 0; q < n * n && finite; ++q) {
@@ -831,12 +831,17 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
         // The row-major buffer read column-major is A^T (conj(A) for a Hermitian A), whose inverse is
         // the transpose (conjugate) of A^-1: its lower triangle is A^-1's upper one, row-major.
         std::vector<lapack_int> ipiv(n);
-        lapack_int info = herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                               : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        // Each call a blocking step (Ctrl-C noticed, the progress line drawn), as the other inverses'.
+        lapack_int info = cpu::blocking(cpu::Work::Triangular, work / 3, [&] {
+            return herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
-        info = herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                    : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        info = cpu::blocking(cpu::Work::Triangular, 2 * work / 3, [&] {
+            return herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
         // The row-major upper triangle mirrored below (n^2, against n^3), and every zero made +0.0

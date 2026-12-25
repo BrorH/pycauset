@@ -91,7 +91,7 @@ void set_explicit_write_bound(uint64_t bytes) { g_bound.store(bytes); }
 
 WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     WriteRoute r;
-    r.data = static_cast<char*>(m.get_data());
+    r.data = static_cast<char*>(m.get_data(PYCAUSET_RAW));
     r.size = m.get_data_size();
     if (m.is_heap() || r.size == 0) {
         r.reason = "mapped: RAM";

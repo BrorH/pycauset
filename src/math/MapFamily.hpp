@@ -105,7 +105,7 @@ void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& fl
 // Row i of a packed result the family writes: its offset from the planner (Access.hpp), asked
 // per row without a whole layout (layout_of reads the backing file's name).
 inline char* packed_row(MatrixBase& m, uint64_t i) {
-    return static_cast<char*>(m.require_mapper()->get_data()) +
+    return static_cast<char*>(m.require_mapper()->get_data(PYCAUSET_RAW)) +
            access::packed_layout(static_cast<const TriangularMatrixBase&>(m), 0, nullptr, 0, false).offset(i);
 }
 
@@ -113,7 +113,7 @@ inline char* packed_row(MatrixBase& m, uint64_t i) {
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
     if constexpr (rules::Rules<Out>::is_bool) {  // bit storage but for a diagonal's or a symmetric matrix's bytes
-        if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
+        if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data(PYCAUSET_RAW) + i;
         if (m.get_structure() != Structure::SYMMETRIC) throw std::logic_error("out_row: a bool result is bits");
         return reinterpret_cast<bool*>(packed_row(m, i));
     } else {
