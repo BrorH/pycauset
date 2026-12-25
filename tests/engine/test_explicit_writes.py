@@ -268,7 +268,10 @@ def test_a_calls_mapped_files_together_stay_within_its_plans_room():
         with pinned_room((36 + 30) << 20):
             native._debug_kernel_log_start()
             P, L, U = pc.lu(A)
-            log = [k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")]
+            # (The slab kernel's own files, the factor and the dense L and U it unpacks into, put
+            # through the writer's mapped route: "written in part".)
+            log = [k for k in native._debug_kernel_log_stop()
+                   if k.startswith("io.write.") and k != "io.write.mapped: written in part"]
             ledger = {k: v >> 20 for k, v in native._memory_pressure().items() if k.startswith("held_")}
         assert sorted(log) == ["io.write.explicit", "io.write.mapped: fits in memory"], (log, ledger)
         for x, e in zip((P, L, U), ref, strict=True):

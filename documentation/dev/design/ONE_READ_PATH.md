@@ -162,6 +162,29 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   separate gemv calls past 64 MB: 122 MB float64, 95 MB float32 and 488 MB float64 differed).
   test_ledger_equals_device's matvec case moved up (device = ledger).
 
+### State (2026-12-25, part 7: D2, results onto the writer)
+- **The suites' "made a file ... past the shared writer" kinds 24 -> 8** (KNOWN 53 -> 38 with the
+  one kind it uncovered). One band writer (`io::write_rows`, Stored.hpp) now sizes its bands by the
+  layout's bytes, so any storage goes through it: a bool matrix's rows of words, a packed row
+  (`io::write_each_row`, a row at a time with its padding zeroed). On it: the one NumPy importer
+  (`pc.matrix`, `pc.vector`, every builder that imports: symmetric, hermitian, antisymmetric, causal
+  matrix), pack_as of bits (causal matrices from data), kron (each result row once, `io::Stored`),
+  the random bool matrices (dense and causal: their rows in the generator's order, `io::Bits`).
+- **The slab kernels' results** (LU factor and its unpacked L and U, Cholesky's L^T, the solves'
+  X) put every piece through a sink (`core::RangeWriter`, its mapped route: the factor's slabs are
+  read back by later slabs, so not the explicit route's write-once stripes). The in-memory solves
+  (lu_solve, cho_solve) solve in a buffer and write X once; inv's B is the identity class.
+- **zeros / empty** write nothing: `io::zeros_are_content` tells the ledger a new storage's zeros
+  are its whole content.
+- **Uncovered: lu's L written twice past one slab** (the later slabs' interchanges: the fix-up
+  pass of SlabLu.cpp reads and rewrites L's rows below each slab). It was always so; now counted
+  ("LU decomposition wrote a file # times"). Fold the interchanges into the unpack / the solve's
+  own order so L is written once.
+- Left, each a raw path of its own: the dense product's tiles and thin panels (gemm into C's
+  mapping: "matrix product", "computing a lazy result", "vector-matrix product"), the Krylov
+  basis (eigvalsh(k), eigvals_arnoldi, the skew solvers), an eigh workflow's copy, an export's bit write-out (Gather's bit
+  sinks: the same family as flip / reshape / where on bools in the column).
+
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
 its cells: the snapshot may only shrink (CI's `--ratchet`).
 

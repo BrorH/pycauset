@@ -6,6 +6,7 @@
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 
@@ -49,6 +50,11 @@ access::Layout stored_values_of(const VectorBase& v) {
 }
 
 }  // namespace
+
+void zeros_are_content(const PersistentObject& made) {
+    if (const MemoryMapper* mp = made.require_mapper(); mp && mp->get_data_size())
+        core::io_ledger::put(mp->get_data(), mp->get_data_size());
+}
 
 Stored::Stored(MatrixBase& m, bool whole, bool scattered, bool read_back)
     : m_(m), L_(stored_rows_of(m)), sink_(*m.require_mapper(), whole, scattered, read_back) {}

@@ -510,7 +510,7 @@ def full(shape: Any, fill_value: Any, dtype: Any = None, *, storage: Any = None,
         raise TypeError("full: fill_value must be a scalar (PyCauset does not broadcast an array into the shape)")
     if dtype is None:
         dtype = _np_dtype_of(fill_value)
-    out = _allocate_like(shape, "empty", dtype, _placement(storage, max_in_ram_bytes))
+    out = _allocate_like(shape, "full", dtype, _placement(storage, max_in_ram_bytes))
     out.fill(fill_value)
     return out
 

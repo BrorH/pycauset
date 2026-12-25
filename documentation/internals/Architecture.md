@@ -1159,7 +1159,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1177,7 +1177,6 @@ date.
 - `src/core/ReadRoute.cpp`
 - `src/core/Stored.cpp`
 - `src/core/StoredRows.cpp`
-- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
@@ -1265,30 +1264,32 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 17 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 20 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
+- `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Gather.cpp`
+- `src/math/Kron.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/ZipFamily.hpp`
 - `src/matrix/DenseBitMatrix.cpp`
+- `src/matrix/TriangularBitMatrix.cpp`
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Materialise.cpp`
 - `src/order/families/Paths.cpp`
 - `src/order/families/Restriction.cpp`
 
-**`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 4 files outside its own.
+**`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 3 files outside its own.
 
 - `src/compute/cpu/CpuMatmul.cpp`
-- `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 
@@ -1395,7 +1396,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 52 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 51 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/matrix/BitClosureMatrix.hpp`
@@ -1421,7 +1422,6 @@ date.
 - `src/core/PersistentObject.cpp`
 - `src/core/RangeWriter.cpp`
 - `src/math/CausalMatrix.cpp`
-- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`

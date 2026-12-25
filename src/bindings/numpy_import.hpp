@@ -13,6 +13,7 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -113,8 +114,8 @@ inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase&
 // rows) comes here: one normalisation (normalize_numpy), one dtype table, one templated
 // strided copy and one bool packer.
 
-// rows x cols elements at src (strides s0, s1 in items) into the row-major dst. Parallel, with
-// the GIL released, from 1 MB.
+// rows x cols elements at src (strides s0, s1 in items) into the row-major dst, parallel from
+// 1 MB (a band of the writer's runs inline).
 template <typename E>
 void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
     const bool parallel = rows * cols * sizeof(E) >= (size_t{1} << 20);
@@ -158,19 +159,10 @@ void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, 
     if (parallel) pycauset::ParallelFor(0, rows * per_row, run); else for (uint64_t t = 0; t < rows * per_row; ++t) run(t);
 }
 
-// From 1 MiB on without the GIL (other Python threads run meanwhile), watched (Ctrl-C, progress).
-template <typename E>
-void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
-    if (rows == 0 || cols == 0) return;
-    if (rows * cols * sizeof(E) >= (size_t{1} << 20))
-        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { copy_strided_body(src, s0, s1, rows, cols, dst); });
-    else
-        copy_strided_body(src, s0, s1, rows, cols, dst);
-}
-
-// NumPy bools (one byte each, 0 or 1) into packed rows of 64-bit words (stride in words).
-inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
-                       uint64_t stride_words) {
+// NumPy bools (one byte each, 0 or 1) into packed rows of 64-bit words (stride in words), on the
+// calling thread's pool (a band of the writer's runs inline).
+inline void pack_bool_rows(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
+                           uint64_t stride_words) {
     auto row = [&](size_t i) {
         const bool* r = src + static_cast<ptrdiff_t>(i) * s0;
         uint64_t* out = words + i * stride_words;
@@ -193,29 +185,54 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
             out[j / 64] = word;
         }
     };
-    if (rows * cols >= (uint64_t{1} << 20)) {
-        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pycauset::ParallelFor(0, rows, row); });
-    } else {
-        for (uint64_t i = 0; i < rows; ++i) row(i);
-    }
+    if (rows * cols >= (uint64_t{1} << 20)) pycauset::ParallelFor(0, rows, row);
+    else for (uint64_t i = 0; i < rows; ++i) row(i);
 }
 
-// Copies a normalised array's elements into `out` (a dense matrix or vector of the array's dtype).
+// The same into an existing matrix's words (assignment): from 1 Mi elements without the GIL.
+inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
+                       uint64_t stride_words) {
+    if (rows * cols >= (uint64_t{1} << 20))
+        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pack_bool_rows(src, s0, s1, rows, cols, words, stride_words); });
+    else
+        pack_bool_rows(src, s0, s1, rows, cols, words, stride_words);
+}
+
+// Copies a normalised array's elements into `out`, a dense matrix or vector of the array's dtype
+// the import made: through the shared band writer (io::write_rows), each band of stored rows
+// copied from the array (a bool matrix's rows packed into words), so a file past the memory gets
+// explicit writes of whole stripes. From 1 MiB without the GIL, watched (Ctrl-C, progress). (A
+// bool vector's words are written in place: the writer takes no bit vector.)
 template <typename Obj>
 void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
+    constexpr bool matrix = std::is_base_of_v<MatrixBase, Obj>;
     pycauset::visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
-                                          typename pycauset::DenseVectorOf<T>::type>;
+        using Target = std::conditional_t<matrix, typename pycauset::DenseMatrixOf<T>::type, typename pycauset::DenseVectorOf<T>::type>;
         auto& o = pycauset::cls::expect<Target>(out);
-        if constexpr (pycauset::rules::Rules<T>::is_bool) {
-            uint64_t stride_words = (cols + 63) / 64;
-            if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
-            pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(PYCAUSET_RAW), stride_words);
-        } else {  // (NumPy float16: the bits)
-            using Wire = typename NumpyWire<T>::type;
-            copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data(PYCAUSET_RAW)));
-        }
+        if (rows == 0 || cols == 0) return;
+        const auto copy = [&] {
+            if constexpr (pycauset::rules::Rules<T>::is_bool) {
+                const bool* b = static_cast<const bool*>(src);
+                if constexpr (matrix) {
+                    const uint64_t stride_words = o.stride_bytes() / 8;
+                    pycauset::io::write_rows<uint64_t>(o, stride_words, [&](uint64_t i0, uint64_t i1, uint64_t* dst) {
+                        pack_bool_rows(b + static_cast<ptrdiff_t>(i0) * s0, s0, s1, i1 - i0, cols, dst, stride_words);
+                    });
+                } else {
+                    pack_bool_rows(b, s0, s1, 1, cols, o.data(PYCAUSET_RAW), (cols + 63) / 64);
+                }
+            } else {  // (NumPy float16: the bits)
+                using Wire = typename NumpyWire<T>::type;
+                const Wire* w = static_cast<const Wire*>(src);
+                pycauset::io::write_rows<Wire>(o, matrix ? cols : 1, [&](uint64_t i0, uint64_t i1, Wire* dst) {
+                    if constexpr (matrix) copy_strided_body(w + static_cast<ptrdiff_t>(i0) * s0, s0, s1, i1 - i0, cols, dst);
+                    else copy_strided_body(w + static_cast<ptrdiff_t>(i0) * s1, 0, s1, 1, i1 - i0, dst);
+                });
+            }
+        };
+        if (rows * cols * sizeof(T) >= (size_t{1} << 20)) without_gil(static_cast<double>(rows) * static_cast<double>(cols), copy);
+        else copy();
     });
 }
 

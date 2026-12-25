@@ -24,6 +24,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
@@ -211,14 +212,19 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
     opts.has_diagonal = has_diagonal;
     auto out = make_matrix(s, DataType::BIT, n, n, "", opts);
     const uint64_t* w = d.data();
-    auto* t = s == Structure::TRIANGULAR ? &static_cast<TriangularMatrix<bool>&>(*out) : nullptr;
-    const access::Layout L = t ? access::layout_of(*t) : access::Layout{};
-    ParallelFor(0, n, [&](size_t i) {
-        const auto c = pattern::stored_columns(s, has_diagonal, i, n);
-        if (c.j0 >= c.j1) return;
-        if (!t) return unpack_bits(w + i * stride, c.j0, c.j1 - c.j0, map::out_row<bool>(*out, i));
-        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i, PYCAUSET_RAW)));
-    });
+    // Through the shared band writer, each stored row once: a triangle's rows of words, the others'
+    // bytes (a symmetric matrix's, a diagonal's).
+    if (s == Structure::TRIANGULAR) {
+        io::write_each_row<uint64_t>(*out, nw, [&](uint64_t i, uint64_t* row) {
+            const auto c = pattern::stored_columns(s, has_diagonal, i, n);
+            if (c.j0 < c.j1) row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, row);
+        });
+    } else {
+        io::write_each_row<bool>(*out, n, [&](uint64_t i, bool* row) {
+            const auto c = pattern::stored_columns(s, has_diagonal, i, n);
+            if (c.j0 < c.j1) unpack_bits(w + i * stride, c.j0, c.j1 - c.j0, row);
+        });
+    }
     return out;
 }
 

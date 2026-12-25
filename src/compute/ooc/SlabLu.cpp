@@ -1,5 +1,6 @@
 // The slab LU and its solves: see SlabLu.hpp (blocks-ooc item 9).
 #include "SlabLu.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -314,16 +315,24 @@ auto column_runs(const T* f, T* buf, uint64_t ld, uint64_t c0, uint64_t r0, uint
     };
 }
 
-// Rows [r0, r1) of `cols` columns of `buf` written into the factor's file at column c0, each
-// written byte reported to the write-behind's budget.
+// A result's bytes [p, p + len) the kernel wrote into its file's mapping (data from `base`), put
+// through its sink: the shared writer's mapped route (the write-behind's budget, the I/O ledger).
+inline void wrote(core::RangeWriter& out, const void* base, void* p, uint64_t len) {
+    out.put(static_cast<char*>(p), static_cast<uint64_t>(static_cast<const char*>(p) - static_cast<const char*>(base)), len);
+}
+
+// Rows [r0, r1) of `cols` columns of `buf` written into the factor's file at column c0, through
+// its sink.
 template <typename T>
-void write_rows(const T* buf, T* f, uint64_t ld, uint64_t c0, uint64_t cols, uint64_t r0, uint64_t r1) {
+void write_rows(const T* buf, T* f, core::RangeWriter& out, uint64_t ld, uint64_t c0, uint64_t cols, uint64_t r0, uint64_t r1) {
     if (r1 <= r0) return;
     const uint64_t step = std::max<uint64_t>(1, kPanelBytes / (ld * sizeof(T)));
     for (uint64_t a = 0; a < cols; a += step) {
         const uint64_t b = std::min(cols, a + step);
         copy_rows(buf + a * ld, f + (c0 + a) * ld, ld, b - a, r0, r1);
-        core::write_behind_account(f + (c0 + a) * ld, (b - a) * ld * sizeof(T));
+        if (r0 == 0 && r1 == ld) wrote(out, f, f + (c0 + a) * ld, (b - a) * ld * sizeof(T));
+        else  // (rows of each column: the fix-up's)
+            for (uint64_t c = a; c < b; ++c) wrote(out, f, f + (c0 + c) * ld + r0, (r1 - r0) * sizeof(T));
     }
 }
 
@@ -385,8 +394,9 @@ void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, ui
 }  // namespace
 
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
+void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
                     const MatrixBase* rhs, bool want_l) {
+    const bool f_file = f_out != nullptr;
     const uint64_t na = n - (rhs ? rhs->cols() : 0), k = std::min(m, na);
     if (m == 0 || n == 0) return;
     const uint64_t w = slab_columns(m, n, sizeof(T));
@@ -482,7 +492,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
                     for (const Chunk& c : chunks_of(std::min(j0 + wa, k), w, u))
                         if (c.c0 >= j0) apply(c, s + (c.c0 - j0) * m, s + wa * m, na, j1 - na);
             }
-            if (f_file) write_rows(s, f, m, j0, wj, 0, m);
+            if (f_file) write_rows(s, f, *f_out, m, j0, wj, 0, m);
             tick(1);
         }
     }
@@ -499,7 +509,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
             }
             swap_rows(l, static_cast<int64_t>(m), static_cast<int64_t>(kc), ipiv.data(), static_cast<int64_t>(k1),
                       static_cast<int64_t>(k));
-            if (f_file) write_rows(l, f, m, c0, kc, k1, m);
+            if (f_file) write_rows(l, f, *f_out, m, c0, kc, k1, m);
         }
         tick(1);
     }
@@ -514,7 +524,7 @@ namespace {
 // interchanges (slab_lu_solve).
 template <typename T>
 void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                     bool x_file, int trans, uint64_t work, bool folded = false, bool own_order = false) {
+                     core::RangeWriter* x_out, int trans, uint64_t work, bool folded = false, bool own_order = false) {
     if (n == 0 || nrhs == 0) return;
     if (own_order && (trans != 0 || !piv || folded)) throw std::logic_error("slab solve: L in its slabs' order solves A X = B only");
     constexpr bool cplx = rules::Rules<T>::is_complex;
@@ -695,7 +705,9 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
                 T* row = x + i * nrhs + g0;
                 for (uint64_t c = 0; c < wg; ++c) row[c] = xg[c * n + i];
             });
-            if (x_file) core::write_behind_account(x + i0 * nrhs, (i1 - i0) * nrhs * sizeof(T));
+            if (x_out && wg == nrhs) wrote(*x_out, x, x + i0 * nrhs, (i1 - i0) * nrhs * sizeof(T));
+            else if (x_out)  // (a group's columns of each row)
+                for (uint64_t i = i0; i < i1; ++i) wrote(*x_out, x, x + i * nrhs + g0, wg * sizeof(T));
         }
     }
     if (reported) core::long_run_finish(started);
@@ -705,24 +717,25 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
 
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order) {
+                   core::RangeWriter* x_out, int trans, bool singular_raises, uint64_t work, bool own_order) {
     if (singular_raises)
         for (uint64_t j = 0; j < n; ++j)
             if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    solve_by_chunks(f, f_file, n, piv, b, nrhs, x, x_file, trans, work, false, own_order);
+    solve_by_chunks(f, f_file, n, piv, b, nrhs, x, x_out, trans, work, false, own_order);
 }
 
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work) {
+void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, core::RangeWriter* x_out, uint64_t work) {
     for (uint64_t j = 0; j < n; ++j)
         if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    solve_by_chunks<T>(f, f_file, n, nullptr, nullptr, nrhs, x, x_file, 0, work, true);
+    solve_by_chunks<T>(f, f_file, n, nullptr, nullptr, nrhs, x, x_out, 0, work, true);
 }
 
 template <typename T>
-void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, bool file, uint64_t n,
-                   uint64_t work) {
+void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, core::RangeWriter* out,
+                   uint64_t n, uint64_t work) {
     if (n == 0) return;
+    const bool file = out != nullptr;
     const uint64_t w = slab_columns(n, n, sizeof(T));
     // Slab J holds L's rows [j0, n) of its columns (column-major, leading dimension n - j0). The
     // earlier columns are read a chunk of u at a time (a grid from column 0, across the slabs'
@@ -821,7 +834,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             ParallelFor(static_cast<size_t>(j0), static_cast<size_t>(j1), [&](size_t c) {
                 std::memcpy(row(c), s + (c - j0) * ld + (c - j0), (n - c) * sizeof(T));
             });
-            if (file) core::write_behind_account(row(j0), off(j1) - off(j0));
+            if (file) wrote(*out, base, row(j0), off(j1) - off(j0));
             tick(1);
         }
     }
@@ -845,8 +858,8 @@ void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, T* out, uint6
 }
 
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, bool l_file,
-                    T* u, bool u_file) {
+void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l,
+                    core::RangeWriter* l_out, T* u, core::RangeWriter* u_out) {
     const uint64_t k = std::min(m, n), w = slab_columns(m, n, sizeof(T));
     const core::PoolScratch<T> buf(f_file ? w * m : 1);
     Loader loader(f, m * n * sizeof(T), f_file);
@@ -864,8 +877,8 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
         unpack_rows<T, false>(s, m, j0, std::min(j1, k), l, m, k);
         if (f_file) loader.used(f + j0 * m, (j1 - j0) * m * sizeof(T));
     }
-    if (u_file) core::write_behind_account(u, k * n * sizeof(T));
-    if (l_file) core::write_behind_account(l, m * k * sizeof(T));
+    if (u_out) wrote(*u_out, u, u, k * n * sizeof(T));
+    if (l_out) wrote(*l_out, l, l, m * k * sizeof(T));
     // Row i of L U is row perm[i] of A (the interchanges in order): A = L[p] U, p its inverse.
     std::vector<int64_t> perm(m);
     for (uint64_t i = 0; i < m; ++i) perm[i] = static_cast<int64_t>(i);
@@ -874,13 +887,16 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
 }
 
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
-    template void slab_lu_factor<T>(const MatrixBase&, T*, bool, uint64_t, uint64_t, int32_t*, uint64_t,          \
+    template void slab_lu_factor<T>(const MatrixBase&, T*, core::RangeWriter*, uint64_t, uint64_t, int32_t*, uint64_t, \
                                     const MatrixBase*, bool);                                                    \
-    template void slab_lu_back<T>(const T*, bool, uint64_t, uint64_t, T*, bool, uint64_t);                      \
-    template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
+    template void slab_lu_back<T>(const T*, bool, uint64_t, uint64_t, T*, core::RangeWriter*, uint64_t);         \
+    template void slab_lu_solve<T>(const T*, bool, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*,      \
+                                   core::RangeWriter*,                                                          \
                                    int, bool, uint64_t, bool);                                         \
-    template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, uint64_t, uint64_t); \
-    template void slab_lu_unpack<T>(const T*, bool, uint64_t, uint64_t, const int32_t*, int64_t*, T*, bool, T*, bool);
+    template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, core::RangeWriter*, uint64_t, \
+                                   uint64_t);                                                                   \
+    template void slab_lu_unpack<T>(const T*, bool, uint64_t, uint64_t, const int32_t*, int64_t*, T*,           \
+                                    core::RangeWriter*, T*, core::RangeWriter*);
 PYCAUSET_SLAB_LU(float)
 PYCAUSET_SLAB_LU(double)
 PYCAUSET_SLAB_LU(std::complex<float>)
