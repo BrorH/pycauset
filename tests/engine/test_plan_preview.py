@@ -6,10 +6,10 @@ The regime the inverse at n = 54,000 ran in (catalog 852): A, its factor F and t
 one size each, room for about one of them beside the work. F is read once a group of X's blocks,
 X written once: F stays in memory and X goes to its file (the run before kept X and read F from
 a file 7 times). Sizes here are small (slabs of 2 MB), the ratios those of the real run."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 nat = pc._native
 N = 1448  # float64: 16 MB a matrix
