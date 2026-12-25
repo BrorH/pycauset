@@ -304,7 +304,7 @@ private:
         // chunk). Parallel, as a serial pass over n^2 / 2 cells is slow.
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // row[j - i] is (i, j)
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
@@ -476,7 +476,7 @@ private:
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk).
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // from column has_diagonal_ ? i : i + 1
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);

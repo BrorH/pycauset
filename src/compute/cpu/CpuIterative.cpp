@@ -278,7 +278,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         visit_dtype(vectors->get_data_type(), [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::Rules<T>::is_float) {
-                T* d = cls::expect<DenseMatrix<T>>(*vectors).data();
+                T* d = cls::expect<DenseMatrix<T>>(*vectors).data(PYCAUSET_RAW);
                 const uint64_t kk = out.k;
                 out.set_column = [d, kk](uint64_t t, const std::vector<std::complex<double>>& c) {
                     ParallelFor(0, c.size(), [&](size_t i) { d[i * kk + t] = rules::Rules<T>::from_complex(c[i]); });

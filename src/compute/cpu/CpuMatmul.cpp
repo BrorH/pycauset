@@ -210,7 +210,7 @@ namespace {
         // One write gate for the whole result, then its buffer: c.set from every pool thread
         // bumped the storage version (two contended atomics) per element.
         c.ensure_unique();
-        int32_t* c_data = c.data();
+        int32_t* c_data = c.data(PYCAUSET_RAW);
         auto dot = [&](const uint64_t* x, const uint64_t* y, uint64_t lo, uint64_t hi) -> int64_t {
             if (lo >= hi) return 0;
             // The row's last word is masked (padding bits are not trusted).
@@ -238,7 +238,7 @@ namespace {
     std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
         const uint64_t k = b.rows(), n = b.cols();
         auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
-        uint64_t* bt_data = bt->data();
+        uint64_t* bt_data = bt->data(PYCAUSET_RAW);
         const uint64_t wpr = bt->stride_bytes() / 8;  // k bits a row
         const uint64_t* b_data = b.data();
         const uint64_t b_words = b.stride_bytes() / 8;
@@ -288,7 +288,7 @@ namespace {
             {
                 const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
                 const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
-                T* c_data = c_dense->data() + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
+                T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
                 bool t_a = a_dense->is_transposed();
                 bool t_b = b_dense->is_transposed();
@@ -330,7 +330,7 @@ namespace {
 
         const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
         const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
-        T* c_data = c_dense->data() + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
+        T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
         const bool t_a = a_dense->is_transposed();
         const bool t_b = b_dense->is_transposed();
@@ -502,7 +502,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
             for (int t = 0; t < p; ++t) out[t] = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
         }
         std::vector<double*> dst(p);
-        for (int t = 0; t < p; ++t) dst[t] = out[t]->data();
+        for (int t = 0; t < p; ++t) dst[t] = out[t]->data(PYCAUSET_RAW);
         const R* src = x.data() + x.row_offset() * x.base_cols() + x.col_offset();
         const uint64_t ld = x.base_cols();
         const bool tr = x.is_transposed();
@@ -540,7 +540,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     // a heap vector it took the RAM outside every plan): two int64 words an element, zeroed,
     // in a file past the budget's room (page-aligned there, 64-byte aligned in RAM).
     const auto accbuf = std::make_unique<DenseMatrix<int64_t>>(m, 2 * n, std::string());
-    int128* const acc = reinterpret_cast<int128*>(accbuf->data());
+    int128* const acc = reinterpret_cast<int128*>(accbuf->data(PYCAUSET_RAW));
     const double* cd = cbuf->data();
     std::atomic<bool> wide{false};
     for (int s = 0; s < p; ++s) {
@@ -549,7 +549,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
             if (!bnz[t]) continue;
             gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
                                  static_cast<blas_int>(k), ad[s]->data(), static_cast<blas_int>(k), bd[t]->data(),
-                                 static_cast<blas_int>(n), {cbuf->data(), static_cast<blas_int>(n)});
+                                 static_cast<blas_int>(n), {cbuf->data(PYCAUSET_RAW), static_cast<blas_int>(n)});
             const int sh = w * (s + t);
             if (sh >= 126) {  // any non-zero term leaves 128 bits
                 bool any = false;
@@ -571,7 +571,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     }
     const int128 lo = int128((std::numeric_limits<R>::min)());
     const int128 hi = int128((std::numeric_limits<R>::max)());
-    R* dst = c.data();
+    R* dst = c.data(PYCAUSET_RAW);
     std::atomic<bool> overflow{false};
     ParallelFor(0, m * n, [&](size_t q) {
         if (acc[q] < lo || acc[q] > hi) overflow.store(true, std::memory_order_relaxed);
@@ -621,7 +621,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
             gemm_watched<T>(ta, tb, static_cast<blas_int>(A->rows()), static_cast<blas_int>(B->cols()), static_cast<blas_int>(A->cols()),
                             A->data() + (A->row_offset() * A->base_cols() + A->col_offset()), static_cast<blas_int>(A->base_cols()),
                             B->data() + (B->row_offset() * B->base_cols() + B->col_offset()), static_cast<blas_int>(B->base_cols()),
-                            ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data()), layout.row_offsets.data(),
+                            ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data(PYCAUSET_RAW)), layout.row_offsets.data(),
                                             layout.size_in_bytes, S.kind() == Structure::HERMITIAN),
                             tiled, files_of(*A, *B));
             auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
@@ -699,9 +699,9 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
             cd_m = std::make_unique<DenseMatrix<T>>(std::min(b, n), n, std::string());
         }
-        T* const ad = ad_m->data();
-        T* const bd = bd_m->data();
-        T* const cd = cd_m->data();
+        T* const ad = ad_m->data(PYCAUSET_RAW);
+        T* const bd = bd_m->data(PYCAUSET_RAW);
+        T* const cd = cd_m->data(PYCAUSET_RAW);
         const access::Layout La = access::layout_of(A), Lb = access::layout_of(B), Lc = access::layout_of(C);
         auto unpack = [&](size_t i) {
             // A: from its block's first column, zeros up to its row of the triangle.
@@ -738,7 +738,7 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             }
             for (uint64_t r = 0; r < rows; ++r) {
                 const uint64_t i = i0 + r, f = Lc.first(i);
-                if (f < n) std::memcpy(Lc.writable_row(i), cd + r * w + (f - i0), (n - f) * sizeof(T));
+                if (f < n) std::memcpy(Lc.writable_row(i, PYCAUSET_RAW), cd + r * w + (f - i0), (n - f) * sizeof(T));
             }
         }
         return true;
@@ -790,7 +790,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                 }
             }
             const uint64_t c0 = Lc.first(i);
-            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i));
+            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i, PYCAUSET_RAW));
             for (uint64_t j = c0; j < n; ++j) {
                 if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc_k0[j - k0]));
                 c_row[j - c0] = static_cast<T>(acc_k0[j - k0]);
@@ -853,7 +853,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     const uint64_t* a_data = A->data();
     const T* b_data = B->data();
     const uint64_t ldb = B->base_cols();
-    T* c_data = C->data();
+    T* c_data = C->data(PYCAUSET_RAW);
     const uint64_t ldc = C->base_cols();
     ParallelFor(0, m, [&](size_t i) {
         std::vector<Acc> acc(n, Acc(0));
@@ -984,7 +984,7 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
         if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
         for (uint64_t i = c; i + 1 < n; i += chunks) {
             core::throw_if_stopped(stop);
-            O* out = reinterpret_cast<O*>(Lc.writable_row(i));  // columns i+1 .. n-1
+            O* out = reinterpret_cast<O*>(Lc.writable_row(i, PYCAUSET_RAW));  // columns i+1 .. n-1
             int32_t* acc;
             if constexpr (std::is_same_v<O, int32_t>) acc = out;
             else acc = buf.data();

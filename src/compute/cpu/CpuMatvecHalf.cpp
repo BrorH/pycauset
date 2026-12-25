@@ -335,7 +335,7 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     visit_matrix(m, [&](const auto& typed) {
         if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
-            ok = half_matvec_rows(typed, rows, cols, x, s, out->data(), rounded ? &m : nullptr);
+            ok = half_matvec_rows(typed, rows, cols, x, s, out->data(PYCAUSET_RAW), rounded ? &m : nullptr);
         }
     });
     if (!readable) return false;

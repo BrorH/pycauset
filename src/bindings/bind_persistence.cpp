@@ -232,9 +232,9 @@ void bind_persistence(py::module_& m) {
                 sig = "E";
                 auto ptr = std::make_shared<pycauset::DenseVector<uint64_t>>(lists->rows + 1);
                 auto cols = std::make_shared<pycauset::DenseVector<uint32_t>>(std::max<uint64_t>(lists->edges(), 1));
-                std::copy(lists->ptr, lists->ptr + lists->rows + 1, ptr->data());
-                std::copy(lists->cols, lists->cols + lists->edges(), cols->data());
-                if (lists->edges() == 0) cols->data()[0] = 0;  // no zero-length storage: one unused entry
+                std::copy(lists->ptr, lists->ptr + lists->rows + 1, ptr->data(PYCAUSET_RAW));
+                std::copy(lists->cols, lists->cols + lists->edges(), cols->data(PYCAUSET_RAW));
+                if (lists->edges() == 0) cols->data(PYCAUSET_RAW)[0] = 0;  // no zero-length storage: one unused entry
                 objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(ptr)));
                 objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(cols)));
             } else {
@@ -490,7 +490,7 @@ void bind_persistence(py::module_& m) {
         if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once
             if (out->shared_mapper()->get_data_size() != bytes || !pycauset::is_plain(*out))
                 throw std::logic_error("_write_dense_section: the write-out is not a plain dense storage");
-            std::memcpy(section->require_mapper()->get_data(), out->require_mapper()->get_data(), bytes);
+            std::memcpy(section->require_mapper()->get_data(PYCAUSET_RAW), out->require_mapper()->get_data(PYCAUSET_RAW), bytes);
         }
         return true;
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));

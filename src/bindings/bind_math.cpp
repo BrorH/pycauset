@@ -64,7 +64,7 @@ void bind_math_ops(py::module_& m) {
     m.def("_unary_math", [](const std::shared_ptr<pycauset::MatrixBase>& a, const std::string& name) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
-        pycauset::core::OperationName op(pycauset::math_fn_name(*f));
+        pycauset_bindings::OperationNamedAsNumpy op(pycauset::math_fn_name(*f));
         auto r = without_gil(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
                                       [&] { return pycauset::unary_math(*a, *f); });
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
@@ -72,7 +72,7 @@ void bind_math_ops(py::module_& m) {
     m.def("_unary_math", [](const std::shared_ptr<pycauset::VectorBase>& v, const std::string& name) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
-        pycauset::core::OperationName op(pycauset::math_fn_name(*f));
+        pycauset_bindings::OperationNamedAsNumpy op(pycauset::math_fn_name(*f));
         auto r = without_gil(static_cast<double>(v->size()), [&] {
             return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f));
         });
@@ -85,7 +85,7 @@ void bind_math_ops(py::module_& m) {
     m.def("_binary_function", [](const std::string& name, const py::object& x, const py::object& y) {
         const auto f = pycauset::binary_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
-        pycauset::core::OperationName op(pycauset::binary_fn_name(*f));
+        pycauset_bindings::OperationNamedAsNumpy op(pycauset::binary_fn_name(*f));
         std::shared_ptr<pycauset::MatrixBase> a, b;
         if (py::isinstance<pycauset::MatrixBase>(x)) a = x.cast<std::shared_ptr<pycauset::MatrixBase>>();
         if (py::isinstance<pycauset::MatrixBase>(y)) b = y.cast<std::shared_ptr<pycauset::MatrixBase>>();
@@ -108,7 +108,7 @@ void bind_math_ops(py::module_& m) {
     // np.clip(M, lo, hi) with scalar bounds, np.nan_to_num, np.angle. Matrices (vectors as their
     // rows, python side).
     m.def("_elementwise_params", [](const std::string& name, const std::shared_ptr<pycauset::MatrixBase>& a, const py::tuple& p) {
-        pycauset::core::OperationName op(name.c_str());
+        pycauset_bindings::OperationNamedAsNumpy op(name);
         auto opt_scalar = [&](const py::object& o) -> std::optional<pycauset::ScalarArg> {
             if (o.is_none()) return std::nullopt;
             pycauset::ScalarArg s;
@@ -143,7 +143,7 @@ void bind_math_ops(py::module_& m) {
     // with a matrix bound. A scalar operand is the 1 x 1 operand of NumPy's dtype for it against
     // `like` (where's other value operand, or c; clip's a). Vectors come as their rows (python side).
     m.def("_ternary", [](const std::string& name, const py::object& x0, const py::object& x1, const py::object& x2) {
-        pycauset::core::OperationName op(name.c_str());
+        pycauset_bindings::OperationNamedAsNumpy op(name);
         std::array<py::object, 3> in{x0, x1, x2};
         std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
         for (size_t q = 0; q < 3; ++q)

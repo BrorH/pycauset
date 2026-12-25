@@ -183,7 +183,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
             using T = typename decltype(tag)::type;
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
-            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, file, n,
+            ooc::slab_cholesky<T>(a, L.writable_row(0, PYCAUSET_RAW) - L.offset(0), L.offsets, L.bytes, file, n,
                                   plan.claimed());
         });
         return lt->transpose();
@@ -208,12 +208,12 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
     order::build_planned(a);
     auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
     auto piv = ObjectFactory::create_vector(std::min(m, a.cols()), DataType::INT32, Structure::VECTOR, "");
-    int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data();
+    int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW);
     const bool f_file = f->is_file_backed();
     debug_trace::set_last(f_file ? "ooc.slab_lu" : "ram.slab_lu");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f_file, m, n, pv, plan.claimed(), rhs, want_l);
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_RAW), f_file, m, n, pv, plan.claimed(), rhs, want_l);
     });
     return {std::move(f), std::move(piv)};
 }
@@ -249,7 +249,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
         // ?getrf pivots on the diagonal (each column's only nonzero; a zero column swaps nothing):
         // p = 0..n-1, L = I, U = A.
         auto* pv = &cls::expect<DenseVector<int64_t>>(*p);
-        for (uint64_t i = 0; i < m; ++i) pv->data()[i] = static_cast<int64_t>(i);
+        for (uint64_t i = 0; i < m; ++i) pv->data(PYCAUSET_RAW)[i] = static_cast<int64_t>(i);
         debug_trace::set_last("lu.diagonal");
         return std::make_tuple(std::move(p), make_matrix(Structure::IDENTITY, r->dt, m, m),
                                diagonal_matrix_of(r->dt, r->d));
@@ -274,12 +274,12 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const auto ft = f->transpose();
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data();
+    int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data(PYCAUSET_RAW);
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(), ft->is_file_backed(), m, n,
-                               cls::expect<DenseVector<int32_t>>(*piv).data(), pv, cls::expect<DenseMatrix<T>>(*l).data(),
-                               l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(), u->is_file_backed());
+                               cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, cls::expect<DenseMatrix<T>>(*l).data(PYCAUSET_RAW),
+                               l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u->is_file_backed());
     });
     return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
@@ -428,7 +428,7 @@ static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const M
             divide_by_pivot(row, k, r.d[i]);
         }
     };
-    if (!with_blas_data(*x, run)) return nullptr;
+    if (!with_blas_data(*x, PYCAUSET_RAW, run)) return nullptr;
     if (!finite) return nullptr;
     debug_trace::set_last(least_squares ? "lstsq.diagonal" : "solve.diagonal");
     return x;
@@ -545,7 +545,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
-                              cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed(), trans, singular_raises);
+                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises);
     });
     return x;
 }
@@ -658,7 +658,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
                 ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(), f_file, n, b.cols(),
-                                     cls::expect<DenseMatrix<T>>(*x).data(), x->is_file_backed());
+                                     cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed());
             });
             return x;
         }
@@ -828,7 +828,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const bool herm = rs == Structure::HERMITIAN || rs == Structure::SKEW_HERMITIAN;
     visit_matrix(*x, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (requires { typed.data(); } && rules::is_blas_v<E>) class_mean<E>(typed.data(), n, skew, herm);
+        if constexpr (requires { typed.data(PYCAUSET_RAW); } && rules::is_blas_v<E>) class_mean<E>(typed.data(PYCAUSET_RAW), n, skew, herm);
         else throw std::logic_error("inv: the solve is not a dense matrix in a LAPACK dtype");
     });
     return pack_as(*x, rs, false);
@@ -887,7 +887,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         std::vector<std::complex<double>> row(n);
         for (uint64_t i = 0; i < n; ++i) {
             read_rows(a, i, i + 1, row.data());
-            double* dst = reinterpret_cast<double*>(L.writable_row(i));  // dst[j - i] is (i, j)
+            double* dst = reinterpret_cast<double*>(L.writable_row(i, PYCAUSET_RAW));  // dst[j - i] is (i, j)
             dst[0] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
                 const std::complex<double> z = row[j];
@@ -913,7 +913,7 @@ static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<doub
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
     auto out = ObjectFactory::create_vector(k, DataType::COMPLEX128, Structure::VECTOR);
     auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
-    for (uint64_t i = 0; i < k; ++i) d.data()[i] = factor * x[i];
+    for (uint64_t i = 0; i < k; ++i) d.data(PYCAUSET_RAW)[i] = factor * x[i];
     return out;
 }
 
@@ -1019,7 +1019,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     bool zero = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
         read_rows(a, i, i + 1, row.data());
-        double* r = d.data() + i * m;
+        double* r = d.data(PYCAUSET_RAW) + i * m;
         for (uint64_t j = 0; j < m; ++j) {
             const std::complex<double> z = row[j];
             if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return nullptr;
@@ -1494,8 +1494,8 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
             const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data();
             auto vs = std::make_unique<DenseMatrix<T>>(n, k, std::string());
             auto uh = std::make_unique<DenseMatrix<T>>(k, m, std::string());
-            T* vsp = vs->data();
-            T* uhp = uh->data();
+            T* vsp = vs->data(PYCAUSET_RAW);
+            T* uhp = uh->data(PYCAUSET_RAW);
             for (uint64_t l = 0; l < k; ++l) {
                 const R inv = sp[l] > cutoff ? R(1) / sp[l] : R(0);
                 for (uint64_t i = 0; i < n; ++i) vsp[i * k + l] = conj(vp[l * n + i]) * inv;

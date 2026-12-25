@@ -505,7 +505,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             if constexpr (pycauset::rules::Rules<T>::is_bool) {
                 // Packed 64 at a time (set() per bit: a 500 x 2000 value 11 ms, NumPy's write 0.06).
                 m = std::make_shared<DenseMatrix<T>>(rows, cols);
-                pack_bools(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->data(), m->stride_bytes() / 8);
+                pack_bools(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->data(PYCAUSET_RAW), m->stride_bytes() / 8);
             } else {
                 // Straight into new storage (set() per element was a copy-on-write check and a
                 // storage-version bump each, 13 ns).
@@ -513,7 +513,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
                     UninitializedStorage u;  // every element is written below
                     m = std::make_shared<DenseMatrix<T>>(rows, cols, std::string());
                 }
-                T* dst = m->data();
+                T* dst = m->data(PYCAUSET_RAW);
                 if constexpr (NumpyWire<T>::direct) {
                     if (rows * cols > 0) std::memcpy(dst, src, rows * cols * sizeof(T));
                 } else {
@@ -1119,12 +1119,12 @@ template <typename T>
 inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, const ValueChunk& chunk, uint64_t k0, uint64_t k1) {
     if constexpr (pycauset::rules::Rules<T>::is_bool) {
         if (out_v) {
-            uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data();
+            uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data(PYCAUSET_RAW);
             for (uint64_t k = k0; k < k1; ++k)
                 if (chunk_value<bool>(chunk, k - k0)) w[k >> 6] |= uint64_t{1} << (k & 63);
         } else {
             auto& o = cls::expect<DenseMatrix<bool>>(*out_m);
-            uint64_t* w = o.data();
+            uint64_t* w = o.data(PYCAUSET_RAW);
             const uint64_t os = o.stride_bytes() / 8;
             for (uint64_t k = k0; k < k1; ++k) {
                 const uint64_t r = k / cols, c = k % cols;
@@ -1132,7 +1132,7 @@ inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, con
             }
         }
     } else {
-        T* d = out_v ? cls::expect<pycauset::DenseVector<T>>(*out_v).data() : cls::expect<DenseMatrix<T>>(*out_m).data();
+        T* d = out_v ? cls::expect<pycauset::DenseVector<T>>(*out_v).data(PYCAUSET_RAW) : cls::expect<DenseMatrix<T>>(*out_m).data(PYCAUSET_RAW);
         for (uint64_t k = k0; k < k1; ++k) d[k] = chunk_value<T>(chunk, k - k0);
     }
 }

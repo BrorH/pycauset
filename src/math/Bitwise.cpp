@@ -72,7 +72,7 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     visit_dtype(d, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_bool) static_cast<DenseMatrix<bool>&>(*ones).set(0, 0, true);
-        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data()[0] = static_cast<T>(~T(0));
+        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data(PYCAUSET_RAW)[0] = static_cast<T>(~T(0));
     });
     return bitwise(a, *ones, BitwiseOp::Xor);
 }
