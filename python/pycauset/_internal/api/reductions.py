@@ -976,20 +976,21 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     if _is_int(str(x.dtype)):
         return mean(x, axis=axis, keepdims=keepdims)
 
+    # (The sum and the count in one pass: two calls read the operand twice.)
     def whole(m: Any) -> Any:
-        c = _native._count(m, True)
+        s, c = _native._nansum_count(m)
         if c == 0:
             _nan_warn("Mean of empty slice")
             return complex(_NAN, _NAN) if str(m.dtype).startswith("complex") else _NAN
-        return _native._nansum(m) / c
+        return s / c
 
-    def post(s: Any, m: Any, ax: int) -> Any:
-        c = _native._reduce_axis(m, "count_notnan", ax)
+    def post(_: Any, m: Any, ax: int) -> Any:
+        s, c = _native._nansum_count_axis(m, ax)
         if _native._contains(c, True):
             _nan_warn("Mean of empty slice")
         return _as_dtype(s / c, str(m.dtype))
 
-    return _along(x, axis, keepdims, "nanmean", whole, "nansum", post)
+    return _along(x, axis, keepdims, "nanmean", whole, None, post)
 
 
 # The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).

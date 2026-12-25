@@ -122,7 +122,7 @@ def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0,
     gated = [o for _, o, _ in keys.values()]
     if gate and gated:
         _native._debug_read_gate_start(gated, window, cap, True)
-    _native._io_ledger_start()
+    slot = _native._io_ledger_start()
     t0 = time.perf_counter()
     g = None
     try:
@@ -130,7 +130,7 @@ def measure(fn, *, gate: bool = True, window: float = 0.125, cap: float = 400.0,
         made = _evaluate(r)
     finally:
         seconds = time.perf_counter() - t0
-        entries = _native._io_ledger_stop()
+        entries = _native._io_ledger_stop(slot)
         if gate and gated:
             g = _native._debug_read_gate_stop()
     out: list[Storage] = []

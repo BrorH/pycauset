@@ -45,14 +45,23 @@ inline void created(const void* storage, uint64_t bytes) {
     if (g_on.load(std::memory_order_relaxed)) add(Kind::created, storage, bytes);
 }
 
+// A storage's bytes, as its read route or its creation gave them (the call boundary's check
+// divides its reads by them). Recorded while the ledger is on.
+void sized(const void* storage, uint64_t bytes);
+
 struct Entry {
     const void* storage = nullptr;
     uint64_t read = 0, put = 0, written = 0, created = 0;
+    uint64_t size = 0;  // its bytes (sized, created), 0 when never given
 };
 
-// A window: the counts from start() to stop(), per storage touched (windows may nest).
-void start();
-std::vector<Entry> stop();
+// A window: the counts from start() to stop(), per storage touched. Windows may nest and may be
+// open on several threads at once (at most 8): each has its own slot, so stop(slot) closes that
+// one wherever it is. start returns -1 when every slot is taken (that window counts nothing).
+// stop(kNewest) closes the newest open window.
+constexpr int kNewest = -2;
+int start();
+std::vector<Entry> stop(int slot);
 
 // The counts so far of one storage (a plan's baseline).
 Entry totals(const void* storage);
@@ -61,6 +70,21 @@ Entry totals(const void* storage);
 // last take: which public operations a measured run exercised (the coverage test).
 void seen(const char* operation);
 std::vector<std::string> take_seen();
+
+// The call boundary (core::OperationName, outermost: every public function, method and operator).
+// Under the check every call is a window, and when it ends each storage it touched is held to
+// the strict default unless a plan of the call declared more for it (declare):
+//   read     at most (passes + SLACK) x its bytes, passes 1 when nothing declared it;
+//   put      at most (1 + SLACK) x the size of a file the call made;
+//   a file of 1 MiB or more the call made with nothing put for it: written past the shared writer.
+// A breach is recorded (take_breaches; the test suites fail on one) and logged; nothing else
+// changes. Reads through a mapping are page faults and are invisible here: the stored-rows source
+// is the one read path (documentation/dev/design/ONE_READ_PATH.md), and the atlas's I/O column
+// counts the faults of any read that still bypasses it.
+void call_begin(const char* operation) noexcept;
+void call_end() noexcept;
+// A plan of the running call declares that it reads `storage` `passes` times (Plan's Cost::operands).
+void declare(const void* storage, double passes);
 
 // PYCAUSET_IO_CHECK=1 (read once): the ledger is on for the process and plans are checked.
 bool checking();

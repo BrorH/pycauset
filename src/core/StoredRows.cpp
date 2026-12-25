@@ -1,5 +1,6 @@
 // The stored-rows source; see include/pycauset/core/StoredRows.hpp.
 #include "pycauset/core/StoredRows.hpp"
+#include "pycauset/core/IoLedger.hpp"
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -77,7 +78,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // make up a short claim when no memory limit is set: they are what the room lacks (a walk
     // made again on 15 GB, its 1.8 GB kept part in memory, found 10 MB for 137 MB of buffers and
     // read in the mapping: 10 s against 4.6).
-    if (explicit_walk()) {
+    // A route that declared the buffers as its work (the panel product's two panels) lends them
+    // from its plan's claim; anything else claims them itself.
+    if (explicit_walk()) drawn_ = core::Plan::draw_work(2 * widest());
+    if (explicit_walk() && !drawn_) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
         auto own = [&] {
             const uint64_t b0 = begin_of(s.front());
@@ -88,6 +92,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
             core::explicit_reads_mode() != core::ExplicitReads::Always) {
             claim_.reset(), route_.reset();
             debug_trace::log_only("io.mapped: no room for the read buffers");  // (after the route's io.explicit)
+            // Under the I/O check the fallback is a breach, never silent: the walk's reads leave the
+            // fast route without its plan deciding so (ONE_READ_PATH.md, phase C: the buffers join
+            // the plan's floor and the fallback goes).
+            if (core::io_ledger::checking()) core::io_ledger::breach("io check: a walk's read buffers found no room: read through the mapping");
         }
     }
     // A walk made again keeps its first rows in memory on either route (keep_from): on the explicit

@@ -453,7 +453,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // 10, a 384 x 384 float32 symmetric write-out ran at 1.15x the packed copy's time).
         const bool whole = !bits && reader.reads_rows(st);
         if (whole) tile = std::max<uint64_t>(tile, std::min<uint64_t>(32, rows));
-        loop((rows + tile - 1) / tile, [&](size_t t) {
+        const auto one_tile = [&](size_t t) {
             const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
             // A bool result's row as bytes (bytes[j] is column j), then packed.
             const core::PoolScratch<Out> bytes(packed ? n : 0);
@@ -504,7 +504,10 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
                 row(i, 0, n, buf.get(), nullptr, bytes.get(), 0);
                 done(i);
             }
-        });
+        };
+        // The tiles in bands the stored-rows source holds (past the memory: read on the explicit
+        // route, not faulted in through the mapping; ONE_READ_PATH.md).
+        values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) { loop(t1 - t0, [&](size_t k) { one_tile(t0 + k); }); }, reader);
     }
     result_io.finish();
     return out;

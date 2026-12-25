@@ -827,7 +827,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
-    ParallelFor(0, row_tiles * spans, [&](size_t t) {
+    const auto one_task = [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
@@ -858,7 +858,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 dst.put(o, i, j0, j1, c.j0);
             }
         }
-    });
+    };
+    // The row tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) { ParallelFor(t0 * spans, t1 * spans, one_task); }, A.r, B.r);
     result_io.finish();
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
@@ -1194,7 +1196,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span, row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
-    ParallelFor(0, row_tiles * spans, [&](size_t t) {
+    const auto one_task = [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
@@ -1234,7 +1236,11 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 dst.put(o, i, j0, j1, c.j0);
             }
         }
-    });
+    };
+    // The row tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    std::vector<values::BandOperand> band_ops;
+    for (size_t q = 0; q < N; ++q) band_ops.push_back(values::band_operand(S[q].r));
+    values::walk_bands_of(rows, tile, [&](uint64_t t0, uint64_t t1) { ParallelFor(t0 * spans, t1 * spans, one_task); }, band_ops);
     result_io.finish();
     bounds.record(out);
 }

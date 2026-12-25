@@ -266,6 +266,13 @@ public:
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
     static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    // Working memory of `bytes` drawn from the governing plan's claim for its route's work (the
+    // route declared it: the panel product's two panels), held while the token lives and given back
+    // when it goes; null where the claim's work part does not cover it (or no plan governs), so the
+    // caller claims it itself. A step inside the call (the stored-rows source's read buffers) was
+    // a second claim on room the plan already held: refused, it read in the mapping (a
+    // matrix-vector product of a 72 MB file past the memory, every byte a page fault).
+    static std::shared_ptr<void> draw_work(uint64_t bytes);
     // The pool scratch of a loop on the thread pool (LAYER_ENFORCEMENT.md §2.3): `parts` parts,
     // each holding at most `per_part` bytes while it runs, and `shared` held for the whole loop,
     // claimed as a step (above) so the call's claims cover it: a part's buffers are as many times

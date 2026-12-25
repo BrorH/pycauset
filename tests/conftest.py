@@ -72,6 +72,37 @@ def _derived_cache_per_suite(request):
     yield
 
 
+# The I/O check (core/IoLedger.hpp; documentation/dev/design/IO_LEDGER.md) is on for every test
+# suite: every public call is held at its boundary to one read per operand (or its plan's declared
+# passes) and one write per file through the shared writer, and every placement of 1 MiB or more
+# needs a plan. PYCAUSET_IO_CHECK=0 turns it off (a local run measuring speed).
+IO_CHECK = os.environ.get("PYCAUSET_IO_CHECK", "1") != "0"
+pc._native._io_ledger_set_checking(IO_CHECK)
+
+
+# Breaches the suites still cause, by kind (tests/atlas/io_column.py, KNOWN): this list may only shrink.
+# PYCAUSET_IO_COLLECT=PATH appends every breach's kind to PATH instead of failing (to rebuild it).
+from tests.atlas.io_column import KNOWN as IO_KNOWN  # noqa: E402
+from tests.atlas.io_column import kind as io_kind  # noqa: E402
+
+IO_COLLECT = os.environ.get("PYCAUSET_IO_COLLECT", "")
+
+
+@pytest.fixture(autouse=True)
+def _io_check():
+    """A test whose calls broke the I/O contract fails, naming the breach, unless its kind is
+    known (tests that plant one on purpose take the breaches themselves: tests/engine/test_io_gate.py)."""
+    pc._native._io_ledger_breaches()
+    yield
+    got = pc._native._io_ledger_breaches() if IO_CHECK else []
+    if IO_COLLECT:
+        with open(IO_COLLECT, "a") as f:
+            f.writelines(io_kind(b) + "\n" for b in got)
+        return
+    new = [b for b in got if io_kind(b) not in IO_KNOWN]
+    assert not new, "I/O check: " + "; ".join(new[:5]) + (f" (+{len(new) - 5} more)" if len(new) > 5 else "")
+
+
 @pytest.fixture(autouse=True)
 def _no_ctrl_c_timer_left_running():
     """A test that sends itself Ctrl-C (a threading.Timer calling _thread.interrupt_main) must not

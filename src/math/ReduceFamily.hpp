@@ -643,9 +643,17 @@ Acc run(const MatrixBase& a, const Acc& init) {
     };
     // A two-valued operand usually shows all its values in its first rows: the first part on this
     // thread, the rest (in parallel) only if it did not (waking the pool cost more than the scan).
-    size_t first = 0;
-    if (nv > 0) one_part(first++);
-    if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, parts, one_part);
+    // The parts' row tiles in bands the stored-rows source holds (ONE_READ_PATH.md); a dense file
+    // FileRows reads walks itself.
+    const auto run = [&](uint64_t t0, uint64_t t1) {
+        size_t first = t0 * spans;
+        const size_t last = std::min<size_t>(parts, t1 * spans);
+        if (first == 0 && nv > 0) one_part(first++);
+        if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
+        return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
+    };
+    if (file.on) run(0, (rows + tile - 1) / tile);
+    else values::walk_bands(rows, tile, run, S.r);
     return merge_parts(part);
 }
 
@@ -976,7 +984,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const core::Plan held_scratch = core::Plan::loop(
         "reduce.rows: tiles", (rows + tile - 1) / tile,
         std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + zip_scratch_bytes<C>(n, n, 1));
-    ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
+    const auto one_tile = [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
         zip::Scratch<C> sc(n, n, 1);
         if (file.on)
@@ -988,7 +996,11 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
         if (bulk) S.r.rows(i0, i1, blk.get());
         for (uint64_t i = i0; i < i1; ++i)
             reduce_row(S, i, 0, n, out[i], sc, bulk ? blk.get() + (i - i0) * n : nullptr, Mirror::None);
-    });
+    };
+    // The row tiles in bands the stored-rows source holds (ONE_READ_PATH.md; FileRows walks a dense file itself).
+    const auto run = [&](uint64_t t0, uint64_t t1) { ParallelFor(t0, t1, one_tile); };
+    if (file.on) run(0, (rows + tile - 1) / tile);
+    else values::walk_bands(rows, tile, run, S.r);
     return out;
 }
 

@@ -175,6 +175,15 @@ void bind_core(py::module_& m) {
     };
     whole("_prod", [](const auto& x) { return pycauset::prod(x); }, value_to_py, "Internal: the product of the elements (pc.prod).");
     whole("_nansum", [](const auto& x) { return pycauset::nansum(x); }, value_to_py, "Internal: the sum with nan as 0 (pc.nansum).");
+    whole("_nansum_count", [](const auto& x) { return pycauset::nansum_count(x); },
+          [](const pycauset::NanSumCount& r) { return py::make_tuple(pycauset_bindings::reduction_to_py(r.sum), r.count); },
+          "Internal: (nansum, the count of elements not nan) in one pass (pc.nanmean).");
+    m.def("_nansum_count_axis", [](const pycauset::MatrixBase& mat, int axis) {
+        auto r = ::without_gil({&mat}, [&] { return pycauset::nansum_count_axis(mat, axis); }, Release::Early);
+        return py::make_tuple(std::shared_ptr<pycauset::VectorBase>(r.first.release()),
+                              std::shared_ptr<pycauset::VectorBase>(r.second.release()));
+    }, py::arg("x").none(false), py::arg("axis"),
+          "Internal: each line's (nansum, count of elements not nan) along axis 0 or 1, in one pass (pc.nanmean).");
     whole("_nanextremes", [](const auto& x) { return pycauset::nanextremes(x); }, pair_to_py,
           "Internal: (min, max) with nan passed over (pc.nanmin / pc.nanmax).");
     whole("_sq_deviations", [](const auto& x) { return pycauset::sq_deviations(x); }, [](double s) { return py::float_(s); },
