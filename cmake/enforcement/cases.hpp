@@ -14,3 +14,11 @@ struct Locked {
 // Takes the key to a storage and writes through it.
 #define PYCAUSET_PLANTED_RAW_WRITE \
     void planted(Locked& m) { m.data(PYCAUSET_RAW)[0] = 1.0; }
+
+// A door that takes the scratch key (the buffer pool's raw blocks: core::pool_acquire).
+struct LockedPool {
+    static void* take(pycauset::key::Scratch) { return nullptr; }
+};
+// Takes the scratch key and a raw block with it.
+#define PYCAUSET_PLANTED_POOL_TAKE \
+    void* planted_take() { return LockedPool::take(PYCAUSET_SCRATCH); }

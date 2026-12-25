@@ -65,14 +65,10 @@ ROOM_FRACTIONS = [0.3, 0.6, 1.1, 1.6, 2.2, 3.5, 8.0]  # rooms as multiples of on
 
 # The cells whose prediction is past their class today (2026-12-25), each with its cause. A list
 # that only shrinks: a cell that comes under its bound fails here (strict) until it leaves the list.
-_LU_COLUMNS = ("the slab LU reads A's column slabs out of a row-major file: 1.25 passes at n = 8000 and 1.6 at "
-               "20,000 where its RAM route keeps the whole factor and one sequential read would do")
-_GEMM_ROOM = "the product's route reads 3 passes at any room: below one operand it does not size its passes to the room"
+_GEMM_ROOM = ("a known limit (MEMORY_PLAN.md, the product below its grid's block): the tiled route needs one block of "
+              "the product's grid held and two strips streamed (364 MB at n = 8000); below that the RAM route reads "
+              "B once per row panel of the grid (3 passes), since a finer grid or a K split would change the bits")
 KNOWN = {
-    ("inverse", 20_000, 1.6): _LU_COLUMNS, ("inverse", 8_000, 2.2): _LU_COLUMNS,
-    ("inverse", 20_000, 2.2): _LU_COLUMNS, ("inverse", 8_000, 3.5): _LU_COLUMNS,
-    ("LU decomposition", 8_000, 1.1): _LU_COLUMNS, ("LU decomposition", 20_000, 1.1): _LU_COLUMNS,
-    ("LU decomposition", 8_000, 1.6): _LU_COLUMNS, ("LU decomposition", 20_000, 1.6): _LU_COLUMNS,
     ("matrix product", 8_000, 0.3): _GEMM_ROOM, ("matrix product", 8_000, 0.6): _GEMM_ROOM,
 }
 

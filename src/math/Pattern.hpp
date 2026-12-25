@@ -11,6 +11,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/Types.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
@@ -92,9 +93,24 @@ inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint6
     }
 }
 
+// The values a class stores of a rows x n matrix: stored_columns summed over its rows (closed
+// form). A family's loop walks them: its work (core/WorkCount.hpp, kernels), one unit a value.
+inline uint64_t stored_count(Structure st, bool has_diagonal, uint64_t rows, uint64_t n) {
+    if (st == Structure::DENSE || st == Structure::VECTOR || rows != n) return rows * n;
+    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return n;
+    if (st == Structure::TRIANGULAR && !has_diagonal) return n * (n - (n > 0)) / 2;
+    return n * (n + 1) / 2;  // packed-ok (a count: the triangle with its diagonal, the symmetric family)
+}
+
 // Whether m is a triangle that stores its diagonal (false for every other class).
 inline bool has_diagonal(const MatrixBase& m) {
     return m.get_structure() == Structure::TRIANGULAR && cls::stored_diagonal(m);
+}
+
+// A family's loop over m's stored values (the result it writes, or the operand it reduces),
+// counted as it is handed out: one unit a value (core/WorkCount.hpp, kernels).
+inline void count_loop(const MatrixBase& m) {
+    work::add(double(stored_count(m.get_structure(), has_diagonal(m), m.rows(), m.cols())), work::Kind::kernels);
 }
 
 // Where m's structural zeros are (ViewValue.hpp's structural-zero rule: 0 times anything is 0): a

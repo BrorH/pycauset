@@ -277,7 +277,9 @@ sequenceDiagram
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
    plan (`entry_plan` for the families, which claims no working memory; `matmul_cost`,
-   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra, which declare no operands), and
+   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra; the products', the slab LU's and
+   the Krylov solvers' declare their operands and temporaries, which the plan places by predicted
+   device bytes; `lapack_cost` declares none), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
    `core/Destination.hpp`). A product or element-wise result the planner defers returns here with
    pending storage (section 6, "Evaluation").
@@ -779,7 +781,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
 | `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
-| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9): every BLAS / LAPACK call adds its multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library); the progress line's estimate of a blocking call is the same formula; exported as `_native._work_counted` |
+| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), two kinds: `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); `kernels`, the engine's own loops (a family's values, `pattern::count_loop`; the order layer's products in `lanes_product`, the packed and half matvecs: the iterative solvers' operator applications); exported as `_native._work_counted(kind)` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
@@ -1215,7 +1217,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 18 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1230,6 +1232,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
+- `src/math/ReductionsAxis.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`

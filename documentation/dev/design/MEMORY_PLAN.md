@@ -462,9 +462,11 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
    required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
-   `ram.block_krylov` (basis + scratch), `ooc.krylov_w_file` (V in RAM as part of the claim, W
-   a budget-placed file: W is written a block an expansion and read whole only at a restart) and
-   `ooc.krylov_basis_file` (both files); the scratch claimed is 4 m^2 + n (min(m, k + 2w) + 4w)
+   one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
+   V read every pass and written once, W written a block an expansion, that block read back, and
+   read whole only at a restart), each kept or put in a file by the plan beside A by the device
+   bytes it saves (it was three routes, both in RAM, W a file, both files, which left the bases
+   out of the comparison); the scratch claimed is 4 m^2 + n (min(m, k + 2w) + 4w)
    doubles (the projected problem, the Ritz vectors, a few blocks), counted past one panel. V and
    W are `Eigen::Map`s over two DenseMatrix storages, placed in that order, and a restart
    multiplies them in place. Not yet: thin
@@ -503,6 +505,13 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
    236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
    their kernels.
+   *Known limit (decided 2026-12-25):* below the tiled minimum (one grid block of A's rows held,
+   two of B's 2,048-column strips streamed: 364 MB at n = 8,000) the product runs `ram.gemm`,
+   which reads B once per row panel of the grid (3 passes of the operands at n = 8,000, whatever
+   the room), past the read class's bound at rooms of 0.3 and 0.6 of a matrix (the plan's grid
+   test lists both). A room-sized part would need a finer grid (in RAM about 8-26% slower from the
+   extra BLAS calls) or a K split (other summation bits on that route), so the grid and the bits
+   stay; the plan predicts and the trace shows the 3 passes.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
    *As built:* first `src/compute/ooc/MirrorTiles.hpp`, now the access planner

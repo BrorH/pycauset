@@ -9,6 +9,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ReadGate.hpp"
 
@@ -657,7 +658,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             f.known = true;
         } else {
             if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
-            room = budget::room();
+            // (with what is held by choice: given back below when the pick needs it)
+            room = attempt ? budget::room() : budget::room_giving_back_held();
         }
         f.room = room;
         f.avail = sat_add(room, outer_claim);
@@ -716,6 +718,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         return w;
     }();
     const uint64_t want = sat_add(pick.work, kept_storage);
+    // The pick took memory held by choice (room_giving_back_held): given back before it is claimed.
+    if (known && !outer && want > budget::room()) budget::give_back(budget::GiveBack::held);
     if (known && want > 0 && !(outer && outer_claim >= pick.work)) {
         const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
@@ -961,6 +965,12 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
     if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+}
+
+Plan Plan::loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared) {
+    const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
+    const uint64_t need = at_once * per_part + shared;
+    return step(op, need, 0, need);
 }
 
 Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {

@@ -143,9 +143,12 @@ def pinned_room(room):
     # What it keeps back is at most everything the budget counts (claimed: claims and every hold),
     # so pinned at the reserve plus `room` plus that, the room is at least `room` (never clamped at
     # 0), and the excess is taken off again.
+    # The room pinned is the one a plan decides by: room_giving_back_held (room() with what the
+    # write-behind holds by choice given back; room() itself is that less those holds).
     base = native._get_ram_safety_margin() + room + native._memory_budget()[1]
     native._set_available_override(max(1, base))  # (0: no override)
-    native._set_available_override(max(1, base - max(0, native._memory_budget()[0] - room)))
+    held_back = native._budget_figures()["room_giving_back_held"]
+    native._set_available_override(max(1, base - max(0, held_back - room)))
     native._set_pressure_override(0)
     try:
         yield

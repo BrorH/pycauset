@@ -656,6 +656,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     const uint64_t rows = out.rows(), n = out.cols();
     const Structure st = out.get_structure();
     if (rows == 0 || n == 0) return;
+    pattern::count_loop(out);
     Side<C> A(a, rows, n), B(b, rows, n);
     // A closure under a dense result: its lower half from C^T's bits (one bit transpose; read a
     // bit per element down a column it was 20x slower).
@@ -1048,6 +1049,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     const uint64_t rows = out.rows(), n = out.cols();
     const Structure st = out.get_structure();
     if (rows == 0 || n == 0) return;
+    pattern::count_loop(out);
     std::array<Side<C>, N> S = [&]<size_t... Q>(std::index_sequence<Q...>) {
         return std::array<Side<C>, N>{Side<C>(*in[Q], rows, n)...};
     }(std::make_index_sequence<N>{});

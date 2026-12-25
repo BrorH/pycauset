@@ -157,6 +157,8 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("vector_norms", in, 0);  // (as reduce_axis's)
     with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
@@ -203,6 +205,10 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
+    // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
+    // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("reduce_axis", in, 0);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);

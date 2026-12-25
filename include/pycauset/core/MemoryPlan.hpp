@@ -273,6 +273,12 @@ public:
     // a second claim on room the plan already held: refused, it read in the mapping (a
     // matrix-vector product of a 72 MB file past the memory, every byte a page fault).
     static std::shared_ptr<void> draw_work(uint64_t bytes);
+    // The pool scratch of a loop on the thread pool (LAYER_ENFORCEMENT.md §2.3): `parts` parts,
+    // each holding at most `per_part` bytes while it runs, and `shared` held for the whole loop,
+    // claimed as a step (above) so the call's claims cover it: a part's buffers are as many times
+    // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
+    // family's parallel loop whose parts take PoolScratch claims it here.
+    static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).

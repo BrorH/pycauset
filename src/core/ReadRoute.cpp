@@ -278,7 +278,7 @@ namespace {
 // Direct reads need sector-aligned buffers: the pool's aligned blocks on every system
 // (BufferPool.hpp; Windows took a fresh _aligned_malloc block per piece, its pages faulted in
 // each time). Two per reader, grown to its largest piece.
-char* acquire_buffer(size_t bytes) { return static_cast<char*>(pool_acquire_aligned(bytes, false)); }
+char* acquire_buffer(size_t bytes) { return static_cast<char*>(pool_acquire_aligned(PYCAUSET_SCRATCH, bytes, false)); }
 void release_buffer(char* p, size_t bytes) { pool_release_aligned(p, bytes); }
 }  // namespace
 
