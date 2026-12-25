@@ -287,6 +287,12 @@ regime (the result fits, the factor does not fit beside it) had never been run i
   bit classes, 54,000 and beyond for dense), rooms and thread counts, and holds
   predicted <= bound and predicted peak <= room. This is the link that would have failed on
   that `inv` before anything ran.
+  *Built* (`tests/engine/test_plan_grid.py`): inverse, linear solve, LU and the product at
+  n = 8,000 and 20,000 over rooms of 0.3 to 8 matrices, the bound from `ops::bound` with the
+  call's working memory beside what it holds. First run (2026-12-25): 47 of 57 cells under their
+  bound; 10 on its strict `KNOWN` list with two causes (the slab LU reads A's column slabs out of
+  a row-major file, 1.25 to 1.6 passes and growing with n; the product reads 3 passes at any room
+  below one operand). n = 54,000 waits for preview operands that skip the disk check.
 - **Regime coverage.** A decision has a signature (route, each storage's place, groups: one, few,
   many). Every signature the grid reaches must be one the meter has measured at small scale, by a
   room and slab size chosen to reproduce it. An unmeasured regime fails with the case to add. So
