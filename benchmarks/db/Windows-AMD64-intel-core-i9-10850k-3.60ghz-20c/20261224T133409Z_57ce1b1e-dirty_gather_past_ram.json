@@ -1,0 +1,165 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "57ce1b1ef3d10a40a7954dee25e86834625474c4",
+  "time": "2026-12-24T10:48:01+01:00",
+  "author_time": "2026-12-24T10:48:01+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge pull request #763 from BrorH/claude/r2-batch-10"
+ },
+ "benchmarks": [
+  {
+   "group": "gather",
+   "name": "transposed[n=40000]",
+   "fullname": "gather_past_ram::gather::transposed[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 41840640,
+    "files_bytes": 12800000000,
+    "read_bytes": 9600220160,
+    "written_bytes": 7549214720,
+    "passes": 0.75,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 30.7514814999995,
+    "max": 30.7514814999995,
+    "mean": 30.7514814999995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30.7514814999995,
+    "iqr": 0.0,
+    "q1": 30.7514814999995,
+    "q3": 30.7514814999995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30.7514814999995,
+    "hd15iqr": 30.7514814999995,
+    "ops": 0.032518758486481905,
+    "total": 30.7514814999995,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "gather",
+   "name": "rows[n=40000]",
+   "fullname": "gather_past_ram::gather::rows[n=40000]",
+   "params": {
+    "n": 40000
+   },
+   "param": "40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 25100288,
+    "files_bytes": 12800000000,
+    "read_bytes": 1244855296,
+    "written_bytes": 1531904,
+    "passes": 0.097,
+    "result": "ok (16 rows)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.1686050000007526,
+    "max": 2.1686050000007526,
+    "mean": 2.1686050000007526,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.1686050000007526,
+    "iqr": 0.0,
+    "q1": 2.1686050000007526,
+    "q3": 2.1686050000007526,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.1686050000007526,
+    "hd15iqr": 2.1686050000007526,
+    "ops": 0.46112593118601725,
+    "total": 2.1686050000007526,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T13:34:09.822985+00:00",
+ "version": "5.1.0",
+ "suite": "gather_past_ram",
+ "argv": [
+  "--n",
+  "40000",
+  "--ops",
+  "transposed",
+  "rows",
+  "--engine-limit",
+  "4G",
+  "--dir",
+  "C:\\scratch\\gather"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 40000,
+  "memory_limit_bytes": null,
+  "ram_bytes": 34202464256,
+  "engine_limit": "4G",
+  "bool_n": 80000,
+  "bits_n": 150000,
+  "closure_n": 60000,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "1040"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-1476-gd8018e95fdf2"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 53.455
+}

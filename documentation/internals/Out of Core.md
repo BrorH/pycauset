@@ -113,7 +113,19 @@ interchanges of later slabs reach it in one pass at the end. The Cholesky is the
 pivots (each update `?syrk` / `?herk` on the slab's diagonal block and `?gemm` below it, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
 L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
 a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
-the identity's columns without writing the identity. `solve` past one slab folds its forward pass
+the identity's columns without writing the identity, and skips its zeros: it solves
+Z = A^-1 P = U^-1 L^-1 (column c from P's column, which the interchanges take to e_c), so L^-1's
+column c is zero above row c and the forward pass of a block from column c0 starts at row c0. The
+chunks of L before a group's first column are not read (their interchanges are still made) and the
+forward pass costs n^3 / 6 multiply-adds instead of n^3 / 2: the inverse's n^3 / 3 + n^3 / 2 + n^3 / 6
+= n^3, a quarter less than with the identity taken as a full right-hand side (`slab_solve_cost`'s
+`inverse` counts both). Z's column c is X's column p(c), so the result is the transposed view of
+X^T's storage, each of Z's columns written whole as a stored row (no transpose step). (A^T Y = I
+has the same zeros with no interchanges, but its passes are dot-product shaped: `?gemm` with A^T ran
+at 74 against 104 G multiply-adds/s on the cloud box, and saved time only where its work fell by a
+quarter.) At n = 8,000 under a 500 MB cap (640-column slabs, as at n = 54,000): 16.6 to 12.4 s,
+2.8 to 2.1 GB read; previewed at n = 54,000 with 20.6 GB of room, 73.5 to 62.0 GB read and
+2.1e14 to 1.6e14 multiply-adds. `solve` past one slab folds its forward pass
 into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
 L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
 (`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
@@ -159,6 +171,14 @@ recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 to 30 % faster from n = 2000, `lu` 9 to 12 % faster at every n (the unpack writes each row across, in
 parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slower), `lu_factor` the
 same within this VM's noise.
+Past the memory on Windows (a 34 GB machine, an engine limit of 15 to 16 GB, the operand and the
+factor files on one NVMe drive; `linalg_past_ram.py`, profile `pc-gap-linalg`, a build of PR 447):
+`solve` at n = 80,000 (a 51 GB operand) took 2827 s, error 1.8e-15, 1493 GB read (29 passes over
+the operand's size); `cholesky` at n = 80,000 took 1284 s, 1.3e-15, 639 GB read (12.5 passes);
+`slogdet` at n = 60,000 took 861 s, 451 GB read (15.7 passes) (runs 20261222T201622Z,
+20261222T210613Z, 20261222T213020Z). That is about 0.5 GB/s of reads over the whole call, the
+factor's 1 GiB slabs read back about P / 2 times. Before PR 447 all three were refused at the start
+(bug catalog 638).
 
 The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
 the slab code's own loop over the mapping, not the stored-rows source (`io::StoredRows`) /
