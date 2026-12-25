@@ -144,7 +144,8 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
     // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
     const bool blocks = w == 1 && !tr && !conj;
-    const uint64_t cap = gemv_piece_cap(blocks && file && io::walk_of(*storage, a, 0, sr * row_bytes), sr * row_bytes);
+    // (the route already asked: a second ask logs its choice twice)
+    const uint64_t cap = gemv_piece_cap(blocks && (route || io::read_by_pieces(file, a, sr * row_bytes)), sr * row_bytes);
     const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
     const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
     io::StoredRows(io::pitched_rows(a, sr, row_bytes, file), {blocks ? g.rows : row_panels(sr, row_bytes), run},
