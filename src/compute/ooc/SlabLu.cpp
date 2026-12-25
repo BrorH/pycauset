@@ -673,9 +673,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             if (j0) core::long_run_check_interrupt();
             // NumPy's route: ?potrf('L') on the column-major slab (the 'U' form on A^T has other nan /
             // inf parts: catalog 191).
-            const double cube = static_cast<double>(wj) * static_cast<double>(wj) * static_cast<double>(wj) *
-                                (rules::Rules<T>::is_complex ? 4.0 : 1.0);  // (WorkEstimate.hpp's count)
-            const lapack_int info = cpu::blocking(cpu::Work::Cholesky, cube, [&] {
+            const lapack_int info = cpu::blocking(cpu::Work::Cholesky, blas::units<T>(blas::cost::potrf(static_cast<int64_t>(wj))), [&] {
                 return blas::potrf(LAPACK_COL_MAJOR, 'L', static_cast<lapack_int>(wj), s, static_cast<lapack_int>(ld));
             });
             if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");

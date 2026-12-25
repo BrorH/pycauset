@@ -595,7 +595,7 @@ static constexpr uint64_t kSquaresBlock = 8192;
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
-        s += cblas_ddot(c, x + o, 1, x + o, 1);
+        s += blas::dot(c, x + o, 1, x + o, 1, false, false);
     }
     return s;
 }

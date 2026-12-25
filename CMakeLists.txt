@@ -208,6 +208,8 @@ set(PYCAUSET_SOURCES
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
     src/core/Operators.cpp
+    src/core/ReadBound.cpp
+    src/core/WorkCount.cpp
     src/core/MemoryPlan.cpp
     src/core/Destination.cpp
     src/core/WriteBehind.cpp

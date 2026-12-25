@@ -200,6 +200,20 @@ wrong at the next size. So an operation declares a **class**, and the class owns
 The formulas above are the draft; their constants are fixed with the plan's owner from the
 preview at n = 54,000 and are the maintainer's to approve.
 
+**Built** (`core/ReadBound.hpp`, `ops::bound(reads, sizes, room)`, exported as `_native._bound`;
+its shape pinned by `tests/engine/test_read_bound.py`). Two places where writing it out made the
+draft tighter, each argued in `ReadBound.cpp`:
+- `product`: past the room only **one** of the other two is swept per part of the smallest, and
+  never the result (parts of A's rows sweep B; parts of B's columns sweep A; parts of C sweep the
+  smaller of A and B). A route that reads its partial sums back is past the bound.
+- `factor`: making a factor past the room is stated (each room-sized slab written once, reading
+  the slabs left of it once, the interchanges applied to the left part once at the end), then one
+  read of it per room-sized group of what it is applied to.
+The only allowance is the page a write in column groups dirties at each group's edge in every
+row; the measured side's alignment slack stays the ledger's. `iterative` takes its number of
+blocks of applications as an input (the ledger's count at run time, the plan's forecast in the
+preview).
+
 What keeps this from being the loophole:
 - The set of classes is closed and lives in core beside the plan (one function,
   `bound(class, sizes, room)`), with the argument for each bound in its comment. A new class is
@@ -594,7 +608,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
 | 4 | the meter reading the table; the next columns (§3, §4.1, §4.2) | with the meter's owner |
 | 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
-| 4c | the grid and regime-coverage tests (§4.4) | after 4 and 4b |
+| 4c | the grid and regime-coverage tests (§4.4) | the class bound **built**; the grid after 4 and 4b |
 | 4d | work in the cost and counted; the complexity gate; the progress line from the decision record; the core tier measured at real size (§4.9) | the tier column **built**; the rest with the plan's owner, after the look-back's catalogue |
 | 4e | memory past RAM owned by the engine: one core operation on owned buffers, measured; then the figures, the write-behind and the hints go (§4.10) | to be proven first |
 | 5 | the syntax-tree checker and the Python rules (§5) | |

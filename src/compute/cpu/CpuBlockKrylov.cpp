@@ -5,6 +5,8 @@
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/WorkCount.hpp"
+#include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -50,6 +52,7 @@ using CRef = Eigen::Ref<const Mat>;
 // each block its own rows of the result.
 Mat par_mul(const CRef& A, const CRef& B) {
     const Eigen::Index n = A.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64);
+    work::add(blas::cost::gemm(n, B.cols(), A.cols()));
     Mat out(n, B.cols());
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
@@ -61,6 +64,7 @@ Mat par_mul(const CRef& A, const CRef& B) {
 // A^T B (A n x c, B n x p): the blocks' partial products added in block order.
 Mat par_tmul(const CRef& A, const CRef& B) {
     const Eigen::Index n = A.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64);
+    work::add(blas::cost::gemm(A.cols(), B.cols(), n));
     std::vector<Mat> part(static_cast<size_t>(blocks));
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
@@ -75,6 +79,7 @@ Mat par_tmul(const CRef& A, const CRef& B) {
 // old ones, so the values are par_mul's): no n x p copy of the basis at a restart.
 void mul_in_place(MapMat& M, Eigen::Index c, const Mat& Y) {
     const Eigen::Index n = M.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64), p = Y.cols();
+    work::add(blas::cost::gemm(n, p, c));
     ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
         const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
         const Mat part = M.block(r0, 0, r1 - r0, c) * Y;
@@ -216,6 +221,7 @@ public:
                 return gram_orth(Z * s, limit, abs_floor * s);
             }
         }
+        work::add(blas::cost::heevd(true, G.rows()));
         Eigen::SelfAdjointEigenSolver<Mat> es(G);
         const Eigen::VectorXd ev = es.eigenvalues();  // ascending
         const double smax = std::sqrt(std::max(ev(ev.size() - 1), 0.0));
@@ -261,6 +267,7 @@ public:
         if (kind_ == cpu::TopkKind::General) return ritz_general(c);
         if (kind_ == cpu::TopkKind::Symmetric) {
             const Mat Hs = 0.5 * (H_.topLeftCorner(c, c) + H_.topLeftCorner(c, c).transpose());
+            work::add(blas::cost::heevd(true, c));
             Eigen::SelfAdjointEigenSolver<Mat> es(Hs);
             if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
             std::vector<Eigen::Index> idx(static_cast<size_t>(c));
@@ -281,6 +288,7 @@ public:
         // -i H is Hermitian: its eigenvalue mu with eigenvector y gives H y = i mu y.
         const Mat Hk = 0.5 * (H_.topLeftCorner(c, c) - H_.topLeftCorner(c, c).transpose());
         const Eigen::MatrixXcd G = std::complex<double>(0.0, -1.0) * Hk.cast<std::complex<double>>();
+        work::add(blas::units<std::complex<double>>(blas::cost::heevd(true, c)));
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXcd> es(G);
         if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
         const Eigen::VectorXd mu = es.eigenvalues();
@@ -309,6 +317,7 @@ public:
     // vector of a + ib, a unit y. Order: |value| descending, ties by the larger real part.
     Ritz ritz_general(Eigen::Index c) const {
         Ritz r;
+        work::add(blas::cost::geev(true, c));
         Eigen::EigenSolver<Mat> es(H_.topLeftCorner(c, c));
         if (es.info() != Eigen::Success) throw std::runtime_error(op_ + ": the projected eigenproblem failed");
         const Eigen::VectorXcd z = es.eigenvalues();
@@ -370,6 +379,7 @@ public:
         Mat Y = r.Yr.leftCols(take);
         // An orthonormal basis of the items' span (the planes (Re y, Im y) are orthogonal to each
         // other; within one, Re y and Im y are orthogonal and of equal norm, near 0 one may vanish).
+        work::add(blas::cost::gemm(Y.cols(), Y.cols(), c) + blas::cost::heevd(true, Y.cols()));
         Eigen::SelfAdjointEigenSolver<Mat> es(Y.transpose() * Y);
         const Eigen::VectorXd ev = es.eigenvalues();
         std::vector<Eigen::Index> keep;
