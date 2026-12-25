@@ -3,7 +3,7 @@
 Every atlas cell past the memory, held to one read per operand and one write per result through
 the shared reader and writer (tests/atlas/io_column.py). This list may only shrink (CI: --ratchet).
 
-5436 cells, 7915 problems.
+5465 cells, 9485 problems.
 
 ## op read through the mapping (Nx: past the stored-rows source) (236 ops)
 
@@ -28,3 +28,403 @@ and, astype_bool, conjugate, div_scalar, eq, export, fmax, fmin, ge_scalar, inve
 ## result written raw (N MiB past the shared writer) (28 ops)
 
 absolute, argwhere, astype_bool, ceil, copy, flatnonzero, flatten, flip, fliplr, flipud, floor, imag, mask_getitem, materialize, nan_to_num, nonzero, pack_as_dense, pack_as_strict_triangular, pack_as_symmetric, pack_as_triangular, ravel, reshape, tril_k, triu, triu_k, triu_strict, trunc, where1
+
+## unplanned: norm placed N bytes with no plan (8 ops)
+
+norm1_axis0, norm1_axis1, norm3_axis0, norm3_axis1, norm_axis0, norm_axis1, norm_inf_axis0, norm_inf_axis1
+
+## io check: norm made a file of N MiB and wrote it past the shared writer (8 ops)
+
+norm1_axis0, norm1_axis1, norm3_axis0, norm3_axis1, norm_axis0, norm_axis1, norm_inf_axis0, norm_inf_axis1
+
+## unplanned: matrix (import) placed N bytes with no plan (8 ops)
+
+absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, div
+
+## io check: matrix (import) made a file of N MiB and wrote it past the shared writer (8 ops)
+
+absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, div
+
+## unplanned: causal matrix placed N bytes with no plan (7 ops)
+
+absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, div
+
+## io check: causal matrix made a file of N MiB and wrote it past the shared writer (7 ops)
+
+absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, div
+
+## io check: cumprod made a file of N MiB and wrote it past the shared writer (6 ops)
+
+cumprod, cumprod_axis0, cumprod_axis1, cumsum_axis0, cumsum_axis1, deg2rad
+
+## io check: nancumprod made a file of N MiB and wrote it past the shared writer (6 ops)
+
+nancumprod, nancumprod_axis0, nancumprod_axis1, nancumsum_axis0, nancumsum_axis1, nanmax
+
+## io check: element-wise arithmetic read a storage of N MiB N times (declared N) (4 ops)
+
+add, add_scalar, astype_wrap_int8, astype_wrap_uint8
+
+## io check: where made a file of N MiB and wrote it past the shared writer (3 ops)
+
+where, where1, where_scalar
+
+## io check: nancumsum made a file of N MiB and wrote it past the shared writer (3 ops)
+
+nancumsum, nancumsum_axis0, nancumsum_axis1
+
+## io check: cumsum made a file of N MiB and wrote it past the shared writer (3 ops)
+
+cumsum, cumsum_axis0, cumsum_axis1
+
+## io check: triu made a file of N MiB and wrote it past the shared writer (3 ops)
+
+triu, triu_k, triu_strict
+
+## io check: tril made a file of N MiB and wrote it past the shared writer (3 ops)
+
+tril, tril_k, tril_strict
+
+## io check: nanmean read a storage of N MiB N times (undeclared: allowed N) (3 ops)
+
+nanmean, nanmean_axis0, nanmean_axis1
+
+## unplanned: all placed N bytes with no plan (2 ops)
+
+all_axis0, all_axis1
+
+## io check: all made a file of N MiB and wrote it past the shared writer (2 ops)
+
+all_axis0, all_axis1
+
+## unplanned: any placed N bytes with no plan (2 ops)
+
+any_axis0, any_axis1
+
+## io check: any made a file of N MiB and wrote it past the shared writer (2 ops)
+
+any_axis0, any_axis1
+
+## unplanned: argmax placed N bytes with no plan (2 ops)
+
+argmax_axis0, argmax_axis1
+
+## io check: argmax made a file of N MiB and wrote it past the shared writer (2 ops)
+
+argmax_axis0, argmax_axis1
+
+## unplanned: count nonzero placed N bytes with no plan (2 ops)
+
+count_nonzero_axis0, count_nonzero_axis1
+
+## io check: count nonzero made a file of N MiB and wrote it past the shared writer (2 ops)
+
+count_nonzero_axis0, count_nonzero_axis1
+
+## unplanned: nanmax placed N bytes with no plan (2 ops)
+
+nanmax_axis0, nanmax_axis1
+
+## io check: nanmax made a file of N MiB and wrote it past the shared writer (2 ops)
+
+nanmax_axis0, nanmax_axis1
+
+## unplanned: prod placed N bytes with no plan (2 ops)
+
+prod_axis0, prod_axis1
+
+## io check: prod made a file of N MiB and wrote it past the shared writer (2 ops)
+
+prod_axis0, prod_axis1
+
+## unplanned: ptp placed N bytes with no plan (2 ops)
+
+ptp_axis0, ptp_axis1
+
+## io check: ptp made a file of N MiB and wrote it past the shared writer (2 ops)
+
+ptp_axis0, ptp_axis1
+
+## unplanned: std placed N bytes with no plan (2 ops)
+
+std_axis0, std_axis1
+
+## io check: std made a file of N MiB and wrote it past the shared writer (2 ops)
+
+std_axis0, std_axis1
+
+## unplanned: max placed N bytes with no plan (2 ops)
+
+max_axis0, max_axis1
+
+## io check: max made a file of N MiB and wrote it past the shared writer (2 ops)
+
+max_axis0, max_axis1
+
+## unplanned: min placed N bytes with no plan (2 ops)
+
+min_axis0, min_axis1
+
+## io check: min made a file of N MiB and wrote it past the shared writer (2 ops)
+
+min_axis0, min_axis1
+
+## unplanned: nansum placed N bytes with no plan (2 ops)
+
+nansum_axis0, nansum_axis1
+
+## io check: nansum made a file of N MiB and wrote it past the shared writer (2 ops)
+
+nansum_axis0, nansum_axis1
+
+## unplanned: tril placed N bytes with no plan (2 ops)
+
+tril, tril_strict
+
+## unplanned: triu placed N bytes with no plan (2 ops)
+
+triu, triu_strict
+
+## unplanned: argmin placed N bytes with no plan (2 ops)
+
+argmin_axis0, argmin_axis1
+
+## io check: argmin made a file of N MiB and wrote it past the shared writer (2 ops)
+
+argmin_axis0, argmin_axis1
+
+## unplanned: nanmin placed N bytes with no plan (2 ops)
+
+nanmin_axis0, nanmin_axis1
+
+## io check: nanmin made a file of N MiB and wrote it past the shared writer (2 ops)
+
+nanmin_axis0, nanmin_axis1
+
+## unplanned: var placed N bytes with no plan (2 ops)
+
+var_axis0, var_axis1
+
+## io check: var made a file of N MiB and wrote it past the shared writer (2 ops)
+
+var_axis0, var_axis1
+
+## unplanned: flatnonzero placed N bytes with no plan (1 ops)
+
+flatnonzero
+
+## io check: flatnonzero made a file of N MiB and wrote it past the shared writer (1 ops)
+
+flatnonzero
+
+## io check: nanmean read a storage of N MiB N times (declared N) (1 ops)
+
+nanmean
+
+## unplanned: copy placed N bytes with no plan (1 ops)
+
+copy
+
+## unplanned: where placed N bytes with no plan (1 ops)
+
+where1
+
+## unplanned: argwhere placed N bytes with no plan (1 ops)
+
+argwhere
+
+## io check: argwhere made a file of N MiB and wrote it past the shared writer (1 ops)
+
+argwhere
+
+## unplanned: type conversion placed N bytes with no plan (1 ops)
+
+astype_bool
+
+## io check: type conversion made a file of N MiB and wrote it past the shared writer (1 ops)
+
+astype_bool
+
+## unplanned: nonzero placed N bytes with no plan (1 ops)
+
+nonzero
+
+## io check: nonzero made a file of N MiB and wrote it past the shared writer (1 ops)
+
+nonzero
+
+## unplanned: imag placed N bytes with no plan (1 ops)
+
+imag
+
+## io check: imag made a file of N MiB and wrote it past the shared writer (1 ops)
+
+imag
+
+## io check: flip made a file of N MiB and wrote it past the shared writer (1 ops)
+
+flip
+
+## io check: nansum read a storage of N MiB N times (declared N) (1 ops)
+
+nansum
+
+## io check: reshape made a file of N MiB and wrote it past the shared writer (1 ops)
+
+reshape
+
+## io check: export to NumPy made a file of N MiB and wrote it past the shared writer (1 ops)
+
+save_load
+
+## io check: fliplr made a file of N MiB and wrote it past the shared writer (1 ops)
+
+fliplr
+
+## io check: mean read a storage of N MiB N times (declared N) (1 ops)
+
+mean
+
+## io check: std read a storage of N MiB N times (declared N) (1 ops)
+
+std_ddof1
+
+## io check: var read a storage of N MiB N times (declared N) (1 ops)
+
+var
+
+## io check: nansum read a storage of N MiB N times (undeclared: allowed N) (1 ops)
+
+nansum
+
+## unplanned: export to NumPy placed N bytes with no plan (1 ops)
+
+save_load
+
+## io check: mean read a storage of N MiB N times (undeclared: allowed N) (1 ops)
+
+mean
+
+## unplanned: absolute placed N bytes with no plan (1 ops)
+
+absolute
+
+## io check: absolute made a file of N MiB and wrote it past the shared writer (1 ops)
+
+absolute
+
+## unplanned: floor placed N bytes with no plan (1 ops)
+
+floor
+
+## io check: floor made a file of N MiB and wrote it past the shared writer (1 ops)
+
+floor
+
+## unplanned: nan to num placed N bytes with no plan (1 ops)
+
+nan_to_num
+
+## io check: nan to num made a file of N MiB and wrote it past the shared writer (1 ops)
+
+nan_to_num
+
+## unplanned: trunc placed N bytes with no plan (1 ops)
+
+trunc
+
+## io check: trunc made a file of N MiB and wrote it past the shared writer (1 ops)
+
+trunc
+
+## io check: where read a storage of N MiB N times (declared N) (1 ops)
+
+where
+
+## io check: fmod read a storage of N MiB N times (declared N) (1 ops)
+
+fmod
+
+## io check: power read a storage of N MiB N times (declared N) (1 ops)
+
+pow_matrix
+
+## io check: vector-matrix product made a file of N MiB and wrote it past the shared writer (1 ops)
+
+vecmat
+
+## io check: flipud made a file of N MiB and wrote it past the shared writer (1 ops)
+
+flipud
+
+## unplanned: computing a lazy result placed N bytes with no plan (1 ops)
+
+materialize
+
+## io check: computing a lazy result made a file of N MiB and wrote it past the shared writer (1 ops)
+
+materialize
+
+## io check: norm read a storage of N MiB N times (declared N) (1 ops)
+
+norm
+
+## io check: fmax read a storage of N MiB N times (declared N) (1 ops)
+
+fmax
+
+## io check: floor divide read a storage of N MiB N times (declared N) (1 ops)
+
+floor_divide
+
+## io check: absolute read a storage of N MiB N times (declared N) (1 ops)
+
+absolute
+
+## io check: tensordot read a storage of N MiB N times (declared N) (1 ops)
+
+tensordot_crossed
+
+## io check: copy made a file of N MiB and wrote it past the shared writer (1 ops)
+
+copy
+
+## io check: count nonzero read a storage of N MiB N times (declared N) (1 ops)
+
+count_nonzero
+
+## io check: prod read a storage of N MiB N times (declared N) (1 ops)
+
+prod
+
+## io check: ravel made a file of N MiB and wrote it past the shared writer (1 ops)
+
+ravel
+
+## io check: sum read a storage of N MiB N times (declared N) (1 ops)
+
+sum
+
+## io check: sum read a storage of N MiB N times (undeclared: allowed N) (1 ops)
+
+sum
+
+## unplanned: ceil placed N bytes with no plan (1 ops)
+
+ceil
+
+## io check: ceil made a file of N MiB and wrote it past the shared writer (1 ops)
+
+ceil
+
+## io check: matrix-vector product made a file of N MiB and wrote it past the shared writer (1 ops)
+
+matvec
+
+## io check: fmin read a storage of N MiB N times (declared N) (1 ops)
+
+fmin
+
+## io check: left shift read a storage of N MiB N times (declared N) (1 ops)
+
+left_shift

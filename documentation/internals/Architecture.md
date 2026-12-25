@@ -299,12 +299,12 @@ progress ticks), **Lazy** (deferred or cached).
 
 | Routine group (chapter) | Dtype | Class | Kernel | Reads | Plan | Sizes | Writes | Progress | Lazy |
 |---|---|---|---|---|---|---|---|---|---|
-| `+ - * /` ([[internals/engine-map/Element-wise, reductions and shapes|EW]]) | part: local ladders | part: O(1) shortcuts first | zip | yes | yes (`entry_plan`) | own (bands: `access::bands` step) | yes (NaN patch of `*` raw) | yes (pool) | yes: `lazy_zip`, extremes kept |
-| comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: `value_dtype`, own `result_dtype` table, `common_dtype` | part | zip | yes | yes | own | yes | yes | no |
-| element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
+| `+ - * /` ([[internals/engine-map/Element-wise, reductions and shapes|EW]]) | part: local ladders | part: O(1) shortcuts first | zip | yes (band walk: StoredRows past the memory) | yes (`entry_plan`) | own (bands: `access::bands` step) | yes (NaN patch of `*` raw) | yes (pool) | yes: `lazy_zip`, extremes kept |
+| comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: `value_dtype`, own `result_dtype` table, `common_dtype` | part | zip | yes (band walk) | yes | own | yes | yes | no |
+| element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
-| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
-| scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
+| axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
+| scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes (band walk) | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
@@ -1174,11 +1174,12 @@ date.
 - `src/math/ZipFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 16 files outside its own.
+**`read.stored_rows`**: the one source of the next stored rows (core/StoredRows); 17 files outside its own.
 
 - `include/pycauset/core/RangeWriter.hpp`
 - `include/pycauset/core/ReadRoute.hpp`
 - `include/pycauset/core/Stored.hpp`
+- `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
@@ -1239,8 +1240,9 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 15 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 16 files outside its own.
 
+- `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuLinalg.cpp`
