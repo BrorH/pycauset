@@ -267,6 +267,52 @@ void bind_diagnostics(py::module_& m) {
         }
         pycauset::core::read_gate::start(regions, window, cap);
     }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
+    // The plan's preview (core/MemoryPlan.hpp, Plan::Previewing): `fn` (a call) runs to its
+    // governing plan, which decides at `room` bytes and unwinds the call; the decision, or None
+    // when the call made no plan.
+    m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
+        pycauset::core::Plan::Previewing preview(room);
+        try {
+            fn();
+        } catch (py::error_already_set&) {
+            if (!preview.made()) throw;
+        }
+        if (!preview.made()) return py::none();
+        const pycauset::core::Decision& d = preview.decision();
+        py::dict out;
+        out["refused"] = d.refused;
+        py::list parts;
+        for (int p = 0; p < d.n_parts; ++p) {
+            py::dict q;
+            q["op"] = d.parts[p].op;
+            q["route"] = d.parts[p].route_name;
+            q["work"] = d.parts[p].work;
+            q["passes"] = d.parts[p].passes;
+            q["arithmetic"] = d.parts[p].arithmetic;
+            parts.append(q);
+        }
+        out["parts"] = parts;
+        py::list stores;
+        static const char* kinds[] = {"operand", "temp", "result"};
+        for (const auto& st : d.storages) {
+            py::dict q;
+            q["name"] = st.name;
+            q["kind"] = kinds[static_cast<int>(st.kind)];
+            q["bytes"] = st.bytes;
+            q["kept"] = st.kept;
+            q["read"] = st.read;
+            q["write"] = st.write;
+            stores.append(q);
+        }
+        out["storages"] = stores;
+        out["work"] = d.work;
+        out["peak"] = d.peak;
+        out["read"] = d.read;
+        out["write"] = d.write;
+        out["arithmetic"] = d.arithmetic;
+        out["text"] = d.text();
+        return out;
+    }, py::arg("fn"), py::arg("room"));
     // The I/O ledger (core/IoLedger.hpp): a window's counts per storage, keyed as _storage_key.
     m.def("_io_ledger_start", []() { pycauset::core::io_ledger::start(); });
     m.def("_io_ledger_stop", []() {

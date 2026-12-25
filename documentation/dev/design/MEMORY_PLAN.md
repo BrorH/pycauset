@@ -194,10 +194,49 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   sizes the blocks it holds from what the plan grants, never from the shape alone. The tiled
   product (strips held), the slab LU and Cholesky (`slab_group`: the earlier groups read
   P / (2 G) times), the slab solves (`solve_group`: X's blocks a group at a time, the factor read
-  once a group; on the RAM route with the factor streamed all the same, a `Plan::step` claim
-  beside it). Shapes still fix the BLAS calls (slabs, blocks, chunks), so values never depend on
-  the grant. The block Krylov solver and `trace(A @ B)`'s blocks declare their operands
-  (`Cost::operands`), so their residency is the plan's from the start.
+  once a group, the groups from the plan's work on either route). Shapes still fix the BLAS calls
+  (slabs, blocks, chunks), so values never depend on the grant. The block Krylov solver and
+  `trace(A @ B)`'s blocks declare their operands (`Cost::operands`), so their residency is the
+  plan's from the start.
+- **The plan decides by predicted device bytes** (2026-12-25; LAYER_ENFORCEMENT.md §4.3). A cost
+  lists every storage the call touches: its operands (`Cost::operands`), the temporaries it makes
+  and sweeps (`Cost::temps`) and its result, and each route says what it does to each of them past
+  the memory (`Route::sweeps(store, work)`: reads and writes in multiples of its bytes; by default
+  an operand read `passes` times, a temporary written and read once, the result written once).
+  The plan evaluates every candidate, the RAM route on the same footing as the others: a route
+  (one per part, below), a working memory (each route's least and wanted, and the room past each
+  set of storages that could be kept), and what stays in memory. A kept operand costs its one
+  load, a kept temporary or result nothing; a streamed storage its bytes times its sweeps. The
+  fewest predicted device bytes win (a tie, within a MiB or a millionth, goes to the earlier route,
+  then the larger work). What stays is one rule: what a route needs in memory first (a result
+  factored in place, `result_in_ram`), then by bytes saved per byte kept (the swept most stays,
+  the written once goes to disk first), then what saves nothing while room is left (a storage
+  read once keeps its pages). The decision places the call's storage: each declared temporary
+  and the result is matched to the call's first new storage of its exact size, in declaration
+  order, and goes where the decision put it (kept: drawn from the claim; else a file); the
+  operands' records (`Plan::of`) are the decision's. It replaces `Route::temps_in_ram` (PR 775's
+  special case: the RAM route only while the factor fit beside the result).
+- **Costs compose** (`Cost::parts`). An entry that runs other entries (the inverse: the factor,
+  then the solve) declares them as parts, each with its own cost and the map of its storages to
+  the composed cost's (the factor's result is the inverse's temporary F, the solve's operand).
+  The composed plan decides every part's route and work and places the shared storages once; each
+  part's own plan, made inside the call, finds its part (by its cost's `op`, in order) and takes
+  that route and work instead of deciding again, claiming nothing (E4: a call never re-decides
+  halfway). For `inv` past one slab at n = 54,000 with room for one of A, F and X: F (read once
+  a group of X's blocks) stays and X (written once) goes to its file, written a large group of
+  columns at a time; the run before kept X and read F from a file 7 times.
+- **One record of the decision** (`core::Decision`, `Plan::decision()`): each part's route and
+  work, each storage's place and predicted read and written bytes, the peak, and the routes'
+  arithmetic where they declare it (`Route::arithmetic`: multiply-adds for the products, the slab
+  LU and the solves; recorded for the time-left estimate, not weighed by the choice). The trace prints it
+  (`plan: ...` in the kernel log); the I/O check compares each operand's reads with its predicted
+  sweeps past the memory.
+- **Preview.** `Plan::preview(cost, room)` is the decision as a pure function (the constructor
+  is that function at the budget's figures). `Plan::Previewing(room)` puts the thread in preview
+  mode: a public call runs to its governing plan, which records its decision at `room` and
+  throws `Plan::Previewed`, so the call unwinds before any work. From Python,
+  `_pycauset._plan_preview(fn, room)` returns the decision as a dict (None when the call made no
+  plan): CI dry-runs the plan at sizes it cannot run.
 
 ### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
 One way for every routine to read an operand past the memory: the value reader (Values.hpp),
