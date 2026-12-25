@@ -25,7 +25,7 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
   rises in total, a new shared layer with an open lock, a lock of an existing layer opened or
   removed) is never red and never green: `--only signoff` lists the PR's exceptions, and
   .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
-  (yellow) until Bror himself approves the PR at its head commit (SIGNOFF.md). Without an exception
+  (yellow) until Bror himself signs off in a review at its head commit (SIGNOFF.md). Without an exception
   that status is green. A bypass that is not declared this way does not compile, or fails a check.
 The `layer-guards` label is the maintainer's to give: a thread asks for it with its reason, it does
 not add it.
@@ -204,11 +204,31 @@ back. So each exception waits for a human decision.
 {items}
 
 **What to do, Bror:** read the PR's description. It must say why this code cannot use the
-layer. If you accept the exception, approve the PR on GitHub and write "{phrase}" in the
-review. The sign-off holds for this commit only: a new push asks again. If you do not accept
-it, ask for the code to be moved onto the layer.
+layer. If you accept the exception, open "Files changed", then "Review changes" (or "Submit
+review"), write "{phrase}" in the box and submit it. "Comment" is fine: GitHub does not let
+you approve a PR that is opened under your own account, as the agents' PRs are. The sign-off holds
+for this commit only: a new push asks again. If you do not accept it, ask for the code to be moved
+onto the layer.
 
 (documentation/dev/design/SIGNOFF.md has the details.)"""
+
+
+SIGNOFF_BY = "BrorH"
+
+
+def signed_off(reviews: list[dict], head: str) -> int | None:
+    """The review (its id) that signs off on the PR at `head`, from the API's list of reviews, or None.
+    Bror's last review at `head` that says the phrase or takes a side decides: the phrase, in a
+    review he approved or commented (a PR opened under his account cannot be approved by him, so a
+    comment review counts), signs; a later "request changes" or a dismissal undoes it."""
+    mine = [r for r in reviews if (r.get("user") or {}).get("login") == SIGNOFF_BY and r.get("commit_id") == head]
+    deciding = [r for r in mine if SIGNOFF_PHRASE in (r.get("body") or "")
+                or r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+    if not deciding:
+        return None
+    last = deciding[-1]
+    ok = last.get("state") in ("APPROVED", "COMMENTED") and SIGNOFF_PHRASE in (last.get("body") or "")
+    return last["id"] if ok else None
 
 
 def signoff_report(grew: list[str]) -> str:

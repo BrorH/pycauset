@@ -7,8 +7,10 @@ name: Bror's sign-off
 # lock, a lock opened or removed (tools/check_pr_rules.py --only signoff). Such a PR is never red
 # and never green on its own: the required commit status "Bror's sign-off" stays **pending**
 # (GitHub's yellow dot) and the PR cannot merge. It turns green only when the maintainer (BrorH)
-# approves the PR at its current head commit with the phrase check_pr_rules.SIGNOFF_PHRASE in the
-# review. A new push asks again. A PR with no exception gets green at once.
+# submits a review at its current head commit with the phrase check_pr_rules.SIGNOFF_PHRASE in it,
+# as an approval or a comment (check_pr_rules.signed_off: the agents' PRs are opened under his
+# account, and GitHub does not let an author approve). A new push asks again. A PR with no
+# exception gets green at once.
 #
 # No agent, thread or coordinator gives this sign-off: it exists to stop agents from taking the
 # exception route for every new operation. (They act under the maintainer's GitHub identity, so
@@ -82,7 +84,6 @@ jobs:
         run: |
           set -euo pipefail
           python tools/check_pr_rules.py "$BASE" "$HEAD" --only signoff > report.md
-          phrase=$(python -c "import sys; sys.path.insert(0, 'tools'); import check_pr_rules as c; print(c.SIGNOFF_PHRASE)")
           marker="<!-- bror-signoff -->"
           status() {  # state, description
             gh api "repos/$REPO/statuses/$HEAD" -f state="$1" -f context="Bror's sign-off" \
@@ -97,9 +98,9 @@ jobs:
             exit 0
           fi
           cat report.md >> "$GITHUB_STEP_SUMMARY"
-          # Bror's approval at this exact commit, with the phrase (the latest review of his counts).
-          signed=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
-            "[.[] | select(.user.login == \"BrorH\")] | last | select(.state == \"APPROVED\" and .commit_id == \"$HEAD\" and (.body | contains(\"$phrase\"))) | .id" || true)
+          # Bror's sign-off at this exact commit: a review with the phrase, approved or commented (signed_off).
+          gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" > reviews.json
+          signed=$(python -c "import json, sys; sys.path.insert(0, 'tools'); import check_pr_rules as c; print(c.signed_off(json.load(open('reviews.json')), sys.argv[1]) or '')" "$HEAD")
           # The PR says it in plain words, once (the comment is kept current).
           { echo "$marker"; cat report.md; echo; if [ -n "$signed" ]; then echo "**Signed off by Bror** at $HEAD (review $signed)."; else echo "**Waiting for Bror.** The status \"Bror's sign-off\" stays yellow until then."; fi; } > comment.md
           old=$(marker_id)

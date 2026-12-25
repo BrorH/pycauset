@@ -656,7 +656,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   total (a ratchet's count, or the entries of a hand-kept list of allowed breaches: the meter's
   `KNOWN` and `DECLARED`), a layer added with an open lock, a lock opened or removed: each is a
   declared exception (`tools/check_pr_rules.py --only signoff`). Its PR is neither red nor green.
-  The required status "Bror's sign-off" stays yellow until Bror approves it at its head commit
+  The required status "Bror's sign-off" stays yellow until Bror signs it off in a review at its head commit
   (SIGNOFF.md).
 - **The check runs the base branch's tools:** `.github/workflows/layer-guards.yml` checks out the
   base branch's copy of the tools and reads the PR as data. It runs on `pull_request`. GitHub now
