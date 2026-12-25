@@ -122,4 +122,3 @@ def test_inverse_at_full_size_previewed(sparse_files):
     assert f["kept"] and f["read"] == 0 and f["write"] == 0, d["text"]
     # About one matrix's traffic (the run kept X and read F from a file 7 times: 8 matrices' worth).
     assert d["read"] + d["write"] <= 2.2 * bytes_, d["text"]
-    del a
