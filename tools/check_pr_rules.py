@@ -226,7 +226,7 @@ def main() -> int:
     labels = {s.strip() for s in args.labels.split(",") if s.strip()}
     layers, grew = layer_rules(args.base, args.head, labels)
     if args.only == "signoff":  # (the report for Bror, empty when there is no exception; exit 0 either way)
-        print(signoff_report(grew) if grew else "")
+        print(signoff_report(grew) if grew else "", end="")  # (empty means empty: the workflow tests it)
         return 0
     print("\n".join(layers) if layers else "layers' guards: unchanged, or changed with their labels")
     if grew:

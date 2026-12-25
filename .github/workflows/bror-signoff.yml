@@ -69,8 +69,11 @@ jobs:
             gh api "repos/$REPO/statuses/$HEAD" -f state="$1" -f context="Bror's sign-off" \
               -f description="$2" -f target_url="$RUN_URL" > /dev/null
           }
-          if [ ! -s report.md ]; then
+          marker_id() { gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty"; }
+          if ! grep -q '[^[:space:]]' report.md; then  # (blank is no exception, whatever whitespace it holds)
             status success "No exception to the shared layers: nothing for Bror"
+            old=$(marker_id)  # (an exception that was taken out again: its comment goes)
+            if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/issues/comments/$old" > /dev/null; fi
             echo "No exception to the shared layers." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -80,7 +83,7 @@ jobs:
             "[.[] | select(.user.login == \"BrorH\")] | last | select(.state == \"APPROVED\" and .commit_id == \"$HEAD\" and (.body | contains(\"$phrase\"))) | .id" || true)
           # The PR says it in plain words, once (the comment is kept current).
           { echo "$marker"; cat report.md; echo; if [ -n "$signed" ]; then echo "**Signed off by Bror** at $HEAD (review $signed)."; else echo "**Waiting for Bror.** The status \"Bror's sign-off\" stays yellow until then."; fi; } > comment.md
-          old=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
+          old=$(marker_id)
           if [ -n "$old" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$old" -F body=@comment.md > /dev/null
           else
