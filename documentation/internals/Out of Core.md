@@ -186,6 +186,9 @@ too). F is written and read back within one call (each group reads every earlier
 route is chosen per walk, once the bytes it reads are written (the mapping's writes flushed first on
 Windows); the fix-up reads each column once before writing it, one route for all of it. The
 buffers are the routine's declared chunk buffers, drawn from its plan's work (`Plan::draw_work`).
+The solves' zero-pivot check reads the diagonal the same way (each chunk's diagonal block its
+window): read through the mapping, every pivot's fault read the pages around it, the factor
+whole (0.55 GB of inv's 2.7 GB at n = 8,000 under 500 MB).
 The writes are still the slab code's (`write_rows` reporting to the write-behind): `RangeWriter`
 writes each piece once, and the fix-up rewrites L's rows.
 QR, lstsq, the SVD and the whole-spectrum eigenproblems still need the matrix in memory and refuse
