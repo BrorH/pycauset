@@ -94,19 +94,33 @@ file leaves the list when its family reads through the source.
 
 ### 2.3 Working memory (the plan's claim): the scratch key, phase 1c
 
-`core::PoolScratch` and `pool_acquire` take a key; a kernel gets scratch from the governing plan
-(`plan.scratch<T>(n)`, drawn from its claim, or `Plan::step` for a step's own claim). The ledger
-counts acquisitions against the claim at run time. Large `std::vector` and `new[]` in kernels are
-a rule of the syntax-tree checker (§5).
+Two halves: the pool's raw blocks are locked at compile time, and the charged form is held to the
+claims at run time.
 
-*The meter is built* (2026-12-25; the key itself waits for a guard-file change): every
-`PoolScratch` is charged to the governing plan of the thread that takes it (workers included)
-and held against the claims made while the call runs, its own and its steps'
-(`Plan::last_scratch`, `_native._plan_scratch`); scratch taken with no plan is counted apart.
-`tests/engine/test_scratch_meter.py` runs 20 cases past the memory: the linear algebra, the
-gathers, the structure check, the element-wise and comparison kernels stay within their claims
-(beside 1 MiB of small tiles); the axis reductions make no plan and take 1.5 to 2.9 MB of
-scratch at n = 3000, on its strict `KNOWN` list.
+*The key (built, 2026-12-25).* `core::pool_acquire` and `pool_acquire_aligned` take `key::Scratch`
+(`PYCAUSET_SCRATCH`), granted to core alone (`kScratchFiles`: `include/pycauset/core/`,
+`src/core/`; the legacy list `core/LegacyScratchGrants.inc` is empty, since no file outside core
+took a raw block when the key came). A raw block is memory charged to no plan. A kernel takes its
+working memory as `core::PoolScratch<T>(n)`, which charges the governing plan of the thread that
+takes it (workers included). Planted: `pool_outside_core`, the pair `root/src/{core,math}/…_pool`,
+the control `control_scratch`.
+
+The design first had kernels call `plan.scratch<T>(n)`. That would have renamed about 120 call
+sites without changing what any of them does, because `PoolScratch` already is the plan's charged
+form. So the key went on the door that was really open: the raw pool.
+
+*The meter (built, 2026-12-25).* Every `PoolScratch` is held against the claims made while the
+call runs, its own and its steps' (`Plan::last_scratch`, `_native._plan_scratch`). Scratch taken
+with no plan is counted apart. `tests/engine/test_scratch_meter.py` runs its cases past the
+memory: the linear algebra, the gathers, the structure check, the element-wise, comparison and
+reduction kernels, the axis reductions included. Each stays within its claims, beside 1 MiB of
+small tiles. Its `KNOWN` list is a ratchet in `tools/layers.json`. A parallel loop whose parts each
+hold tiles claims them as a step, as many times over as the threads that run parts at once
+(`reduce::loop_scratch`, the structure check's row blocks). The axis reductions made no plan
+until then: 1.5 to 2.9 MB at n = 3000 on 4 threads, and 20 threads' worth on the PC.
+
+*Still open:* large `std::vector` and `new[]` in kernels (the heap, which nothing charges) are a
+rule of the syntax-tree checker (§5).
 
 ### 2.4 Storage without a plan, and result dtypes: one-maker types, phases 2 and 3
 
@@ -138,7 +152,7 @@ Built (phase 4a):
   tier, 31 with a class, 12 exempt.
 - **The default is the strictest, and the only one free to write.** `ROW("x", Once, "")` needs
   nothing. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
-  with `layer-exception`. `Operators.hpp`, where a class is defined, is a guard file.
+  with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a class is defined, is a guard file.
 - **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
   package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
   names the engine gives in C++ to rows as well. A new public function fails CI until it has a
@@ -228,7 +242,7 @@ What keeps this from being the loophole:
   `bound(class, sizes, room)`), with the argument for each bound in its comment. A new class is
   a guard-file change.
 - `once` is the default and takes nothing. Every other row is listed in the scorecard and counted:
-  the count goes up only with `layer-exception`, which is the maintainer's.
+  the count goes up only with Bror's sign-off (SIGNOFF.md), which is the maintainer's.
 - A class is held from both sides. A route's formula (`Route::passes_at`) above its class's bound
   fails the preview; a routine reading above its route's formula fails the ledger. A generous
   declaration has nowhere to sit.
@@ -488,7 +502,7 @@ A core row:
   under the claim, work within the formula, and the time left within a stated factor once a
   tenth of the run is done;
 - is never exempt and never on the meter's list of known breaches.
-The set only grows (`floors` in `tools/layers.json`; leaving it needs `layer-exception`). `Rest`
+The set only grows (`floors` in `tools/layers.json`; leaving it needs Bror's sign-off). `Rest`
 keeps the default contract of its read class, at CI scale.
 
 **How this section is tested.** Design made tonight was wrong three times when measured, so this
@@ -505,7 +519,12 @@ are not in them), so the time left is an estimate and the gates are on the count
 **Built** (2026-12-25): the tier column; the **work counter** (`core/WorkCount.hpp`,
 `_native._work_counted`): every BLAS / LAPACK call counts its multiply-adds by one formula per
 routine (`blas::cost` in `Blas.hpp`), and the library's own names live in `blas::raw`, so a kernel
-that calls around the count does not compile (five did; they now call `blas::`). The progress
+that calls around the count does not compile (five did; they now call `blas::`). That held only
+for an unqualified name: `blas::` reaches `blas::raw` by a using-directive, so `blas::cblas_dgemm`
+compiled anywhere. `tools/check_layers.py` closes it: the library's own names (`cblas_*`,
+`LAPACKE_*`, `blas::raw`, a using-directive or alias of `raw`) appear only in the door's files
+(`BLAS_DOOR`: Blas.hpp, BlasFunctions.def, the rate calibration in WorkEstimate.cpp, the nan-check
+switch in CpuLinalg.cpp). The counter, the class bound and their tests are guard files. The progress
 line's first estimate of a blocking call is that same formula (`WorkEstimate`'s factors rescaled),
 so there is one count, not two. The block eigensolver counts its Eigen products and projected
 problems too. Measured on the counter: a product is m n k exactly, `inv` 4 n^3 / 3, `eigvalsh`
@@ -611,13 +630,19 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   scorecard below.
 - **The guard files** (`GUARDS` in `tools/check_layers.py`): the keys, the planted cases, the
   table, the checks, their workflows. A PR that changes one carries `layer-guards`.
-- **Only down:** without `layer-exception`, no file joins a legacy list, no bypass count rises in
+- **Only down, unless Bror signs off:** a file joining a legacy list, a bypass count rising in
   total (a ratchet's count, or the entries of a hand-kept list of allowed breaches: the meter's
-  `KNOWN` and `DECLARED`), no layer is added with an open lock, no lock is opened or removed
-  (`tools/check_pr_rules.py`).
-- **The check cannot be changed by the PR it judges:** `.github/workflows/layer-guards.yml` runs
-  on `pull_request_target`, from the base branch's copy of the tools, reading the PR as data.
-- **Both labels are the maintainer's.** Every use is written to the issue "Layer guards: labels
+  `KNOWN` and `DECLARED`), a layer added with an open lock, a lock opened or removed: each is a
+  declared exception (`tools/check_pr_rules.py --only signoff`). Its PR is neither red nor green.
+  The required status "Bror's sign-off" stays yellow until Bror approves it at its head commit
+  (SIGNOFF.md).
+- **The check runs the base branch's tools:** `.github/workflows/layer-guards.yml` checks out the
+  base branch's copy of the tools and reads the PR as data. It runs on `pull_request`. GitHub now
+  runs `pull_request_target` from the default branch (main) and blocks it in public repositories,
+  so until 25 Dec 2026 "Layer guards" had never run at all. The workflow file is therefore the PR's
+  own copy. Changing it changes a guard file, which the base tools report. The stronger form is
+  that file on main with `pull_request_target` allowed for it.
+- **Both sign-offs are the maintainer's** (the `layer-guards` label; the approval of SIGNOFF.md). Every use of the label is written to the issue "Layer guards: labels
   used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
   label: the rule and the log are what holds this.)
 - Still to ask of the maintainer: make "R2 rules" and "Layer guards" required status checks on
@@ -629,7 +654,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 |---|---|---|
 | 1 | `key::Raw` on writable storage; planted cases; the table of locks and its checks; the guards' rules; the protocol | **built** |
 | 1b | the read key (§2.2) | after the reader rewrite's first PR |
-| 1c | the scratch key and `plan.scratch` (§2.3) | the meter **built**; the key next (a guard-file change) |
+| 1c | the scratch key (§2.3) | the key on the pool's raw blocks and the meter **built**; the heap with §5 |
 | 2 | the factories take the call's plan (§2.4) | next |
 | 3 | `ResultDType` (§2.4) | with the dtype table |
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
@@ -676,7 +701,7 @@ that evidence.
 Every shared layer, how it is locked and what is left. Generated: `python tools/check_layers.py --update`.
 
 <!-- layers:scorecard:begin (generated by tools/check_layers.py --update; do not edit) -->
-30 shared layers: 1 locked by a key, 8 by a ratchet, 4 trackers, **26 locks still open**.
+30 shared layers: 2 locked by a key, 9 by a ratchet, 4 trackers, **26 locks still open**.
 
 | layer | what it is | going around it | stopped by | left |
 |---|---|---|---|---|
@@ -710,7 +735,9 @@ Every shared layer, how it is locked and what is left. Generated: `python tools/
 | `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | a build, a save or a realization drops a value's cheaper form (its recipe: points and a chart, factors, a generator), so later calls read the stored bytes | **open**: phase 4: the meter's relation (materializing never raises a later call's bytes: LAYER_ENFORCEMENT.md 4.8); a recipe answers `realized` with no default; a form is dropped only by a write |  |
 | `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a result kept between calls outside the derived-value cache | **open**: phase 5: the AST checker (no static or member cache of values outside DerivedCache.hpp) |  |
 | `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers | **open**: phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8) |  |
-| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | large working memory taken from the heap or the pool with no claim (40 GB in a structure check at n = 10^6: VALIDATION.md) | **open**: phase 1c: the scratch key (PoolScratch only through the plan's claim) and the ledger's count of acquisitions against the claim |  |
+| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | a kernel takes raw blocks from the buffer pool, memory charged to no plan | **key** `PYCAUSET_SCRATCH`: does not compile (2 planted violations) | 0 legacy files |
+| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | a kernel's pool scratch (PoolScratch, charged to the call's plan) past the claims its plan made (40 GB in a structure check at n = 10^6: VALIDATION.md), held by the meter (tests/engine/test_scratch_meter.py) | ratchet: counted, only goes down | KNOWN 0 |
+| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | large working memory taken from the heap (std::vector, new[]) with no claim | **open**: phase 5: the syntax-tree checker (large heap buffers in kernels); PoolScratch is the charged form |  |
 | `run.long` | Ctrl-C and progress inside a routine (core/LongRun) | a long loop or LAPACK call that Ctrl-C cannot stop and the progress line does not see | **open**: phase 4: the registry's watched column, held by a test that interrupts each long operation |  |
 | `run.threads` | the thread pool and its loop helpers (core/ParallelUtils) | a thread, an OpenMP region or a thread count of the routine's own | **open**: phase 5: the AST checker (std::thread, omp parallel and openblas_set_num_threads outside core) |  |
 | `run.blas_turn` | one BLAS caller at a time for cubic work (BlasTurn, core/ParallelUtils, cpu/BlasGuard) | cubic BLAS work started beside the turn | **open**: phase 5: the AST checker (level-3 BLAS and LAPACK calls only under cpu::blocking or a BlasTurn) |  |

@@ -62,7 +62,7 @@ uint64_t up(uint64_t x) { return (x + kUnit - 1) / kUnit * kUnit; }
 // Stripe buffers come from the pool's aligned blocks on every system (BufferPool.hpp): zeroed,
 // as bytes never put are the fresh file's zeros.
 char* aligned_buffer(size_t bytes) {
-    void* p = pool_acquire_aligned(bytes, true);
+    void* p = pool_acquire_aligned(PYCAUSET_SCRATCH, bytes, true);
     if (!p) throw std::bad_alloc();
     g_buffered.fetch_add(bytes, std::memory_order_relaxed);
     return static_cast<char*>(p);
@@ -319,7 +319,7 @@ char* RangeWriter::get(uint64_t pos, uint64_t len) {
         Stripe* st = pin(k0);
         return st ? st->p + (a - st->s * kStripe) : r_.data + pos;  // (spilled: the mapping's bytes)
     }
-    return static_cast<char*>(pool_acquire(static_cast<size_t>(len), false));  // across stripes: copied at put()
+    return static_cast<char*>(pool_acquire(PYCAUSET_SCRATCH, static_cast<size_t>(len), false));  // across stripes: copied at put()
 }
 
 void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {

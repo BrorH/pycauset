@@ -38,6 +38,7 @@ def operands():
         "b": pc.matrix(rng.standard_normal((N, N // 4)), storage="disk"),
         "v": pc.vector(rng.standard_normal(N)),
     }
+    ops["sym"] = pc.symmetric(ops["s"])  # (packed: the mirrored line kernel)
     # (the limit counts the whole process: the room is what the process holds plus 400 MB, the
     # same in any test process)
     psutil = pytest.importorskip("psutil")
@@ -68,15 +69,15 @@ CASES = {
     "norm": lambda o: pc.norm(o["a"]),
     "sum, axis 0": lambda o: np.asarray(pc.sum(o["a"], axis=0)),
     "max, axis 0": lambda o: np.asarray(pc.max(o["a"], axis=0)),
+    "max, axis 1": lambda o: np.asarray(pc.max(o["a"], axis=1)),
+    "argmax, axis 0": lambda o: np.asarray(pc.argmax(o["a"], axis=0)),
+    "var, axis 0": lambda o: np.asarray(pc.var(o["a"], axis=0)),
+    "sum of a symmetric matrix, axis 0": lambda o: np.asarray(pc.sum(o["sym"], axis=0)),
     "transpose + 0": lambda o: pc.materialize(o["a"].T + 0),
     "cumsum, axis 1": lambda o: pc.materialize(pc.cumsum(o["a"], axis=1)),
 }
 
-_NO_PLAN = "an axis reduction makes no plan: its per-tile accumulators are scratch no claim covers"
-KNOWN = {
-    "sum, axis 0": _NO_PLAN,
-    "max, axis 0": _NO_PLAN,
-}
+KNOWN = {}
 
 
 @pytest.mark.parametrize("name", list(CASES))

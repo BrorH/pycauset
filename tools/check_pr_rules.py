@@ -21,10 +21,14 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
 .github/workflows/layer-guards.yml runs this part from the base branch's copy: `--only layers`):
 * a PR that changes a guard file (check_layers.GUARDS: the keys, the planted cases, the table of
   locks, the checks themselves) carries the label `layer-guards`;
-* without the label `layer-exception`: no file is added to a key's legacy list, no bypass count
-  of tools/layers.json rises in total, no new shared layer is added with an open lock, and no lock
-  of an existing layer is opened or removed.
-Both labels are the maintainer's to give: a thread asks for one with its reason, it does not add it.
+* an **exception** (a file added to a key's legacy list, a bypass count of tools/layers.json that
+  rises in total, a new shared layer with an open lock, a lock of an existing layer opened or
+  removed) is never red and never green: `--only signoff` lists the PR's exceptions, and
+  .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
+  (yellow) until Bror himself approves the PR at its head commit (SIGNOFF.md). Without an exception
+  that status is green. A bypass that is not declared this way does not compile, or fails a check.
+The `layer-guards` label is the maintainer's to give: a thread asks for it with its reason, it does
+not add it.
 
 Benchmark database (BENCHMARKS.md, "The database"):
 * it is append-only: a PR adds run files under benchmarks/db/, never changes or removes one;
@@ -56,7 +60,7 @@ NUMBERS = ("BENCHMARKS.md", "documentation/dev/atlas/TIMING")  # files whose num
 NO_RUN = "no-benchmark-run"
 RECORDERS = ("tests/atlas/timing.py", "tools/speed_gate.py")  # besides benchmarks/*.py
 GUARDS_LABEL = "layer-guards"
-LAYER_EXCEPTION = "layer-exception"
+SIGNOFF_PHRASE = "I sign off on these exceptions"  # (an approving review by the maintainer at the head commit, with it)
 LAYERS_TABLE = "tools/layers.json"
 
 
@@ -127,7 +131,8 @@ def _table_at(sha: str) -> dict[str, list[dict]]:
 
 
 
-def layer_rules(base: str, head: str, labels: set[str]) -> list[str]:
+def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list[str]]:
+    """(the guard rules broken: red; the PR's exceptions to the shared layers: Bror's sign-off)"""
     merge_base = subprocess.run(["git", "merge-base", base, head], capture_output=True, text=True,
                                 check=True).stdout.strip()
     out = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{merge_base}", head],
@@ -136,7 +141,7 @@ def layer_rules(base: str, head: str, labels: set[str]) -> list[str]:
     msgs = []
     if _at(base, "tools/check_layers.py") is None:
         print("layer guards: the base branch has none yet (they arrive with this PR)")
-        return msgs
+        return msgs, []
     guards = [p for p in changed if any(p.startswith(g) if g.endswith("/") else p == g for g in check_layers.GUARDS)]
     if guards and GUARDS_LABEL not in labels:
         msgs.append(f"this PR changes the layers' guards ({', '.join(guards)}): they change only with the label "
@@ -178,13 +183,36 @@ def layer_rules(base: str, head: str, labels: set[str]) -> list[str]:
                     for sha in (merge_base, head))
         if was is not None and now is not None and was - now:
             grew.append(f"{path}: {', '.join(sorted(was - now))} left the set {name}: it only grows")
-    if grew and LAYER_EXCEPTION not in labels:
-        msgs.append("this PR lets more go around a shared layer:\n  " + "\n  ".join(grew) + f"\nThat needs the label "
-                    f"`{LAYER_EXCEPTION}`, which the maintainer gives. Move the new code onto the layer instead, or "
-                    f"say in the description why it cannot be and ask for it")
-    elif grew:
-        print(f"allowed by the `{LAYER_EXCEPTION}` label (the description says why):\n  " + "\n  ".join(grew))
-    return msgs
+    return msgs, grew
+
+
+SIGNOFF_TEXT = """\
+## This PR needs Bror personally
+
+This PR makes an **exception to the shared layers**: it lets code go around them.
+An agent cannot approve this, and neither can a thread or the coordinator. Only Bror can.
+
+**Why the rule exists.** The shared layers decide memory, disk reads and writes and working
+memory in one place. Every operation that decided these things itself was a source of the memory
+and disk faults of December 2026: reads repeated many times over, gigabytes of scratch no plan
+knew about, and results written twice. An exception route is sometimes right. But if agents may
+take it on their own, it becomes the easy way out for every new operation, and the faults come
+back. So each exception waits for a human decision.
+
+**What it lets around the layers** (from tools/check_pr_rules.py):
+
+{items}
+
+**What to do, Bror:** read the PR's description. It must say why this code cannot use the
+layer. If you accept the exception, approve the PR on GitHub and write "{phrase}" in the
+review. The sign-off holds for this commit only: a new push asks again. If you do not accept
+it, ask for the code to be moved onto the layer.
+
+(documentation/dev/design/SIGNOFF.md has the details.)"""
+
+
+def signoff_report(grew: list[str]) -> str:
+    return SIGNOFF_TEXT.format(items="\n".join(f"- {g}" for g in grew), phrase=SIGNOFF_PHRASE)
 
 
 def main() -> int:
@@ -193,11 +221,17 @@ def main() -> int:
     ap.add_argument("head")
     ap.add_argument("--title", default="")
     ap.add_argument("--labels", default="")
-    ap.add_argument("--only", default="", choices=("", "layers"))
+    ap.add_argument("--only", default="", choices=("", "layers", "signoff"))
     args = ap.parse_args()
     labels = {s.strip() for s in args.labels.split(",") if s.strip()}
-    layers = layer_rules(args.base, args.head, labels)
+    layers, grew = layer_rules(args.base, args.head, labels)
+    if args.only == "signoff":  # (the report for Bror, empty when there is no exception; exit 0 either way)
+        print(signoff_report(grew) if grew else "", end="")  # (empty means empty: the workflow tests it)
+        return 0
     print("\n".join(layers) if layers else "layers' guards: unchanged, or changed with their labels")
+    if grew:
+        print("exceptions to the shared layers (not red: they wait for Bror's sign-off, bror-signoff.yml):\n  "
+              + "\n  ".join(grew))
     if args.only == "layers":
         return 1 if layers else 0
     added, removed = delta(args.base, args.head)

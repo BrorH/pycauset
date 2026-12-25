@@ -2,20 +2,34 @@ name: Layer guards
 
 # The rules about the shared layers' guards themselves (tools/check_pr_rules.py --only layers;
 # documentation/dev/design/LAYER_ENFORCEMENT.md, "Guarding the guards"): a PR that changes a guard
-# file carries `layer-guards`; one that adds a file to a legacy list, raises a bypass count, adds a
-# shared layer unlocked or opens a lock carries `layer-exception`. Both labels are the maintainer's.
+# file carries `layer-guards`, the maintainer's label. (A declared exception, a file added to a legacy
+# list, a bypass count raised, a layer added unlocked or a lock opened, is not red here: it waits for
+# Bror's own sign-off, bror-signoff.yml.)
 #
-# pull_request_target: the workflow and the tools are the base branch's, so a PR cannot weaken the
-# check that judges it. Nothing of the PR is run or imported: its commits are fetched as data and
-# read with `git diff` and `git show` only. Every use of either label is written to the issue
+# The tools are the base branch's (checked out from it), so a PR cannot weaken the rules that judge
+# it: nothing of the PR is run or imported, its commits are fetched as data and read with `git diff`
+# and `git show` only. The trigger is pull_request, not pull_request_target: GitHub now runs a
+# pull_request_target workflow from the default branch (main, which has none of this) and blocks the
+# event in public repositories unless a policy allows it, so "Layer guards" never ran and, once
+# required, blocked every merge into r2. Under pull_request this file is the PR's own copy: a PR that
+# changes it changes a guard file, which these same base-branch rules (and R2 rules) report. Putting
+# this file on main and allowing pull_request_target for it would make the copy the PR cannot touch.
+# Every use of the label is written to the issue
 # "Layer guards: labels used", so each one is seen.
+# workflow_dispatch: the same check on a workflow's own PR (tools/bot_pr.sh), which starts no
+# pull_request run.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  workflow_dispatch:  # (a workflow's own PR, which starts no pull_request run: tools/bot_pr.sh)
+    inputs:
+      pr:
+        description: "The pull request's number"
+        required: true
 
 concurrency:
-  group: layer-guards-${{ github.event.pull_request.number }}
+  group: layer-guards-${{ inputs.pr || github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -28,9 +42,22 @@ jobs:
     name: Layer guards
     runs-on: ubuntu-latest
     steps:
+      - name: The PR  # (from the event, or by number when a workflow started this run: tools/bot_pr.sh)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          N: ${{ inputs.pr || github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$N" > pr.json
+          {
+            echo "number=$N"
+            jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)", "url=\(.html_url)", "fork=\(.head.repo.fork)", "labels=\([.labels[].name] | join(","))"' pr.json
+            echo "title<<PYCAUSET_EOF"; jq -r .title pr.json; echo "PYCAUSET_EOF"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4  # the base branch: its tools judge the PR
         with:
-          ref: ${{ github.event.pull_request.base.ref }}
+          ref: ${{ steps.pr.outputs.base_ref }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -38,14 +65,14 @@ jobs:
           python-version: "3.12"
       - name: Fetch the PR's commits (data only)
         env:
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ steps.pr.outputs.number }}
         run: git fetch --no-tags origin "pull/$PR/head"
       - name: Check
         id: check
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          LABELS: ${{ steps.pr.outputs.labels }}
         run: |
           rc=0
           python tools/check_pr_rules.py "$BASE" "$HEAD" --only layers --labels "$LABELS" > report.md 2>&1 || rc=1
@@ -53,13 +80,13 @@ jobs:
           { echo '```'; cat report.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Record a label's use
-        if: contains(github.event.pull_request.labels.*.name, 'layer-exception') || contains(github.event.pull_request.labels.*.name, 'layer-guards')
+        if: contains(steps.pr.outputs.labels, 'layer-guards')
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          URL: ${{ github.event.pull_request.html_url }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ', ') }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ steps.pr.outputs.number }}
+          URL: ${{ steps.pr.outputs.url }}
+          LABELS: ${{ steps.pr.outputs.labels }}
+          SHA: ${{ steps.pr.outputs.head }}
         run: |
           gh label create layer-log --color 5319E7 --description "Every use of layer-guards / layer-exception (layer-guards.yml)" 2>/dev/null || true
           title="Layer guards: labels used"

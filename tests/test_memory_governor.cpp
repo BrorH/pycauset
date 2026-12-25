@@ -238,12 +238,10 @@ TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
     {
         const b::Claim c(bytes, bytes, "test");
         const uint64_t claimed_room = b::room();
-        void* p = pycauset::core::pool_acquire(bytes, false);
-        ASSERT_NE(p, nullptr);
-        std::memset(p, 1, bytes);  // resident: in the private memory now
+        const pycauset::core::PoolScratch<char> block(bytes);  // (a kernel's buffer from the pool)
+        std::memset(block.get(), 1, bytes);  // resident: in the private memory now
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         EXPECT_GT(b::room() + bytes / 2, claimed_room);  // not 64 MB less again
-        pycauset::core::pool_release(p, bytes);
     }
     b::set_limit(before);
     g.set_pressure_override(-1);
