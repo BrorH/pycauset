@@ -74,6 +74,8 @@ Bound iterative(const Sizes& s, uint64_t room) {
 }  // namespace
 
 Bound bound(uint8_t reads, const Sizes& sizes, uint64_t room) {
+    // What may be held: the room less the work beside it (at least a byte: a held part of nothing).
+    room = room > sizes.work ? room - sizes.work : 1;
     Bound b = once(sizes);
     auto widen = [&](Bound c) { b.read = std::max(b.read, c.read), b.write = std::max(b.write, c.write); };
     if (reads & Product) widen(product(sizes, room));

@@ -29,6 +29,8 @@ struct Sizes {
     uint64_t applied = 0;                // class Factor: what the factor is applied to (right-hand sides;
                                          // an inverse's result); 0: none (a determinant, a factorization)
     uint64_t blocks = 1;                 // class Iterative: the applications of the operator, in blocks
+    uint64_t work = 0;                   // the working memory the call holds beside its storages (its
+                                         // panels and buffers): what is held is held beside it
 };
 
 // Device bytes, read and written.
@@ -37,7 +39,7 @@ struct Bound {
 };
 
 // The bound of a call whose cost may contain the classes `reads` (Reads bits; 0: Once), at `room`
-// bytes of memory the call may hold storages in. The page a write in column groups dirties at each
+// bytes of memory, of which the call's working memory (sizes.work) is not free to hold storages in. The page a write in column groups dirties at each
 // group's edge in every row is allowed for (kPage per row per group); nothing else is slack here:
 // the measured side's alignment slack is the ledger's (§4.1).
 Bound bound(uint8_t reads, const Sizes& sizes, uint64_t room);

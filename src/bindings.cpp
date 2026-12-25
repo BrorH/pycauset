@@ -257,7 +257,7 @@ PYBIND11_MODULE(_pycauset, m) {
           "Internal: the multiply-adds every BLAS / LAPACK call of this process has counted so far "
           "(core/WorkCount.hpp; 4 per complex one): a meter takes the difference over a call.");
     m.def("_bound", [](const std::vector<std::string>& reads, const std::vector<uint64_t>& operands, uint64_t result,
-                       uint64_t room, uint64_t result_rows, uint64_t factor, uint64_t applied, uint64_t blocks) {
+                       uint64_t room, uint64_t result_rows, uint64_t factor, uint64_t applied, uint64_t blocks, uint64_t work) {
         uint8_t bits = 0;
         for (const std::string& r : reads) {
             size_t b = 0;
@@ -265,11 +265,11 @@ PYBIND11_MODULE(_pycauset, m) {
             if (b == std::size(pycauset::ops::kReadsNames)) throw std::invalid_argument("_bound: no read class '" + r + "'");
             bits |= static_cast<uint8_t>(1u << b);
         }
-        pycauset::ops::Sizes s{operands, result, result_rows, factor, applied, blocks};
+        pycauset::ops::Sizes s{operands, result, result_rows, factor, applied, blocks, work};
         const pycauset::ops::Bound b = pycauset::ops::bound(bits, s, room);
         return py::make_tuple(b.read, b.write);
     }, py::arg("reads"), py::arg("operands"), py::arg("result"), py::arg("room"), py::arg("result_rows") = 0,
-       py::arg("factor") = 0, py::arg("applied") = 0, py::arg("blocks") = 1,
+       py::arg("factor") = 0, py::arg("applied") = 0, py::arg("blocks") = 1, py::arg("work") = 0,
        "Internal: the bound of a read class (core/ReadBound.hpp), (read, written) device bytes of a call whose cost "
        "may contain the classes `reads` (of _operators()' names; empty: once), with the operands' and the result's "
        "bytes, at `room` bytes of memory.");
