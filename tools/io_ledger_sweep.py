@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -55,7 +56,7 @@ def cases(n: int, nc: int, tmp: str):
     yield "det(A)", (lambda: pc.det(A)), dict(A=A)
     yield "solve(A, v)", (lambda: pc.solve(A, v)), dict(A=A)
     yield "inv(A)", (lambda: pc.inv(A)), dict(A=A)
-    yield "eigvalsh(S, 4)", (lambda: pc.eigvalsh(S, 4)), dict(S=S)
+    yield "eigvalsh(S, k=4)", (lambda: pc.eigvalsh(S, k=4)), dict(S=S)
     yield "eigvals_skew(K, 4)", (lambda: pc.eigvals_skew(K, 4)), dict(K=K)
     path = os.path.join(tmp, "a.pycauset")
     yield "save(A)", (lambda: pc.save(A, path)), dict(A=A)
@@ -89,6 +90,21 @@ def flags(m: L.Measure) -> list[str]:
     return out
 
 
+def run(fn, ops, no_gate):
+    """fn measured under the squeeze; a routine whose least working memory the squeeze's room
+    (none) refuses (det, solve and inv: "needs about 49 MB ... about 0 bytes is free") runs again
+    with that much room and a quarter more: still far below its operands, still past the memory."""
+    try:
+        return L.measure(fn, gate=not no_gate, **ops)
+    except MemoryError as e:
+        got = re.search(r"needs about ([\d.]+) ([KMG])B", str(e))
+        if not got:
+            raise
+        need = float(got.group(1)) * {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}[got.group(2)]
+        with L.squeeze(limit=int(need * 1.25)):
+            return L.measure(fn, gate=not no_gate, **ops)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=2000)
@@ -104,8 +120,7 @@ def main(argv=None) -> int:
             if only and not any(o in name for o in only):
                 continue
             try:
-                m = L.measure(fn, gate=not a.no_gate, **ops)
-                err = ""
+                m, err = run(fn, ops, a.no_gate), ""
             except Exception as e:  # noqa: BLE001 - recorded
                 m, err = None, f"{type(e).__name__}: {str(e)[:200]}"
             f = flags(m) if m else []

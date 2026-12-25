@@ -13,11 +13,11 @@ A gate that stops biting fails here, not silently on the PC at full size.
 """
 from __future__ import annotations
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import _ledger as L
+
+import numpy as np
+import pytest
 
 from tests.atlas import atlas as A
 from tests.atlas import io_column as IO

@@ -202,7 +202,10 @@ def main(argv=None) -> int:
                 print(b)
             print(f"against {against}: {len(bad)} new or worse problems")
         if ratchet and os.path.exists(ratchet):
-            before, now = sum(len(v) for v in load(ratchet).values()), sum(len(v) for v in load(against or SNAPSHOT).values())
+            def total(path):
+                return sum(len(v) for v in load(path).values())
+
+            before, now = total(ratchet), total(against or SNAPSHOT)
             print(f"ratchet: the snapshot holds {now} problems, its base {before}")
             if now > before:
                 bad.append("the snapshot grew: known problems may only shrink")

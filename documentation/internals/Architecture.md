@@ -64,6 +64,10 @@ its compute type a row segment at a time (the storage itself where it already is
 or a region in stored-order pieces from the access planner (`include/pycauset/math/Access.hpp`:
 the one place that knows where packed and transposed storage keeps a logical element and in
 which order a region is read; design `documentation/dev/design/ACCESS_PLANNER.md`);
+a family's row loop runs as a band walk (`values::walk_bands`): past the memory each band of
+an operand's stored rows is read by the stored-rows source on the explicit route and held, and
+the reader serves its rows from there, not from the mapping (design
+`documentation/dev/design/ONE_READ_PATH.md`; measured by the I/O column, `IO_LEDGER.md`);
 the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (written as words
 where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
 (`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the

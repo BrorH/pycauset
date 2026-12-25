@@ -1000,6 +1000,67 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
 }
 
 // Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.
+// One operand of a band walk: its reader's band_layout(), band_storage() and hold.
+struct BandOperand {
+    const access::Layout* layout;
+    const MatrixBase* storage;
+    std::function<void(const access::Layout*)> hold;
+};
+template <typename Rd>
+BandOperand band_operand(const Rd& r) {
+    return {&r.band_layout(), r.band_storage(), [&r](const access::Layout* h) { r.hold(h); }};
+}
+
+template <typename Body>
+void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::vector<BandOperand>& ops) {
+    const size_t N = ops.size();
+    const uint64_t ntiles = tile ? (rows + tile - 1) / tile : 0;
+    std::vector<std::optional<core::ReadRoute>> route(N);
+    uint64_t widest = 0;  // the widest explicit operand's bytes per row
+    for (size_t q = 0; q < N; ++q) {
+        const BandOperand& o = ops[q];
+        if (!o.storage || o.layout->stored_rows() != rows || !rows) continue;
+        if ((route[q] = io::explicit_route(o.storage, o.layout->base)))
+            widest = std::max<uint64_t>(widest, std::max<uint64_t>(o.layout->bytes / rows, 1));
+    }
+    if (!widest || ntiles == 0) return body(uint64_t{0}, ntiles);
+    // Bands of about a 32nd of the operand (the walk's two buffers a 16th of it: a walk whose widest
+    // piece is past an eighth reads in the mapping), at most 64 MB of its stored rows (one read
+    // each), whole tiles.
+    const uint64_t target = std::min<uint64_t>(widest * rows / 32, uint64_t{64} << 20);
+    const uint64_t per = std::max<uint64_t>(1, target / std::max<uint64_t>(1, widest * tile));
+    io::Pieces pieces{{0}};
+    for (uint64_t t = per; t < ntiles; t += per) pieces.starts.push_back(t * tile);
+    pieces.starts.push_back(rows);
+    std::vector<io::StoredRows> walk;
+    std::vector<size_t> slot(N, SIZE_MAX);
+    walk.reserve(N);
+    for (size_t q = 0; q < N; ++q) {
+        if (!route[q]) continue;
+        for (size_t k = 0; k < q && slot[q] == SIZE_MAX; ++k)  // (an operand given twice is walked once)
+            if (route[k] && ops[k].layout->base == ops[q].layout->base) slot[q] = slot[k];
+        if (slot[q] != SIZE_MAX) continue;
+        slot[q] = walk.size();
+        walk.emplace_back(*ops[q].layout, pieces, io::Passes::once, io::MadeRows{}, &*route[q]);
+    }
+    std::vector<const io::StoredRows*> walks;
+    for (const io::StoredRows& w : walk) walks.push_back(&w);
+    struct Release {
+        const std::vector<BandOperand>& ops;
+        ~Release() {
+            for (const BandOperand& o : ops) o.hold(nullptr);
+        }
+    } release{ops};
+    std::vector<access::Layout> held(N);
+    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
+        const uint64_t r0 = pieces.starts[p], r1 = pieces.starts[p + 1];
+        for (size_t q = 0; q < N; ++q)
+            if (slot[q] != SIZE_MAX) held[q] = ops[q].layout->rebased(at[slot[q]], r0), ops[q].hold(&held[q]);
+        body(r0 / tile, (r1 + tile - 1) / tile);
+        return true;
+    });
+}
+
 // The band walk (documentation/dev/design/ONE_READ_PATH.md): a family's row loop over tiles of
 // `tile` rows ([0, rows), the last tile may be short), in bands of whole tiles, body(t0, t1) running
 // tiles [t0, t1) (its own parallel loop). Every operand whose reader can hold bands (band_storage)
@@ -1009,53 +1070,7 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
 // same tiles. With no such operand, one band: the loop as it was (RAM, a file that stays).
 template <typename Body, typename... R>
 void walk_bands(uint64_t rows, uint64_t tile, const Body& body, const R&... readers) {
-    constexpr size_t N = sizeof...(R);
-    const uint64_t ntiles = tile ? (rows + tile - 1) / tile : 0;
-    const std::array<const access::Layout*, N> L{&readers.band_layout()...};
-    const std::array<const MatrixBase*, N> m{readers.band_storage()...};
-    const std::array<std::function<void(const access::Layout*)>, N> hold{[&readers](const access::Layout* h) { readers.hold(h); }...};
-    std::array<std::optional<core::ReadRoute>, N> route;
-    uint64_t widest = 0;  // the widest explicit operand's bytes per row
-    for (size_t q = 0; q < N; ++q) {
-        if (!m[q] || L[q]->stored_rows() != rows || !rows) continue;
-        if ((route[q] = io::explicit_route(m[q], L[q]->base))) widest = std::max<uint64_t>(widest, std::max<uint64_t>(L[q]->bytes / rows, 1));
-    }
-    if (!widest || ntiles == 0) return body(uint64_t{0}, ntiles);
-    // Bands of about a 32nd of the operand, at most 64 MB of its stored rows (one read each; the
-    // walk's two buffers a 16th of it), whole tiles.
-    const uint64_t target = std::min<uint64_t>(widest * rows / 32, uint64_t{64} << 20);
-    const uint64_t per = std::max<uint64_t>(1, target / std::max<uint64_t>(1, widest * tile));
-    io::Pieces pieces{{0}};
-    for (uint64_t t = per; t < ntiles; t += per) pieces.starts.push_back(t * tile);
-    pieces.starts.push_back(rows);
-    std::vector<io::StoredRows> walk;
-    std::array<size_t, N> slot;
-    slot.fill(SIZE_MAX);
-    walk.reserve(N);
-    for (size_t q = 0; q < N; ++q) {
-        if (!route[q]) continue;
-        for (size_t k = 0; k < q && slot[q] == SIZE_MAX; ++k)  // (an operand given twice is walked once)
-            if (route[k] && L[k]->base == L[q]->base) slot[q] = slot[k];
-        if (slot[q] != SIZE_MAX) continue;
-        slot[q] = walk.size();
-        walk.emplace_back(*L[q], pieces, io::Passes::once, io::MadeRows{}, &*route[q]);
-    }
-    std::vector<const io::StoredRows*> walks;
-    for (const io::StoredRows& w : walk) walks.push_back(&w);
-    struct Release {
-        const std::array<std::function<void(const access::Layout*)>, N>& hold;
-        ~Release() {
-            for (const auto& h : hold) h(nullptr);
-        }
-    } release{hold};
-    std::array<access::Layout, N> held;
-    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
-        const uint64_t r0 = pieces.starts[p], r1 = pieces.starts[p + 1];
-        for (size_t q = 0; q < N; ++q)
-            if (slot[q] != SIZE_MAX) held[q] = L[q]->rebased(at[slot[q]], r0), hold[q](&held[q]);
-        body(r0 / tile, (r1 + tile - 1) / tile);
-        return true;
-    });
+    walk_bands_of(rows, tile, body, std::vector<BandOperand>{band_operand(readers)...});
 }
 
 extern template class Reader<int8_t>;

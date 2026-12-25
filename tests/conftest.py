@@ -82,7 +82,8 @@ pc._native._io_ledger_set_checking(IO_CHECK)
 
 # Breaches the suites still cause, by kind (tests/io_known.py): this list may only shrink.
 # PYCAUSET_IO_COLLECT=PATH appends every breach's kind to PATH instead of failing (to rebuild it).
-from tests.io_known import KNOWN as IO_KNOWN, kind as io_kind  # noqa: E402
+from tests.io_known import KNOWN as IO_KNOWN  # noqa: E402
+from tests.io_known import kind as io_kind  # noqa: E402
 
 IO_COLLECT = os.environ.get("PYCAUSET_IO_COLLECT", "")
 

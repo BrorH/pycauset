@@ -74,7 +74,11 @@ nothing fails when a routine does not.
 
 ## How big a change it is
 
-Not a rewrite of the kernels: their per-row and per-tile math stays, and so do their values.
+The scope chosen on the evidence: the smallest change that closes the class. Not a rewrite of the
+kernels: their per-row and per-tile math stays, and so do their values. The gap is one layer
+(every kernel already asks the reader for its bytes; the reader answered from the mapping), so
+that layer is what changes, and phase A's measurement (below) shows it closes cells by the
+hundred without touching a kernel.
 It is a **rewrite of one layer**, the reader's storage access (`src/math/Values.hpp`, ~1,000
 lines; `ViewRead.hpp` / `ViewReadKernels.hpp`, its bulk row reads), and an **adoption** in the
 families' outer loops: about ten files (MapFamily, ZipFamily, ReduceFamily, ScanFamily, Gather,
@@ -91,6 +95,7 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
 | D | the 219 re-readers by pattern: axis reductions' second pass, `pack_as` of a transposed triangle, `tensordot_crossed`'s temporary, scans | 219 |
 | S | scratch from the plan (rule 6), checks as declared passes (rule 7), the save's checksum as it writes (rule 8) | the skew check's 93% |
 | M | the routine sweep under a memory cgroup in CI, device bytes per call (the meter above) | the multi-pass routines' byte overruns, seen |
+| R | three relations in the column, needing no bound: materializing (built, saved, loaded, realized) never raises a later call's bytes; a more specific class never costs more than the general one for the same values; a question asked twice of an unchanged value reads nothing the second time (LAYER_ENFORCEMENT.md §4.8) | eigvals_skew after save(C): 13 passes against 0 |
 | E | the raw writers onto `io::Stored` (argwhere / nonzero / flatnonzero / where1 / mask_getitem: one "selection" writer; astype_bool, imag) | 94 |
 
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
