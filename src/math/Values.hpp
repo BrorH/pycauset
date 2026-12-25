@@ -452,7 +452,7 @@ public:
             return true;
         }
         if (lower_ && j < i) {
-            run = {lower_->data() + i * (lower_->stride_bytes() / 8), j, i, lower_two_[0], lower_two_[1]};
+            run = {lower_->data(PYCAUSET_READ) + i * (lower_->stride_bytes() / 8), j, i, lower_two_[0], lower_two_[1]};
             return true;
         }
         return false;
@@ -610,7 +610,7 @@ private:
         if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (!a_.is_subview() && a_.get_structure() == Structure::DIAGONAL)
                 diag_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, C* buf) -> const C* {
-                    const In* p = static_cast<const Src*>(r.typed_)->data() + i0;
+                    const In* p = static_cast<const Src*>(r.typed_)->data(PYCAUSET_READ) + i0;
                     if constexpr (std::is_same_v<In, C>)
                         if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
                     logical_span<C>(p, 1, buf, i1 - i0, r.s_, r.conj_);
@@ -619,7 +619,7 @@ private:
         }
         if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
             if (!a_.is_transposed() && !a_.is_subview()) {
-                bit_words_ = static_cast<const uint8_t*>(typed.require_mapper()->get_data());
+                bit_words_ = static_cast<const uint8_t*>(typed.require_mapper()->get_data(PYCAUSET_READ));
                 if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) bit_stride_ = typed.stride_bytes();
                 else bit_tri_ = &typed, bit_rows_ = access::layout_of(typed);
                 two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
@@ -658,7 +658,7 @@ private:
         if constexpr (std::is_same_v<Src, DenseMatrix<C>>) {
             if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_ &&
                 typed.base_cols() == a_.cols())
-                flat_ = typed.data();
+                flat_ = typed.data(PYCAUSET_READ);
         }
         if constexpr (std::is_same_v<Src, DenseVector<C>>) {  // (a row or a column: element (i, j) is i + j)
             if (!a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_) flat_ = typed.data();
@@ -666,7 +666,7 @@ private:
         if constexpr (std::is_same_v<Src, DenseMatrix<C>> && std::is_floating_point_v<C>) {
             if (!a_.is_transposed() && s_.imag() == 0.0 && std::isfinite(s_.real()) && s_.real() != 1.0) {
                 scaled_stride_ = typed.base_cols();
-                scaled_ = typed.data() + typed.row_offset() * scaled_stride_ + typed.col_offset();
+                scaled_ = typed.data(PYCAUSET_READ) + typed.row_offset() * scaled_stride_ + typed.col_offset();
             }
         }
     }
@@ -790,7 +790,7 @@ private:
         stride = 1;
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
             const uint64_t bc = m.base_cols();
-            const In* base = m.data() + m.row_offset() * bc + m.col_offset();
+            const In* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
                 if (held_.base) return reinterpret_cast<const In*>(held_.at(i, j0));  // (a band walk's)
                 if (ahead_ && i % ahead_ == 0 && (runs_file_ || j0 == 0))
@@ -813,7 +813,7 @@ private:
             return reinterpret_cast<const In*>(L.at(i, j0));
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
-            return m.data() + i;
+            return m.data(PYCAUSET_READ) + i;
         } else if constexpr (std::is_same_v<Src, DenseVector<In>> && !std::is_same_v<In, bool>) {
             if (m.is_subview()) return nullptr;
             return m.data() + i + j0;  // (one of i, j0 is 0)

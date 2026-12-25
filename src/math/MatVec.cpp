@@ -26,7 +26,7 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
     // (math/Access.hpp: S's rows of 0 / 1 bytes, U's of bits, both from column i.)
     const access::Layout S = access::layout_of(sb);
-    const access::Layout B = access::packed_layout(*U, 0, U->data(), U->require_mapper()->get_data_size(), false);
+    const access::Layout B = access::packed_layout(*U, 0, U->data(PYCAUSET_READ), U->require_mapper()->get_data_size(), false);
     {
         ParallelFor(0, n, [&](size_t i) {
             const auto* r = reinterpret_cast<const uint8_t*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
@@ -54,7 +54,7 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     cpu::matrix_vector_multiply(*U, v, *up);
     cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = up->data(PYCAUSET_RAW);
-    const int64_t* z = down->data();
+    const int64_t* z = down->data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t diag = *reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1;  // bit 0: (i, i)
         y[i] += z[i] - static_cast<int64_t>(diag & (x[i / 64] >> (i % 64)));
@@ -191,7 +191,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
         double* p = xv->data(PYCAUSET_RAW);
         for (uint64_t i = 0; i < n; ++i) p[i] = part(x[i]);
         auto y = matrix_vector_multiply(unit, *xv);  // the bit kernel (bit_unit 1)
-        return std::vector<double>(static_cast<DenseVector<double>&>(*y).data(), static_cast<DenseVector<double>&>(*y).data() + n);
+        return std::vector<double>(static_cast<DenseVector<double>&>(*y).data(PYCAUSET_READ), static_cast<DenseVector<double>&>(*y).data(PYCAUSET_READ) + n);
     };
     const auto yr = pass([](Z z) { return z.real(); });
     bool imag = false;
@@ -296,7 +296,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     cpu::matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
     const int64_t k = static_cast<int64_t>(*unit), sg = cl->sign();
     int64_t* y = up->data(PYCAUSET_RAW);
-    const int64_t* z = down->data();
+    const int64_t* z = down->data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i) y[i] = k * (y[i] + sg * z[i]);  // within the bound: no overflow
     debug_trace::set_last("cpu.matvec.int_closure");
     if (target == DataType::INT64) return up;
@@ -442,7 +442,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
         using T = typename decltype(tag)::type;
         using R = rules::Rules<T>;
         if constexpr (R::is_int || R::is_bool) {
-            const T* s = cls::expect<DiagonalMatrix<T>>(m).data();
+            const T* s = cls::expect<DiagonalMatrix<T>>(m).data(PYCAUSET_READ);
             for (uint64_t i = 0; i < n; ++i) {
                 if constexpr (R::kind != rules::Kind::Signed) d[i] = int128{static_cast<uint64_t>(s[i])};
                 else d[i] = int128{static_cast<int64_t>(s[i])};
@@ -712,7 +712,7 @@ core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     const void* pages = nullptr;
     if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) {
         ms = mp->get_data_size();
-        if (m.is_file_backed()) file = ms, pages = mp->get_data();
+        if (m.is_file_backed()) file = ms, pages = mp->get_data(PYCAUSET_READ);
     }
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
     const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
@@ -819,7 +819,7 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
         constexpr bool real = std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, float16_t>;
         if constexpr (cplx || real) {
             if (y.get_structure() != Structure::VECTOR) return false;
-            const T* p = cls::expect<DenseVector<T>>(y).data();
+            const T* p = cls::expect<DenseVector<T>>(y).data(PYCAUSET_READ);
             for (uint64_t i = 0; i < y.size(); ++i) {
                 if constexpr (cplx) {
                     if (bad(static_cast<double>(p[i].real())) || bad(static_cast<double>(p[i].imag()))) return true;

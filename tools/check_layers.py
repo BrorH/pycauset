@@ -55,7 +55,9 @@ HOWS = ("key", "ratchet", "tracker", "open")
 GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.json", "tools/check_layers.py",
           "tools/check_pr_rules.py", "tools/check_memory.py", "tools/check_dispatch.py", "tools/check_engine_map.py",
           ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml",
-          "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py")
+          "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py",
+          # The I/O meter's snapshot and its planted violations (ONE_READ_PATH.md; §4.1).
+          "documentation/dev/atlas/io.json.gz", "tests/engine/test_io_gate.py")
 ENGINE = ("src", "include")
 
 

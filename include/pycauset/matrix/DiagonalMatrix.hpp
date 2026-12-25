@@ -84,7 +84,7 @@ public:
     T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (i != j) return T(0);
-        return data()[i];
+        return data(PYCAUSET_READ)[i];
     }
 
     // The view rule lives in math/ViewValue.hpp (one definition).
@@ -106,7 +106,7 @@ public:
     }
 
     T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
+    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);

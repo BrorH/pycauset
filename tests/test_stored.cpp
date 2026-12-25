@@ -92,7 +92,7 @@ void write_all(M& m, bool direct) {  // (the plain copy read by the class's own 
     }
     EXPECT_EQ(core::explicit_write_bytes() > written, direct);  // (the route the case is for)
     const access::Layout L = access::layout_of(m);
-    const char* p = static_cast<const char*>(m.require_mapper()->get_data());
+    const char* p = static_cast<const char*>(m.require_mapper()->get_data(PYCAUSET_READ));
     uint64_t wrong = 0;
     for (uint64_t pos = 0; pos < L.bytes; ++pos) wrong += p[pos] != value(pos);
     EXPECT_EQ(wrong, 0u);

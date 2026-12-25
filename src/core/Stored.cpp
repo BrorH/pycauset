@@ -43,7 +43,7 @@ access::Layout stored_values_of(const VectorBase& v) {
     const MemoryMapper* mp = v.require_mapper();
     access::Layout L;
     L.elem = elem, L.rows = v.size(), L.cols = 1, L.stride = elem;
-    L.base = static_cast<const char*>(mp->get_data()), L.bytes = v.size() * elem;
+    L.base = static_cast<const char*>(mp->get_data(PYCAUSET_READ)), L.bytes = v.size() * elem;
     L.file = v.is_file_backed();
     return L;
 }

@@ -48,4 +48,8 @@ pycauset_planted(write_through_read_pointer            fails    "${CMAKE_SOURCE_
 pycauset_planted(forged_grant                          fails    "${CMAKE_SOURCE_DIR}")
 pycauset_planted(keyless_raw                           fails    "${CMAKE_SOURCE_DIR}")
 pycauset_planted(mapper_without_key                    fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(root/src/core/granted_read            compiles "${_mock}")
+pycauset_planted(root/src/math/ungranted_read          fails    "${_mock}")
+pycauset_planted(read_outside_grant                    fails    "${CMAKE_SOURCE_DIR}")
+pycauset_planted(mapper_read_without_key               fails    "${CMAKE_SOURCE_DIR}")
 unset(_mock)

@@ -75,7 +75,7 @@ public:
     ~MemoryMapper();
 
     void* get_data(pycauset::key::Raw);
-    const void* get_data() const;
+    const void* get_data(pycauset::key::Read) const;
     
     size_t get_data_size() const;
     size_t get_offset() const { ensure(); return offset_; }

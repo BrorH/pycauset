@@ -156,7 +156,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
     if (nr == 0 || nc == 0) return out;
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
-    const T* base = a.data() + a.row_offset() * bc + a.col_offset();
+    const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
     // The result's rows in bands through the shared band writer (io::write_rows): past the memory
@@ -186,8 +186,8 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         const MemoryMapper* mp = pin.get();
         const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
         const bool walk = is_run(cols) && mp && !mp->is_pending() && pitch > 0;
-        const uint64_t at0 = static_cast<uint64_t>(base + cp[0] * bc - a.data()) * sizeof(T);
-        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(), at0, nc * pitch) : std::nullopt;
+        const uint64_t at0 = static_cast<uint64_t>(base + cp[0] * bc - a.data(PYCAUSET_READ)) * sizeof(T);
+        const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(PYCAUSET_READ), at0, nc * pitch) : std::nullopt;
         const bool ordered = std::is_sorted(rp, rp + nr) || std::is_sorted(rp, rp + nr, std::greater<>());
         if (ordered && !by) {
             // Rows in order (A.T[::2], A.T[::-3], a slice) of a source in memory: a band's rows in
@@ -249,7 +249,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
                     });
                 };
                 if (by && band.rows >= nr) {
-                    const access::Layout L = io::pitched_rows(a.data(), mp->get_data_size() / pitch, pitch, true);
+                    const access::Layout L = io::pitched_rows(a.data(PYCAUSET_READ), mp->get_data_size() / pitch, pitch, true);
                     io::StoredRows(L, io::pieces_by_bytes(L, first, first + nc, 1, uint64_t{16} << 20), io::Passes::once, {},
                                    by->explicit_route())
                         .for_each([&](const io::RowPiece& q) {
@@ -314,7 +314,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         if (count == 0) return out;
         if (a.is_subview()) throw std::logic_error("gather_dense_points: a bit matrix window");
         const auto pin = a.shared_mapper();
-        const uint64_t* sw = a.data();
+        const uint64_t* sw = a.data(PYCAUSET_READ);
         const uint64_t ss = a.stride_bytes() / 8;
         uint64_t* ow = out->data(PYCAUSET_RAW);
         const uint64_t words = (count + 63) / 64;
@@ -355,7 +355,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         if (count == 0) return out;
         const auto pin = a.shared_mapper();
         const uint64_t bc = a.base_cols();
-        const T* base = a.data() + a.row_offset() * bc + a.col_offset();
+        const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
         // A row of a row-major source or a column of a transposed one: runs of its stored row.
         const T* run_from = (rs == 0 && cs == 1 && !t && is_run(cols))  ? base + rp[0] * bc + cp[0]
                             : (cs == 0 && rs == 1 && t && is_run(rows)) ? base + cp[0] * bc + rp[0]
@@ -392,7 +392,7 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
     if (count == 0) return out;
     const auto pin = a.shared_mapper();
     const int64_t bc = static_cast<int64_t>(a.base_cols());
-    const T* base = a.data() + a.row_offset() * a.base_cols() + a.col_offset();
+    const T* base = a.data(PYCAUSET_READ) + a.row_offset() * a.base_cols() + a.col_offset();
     // Element q at base[first + q * delta]: the moving axis is the storage's column axis when
     // it is the logical column of a row-major source or the logical row of a transposed one.
     const bool t = a.is_transposed();
@@ -429,7 +429,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
     out->set_conjugated(a.is_conjugated());
     if (count == 0) return out;
     const auto pin = a.shared_mapper();
-    const uint64_t* sw = a.data();
+    const uint64_t* sw = a.data(PYCAUSET_READ);
     const uint64_t ss = a.stride_bytes() / 8;
     const bool along_row = row_fixed != a.is_transposed();  // the moving axis is a storage row's bits
     uint64_t* ow = out->data(PYCAUSET_RAW);
@@ -841,7 +841,7 @@ struct DenseBitRows {
 };
 // A bit triangle's stored rows (its Layout: packed rows of bits, `elem` 0).
 access::Layout bit_rows_of(const TriangularMatrix<bool>& t) {
-    return access::packed_layout(t, 0, t.data(), t.require_mapper()->get_data_size(), false);
+    return access::packed_layout(t, 0, t.data(PYCAUSET_READ), t.require_mapper()->get_data_size(), false);
 }
 struct TriangleBitRows {
     access::Layout L;
@@ -1025,7 +1025,7 @@ bool typed_bit_words(const M&, Positions, Positions, const BitSink&) {
 }
 bool typed_bit_words(const DenseMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
     access::Bands held;
-    return stored_bit_words(DenseBitRows{m.data(), m.stride_bytes() / 8, (m.base_cols() + 63) / 64, m.is_file_backed()}, m.is_transposed(), rows, cols,
+    return stored_bit_words(DenseBitRows{m.data(PYCAUSET_READ), m.stride_bytes() / 8, (m.base_cols() + 63) / 64, m.is_file_backed()}, m.is_transposed(), rows, cols,
                             out, bit_band_rows(m, held));
 }
 bool typed_bit_words(const TriangularMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
@@ -1079,7 +1079,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
                 for (uint64_t k = 0; k < nb; ++k) ix.get()[nr0 + k] = b0 + k;
                 const uint64_t ps = part.stride_bytes() / 8, pw = (nb + 63) / 64, nw = (nc + 63) / 64;
                 if (stored(Positions(ix.get(), nr0), Positions(ix.get() + nr0, nb), BitSink{part.data(PYCAUSET_RAW), ps, nb})) {
-                    const uint64_t* p = part.data();
+                    const uint64_t* p = part.data(PYCAUSET_READ);
                     ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
                         for (size_t k = k0; k < k1; ++k) {
                             const uint64_t* const w = p + (rows[k] - r0) * ps;
@@ -1121,7 +1121,7 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     out->set_conjugated(a.is_conjugated());
     if (nr == 0 || nc == 0) return out;
     const auto pin = a.shared_mapper();
-    const uint64_t* sw = a.data();
+    const uint64_t* sw = a.data(PYCAUSET_READ);
     const uint64_t ss = a.stride_bytes() / 8;
     uint64_t* ow = out->data(PYCAUSET_RAW);
     const uint64_t os = out->stride_bytes() / 8;
@@ -1217,7 +1217,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             const BitSink to{tile.data(PYCAUSET_RAW), ts, j1 - j0};
             if (reads_by_tiles<int64_t>(a)) rows_into_bits(a, br, bc, to);  // (not bits_into's whole copy a band)
             else bits_into(a, br, bc, to);
-            const uint64_t* const t = tile.data();
+            const uint64_t* const t = tile.data(PYCAUSET_READ);
             ParallelBlocks(i1 - i0, (at.back() - at[0]) / (i1 - i0) + 1, [&](size_t r0, size_t r1) {
                 for (uint64_t r = r0; r < r1; ++r) {  // (a band row's points: runs of places put 64 at a time)
                     const uint64_t* const tr = t + r * ts;
@@ -1427,7 +1427,7 @@ public:
         if (rows_ == 0 || cols_ == 0) return;  // (no row holds a bit)
         if (a.get_data_type() == DataType::BIT && is_plain(a)) {
             if (const auto* d = cls::dense_bits(a)) {
-                words_ = d->data(), stride_ = d->stride_bytes() / 8;
+                words_ = d->data(PYCAUSET_READ), stride_ = d->stride_bytes() / 8;
                 trace_ = "index.dense_bits";
                 return;
             }
@@ -1440,7 +1440,7 @@ public:
         tile_rows();
         if (a.get_data_type() == DataType::BIT) {
             bits_tile_ = std::make_unique<DenseMatrix<bool>>(band_, cols_, std::string());
-            words_ = bits_tile_->data(), stride_ = bits_tile_->stride_bytes() / 8;
+            words_ = bits_tile_->data(PYCAUSET_READ), stride_ = bits_tile_->stride_bytes() / 8;
             trace_ = "index.bit_words";
             fill_ = [this](uint64_t i0, uint64_t i1) {
                 std::memset(bits_tile_->data(PYCAUSET_RAW), 0, band_ * stride_ * 8);  // (bit_words writes into zeroed words)
@@ -1836,7 +1836,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         uint64_t* w = d->data(PYCAUSET_RAW);
         const uint64_t ss = d->stride_bytes() / 8;
         uint64_t one_word = (values.scalar && *static_cast<const bool*>(values.scalar)) ? 1 : 0;
-        const uint64_t* vw = v ? v->data() : &one_word;
+        const uint64_t* vw = v ? v->data(PYCAUSET_READ) : &one_word;
         const uint64_t vs = v ? v->stride_bytes() / 8 : 0;
         // A run of columns of an untransposed target: whole words at a time (a value row copied
         // with shifts, or one value filled), not a bit at a time (a bit-at-a-time fill of 4M bools
@@ -1923,7 +1923,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else {
         const uint64_t bc = d->base_cols();
         T* base = d->data(PYCAUSET_RAW) + d->row_offset() * bc + d->col_offset();
-        const T* vp = v ? v->data() : static_cast<const T*>(values.scalar);
+        const T* vp = v ? v->data(PYCAUSET_READ) : static_cast<const T*>(values.scalar);
         const auto at = [&](uint64_t rr, uint64_t cc) -> const T& {
             const auto [vi, vj] = vpos(rr, cc);
             return vp[vi * vc + vj];
@@ -2168,10 +2168,10 @@ std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows
 }
 
 Positions IndexResult::row_positions() const {
-    return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*rows).data()) : nullptr, count};
+    return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*rows).data(PYCAUSET_READ)) : nullptr, count};
 }
 Positions IndexResult::col_positions() const {
-    return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*cols).data()) : nullptr, count};
+    return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*cols).data(PYCAUSET_READ)) : nullptr, count};
 }
 
 IndexResult index_positions(const MatrixBase& a, IndexForm form) {
@@ -2274,7 +2274,7 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     const access::Layout& to = res.layout();
     const uint64_t total = out->require_mapper()->get_data_size();
     const MemoryMapper& sm = *m.require_mapper();
-    const access::Layout from = access::packed_layout(*src, esize, sm.get_data(), sm.get_data_size(), false);
+    const access::Layout from = access::packed_layout(*src, esize, sm.get_data(PYCAUSET_READ), sm.get_data_size(), false);
     auto end_of = [&](uint64_t i) { return to.offset(i + 1); };
     debug_trace::set_last("gather.packed_principal_window");
     // Parts of about equal bytes (rows shrink), each row's span written whole (its padding zeros).

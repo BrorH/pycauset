@@ -52,7 +52,7 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
         !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
         return std::nullopt;
     const MemoryMapper& mp = *m.shared_mapper();
-    return pitched_rows(mp.get_data(), m.rows(), mp.get_data_size() / m.rows(), true);
+    return pitched_rows(mp.get_data(PYCAUSET_READ), m.rows(), mp.get_data_size() / m.rows(), true);
 }
 
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,

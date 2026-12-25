@@ -172,13 +172,13 @@ public:
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const bool lower = i > j;
         if (lower) std::swap(i, j);
-        const T* ptr = reinterpret_cast<const T*>(static_cast<const uint8_t*>(this->require_mapper()->get_data()) +
+        const T* ptr = reinterpret_cast<const T*>(static_cast<const uint8_t*>(this->require_mapper()->get_data(PYCAUSET_READ)) +
                                                   get_row_offset(i) + (j - i) * sizeof(T));
         return lower ? mirror(*ptr) : *ptr;
     }
 
     T* data(key::Raw) { return static_cast<T*>(this->require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data() const { return static_cast<const T*>(this->require_mapper()->get_data()); }
+    const T* data(key::Read) const { return static_cast<const T*>(this->require_mapper()->get_data(PYCAUSET_READ)); }
 
     double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (kComplex) {

@@ -281,7 +281,7 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     // matrix's row with its bits at the moved columns m > k (column m: bit m - k - 1) set from the
     // moved relation. The old copy (the whole matrix through the mapping, then the moved rows and
     // columns patched over it) wrote the result's pages twice, out of order on Windows.
-    const char* before_bytes = reinterpret_cast<const char*>(t->data());
+    const char* before_bytes = reinterpret_cast<const char*>(t->data(PYCAUSET_READ));
     io::Stored res(*out, true);
     ParallelForRange(0, n, [&](size_t k0, size_t k1) {
         const std::unique_ptr<RowCursor> cur = moved->cursor();

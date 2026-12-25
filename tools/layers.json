@@ -36,7 +36,7 @@
   ],
   "read.values": [
     {"how": "open", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",
-     "reason": "phase 1b: the read key (the const pointers locked; the value reader and the source hand rows out)"}
+     "reason": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"}
   ],
   "read.access": [
     {"how": "ratchet", "bypass": "stored offsets of a packed or windowed storage computed by hand",
@@ -48,8 +48,10 @@
     {"how": "ratchet", "bypass": "a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it)",
      "counts": [["include/pycauset/core/Operators.inc", "reads"], ["include/pycauset/core/Operators.inc", "exempt"],
                 ["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]},
-    {"how": "open", "bypass": "a kernel reads the mapped bytes through the const pointer (about 200 sites in 26 files: VALIDATION.md)",
-     "reason": "phase 1b: the read key, its legacy list shrinking with the reader rewrite (thread: Find why reads and writes repeat, part 3)"}
+    {"how": "key", "bypass": "a kernel reads a storage's bytes through its own pointer (the const data(), MemoryMapper::get_data() const), past the value reader and the stored-rows source",
+     "key": "Read", "macro": "PYCAUSET_READ", "legacy": "include/pycauset/core/LegacyReadGrants.inc",
+     "counts": [["tools/memory_ratchet.json", "read_keys"]],
+     "planted": ["read_outside_grant", "mapper_read_without_key", "write_through_read_pointer", "root/src/math/ungranted_read"]}
   ],
   "read.route_direct": [
     {"how": "tracker", "of": "read.stored_rows", "bypass": "the read route asked beside the source"}

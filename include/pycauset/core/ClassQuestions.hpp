@@ -252,7 +252,7 @@ template <typename T, typename B>
 auto data(const B& o) {  // const T* (const uint64_t*, the words, for bool)
     if constexpr (std::is_base_of_v<VectorBase, B>) {
         const auto* v = as<DenseVector<T>>(o);
-        return v != nullptr ? v->data() : nullptr;
+        return v != nullptr ? v->data(PYCAUSET_READ) : nullptr;
     } else {
         const auto* m = as<DenseMatrix<T>>(o);
         return m != nullptr ? m->data() : nullptr;

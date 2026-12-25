@@ -96,9 +96,9 @@ std::mutex g_held_m;
 std::vector<HeldRange> g_held;
 
 void hold_range(const Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
-    if (m.is_heap() || m.get_data() == nullptr || bytes == 0) return;
+    if (m.is_heap() || m.get_data(PYCAUSET_READ) == nullptr || bytes == 0) return;
     std::lock_guard<std::mutex> lock(g_held_m);
-    g_held.push_back({&s, static_cast<const char*>(m.get_data()), bytes});
+    g_held.push_back({&s, static_cast<const char*>(m.get_data(PYCAUSET_READ)), bytes});
 }
 
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
@@ -250,7 +250,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         for (int i = 0; i < cost.n_operands; ++i) {
             const Operand& o = cost.operands[i];
             if (!o.storage || !o.bytes || o.storage->is_pending() || o.storage->is_heap()) continue;
-            const void* d = o.storage->get_data();
+            const void* d = o.storage->get_data(PYCAUSET_READ);
             bool seen = false;
             for (const State::Watched& w : s.watched) seen |= w.data == d;
             if (!seen) s.watched.push_back({d, o.bytes, io_ledger::totals(d).read});
@@ -378,7 +378,7 @@ Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get
 
 Residency Plan::of(const MemoryMapper& storage, uint64_t bytes) {
     // (The read gate measures a storage as if past the memory: tests/atlas/reads.py.)
-    if (read_gate::covers(storage.get_data(), storage.get_data_size())) return Residency::Streamed;
+    if (read_gate::covers(storage.get_data(PYCAUSET_READ), storage.get_data_size())) return Residency::Streamed;
     State* const s = t_governing;
     if (!s) {
         const bool in_memory = storage.is_pending() || storage.is_heap() || budget::fits(bytes);

@@ -9,8 +9,11 @@
 //     uint64_t* w = bits.data(PYCAUSET_RAW);             // compiles in a layer file or a legacy file only
 //
 // key::Raw guards writable storage pointers (a result's bytes: io::Stored / io::write_rows and the
-// families' sinks hand them out). Reading stays open until the stored-rows source owns every read
-// (the read key, LAYER_ENFORCEMENT.md §2.1).
+// families' sinks hand them out). key::Read guards the read pointers (the const data() of the
+// storage classes, MemoryMapper::get_data() const): a kernel that reads a storage's bytes itself
+// reads past the stored-rows source and the value reader, which own every read (one read path:
+// ONE_READ_PATH.md; LAYER_ENFORCEMENT.md §2.2). Its legacy list (LegacyReadGrants.inc) is the
+// reader rewrite's work list: a file leaves it when its reads go through the source.
 //
 // This file, LegacyRawGrants.inc and cmake/enforcement/ are guard files: tools/check_pr_rules.py
 // fails a PR that changes them without the `layer-exception` label, which only Bror gives.
@@ -22,6 +25,7 @@
 
 #include <cstddef>
 #include <source_location>
+#include <span>
 #include <string_view>
 
 namespace pycauset::key {
@@ -42,6 +46,26 @@ inline constexpr std::string_view kLayerFiles[] = {
 // the first build with the key). Shrink only.
 inline constexpr std::string_view kLegacyRaw[] = {
 #include "pycauset/core/LegacyRawGrants.inc"
+};
+
+// The read layer's files: the storage layer's, and the value reader (values::Reader), which every
+// family reads through (one read path: ONE_READ_PATH.md).
+inline constexpr std::string_view kReadFiles[] = {
+    "include/pycauset/core/",
+    "src/core/",
+    "include/pycauset/matrix/",
+    "src/matrix/",
+    "include/pycauset/vector/",
+    "src/vector/",
+    "include/pycauset/math/Access.hpp",
+    "src/math/Values.hpp",
+    "tests/",  // (the engine's C++ tests check stored bytes)
+};
+
+// Files that still read a storage's bytes through its own pointer (the read key's legacy list: the
+// reader rewrite's work list, ONE_READ_PATH.md). Shrink only.
+inline constexpr std::string_view kLegacyRead[] = {
+#include "pycauset/core/LegacyReadGrants.inc"
 };
 
 namespace detail {
@@ -107,10 +131,16 @@ consteval bool is_entry(std::string_view root, std::string_view file, std::strin
         if (rest[i] != plain(entry[i])) return false;
     return true;
 }
-consteval bool listed(std::string_view root, std::string_view file) {
-    for (std::string_view e : kLayerFiles)
+// A key's grants: the layer's files and its legacy list.
+struct Grants {
+    std::span<const std::string_view> layer, legacy;
+};
+inline constexpr Grants kRawGrants{kLayerFiles, kLegacyRaw};
+inline constexpr Grants kReadGrants{kReadFiles, kLegacyRead};
+consteval bool listed(std::string_view root, std::string_view file, Grants g) {
+    for (std::string_view e : g.layer)
         if (is_entry(root, file, e)) return true;
-    for (std::string_view e : kLegacyRaw)
+    for (std::string_view e : g.legacy)
         if (is_entry(root, file, e)) return true;
     return false;
 }
@@ -120,12 +150,14 @@ consteval bool listed(std::string_view root, std::string_view file) {
 // build directory, where the compiler runs (Ninja with the build inside the tree; ccache's
 // base_dir); relative to the root (a prefix map that writes the root as "."). A path that is
 // none of these is not granted: the build then fails loudly, in the layer's own files first.
-consteval bool granted_in(std::string_view root, std::string_view build, std::string_view file) {
+consteval bool granted_in(std::string_view root, std::string_view build, std::string_view file, Grants g = kRawGrants) {
     const Path r = resolved("", root);
-    if (listed(r.view(), resolved(build, file).view())) return true;
-    return !absolute(file) && listed(r.view(), resolved(root, file).view());
+    if (listed(r.view(), resolved(build, file).view(), g)) return true;
+    return !absolute(file) && listed(r.view(), resolved(root, file).view(), g);
 }
-consteval bool granted(std::string_view file) { return granted_in(PYCAUSET_SOURCE_DIR, PYCAUSET_BINARY_DIR, file); }
+consteval bool granted(std::string_view file, Grants g = kRawGrants) {
+    return granted_in(PYCAUSET_SOURCE_DIR, PYCAUSET_BINARY_DIR, file, g);
+}
 }  // namespace detail
 
 class Raw {
@@ -144,7 +176,24 @@ private:
     constexpr Raw() = default;
 };
 
+class Read {
+public:
+    // The key of the file this is written in (PYCAUSET_READ): does not compile outside the layer's
+    // files and the read key's legacy list.
+    static consteval Read here(std::source_location where = std::source_location::current()) {
+        if (!detail::granted(where.file_name(), detail::kReadGrants))
+            throw "this file may not read a storage's bytes itself: read through the value reader (values::Reader) "
+                  "or the stored-rows source (io::StoredRows; ONE_READ_PATH.md, LAYER_ENFORCEMENT.md §2.2)";
+        return Read();
+    }
+
+private:
+    constexpr Read() = default;
+};
+
 }  // namespace pycauset::key
 
 // The key to a storage's writable bytes, checked against the file it is written in.
 #define PYCAUSET_RAW ::pycauset::key::Raw::here()
+// The key to a storage's bytes for reading.
+#define PYCAUSET_READ ::pycauset::key::Read::here()

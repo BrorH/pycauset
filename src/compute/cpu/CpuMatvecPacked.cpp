@@ -468,7 +468,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     if (src && src->dtype != MatrixTraits<T>::data_type) return false;
     const MemoryMapper* mp = src ? nullptr : m.require_mapper();
     // The stored rows (math/Access.hpp; made rows: each panel's L is the layout rebased to them).
-    const access::Layout rows_at = access::packed_layout(*tri, sizeof(T), mp ? mp->get_data() : nullptr,
+    const access::Layout rows_at = access::packed_layout(*tri, sizeof(T), mp ? mp->get_data(PYCAUSET_READ) : nullptr,
                                                          src ? src->bytes : mp->get_data_size(), false);
     access::Layout L = rows_at;
     auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr); };  // its column first(i) on
@@ -529,7 +529,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // explicit route); L is the walk's piece (made, read, or in the mapping).
         const char* first_row = reinterpret_cast<const char*>(L.stored_row(lo).ptr);
         const std::optional<io::Walk> walk =
-            mp ? io::walk_of(m, mp->get_data(), first_row - static_cast<const char*>(mp->get_data()), offset(hi) - offset(lo)) : std::nullopt;
+            mp ? io::walk_of(m, mp->get_data(PYCAUSET_READ), first_row - static_cast<const char*>(mp->get_data(PYCAUSET_READ)), offset(hi) - offset(lo)) : std::nullopt;
         std::vector<uint64_t> starts{lo, hi};
         if (src || walk) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
@@ -779,7 +779,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
         const core::PoolScratch<Wide> xs(n);
         read_rows(*as_row_matrix(v), 0, 1, xs.get());
         const Wide* xp = xs.get();
-        const W* dd = d->data();
+        const W* dd = d->data(PYCAUSET_READ);
         for (uint64_t i = 0; i < n; ++i) {
             W xi = static_cast<W>(xp[i]);
             if (cj) xi = rules::Rules<W>::conj(xi);
@@ -955,10 +955,10 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
             const MemoryMapper* mp = a.require_mapper();
-            const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
+            const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(PYCAUSET_READ),
                                                            mp->get_data_size(), a.is_transposed());
-            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(), b.cols(), cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
-                                          io::walk_of(a, mp->get_data(), L.offset(0), L.offset(n) - L.offset(0)));
+            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ), b.cols(), cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
+                                          io::walk_of(a, mp->get_data(PYCAUSET_READ), L.offset(0), L.offset(n) - L.offset(0)));
             done = true;
         }
     });

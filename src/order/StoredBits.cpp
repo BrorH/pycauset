@@ -28,7 +28,7 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
         return std::nullopt;
     }
     s.mapper_ = m.require_mapper();
-    b.base = static_cast<const char*>(s.mapper_->get_data());
+    b.base = static_cast<const char*>(s.mapper_->get_data(PYCAUSET_READ));
     s.layout_ = b;
     s.layout_.base = nullptr;
     return s;

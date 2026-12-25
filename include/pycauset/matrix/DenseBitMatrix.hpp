@@ -72,7 +72,7 @@ public:
     uint64_t stride_bytes() const { return stride_bytes_; }
 
     // Get the raw data pointer (useful for bulk operations)
-    const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
+    const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
     uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Fill all logical entries with a value.

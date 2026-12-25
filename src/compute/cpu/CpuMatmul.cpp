@@ -242,7 +242,7 @@ namespace {
         auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
         uint64_t* bt_data = bt->data(PYCAUSET_RAW);
         const uint64_t wpr = bt->stride_bytes() / 8;  // k bits a row
-        const uint64_t* b_data = b.data();
+        const uint64_t* b_data = b.data(PYCAUSET_READ);
         const uint64_t b_words = b.stride_bytes() / 8;
         ParallelFor(0, (k + 63) / 64, [&](size_t blk) {
             const uint64_t i1 = std::min<uint64_t>(k, (blk + 1) * 64);
@@ -269,7 +269,7 @@ namespace {
         const uint64_t wpr = a.stride_bytes() / 8;
         const auto bt = bit_transpose_rows(b);
         if (bt->stride_bytes() / 8 != wpr) throw std::logic_error("bit matmul: row strides differ");
-        bit_rows_product(a.data(), bt->data(), a.rows(), b.cols(), wpr, a.cols(), false, c);
+        bit_rows_product(a.data(PYCAUSET_READ), bt->data(PYCAUSET_READ), a.rows(), b.cols(), wpr, a.cols(), false, c);
     }
 
 }  // namespace
@@ -288,8 +288,8 @@ namespace {
             // BLAS on the operands' storage, mapped or not (out of core the OS pages). No
             // pinning (VirtualLock): it costs ~1-2 ms per call at n = 1024 for nothing on CPU.
             {
-                const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
-                const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
+                const T* a_data = a_dense->data(PYCAUSET_READ) + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
+                const T* b_data = b_dense->data(PYCAUSET_READ) + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
                 T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
                 bool t_a = a_dense->is_transposed();
@@ -330,8 +330,8 @@ namespace {
             return;
         }
 
-        const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
-        const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
+        const T* a_data = a_dense->data(PYCAUSET_READ) + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
+        const T* b_data = b_dense->data(PYCAUSET_READ) + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
         T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
         const bool t_a = a_dense->is_transposed();
@@ -479,7 +479,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     if (split_digits(k, 0).p == 0) return false;
     // The digit count from the largest magnitude, one spare (balanced digits reach 2^(wp - 1)).
     auto magnitude = [](const DenseMatrix<R>& x) {
-        const R* d = x.data();
+        const R* d = x.data(PYCAUSET_READ);
         const uint64_t len = x.base_rows() * x.base_cols();
         uint64_t mx = 0;
         for (uint64_t q = 0; q < len; ++q) {
@@ -505,7 +505,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         }
         std::vector<double*> dst(p);
         for (int t = 0; t < p; ++t) dst[t] = out[t]->data(PYCAUSET_RAW);
-        const R* src = x.data() + x.row_offset() * x.base_cols() + x.col_offset();
+        const R* src = x.data(PYCAUSET_READ) + x.row_offset() * x.base_cols() + x.col_offset();
         const uint64_t ld = x.base_cols();
         const bool tr = x.is_transposed();
         const int64_t half = int64_t{1} << (w - 1);
@@ -543,14 +543,14 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     // in a file past the budget's room (page-aligned there, 64-byte aligned in RAM).
     const auto accbuf = std::make_unique<DenseMatrix<int64_t>>(m, 2 * n, std::string());
     int128* const acc = reinterpret_cast<int128*>(accbuf->data(PYCAUSET_RAW));
-    const double* cd = cbuf->data();
+    const double* cd = cbuf->data(PYCAUSET_READ);
     std::atomic<bool> wide{false};
     for (int s = 0; s < p; ++s) {
         if (!anz[s]) continue;
         for (int t = 0; t < p; ++t) {
             if (!bnz[t]) continue;
             gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
-                                 static_cast<blas_int>(k), ad[s]->data(), static_cast<blas_int>(k), bd[t]->data(),
+                                 static_cast<blas_int>(k), ad[s]->data(PYCAUSET_READ), static_cast<blas_int>(k), bd[t]->data(PYCAUSET_READ),
                                  static_cast<blas_int>(n), {cbuf->data(PYCAUSET_RAW), static_cast<blas_int>(n)});
             const int sh = w * (s + t);
             if (sh >= 126) {  // any non-zero term leaves 128 bits
@@ -621,8 +621,8 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
             const auto& layout = *S.layout();
             debug_trace::set_last(rules::Rules<T>::is_complex ? "cpu.matmul.packed_c" : "cpu.matmul.packed_f");
             gemm_watched<T>(ta, tb, static_cast<blas_int>(A->rows()), static_cast<blas_int>(B->cols()), static_cast<blas_int>(A->cols()),
-                            A->data() + (A->row_offset() * A->base_cols() + A->col_offset()), static_cast<blas_int>(A->base_cols()),
-                            B->data() + (B->row_offset() * B->base_cols() + B->col_offset()), static_cast<blas_int>(B->base_cols()),
+                            A->data(PYCAUSET_READ) + (A->row_offset() * A->base_cols() + A->col_offset()), static_cast<blas_int>(A->base_cols()),
+                            B->data(PYCAUSET_READ) + (B->row_offset() * B->base_cols() + B->col_offset()), static_cast<blas_int>(B->base_cols()),
                             ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data(PYCAUSET_RAW)), layout.row_offsets.data(),
                                             layout.size_in_bytes, S.kind() == Structure::HERMITIAN),
                             tiled, files_of(*A, *B));
@@ -852,8 +852,8 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     const bool a_packed = !A->is_transposed();
     const bool b_rows = !B->is_transposed();
     const uint64_t words = A->stride_bytes() / 8;
-    const uint64_t* a_data = A->data();
-    const T* b_data = B->data();
+    const uint64_t* a_data = A->data(PYCAUSET_READ);
+    const T* b_data = B->data(PYCAUSET_READ);
     const uint64_t ldb = B->base_cols();
     T* c_data = C->data(PYCAUSET_RAW);
     const uint64_t ldc = C->base_cols();
@@ -936,10 +936,10 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
         const DenseMatrix<bool>& plain = A->is_transposed() ? *B : *A;  // the stored orientation
         debug_trace::set_last("cpu.matmul.bit_gram");
         if (!A->is_transposed()) {  // A A^T: A's own rows
-            bit_rows_product(plain.data(), plain.data(), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
+            bit_rows_product(plain.data(PYCAUSET_READ), plain.data(PYCAUSET_READ), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
         } else {                    // B^T B with B plain: B's columns, as rows
             const auto t = bit_transpose_rows(plain);
-            bit_rows_product(t->data(), t->data(), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
+            bit_rows_product(t->data(PYCAUSET_READ), t->data(PYCAUSET_READ), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
         }
         C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
         return;

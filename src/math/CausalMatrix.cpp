@@ -70,7 +70,7 @@ namespace {
 // rows); j is in R_k iff a chain of length k ends at j. Parallel over the output's words.
 std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
     const uint64_t n = d.rows(), nw = (n + 63) / 64, stride = d.stride_bytes() / 8;
-    const uint64_t* x = d.data();
+    const uint64_t* x = d.data(PYCAUSET_READ);
     std::vector<uint32_t> r(n, 1);
     std::vector<uint64_t> cur(nw, ~uint64_t{0}), next(nw);
     if (n % 64) cur[nw - 1] = (uint64_t{1} << (n % 64)) - 1;

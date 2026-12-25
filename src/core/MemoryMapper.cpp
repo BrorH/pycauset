@@ -86,7 +86,7 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
     open_file(create_new);
     if (create_new && filename_ != ":memory:") {
         files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
-        pycauset::core::io_ledger::created(get_data(), data_size_);
+        pycauset::core::io_ledger::created(get_data(PYCAUSET_READ), data_size_);
     }
 }
 
@@ -327,7 +327,7 @@ MemoryMapper::~MemoryMapper() {
 void MemoryMapper::bump_version_whole() {
     const bool fresh = fresh_.load(std::memory_order_acquire);
     bump_version();
-    if (fresh && !pycauset::core::any_resident(get_data(), get_data_size())) fresh_.store(true, std::memory_order_release);
+    if (fresh && !pycauset::core::any_resident(get_data(PYCAUSET_READ), get_data_size())) fresh_.store(true, std::memory_order_release);
 }
 
 void* MemoryMapper::get_data(pycauset::key::Raw) {
@@ -335,7 +335,7 @@ void* MemoryMapper::get_data(pycauset::key::Raw) {
     return mapped_ptr_;
 }
 
-const void* MemoryMapper::get_data() const {
+const void* MemoryMapper::get_data(pycauset::key::Read) const {
     ensure();
     return mapped_ptr_;
 }

@@ -119,7 +119,7 @@ template <typename T>
 void dense_panels(const MatrixBase& m, T f, const T* x, uint64_t w, T* y, StoredMagnitudes* seen = nullptr) {
     const bool tr = m.is_transposed();
     const blas_int ld = static_cast<blas_int>(m.base_cols());
-    const T* a = cls::expect<DenseMatrix<T>>(m).data() + m.row_offset() * static_cast<uint64_t>(ld) + m.col_offset();
+    const T* a = cls::expect<DenseMatrix<T>>(m).data(PYCAUSET_READ) + m.row_offset() * static_cast<uint64_t>(ld) + m.col_offset();
     ooc::panel_gemm<T>(tr, rules::Rules<T>::is_complex && m.is_conjugated(), tr ? m.cols() : m.rows(),
                        tr ? m.rows() : m.cols(), a, ld, f, x, w, y, &m, seen);
 }
@@ -183,7 +183,7 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out, 
             if ((rules::Rules<T>::is_complex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
                 throw std::logic_error("dense_gemv: contract violated (conjugated vector or sizes)");
             if (seen && m.is_subview()) throw std::logic_error("dense_gemv: magnitudes of a window");
-            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(PYCAUSET_RAW), seen);
+            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(PYCAUSET_READ), 1, Y->data(PYCAUSET_RAW), seen);
             Y->set_scalar(1.0);
             done = true;
         }
@@ -214,7 +214,7 @@ void gather_run(const T* s, int64_t step, uint64_t n, T* o) {
 // selection_gemv's work for one dtype (a function template, not a generic lambda: MSVC).
 template <typename T>
 void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool op_t, bool conj, const T* x, T* y) {
-    const T* base = src.data();
+    const T* base = src.data(PYCAUSET_READ);
     const uint64_t bc = src.base_cols(), n = sc.count;
     const int64_t c_lo = std::min<int64_t>(static_cast<int64_t>(sc.first), last_of(sc));
     const uint64_t span = static_cast<uint64_t>(std::abs(sc.step)) * (n - 1) + 1;  // a row's selected run
@@ -284,7 +284,7 @@ bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bo
             if (X.size() != (op_t ? sr.count : sc.count) || Y.size() != (op_t ? sc.count : sr.count))
                 throw std::logic_error("selection_gemv: contract violated (sizes)");
             selection_panels<T>(cls::expect<DenseMatrix<T>>(src), sr, sc, op_t,
-                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data(PYCAUSET_RAW));
+                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(PYCAUSET_READ), Y.data(PYCAUSET_RAW));
             Y.set_scalar(1.0);
             done = true;
         }
@@ -311,7 +311,7 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
             if (s.bytes != sr * sc * sizeof(T)) return;  // (not dense rows of this shape)
-            const T* xp = cls::expect<DenseVector<T>>(x).data();
+            const T* xp = cls::expect<DenseVector<T>>(x).data(PYCAUSET_READ);
             auto* Y = &cls::expect<DenseVector<T>>(y);
             if (Y->size() != (tr ? sc : sr) || cls::expect<DenseVector<T>>(x).size() != (tr ? sr : sc))
                 throw std::logic_error("rows_gemv: contract violated (sizes)");
@@ -353,7 +353,7 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
     // storage is a file, by the storage's own plan; reading it a panel at a time unwritten is the
     // streaming read's (#420).
     if (kind == BlockKind::Pending) {
-        (void)m.require_mapper()->get_data();  // (computes the pending storage)
+        (void)m.require_mapper()->get_data(PYCAUSET_READ);  // (computes the pending storage)
         kind = block_kind(m);
         if (kind == BlockKind::None || kind == BlockKind::Pending) return false;
     }
