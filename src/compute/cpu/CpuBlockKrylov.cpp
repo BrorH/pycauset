@@ -516,9 +516,9 @@ public:
     uint64_t n_;
     cpu::TopkKind kind_;
     uint64_t w_, mcap_;
-    // V and W (n x mcap each, column-major), placed by the plan (krylov_cost) in this order: both
-    // in RAM, V in RAM and W in a file (V is read every pass, W written a block an expansion and
-    // read whole only at a restart), or both in files.
+    // V and W (n x mcap each, column-major): the plan's declared temporaries (krylov_cost), made
+    // in that order, each kept in memory or put in a file as it decided (V is read every pass, W
+    // written a block an expansion and read whole only at a restart).
     std::unique_ptr<DenseMatrix<double>> vstore_, wstore_;
     MapMat V_, W_;
     Mat H_;
@@ -553,31 +553,40 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
 // and its eigensolves: about 4 mcap^2 doubles) and n x ritz_cols doubles (the block solver: the
 // Ritz vectors of the wanted values, at most k + 2w columns, the check's products a pass at a
 // time, and a few n x w blocks; 0: n mcap, a restart's block). Working memory below a panel
-// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Routes: all
-// of it in RAM; with two bases, V in RAM (part of the claim) and W a file, which costs a block
-// written and read back an expansion and W read and written once a restart (n = 10^6, k = 1000:
-// 16 GB in RAM where both took 32 GB); the bases files, V then read from its file every pass.
-// Past the last one's minimum: MemoryError with the numbers before anything is allocated (it
-// was std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
+// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. The block
+// solver's V and W are its declared temporaries (`temps`), each placed by the plan by what it
+// costs past the memory beside A's reads: V read every pass and written once; W written a block
+// an expansion, that block read back once, and read and written once a restart (n = 10^6, k =
+// 1000: V kept and W a file took 16 GB where both took 32 GB). They were three routes (both in
+// RAM, W a file, both files) with the bases outside the plan's comparison. Spectra's basis is
+// claimed in memory. Past the minimum: MemoryError with the numbers before anything is
+// allocated (it was std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
+std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap) {
+    const uint64_t bytes = n * mcap * sizeof(double);
+    return {core::Temp{"krylov V", bytes}, core::Temp{"krylov W", bytes}};
+}
+
 core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes, int bases,
-                       bool basis_file, uint64_t ritz_cols) {
+                       const core::Temp* temps, uint64_t ritz_cols) {
     const double d = sizeof(double), nd = static_cast<double>(n), m = static_cast<double>(mcap);
-    const double half = d * nd * m;  // one basis
-    const double basis = static_cast<double>(bases) * half;
+    const double in_ram = temps ? 0.0 : static_cast<double>(bases) * d * nd * m;
     double work = d * (4.0 * m * m + nd * (ritz_cols ? static_cast<double>(ritz_cols) : m));
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    int r = 0;
-    c.routes[r++] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, passes, false};
-    if (basis_file && bases == 2)
-        c.routes[r++] = core::Route{"ooc.krylov_w_file", bytes(half + work), bytes(half + work), bytes(half), passes, false};
-    if (basis_file) c.routes[r++] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), passes, false};
-    c.n_routes = r;
+    c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes, false};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (a && a->storage) c.operands = a, c.n_operands = 1;
+    if (temps) {
+        c.temps = temps, c.n_temps = bases;
+        const int ops = c.n_operands;
+        c.routes[0].sweeps = [ops, passes](int i, uint64_t) {
+            if (i < ops) return core::Sweeps{passes, 0};
+            return i == ops ? core::Sweeps{passes, 1} : core::Sweeps{1, 1};  // (V; W)
+        };
+    }
     c.bound_storage = false;  // (the products' storage is their own plans')
     c.why = "the block Krylov basis's projected problem and Ritz vectors";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
@@ -608,7 +617,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // restart more; how many is not known before), the passes declared to the plan.
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
-    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, true,
+    const auto bases = krylov_bases(n, mcap);
+    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
                                         std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
