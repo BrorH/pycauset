@@ -6,6 +6,7 @@
 #include <optional>
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -340,6 +341,7 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     });
     if (!readable) return false;
     if (!ok) throw std::logic_error("matrix_vector_multiply: half storage the bulk reader reads, not a tile");
+    work::add(double(rows) * double(cols), work::Kind::kernels);  // (each row's dot: core/WorkCount.hpp)
     out->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.half_f16");
     return true;

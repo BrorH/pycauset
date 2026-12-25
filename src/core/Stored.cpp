@@ -78,7 +78,7 @@ Span Stored::write(Part q) {
     if (q.r1 - q.r0 == 1 || (q.b0 == 0 && !L_.packed() && q.b1 == L_.stride)) {
         s.p = sink_.get(L_.offset(q.r0) + q.b0, s.bytes);
     } else {  // a rectangle: its rows are put one by one on done()
-        s.p = static_cast<char*>(core::pool_acquire(static_cast<size_t>(s.bytes), false));
+        s.p = static_cast<char*>(core::pool_acquire(PYCAUSET_SCRATCH, static_cast<size_t>(s.bytes), false));
         s.scattered = true;
         std::lock_guard<std::mutex> lk(held_);
         buffers_.emplace(s.p, s.bytes);

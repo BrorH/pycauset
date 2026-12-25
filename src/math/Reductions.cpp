@@ -855,6 +855,7 @@ bool contains(const VectorBase& v, bool zero) {
 //                   double; a triangle's structural zeros count; empty: 1
 //   count           Count: non-zero values (bits: popcounts), or values that are not nan
 //   nansum          SumOf<C, true>: nan as 0
+//   nansum_count    Both<SumOf<C, true>, Count<C, true>>: nanmean's two in one pass
 //   nanextremes     ExtremesOf<C, true>: nan passed over (none but nans: nan)
 //   sq_deviations   SqDev: sum |x - mean|^2 (var / std), one pass (each span's mean, joined)
 //   arg_extreme     ArgOf: positions in C order, read as the view is (no mirror, no transpose
@@ -908,6 +909,23 @@ ReductionValue nansum(const MatrixBase& m) {
     return out;
 }
 
+// nanmean's sum and count in one pass (Both: each value read once for the two; they were two
+// calls, two reads of the operand). Integers have no nan: the sum and every element.
+NanSumCount nansum_count(const MatrixBase& m) {
+    const ReductionValue::Kind k = value_kind(m);
+    if (k == ReductionValue::Kind::Int) return {sum(m), m.rows() * m.cols()};
+    NanSumCount out;
+    out.sum.kind = k;
+    if (m.rows() == 0 || m.cols() == 0) return out;
+    reduce_entry(m, k, "reduce.nanmean", [&](const MatrixBase& a, auto c) {
+        using C = decltype(c);
+        const auto r = reduce::run<C>(a, Both<SumOf<C, true>, Count<C, true>>{});
+        r.a.store(out.sum);
+        out.count = r.b.c;
+    });
+    return out;
+}
+
 Extremes nanextremes(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0)
         throw std::invalid_argument("zero-size array to reduction operation fmax which has no identity");
@@ -953,6 +971,7 @@ Extremes nanextremes(const VectorBase& v) {
 ReductionValue nansum(const VectorBase& v) {
     return nansum(*as_row_matrix(v));
 }
+NanSumCount nansum_count(const VectorBase& v) { return nansum_count(*as_row_matrix(v)); }
 double sq_deviations(const VectorBase& v) { return sq_deviations(*as_row_matrix(v)); }
 uint64_t count(const VectorBase& v, bool not_nan) {
     return count(*as_row_matrix(v), not_nan);

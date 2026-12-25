@@ -47,7 +47,7 @@ namespace {
 // ... all raised, and LAPACK printed to stderr). One process-wide switch,
 // set when the engine loads.
 [[maybe_unused]] const bool kLapackeNanCheckOff = [] {
-    LAPACKE_set_nancheck(0);
+    blas::raw::LAPACKE_set_nancheck(0);
     return true;
 }();
 
@@ -270,12 +270,6 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
     return blas::heevd(LAPACK_COL_MAJOR, jobz, 'L', n, a, std::max<lapack_int>(1, n), w);
 }
 
-// n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
-template <typename T>
-double cube_work(double n) {
-    return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-}
-
 template <typename T>
 void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
@@ -288,7 +282,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
     const char job = v ? 'V' : 'N';
-    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
+    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, blas::units<T>(blas::cost::heevd(v != nullptr, n)),
                                           [&] { return heevd<T>(job, n, a.data(), wv.data(PYCAUSET_RAW)); });
     // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
@@ -325,12 +319,12 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
-        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(PYCAUSET_RAW), nullptr, vr.data(), ldvr); });
+        info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(PYCAUSET_RAW), nullptr, vr.data(), ldvr); });
         std::vector<T>().swap(a);
         if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { transpose_rows<false, T>(vr.data(), n, n, i0, i1, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
-        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
+        info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
         C* wp = wv.data(PYCAUSET_RAW);
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
         // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
@@ -380,8 +374,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     debug_trace::set_last("cpu.qr.geqrf");
     const lapack_int ld = std::max<lapack_int>(m, 1);
     if (k > 0) {
-        const double work = double(m) * n * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+        info = cpu::blocking(cpu::Work::Qr, blas::units<T>(blas::cost::geqrf(m, n)), [&] {
             return blas::geqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
@@ -395,8 +388,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
         core::long_run_check_interrupt();  // between the two LAPACK steps
-        const double work = double(m) * qc * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+        info = cpu::blocking(cpu::Work::Qr, blas::units<T>(blas::cost::orgqr(m, qc, k)), [&] {
             return blas::orgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
@@ -496,7 +488,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     const uint64_t uc = U.cols(), vr = VT.rows();
     // gesdd writes U and Vh column-major (m x uc, vr x n), transposed into the row-major outputs.
     std::vector<T> uf(std::max<uint64_t>(m * uc, 1)), vf(std::max<uint64_t>(vr * n, 1));
-    const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
+    const double work = blas::units<T>(blas::cost::gesdd(job != 'N', static_cast<int64_t>(m), static_cast<int64_t>(n)));
     const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
         return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(PYCAUSET_RAW),
                            uf.data(), (lapack_int)std::max<uint64_t>(1, m), vf.data(), (lapack_int)std::max<uint64_t>(1, vr));
@@ -680,8 +672,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     lapack_int rank = 0, info = 0;
     const auto M = static_cast<lapack_int>(m), N = static_cast<lapack_int>(n), K = static_cast<lapack_int>(k);
     const auto LDB = static_cast<lapack_int>(ldb);
-    const double lwork = double(M) * N * std::min(M, N) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-    info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
+    info = cpu::blocking(cpu::Work::Lstsq, blas::units<T>(blas::cost::gelsd(M, N, K)), [&]() -> lapack_int {
         return blas::gelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
@@ -814,7 +805,6 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
     with_lapack_input("symmetric_inverse", {&a}, [&](auto tag) {
         using T = typename decltype(tag)::type;
         constexpr bool cplx = rules::Rules<T>::is_complex;
-        const double work = double(n) * n * n * (cplx ? 4.0 : 1.0);  // (both calls: n^3 / 3 + 2 n^3 / 3)
         T* p = cls::expect<DenseMatrix<T>>(a).data(PYCAUSET_RAW);
         // An inf or nan element: not factored here (?sytrf would stop at it as at a zero pivot); the
         // caller's LU solve gives NumPy's values for it.
@@ -832,13 +822,13 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
         // the transpose (conjugate) of A^-1: its lower triangle is A^-1's upper one, row-major.
         std::vector<lapack_int> ipiv(n);
         // Each call a blocking step (Ctrl-C noticed, the progress line drawn), as the other inverses'.
-        lapack_int info = cpu::blocking(cpu::Work::Triangular, work / 3, [&] {
+        lapack_int info = cpu::blocking(cpu::Work::Triangular, blas::units<T>(blas::cost::hetrf(ln)), [&] {
             return herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
                         : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
         });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
-        info = cpu::blocking(cpu::Work::Triangular, 2 * work / 3, [&] {
+        info = cpu::blocking(cpu::Work::Triangular, blas::units<T>(blas::cost::hetri(ln)), [&] {
             return herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
                         : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
         });

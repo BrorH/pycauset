@@ -92,6 +92,7 @@ public:
     bool from_memory(uint64_t i0, uint64_t i1) const override {
         return i1 > i0 && route_.explicit_route() && all_.offset(i1 - 1) < route_.resident;
     }
+    bool explicit_reads() const override { return route_.explicit_route(); }
 
 private:
     const BitRows& all_;

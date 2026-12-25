@@ -119,6 +119,15 @@ uint64_t room() {
     return private_room(a, a.reserve);
 }
 
+uint64_t room_giving_back_held() {
+    // What give_back(GiveBack::held) would leave: the resident parts and the closing temporaries
+    // held by choice, not by any call (the pool's kept blocks are in the process's memory: not
+    // counted, MEMORY_PLAN.md's open item).
+    Account a = account();
+    a.resident = a.closing = 0;
+    return private_room(a, a.reserve);
+}
+
 uint64_t machine_room() {
     const Account a = account();
     return less(a.free_private, a.reserve);

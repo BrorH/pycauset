@@ -56,7 +56,7 @@
   },
   "read_keys": {
     "include/pycauset/math/RawRows.hpp": 3,
-    "src/bindings/bind_diagnostics.cpp": 3,
+    "src/bindings/bind_diagnostics.cpp": 2,
     "src/bindings/bind_matrix.cpp": 3,
     "src/bindings/bind_order.cpp": 1,
     "src/bindings/bind_persistence.cpp": 2,

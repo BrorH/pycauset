@@ -214,10 +214,10 @@ flowchart LR
 | **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `ScanFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `scan::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `SCAN_FAMILY.md` |
 | **Operator: value reader** | an operand's logical values in the compute type, a row segment, a block or a bit run at a time | `src/math/Values.hpp`, `Values*.cpp`, `math/ViewRead.hpp`, `src/math/ViewReadKernels.hpp`, `math/RawRows.hpp` | `values::Reader<C>`, `read_rows`, `read_diagonal`, `raw_rows` | the same chapter |
 | **Operator: view rule** | an element's value from its stored value: `conj?(raw * factor)`, structural zeros, the Hermitian diagonal; transposition and windows are the access planner's | `math/ViewValue.hpp` | `view_value`, `view_values`, `view_changes_zero`, `hermitian_diagonal`, `compose_factors` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
-| **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `read`, `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
+| **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `piece_runs`, `read` (from held runs too), `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
 | **Memory: budget** | one account (one OS reading and the engine's ledger) behind every room figure: available less reserve and what is owed (claims not drawn, holds not in memory), under the memory limit; refusal text | `core/MemoryBudget.hpp/.cpp`, `core/MemoryGovernor.hpp/.cpp` | `budget::room`, `fits`, `Claim`, `place_in_ram`, `refuse`, `set_limit`, `give_back` | [[internals/Memory and Data|Memory and Data]], [[internals/engine-map/Memory and IO|Memory and I/O]] |
-| **Memory: the plan** | at the entry: the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work. `entry_plan` claims no working memory: the families' bands are `Plan::step` claims | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `Plan::place`, `writes`, `of`, `step`, `keep`, `derived_fits`, `entry_plan` | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
-| **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
+| **Memory: the plan** | at the entry, by the fewest predicted device bytes over every route, work and what stays in memory (each storage's `Route::sweeps`; composed costs' parts take their part's decision; `Plan::preview` dry-runs it): the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work. `entry_plan` claims no working memory: the families' bands are `Plan::step` claims | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `decision()`, `preview`, `Previewing`, `Plan::place`, `writes`, `of`, `step`, `keep`, `derived_fits`, `draw_work`, `entry_plan` | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
+| **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
 | **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination::take` | [[internals/Out of Core|Out of Core]] "Explicit writes" |
 | **Evaluation** | results deferred where that is smaller and never wrong (five recipe kinds: product, element-wise, selection, relation, write-out); whole-matrix results cached on the exact view | `core/LazyRecipe.hpp`, `math/LinearAlgebra.hpp` (recipes), `src/math/LinearAlgebraShared.hpp` (`pending_result`), `math/DerivedCache.hpp`, `math/DerivedAlgebra.hpp` | `pending_result`, `lazy_product`, `lazy_zip`, `lazy_selection`, `cached`, `derived_algebra::scalar` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]], `LAZY.md`, `DERIVED_CACHE.md` |
 | **Threads and long calls** | the thread pool (carrying the governing plan into workers), Ctrl-C and progress, blocking steps on a thread of their own, pooled scratch, kernel logs, one BLAS caller at a time | `core/ParallelUtils.hpp/.cpp`, `core/LongRun.hpp/.cpp`, `core/BufferPool.hpp/.cpp`, `core/DebugTrace.hpp/.cpp`, `compute/cpu/BlasGuard.cpp`, `compute/cpu/WorkEstimate.hpp` | `ParallelFor`, `ParallelBlocks`, `run_watched`, `long_run_tick`, `cpu::blocking`, `PoolScratch<T>`, `set_last`, `BlasTurn` | [[internals/Out of Core|Out of Core]] "Ctrl-C and progress", [[internals/Compute Architecture|Compute Architecture]] "Parallelism and SIMD", [[internals/engine-map/Runtime and verification|Runtime and verification]] |
@@ -277,7 +277,9 @@ sequenceDiagram
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
    plan (`entry_plan` for the families, which claims no working memory; `matmul_cost`,
-   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra, which declare no operands), and
+   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra; the products', the slab LU's and
+   the Krylov solvers' declare their operands and temporaries, which the plan places by predicted
+   device bytes; `lapack_cost` declares none), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
    `core/Destination.hpp`). A product or element-wise result the planner defers returns here with
    pending storage (section 6, "Evaluation").
@@ -322,7 +324,7 @@ progress ticks), **Lazy** (deferred or cached).
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
-| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`, `temps_in_ram`) | yes (`solve_group`: X's blocks a group per pass, from the plan's grant or a step) | private writer | yes | `inv` cached |
+| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv` yes; `solve`, `compute_k` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
 | LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (`pinv` with inv's algebra) |
 | top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | cached (k, m, tol) |
@@ -778,6 +780,8 @@ chapter); the chapters name each file again where it plugs in.
 | `Types.hpp` | `DataType`, `Structure`, the enums every layer shares |
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
 | `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
+| `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
+| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), two kinds: `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); `kernels`, the engine's own loops (a family's values, `pattern::count_loop`; the order layer's products in `lanes_product`, the packed and half matvecs: the iterative solvers' operator applications); exported as `_native._work_counted(kind)` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
@@ -791,7 +795,7 @@ chapter); the chapters name each file again where it plugs in.
 | `ObjectFactory.hpp` / `ObjectFactory.cpp` | builds the class for a (dtype, structure); storage sizes |
 | `MemoryGovernor.hpp` / `MemoryGovernor.cpp` | the OS figures: available RAM, commit, cgroup, pressure, reserve |
 | `MemoryBudget.hpp` / `MemoryBudget.cpp` | the one room figure, claims, give-back, refusal text |
-| `MemoryPlan.hpp` / `MemoryPlan.cpp` | `core::Plan`: route, claim, placement, write route, residency, steps |
+| `MemoryPlan.hpp` / `MemoryPlan.cpp` | `core::Plan`: the decision by predicted device bytes (`Decision`, `preview`), route, claim, placement, write route, residency, parts, steps |
 | `RangeWriter.hpp` / `RangeWriter.cpp` | the sink's writer: mapped or explicit writes, writer threads, stripes |
 | `Stored.hpp` / `Stored.cpp` | `io::Stored`: the one writer object per storage per call |
 | `StoredRows.hpp` / `StoredRows.cpp` | `io::StoredRows`: the one source of the next stored rows |
@@ -1155,7 +1159,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`read.access`**: the access planner: where a logical element is stored (math/Access); 27 files outside its own.
+**`read.access`**: the access planner: where a logical element is stored (math/Access); 28 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/core/StoredRows.hpp`
@@ -1170,6 +1174,7 @@ date.
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
+- `src/core/ReadRoute.cpp`
 - `src/core/Stored.cpp`
 - `src/core/StoredRows.cpp`
 - `src/math/Conversions.cpp`
@@ -1212,7 +1217,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 18 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1227,6 +1232,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
+- `src/math/ReductionsAxis.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
@@ -1245,7 +1251,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 12 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1255,7 +1261,6 @@ date.
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/StoredRows.cpp`
-- `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
@@ -1658,9 +1663,6 @@ its line (and the matching cell of its chapter's adoption table).
   (`Decompositions.cpp:236`), so `lu`, `inv` past one slab and the RAM `solve` get one slab group
   (`SlabLu.cpp:76-83`); `tiled_work` reads `claimed()` or else `work_want`
   (`LinearAlgebra.cpp:1284`): two read-back rules for one question.
-- **Slab solves take no working memory.** `slab_solve_cost` has `work_min == work_want`
-  (`SlabLu.cpp:122-135`), so `inv` and many right-hand sides make the same passes whatever the
-  room; the slab LU's passes are a fixed 3.0 with no `passes_at` (`SlabLu.cpp:85-104`).
 - **Plans not read back.** The matvec plan (`MatVec.cpp:987`, `:1376`) sizes nothing: 16 MB row
   pieces (`CpuSolverMatvec.cpp:303`, `:360`), 64 MB panels (`kPanelBytes`, `Panels.hpp`), tiles
   by `is_file_backed` (`CpuMatvecHalf.cpp:205-206`); `StoredRows` claims its buffers beside it

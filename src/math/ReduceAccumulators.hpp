@@ -595,7 +595,7 @@ static constexpr uint64_t kSquaresBlock = 8192;
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
-        s += cblas_ddot(c, x + o, 1, x + o, 1);
+        s += blas::dot(c, x + o, 1, x + o, 1, false, false);
     }
     return s;
 }
@@ -1175,6 +1175,45 @@ struct Count {
     }
     void absorb(uint64_t z) { c += z; }
     bool done() const { return false; }
+};
+
+// Two reductions in one pass (nanmean: the sum and the count of what is not nan): every span, run
+// and repeat goes to both, so the operand is read once for the two. At most one of them may depend
+// on the grouping of its spans (the other kExact), and that one's lane order (kLanesFrom) is the
+// pair's, so its values are those it has alone. No positions.
+template <typename A, typename B>
+struct Both {
+    static_assert(reduce::exact_v<A> || reduce::exact_v<B>, "Both: one of the two must be exact (its values the same in any grouping)");
+    static_assert(!reduce::positions_v<A> && !reduce::positions_v<B>, "Both: no positional accumulator");
+    static constexpr bool kCounts = A::kCounts || B::kCounts, kNegates = A::kNegates && B::kNegates;
+    static constexpr bool kConjugates = reduce::conjugates_v<A> && reduce::conjugates_v<B>;
+    static constexpr bool kMirrorBlind = reduce::mirror_blind_v<A> && reduce::mirror_blind_v<B>;
+    static constexpr bool kExact = reduce::exact_v<A> && reduce::exact_v<B>;
+    A a{};
+    B b{};
+    template <typename C>
+    void values(const C* x, uint64_t len, Mirror m) { a.values(x, len, m), b.values(x, len, m); }
+    template <typename C>
+    void scaled(const C* x, uint64_t len, double k, Mirror m) { a.scaled(x, len, k, m), b.scaled(x, len, k, m); }
+    template <typename C>
+    void repeat(C v, uint64_t count, Mirror m) { a.repeat(v, count, m), b.repeat(v, count, m); }
+    template <typename C>
+    bool covers(C v) const { return a.covers(v) && b.covers(v); }
+    void merge(const Both& o) { a.merge(o.a), b.merge(o.b); }
+    bool done() const { return a.done() && b.done(); }
+    // Lanes where both have them: a column's two lanes side by side.
+    struct Pair {
+        typename reduce::LaneOf<A, int>::type a{};
+        typename reduce::LaneOf<B, int>::type b{};
+    };
+    using Lane = std::conditional_t<reduce::lanes_v<A> && reduce::lanes_v<B>, Pair, void>;
+    static constexpr uint64_t kLanesFrom = reduce::exact_v<A> ? reduce::mirrored_from<B>() : reduce::mirrored_from<A>();
+    template <typename C>
+    static void lanes(Pair* __restrict z, const C* __restrict x, uint64_t len) {
+        for (uint64_t q = 0; q < len; ++q) A::lanes(&z[q].a, x + q, 1), B::lanes(&z[q].b, x + q, 1);
+    }
+    static void join(Pair& z, const Pair& y) { reduce::join_lane<A>(z.a, y.a), reduce::join_lane<B>(z.b, y.b); }
+    void absorb(const Pair& z) { a.absorb(z.a), b.absorb(z.b); }
 };
 
 // The sum of |x - mean|^2 in double (var / std) in one pass: each span's own mean and squared

@@ -22,6 +22,8 @@ the reason and the phase that locks it. This check holds the table to the code:
    `#line`, no definition of the macros that anchor the grants or of a key's macro, no key type
    except as a parameter; no `const_cast` outside the files that hold the key by right, and no
    C-style pointer cast or pointer `bit_cast` anywhere (the read pointer made writable);
+   no BLAS / LAPACK routine called by the library's own name (`cblas_*`, `LAPACKE_*`, `blas::raw`)
+   outside the door (BLAS_DOOR), so every call goes through a typed routine that counts its work;
    CMakeLists.txt includes Enforcement.cmake, and every case under cmake/enforcement/ is compiled
    by it.
 4. **The scorecard is current**: the table of layers, locks and counts in LAYER_ENFORCEMENT.md is
@@ -54,10 +56,22 @@ HOWS = ("key", "ratchet", "tracker", "open")
 # planted cases, the table and the checks that hold them.
 GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.json", "tools/check_layers.py",
           "tools/check_pr_rules.py", "tools/check_memory.py", "tools/check_dispatch.py", "tools/check_engine_map.py",
-          ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml",
+          ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml", ".github/workflows/bror-signoff.yml",
+          "tests/engine/test_signoff.py",
           "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py",
+          # The plan's preview held to the class bound (§4.4), and scratch held to the plan's claims (§2.3).
+          "tests/engine/test_plan_grid.py", "tests/engine/test_scratch_meter.py",
+          # The class bound and the work counter (§4.2, §4.9), and the tests that hold the engine to them.
+          "include/pycauset/core/ReadBound.hpp", "src/core/ReadBound.cpp", "include/pycauset/core/WorkCount.hpp",
+          "tests/engine/test_read_bound.py", "tests/engine/test_work_count.py",
           # The I/O meter's snapshot and its planted violations (ONE_READ_PATH.md; §4.1).
           "documentation/dev/atlas/io.json.gz", "tests/engine/test_io_gate.py")
+# The BLAS / LAPACK door (§4.9): the library's own names (cblas_*, LAPACKE_*, blas::raw) are written only here.
+# Anywhere else a call goes through the typed routines (blas::gemm, ...), which count their work. (blas::
+# reaches raw:: by a using-directive, so `blas::cblas_dgemm` would compile in a kernel: only this check stops it.)
+BLAS_DOOR = ("include/pycauset/compute/cpu/Blas.hpp", "include/pycauset/compute/cpu/BlasFunctions.def",
+             "src/compute/cpu/WorkEstimate.cpp",  # (the progress line's rate calibration: no operation's work)
+             "src/compute/cpu/CpuLinalg.cpp")  # (LAPACKE_set_nancheck: a switch, no work)
 ENGINE = ("src", "include")
 
 
@@ -109,6 +123,30 @@ def total(text: str, file: str, name: str) -> int | None:
 def operator_rows(text: str) -> list[tuple[str, str, str, str]]:
     """core/Operators.inc's rows: (label, tier, reads, exempt)."""
     return re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*"([^"]*)"\)\s*$', text, re.M)
+
+
+def entries(text: str, file: str, name: str) -> dict[str, int] | None:
+    """The count `name` in `text` entry by entry (None: a bare number, or not there): a per-file
+    table's files and their counts, the entries of a Python list (each as its source), the operator
+    table's rows that say more than the default. A swap (one entry out, another in) leaves `total`
+    unchanged; this shows the new entry."""
+    if file.endswith(".json"):
+        v = json.loads(text).get(name)
+        return {str(k): int(n) for k, n in v.items()} if isinstance(v, dict) else None
+    if file.endswith(".inc"):
+        rows = operator_rows(text)
+        if name == "reads":
+            return {f"{label} ({reads})": 1 for label, _, reads, _ in rows if reads != "Once"}
+        return {label: 1 for label, *_, exempt in rows if exempt} if name == "exempt" else None
+    for node in ast.parse(text).body:
+        targets = (node.targets if isinstance(node, ast.Assign)
+                   else [node.target] if isinstance(node, ast.AnnAssign) else [])
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            v = node.value
+            elts = (v.keys if isinstance(v, ast.Dict)
+                    else v.elts if isinstance(v, ast.List | ast.Set | ast.Tuple) else None)
+            return None if elts is None else {ast.unparse(e): 1 for e in elts if e is not None}
+    return None
 
 
 def members(text: str, file: str, name: str) -> set[str] | None:
@@ -265,6 +303,10 @@ def forgery_errors(t: dict[str, list[dict]]) -> list[str]:
          never,
          "a C-style pointer cast (it can drop const from a storage's read pointer): static_cast or reinterpret_cast"),
         (re.compile(r"\bbit_cast\s*<[^<>]*\*\s*>"), never, "a pointer made by bit_cast (it can drop const)"),
+        (re.compile(r"\b(?:cblas_\w+|LAPACKE_\w+|blas::raw\b)|\busing\s+namespace\s+(?:[\w:]*::)?raw\b"
+                    r"|\bnamespace\s+\w+\s*=\s*[\w:]*\braw\b"), lambda rel: rel in BLAS_DOOR,
+         "the BLAS / LAPACK library called by its own name: call the typed routine (blas::gemm, ...), which counts "
+         "its work (core/WorkCount.hpp)"),
     ]
     if keys:
         # A key type outside Keys.hpp: a parameter's type (`key::Raw)` / `key::Raw,` / `key::Raw k`) and nothing else.

@@ -21,6 +21,7 @@
 #include <functional>
 #include <string>
 #include <memory>
+#include <vector>
 
 class MemoryMapper;
 
@@ -37,17 +38,40 @@ enum class Writes : uint8_t {
 // kept (Streamed). Decided once a call per storage, by the plan, from one reading of the room.
 enum class Residency : uint8_t { Resident, Streamed };
 
-// A storage the call reads, declared in its Cost: the bytes of it that it reads.
+// A storage the call reads, declared in its Cost: the bytes of it that it reads. `storage` may be
+// null for one that is not made yet when the cost is (a part's operand that an earlier part makes:
+// an inverse's factor, read by its solve).
 struct Operand {
     const MemoryMapper* storage = nullptr;
     uint64_t bytes = 0;
 };
 
+// What a storage is to the call: read (an operand), made and used for the call only (a
+// temporary: an inverse's factor), or returned (the result).
+enum class Store : uint8_t { Operand, Temp, Result };
+
+// A temporary the call makes and sweeps, declared in its Cost with its bytes (Cost::temps).
+struct Temp {
+    const char* name = "temporary";
+    uint64_t bytes = 0;
+};
+
+// The device traffic of one storage when it is NOT kept in memory, in multiples of its bytes:
+// reads from its file and writes to it (a temporary written once and read three times: {3, 1}).
+// A kept storage costs its load instead (an operand read in once; a temporary or result in
+// memory: nothing).
+struct Sweeps {
+    double reads = 0, writes = 0;
+};
+
+// A storage's index in a cost: its operands in order, then its temporaries, then its result.
+inline int store_index_of_result(int n_operands, int n_temps) { return n_operands + n_temps; }
+
 struct Route {
     const char* name = "ram";
     uint64_t work_min = 0, work_want = 0;  // working memory claimed for the call, bytes
-    uint64_t temp_bytes = 0;               // storage the route writes out beside its result
-    double passes = 1.0;                   // reads of the operands' storage
+    uint64_t temp_bytes = 0;               // storage the route may write out beside its result (a bound)
+    double passes = 1.0;                   // reads of the operands' storage (the default sweeps)
     bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
     // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
@@ -57,19 +81,36 @@ struct Route {
     // tiled product's held strips): the plan asks it at the work it would claim, so the cost asks
     // the budget nothing. None: `passes` at any work.
     std::function<double(uint64_t work)> passes_at = nullptr;
+    // The route's traffic of each storage of its cost (its index: operands, temporaries, result)
+    // when that storage is not kept in memory, at the work the plan would grant. None: an operand
+    // read `passes` (passes_at) times, a temporary written once and read once, the result written
+    // once. The plan sums these over every storage to compare routes (Plan::preview).
+    std::function<Sweeps(int store, uint64_t work)> sweeps = nullptr;
+    // The route's arithmetic at the work the plan would grant, in the operation's own units (m n k
+    // multiply-adds for a product, about n^3 / 3 for a factorization): recorded in the decision
+    // beside its bytes (the progress line's estimate reads it; LAYER_ENFORCEMENT.md 4.9), not
+    // weighed by the choice. None: not declared.
+    std::function<double(uint64_t work)> arithmetic = nullptr;
     // The route works only with its result in RAM (the result's storage is its working memory: the
-    // slab LU's factor F, factored in place): past the room it is no candidate, so a file result
-    // takes a route that claims the buffers it then needs (catalog 658).
+    // slab LU's factor F, factored in place): the plan keeps the result in memory for it or does not
+    // take it, so a file result takes a route that claims the buffers it then needs (catalog 658).
     bool result_in_ram = false;
-    // The route reads its declared temporaries many times (the slab solves' factor, once a group of
-    // X's blocks): the RAM route only while they fit in memory beside its result, else a route
-    // past it, which sizes its groups from its claim (an inverse at n = 54,000 took the RAM route
-    // with X in RAM and its 23 GB factor in a file, read 7 times: catalog 852).
-    bool temps_in_ram = false;
     // The working memory still held while the result is written, where it is less than work_min
     // (a LAPACK routine's workspace is freed before its factors are written out): the RAM route
     // with its result in a file holds this beside the writer's stripes. Unset: work_min.
     uint64_t work_writing = UINT64_MAX;
+};
+
+struct Cost;
+
+// A part of a composed cost (an inverse: the factor, then the solve): the part's own cost (an
+// entry's, whose plan is made inside the call as a nested plan and takes this part's decision
+// instead of deciding again) and, for each of the part's storages (its index order), the composed
+// cost's storage it is (-1: the part's own, kept in the part's working memory). Parts run one after
+// the other and share the claim; storages they share are placed once for the call.
+struct Part {
+    const Cost* cost = nullptr;
+    const int* map = nullptr;
 };
 
 struct Cost {
@@ -90,6 +131,52 @@ struct Cost {
     const char* hint = "";      // what to do instead, a sentence at the refusal's end
     const Operand* operands = nullptr;  // the storages it reads (any number; a storage once or more)
     int n_operands = 0;
+    // Up to four operands held by the cost itself (add_operand), for a cost returned by value: used
+    // where `operands` is null. operand(i) reads either.
+    Operand held[4];
+    void add_operand(const MemoryMapper* storage, uint64_t bytes) {
+        if (operands || n_operands >= 4) return;
+        held[n_operands++] = {storage, bytes};
+    }
+    const Operand& operand(int i) const { return operands ? operands[i] : held[i]; }
+    // The temporaries it makes and sweeps (an inverse's factor): each placed by the plan, kept in
+    // memory or written to a file, as its sweeps say (the swept most stays). Placed in the order
+    // they are declared, by their bytes: the call's first new storage of a declared temporary's or
+    // result's exact size is that storage.
+    const Temp* temps = nullptr;
+    int n_temps = 0;
+    // A composed cost (Part): its routes are its parts' (routes and n_routes unused).
+    const Part* parts = nullptr;
+    int n_parts = 0;
+};
+
+// The plan's decision (one record: the ledger compares against it, the trace prints it,
+// Plan::preview returns it).
+struct Decision {
+    struct Storage {
+        const char* name = "";
+        Store kind = Store::Operand;
+        uint64_t bytes = 0;
+        bool kept = false;           // in memory for the call (an operand: Resident)
+        double read = 0, write = 0;  // predicted device bytes
+    };
+    struct PartPick {
+        const char* op = "";
+        int route = 0;
+        const char* route_name = "";
+        uint64_t work = 0;
+        double passes = 1.0;  // the route's passes over its operands at that work
+        double arithmetic = 0;  // Route::arithmetic at that work (0: not declared)
+    };
+    bool refused = false;
+    PartPick parts[4];
+    int n_parts = 1;
+    uint64_t work = 0;   // the working memory claimed (the largest part's)
+    uint64_t peak = 0;   // work and every kept storage
+    double read = 0, write = 0;
+    double arithmetic = 0;  // the parts' together
+    std::vector<Storage> storages;
+    std::string text() const;  // one line: routes, each storage's place, the predicted bytes
 };
 
 class Plan {
@@ -105,8 +192,34 @@ public:
     uint64_t claimed() const;  // the working memory this plan holds
     uint64_t floor() const;    // of it, granted past the room (a step's min: step())
     // The working memory the route may use: its claim, or, a nested plan whose caller's claim covers
-    // the route (no claim of its own), the route's want.
+    // the route (no claim of its own), the route's want; a part of a composed plan, its part's work.
     uint64_t working() const;
+    // The decision this plan made (a part of a composed plan: the governing plan's).
+    const Decision& decision() const;
+
+    // The plan's decision as a pure function of the cost and the room (bytes of memory it may
+    // use): what the constructor decides when the budget reads `room`. Reads no data and claims
+    // nothing (CI previews the plan at sizes it cannot run: n = 54,000 on a small machine).
+    static Decision preview(const Cost& cost, uint64_t room);
+    // In preview mode a public call runs to its governing plan, which records its decision (at
+    // `room`) and throws Plan::Previewed, so the call unwinds before any work. Nested modes nest.
+    class Previewing {
+    public:
+        explicit Previewing(uint64_t room);
+        ~Previewing();
+        Previewing(const Previewing&) = delete;
+        Previewing& operator=(const Previewing&) = delete;
+        const Decision& decision() const { return decision_; }
+        bool made() const { return made_; }
+
+    private:
+        friend class Plan;
+        uint64_t room_;
+        Decision decision_;
+        bool made_ = false;
+        Previewing* saved_;
+    };
+    struct Previewed {};  // thrown by the governing plan in preview mode (caught by the previewer)
 
     // The one placement of a new storage of `bytes` made on this thread: true for RAM, false for a
     // file. Under the thread's governing plan (carried into the pool's workers) the bytes are charged
@@ -153,10 +266,34 @@ public:
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
     static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    // Working memory of `bytes` drawn from the governing plan's claim for its route's work (the
+    // route declared it: the panel product's two panels), held while the token lives and given back
+    // when it goes; null where the claim's work part does not cover it (or no plan governs), so the
+    // caller claims it itself. A step inside the call (the stored-rows source's read buffers) was
+    // a second claim on room the plan already held: refused, it read in the mapping (a
+    // matrix-vector product of a 72 MB file past the memory, every byte a page fault).
+    static std::shared_ptr<void> draw_work(uint64_t bytes);
+    // The pool scratch of a loop on the thread pool (LAYER_ENFORCEMENT.md §2.3): `parts` parts,
+    // each holding at most `per_part` bytes while it runs, and `shared` held for the whole loop,
+    // claimed as a step (above) so the call's claims cover it: a part's buffers are as many times
+    // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
+    // family's parallel loop whose parts take PoolScratch claims it here.
+    static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).
     static bool derived_fits(uint64_t bytes);
+    // The scratch a call held against what it claimed (LAYER_ENFORCEMENT.md §2.3), for the meter:
+    // the last governing plan's, recorded when it ended. `claimed`: its claim and its steps' at
+    // their largest together; `peak`: the pool scratch (PoolScratch) its threads held at once;
+    // `over`: the most that scratch stood above the claims held at that moment. `unplanned`: the
+    // most scratch held at once by threads with no governing plan since the last reset. A reset
+    // also forgets the record, so a call that makes no plan reads as an empty `op`.
+    struct ScratchRecord {
+        std::string op;
+        uint64_t claimed = 0, peak = 0, over = 0, unplanned = 0;
+    };
+    static ScratchRecord last_scratch(bool reset_unplanned = false);
     // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
     // (budget::keep_resident), asked once per call: under the governing plan the first answer for
     // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine

@@ -17,6 +17,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -117,6 +118,31 @@ core::Plan family_plan(const char* op, uint64_t result) {
 }
 
 uint64_t triangle_bytes(uint64_t n) { return result_bytes_of(n, n, DataType::BIT, Structure::TRIANGULAR); }
+
+std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {
+    const uint64_t n = b.rows;
+    std::vector<uint64_t> cut{0};
+    if (n == 0) return cut;
+    auto bytes_to = [&](uint64_t i) { return b.row_end(i) - b.offset(0); };  // rows [0, i]'s stored bytes
+    auto w = [&](uint64_t i) { return weight ? weight(i, n) : double(b.row_end(i) - b.offset(i)); };
+    const uint64_t least = pass.explicit_reads() ? io::kScanPieceBytes : 0;
+    parts = std::max<uint64_t>(1, std::min<uint64_t>(parts, n));
+    if (least) parts = std::clamp<uint64_t>(bytes_to(n - 1) / least, 1, parts);
+    double total = 0.0;
+    for (uint64_t i = 0; i < n; ++i) total += w(i);
+    double acc = 0.0;
+    uint64_t k = 1;
+    for (uint64_t i = 0; i + 1 < n && k < parts; ++i) {
+        acc += w(i);
+        const uint64_t since = bytes_to(i) - (cut.back() ? bytes_to(cut.back() - 1) : 0);
+        if (acc * double(parts) >= total * double(k) && since >= least) {
+            cut.push_back(i + 1);
+            while (k < parts && acc * double(parts) >= total * double(k)) ++k;
+        }
+    }
+    cut.push_back(n);
+    return cut;
+}
 
 uint64_t bits_bytes(const Relation& r) {
     const BitRows& L = r.layout();

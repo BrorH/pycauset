@@ -107,8 +107,13 @@
      "reason": "phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8)"}
   ],
   "run.scratch": [
-    {"how": "open", "bypass": "large working memory taken from the heap or the pool with no claim (40 GB in a structure check at n = 10^6: VALIDATION.md)",
-     "reason": "phase 1c: the scratch key (PoolScratch only through the plan's claim) and the ledger's count of acquisitions against the claim"}
+    {"how": "key", "bypass": "a kernel takes raw blocks from the buffer pool, memory charged to no plan",
+     "key": "Scratch", "macro": "PYCAUSET_SCRATCH", "legacy": "include/pycauset/core/LegacyScratchGrants.inc",
+     "planted": ["pool_outside_core", "root/src/math/ungranted_pool"]},
+    {"how": "ratchet", "bypass": "a kernel's pool scratch (PoolScratch, charged to the call's plan) past the claims its plan made (40 GB in a structure check at n = 10^6: VALIDATION.md), held by the meter (tests/engine/test_scratch_meter.py)",
+     "counts": [["tests/engine/test_scratch_meter.py", "KNOWN"]]},
+    {"how": "open", "bypass": "large working memory taken from the heap (std::vector, new[]) with no claim",
+     "reason": "phase 5: the syntax-tree checker (large heap buffers in kernels); PoolScratch is the charged form"}
   ],
   "run.long": [
     {"how": "open", "bypass": "a long loop or LAPACK call that Ctrl-C cannot stop and the progress line does not see",

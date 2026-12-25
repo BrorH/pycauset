@@ -46,6 +46,9 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
           "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 256 MiB, 0 restores it). "
           "Returns the previous setting.");
+    m.def("_set_sparse_files", [](bool on) { return pycauset::set_sparse_files(on); }, py::arg("on"),
+          "Tests only: new backing files sparse and no disk-room check, for the operands of a previewed call "
+          "(never read or written: MemoryMapper.hpp). Returns the previous setting.");
     m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
           "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
           "as many as the plan's claim holds). Returns the previous setting.");
@@ -116,7 +119,7 @@ void bind_diagnostics(py::module_& m) {
     m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
               const auto mapper = a.shared_mapper();
               if (!mapper || mapper->is_heap()) return uint64_t{0};
-              return pycauset::core::resident_bytes(mapper->get_data(PYCAUSET_READ), mapper->get_data_size());
+              return pycauset::core::resident_bytes(*mapper);
           },
           py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
     // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
@@ -124,6 +127,13 @@ void bind_diagnostics(py::module_& m) {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });
     // The budget's figures and the terms of its one account (tests/engine/test_room_conservation.py).
+    // A file-backed matrix's write-behind view given a resident part of `bytes` (held by choice, as
+    // Windows gives a new view: tests/engine/test_room_conservation.py).
+    m.def("_write_behind_set_keep", [](const pycauset::MatrixBase& a, uint64_t bytes) {
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        pycauset::core::write_behind_set_keep(*mapper, bytes);
+    }, py::arg("a"), py::arg("bytes"));
     m.def("_budget_figures", []() {
         namespace b = pycauset::core::budget;
         py::dict d;
@@ -132,15 +142,20 @@ void bind_diagnostics(py::module_& m) {
         d["room_for_files"] = b::room_for_files();
         d["room_giving_back_files"] = b::room_giving_back_files();
         d["room_for_held"] = b::room_for_held();
+        d["room_giving_back_held"] = b::room_giving_back_held();
         d["claimed"] = b::claimed();
+        d["held_dirty"] = b::held(b::Held::dirty);
+        d["held_resident"] = b::held(b::Held::resident);
+        d["held_closing"] = b::held(b::Held::closing);
         d["pool_in_use"] = pycauset::core::pool_in_use();
         d["pool_held"] = pycauset::core::pool_held();
         return d;
     }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
-    // A write-behind pass while a call's plan holds `a` resident (hold) or while no plan does: what
-    // the pass released of it (the process's file pages before and after) and what it spared
+    // A write-behind pass (what="pass") or the resident parts' release before a refusal
+    // ("release_resident", Windows) while a call's plan holds `a` resident (hold) or while no plan
+    // does: what it released of it (the process's file pages before and after) and what it spared
     // (tests/engine/test_room_conservation.py: nothing acts on a call's memory but its plan).
-    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold) {
+    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold, const std::string& what, uint64_t keep) {
         namespace core = pycauset::core;
         const auto mapper = a.shared_mapper();
         if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
@@ -157,13 +172,16 @@ void bind_diagnostics(py::module_& m) {
             }
             gov.forget_reading();
             d["before"] = gov.read_pressure().process_file_resident;
-            core::write_behind_flush_now();
+            if (keep) core::write_behind_set_keep(*mapper, keep);
+            d["kept"] = core::resident_part(*mapper);
+            if (what == "release_resident") core::write_behind_release_resident();
+            else core::write_behind_flush_now();
             gov.forget_reading();
             d["after"] = gov.read_pressure().process_file_resident;
         }
         d["spared"] = core::write_behind_spared() - spared0;
         return d;
-    }, py::arg("a"), py::arg("hold"));
+    }, py::arg("a"), py::arg("hold"), py::arg("what") = "pass", py::arg("keep") = 0);
     // A claim of working memory held from open to close, as a call's plan holds one.
     m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
         auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
@@ -270,6 +288,64 @@ void bind_diagnostics(py::module_& m) {
         }
         pycauset::core::read_gate::start(regions, window, cap);
     }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
+    // The plan's preview (core/MemoryPlan.hpp, Plan::Previewing): `fn` (a call) runs to its
+    // governing plan, which decides at `room` bytes and unwinds the call; the decision, or None
+    // when the call made no plan.
+    // The scratch the last governing plan held against its claims (core/MemoryPlan.hpp,
+    // Plan::last_scratch; LAYER_ENFORCEMENT.md §2.3).
+    m.def("_plan_scratch", [](bool reset) {
+        const auto r = pycauset::core::Plan::last_scratch(reset);
+        py::dict d;
+        d["op"] = r.op;
+        d["claimed"] = r.claimed;
+        d["peak"] = r.peak;
+        d["over"] = r.over;
+        d["unplanned"] = r.unplanned;
+        return d;
+    }, py::arg("reset") = false);
+    m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
+        pycauset::core::Plan::Previewing preview(room);
+        try {
+            fn();
+        } catch (py::error_already_set&) {
+            if (!preview.made()) throw;
+        }
+        if (!preview.made()) return py::none();
+        const pycauset::core::Decision& d = preview.decision();
+        py::dict out;
+        out["refused"] = d.refused;
+        py::list parts;
+        for (int p = 0; p < d.n_parts; ++p) {
+            py::dict q;
+            q["op"] = d.parts[p].op;
+            q["route"] = d.parts[p].route_name;
+            q["work"] = d.parts[p].work;
+            q["passes"] = d.parts[p].passes;
+            q["arithmetic"] = d.parts[p].arithmetic;
+            parts.append(q);
+        }
+        out["parts"] = parts;
+        py::list stores;
+        static const char* kinds[] = {"operand", "temp", "result"};
+        for (const auto& st : d.storages) {
+            py::dict q;
+            q["name"] = st.name;
+            q["kind"] = kinds[static_cast<int>(st.kind)];
+            q["bytes"] = st.bytes;
+            q["kept"] = st.kept;
+            q["read"] = st.read;
+            q["write"] = st.write;
+            stores.append(q);
+        }
+        out["storages"] = stores;
+        out["work"] = d.work;
+        out["peak"] = d.peak;
+        out["read"] = d.read;
+        out["write"] = d.write;
+        out["arithmetic"] = d.arithmetic;
+        out["text"] = d.text();
+        return out;
+    }, py::arg("fn"), py::arg("room"));
     // The I/O ledger (core/IoLedger.hpp): a window's counts per storage, keyed as _storage_key.
     m.def("_io_ledger_start", []() { return pycauset::core::io_ledger::start(); });
     m.def("_io_ledger_stop", [](int slot) {

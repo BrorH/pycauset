@@ -14,8 +14,9 @@
 
 namespace pycauset::order {
 
-// Output row a is row idx[a] of the relation (one row on demand) read at the columns idx[b], b > a:
-// m rows and m^2 / 2 bit reads, rows in parallel (each writes its own row).
+// Output row a is row idx[a] of the relation read at the columns idx[b], b > a: m rows and
+// m^2 / 2 bit reads, rows in parallel (each writes its own row). The chosen rows only (ChosenRows:
+// out of core, ranges of the pass around them; else one row on demand).
 std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std::vector<uint64_t>& idx) {
     const BitRows& L = r.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
@@ -30,14 +31,15 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
     // Through the result's stored-data object (core/Stored.hpp): each row whole, once (explicit
     // writes past the memory; else the mapping's, on the dirty-data budget).
     io::Stored res(*out, true);
+    const std::unique_ptr<RowPass> pass = r.pass();  // on the calling thread (stored bits: the read route)
     ParallelForRange(0, m, [&](size_t a0, size_t a1) {
-        const std::unique_ptr<RowCursor> cur = r.cursor();
+        ChosenRows chosen(r, *pass, idx.data() + a0, a1 - a0);
         for (size_t a = a0; a < a1; ++a) {
             const io::Span row = res.write({a, a + 1});
             std::memset(row.p, 0, static_cast<size_t>(row.bytes));
             if (a + 1 < m) {
                 const uint64_t i = idx[a];
-                const uint64_t* w = cur->words(i);
+                const uint64_t* w = chosen.words(a - a0);
                 auto* o = reinterpret_cast<uint64_t*>(row.p);
                 for (uint64_t b = a + 1; b < m; ++b) {
                     const uint64_t bit = idx[b] - i - 1;

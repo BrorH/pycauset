@@ -18,6 +18,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <string>
 #include "pycauset/core/Int128.hpp"
@@ -67,6 +68,16 @@ uint64_t count(const VectorBase& v, bool not_nan);
 // The sum with nan as 0 (NumPy's nansum; integers: sum).
 ReductionValue nansum(const MatrixBase& m);
 ReductionValue nansum(const VectorBase& v);
+// nanmean's sum with nan as 0 and count of what is not nan, in one pass.
+struct NanSumCount {
+    ReductionValue sum;
+    uint64_t count = 0;
+};
+NanSumCount nansum_count(const MatrixBase& m);
+NanSumCount nansum_count(const VectorBase& v);
+// The same of each line (axis 0: each column, 1: each row), in one pass: nansum's vector (as
+// reduce_axis "nansum") and the counts (int64, as "count_notnan").
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count_axis(const MatrixBase& m, int axis);
 // The extremes with nan passed over (nanmin / nanmax): nan where every element is nan.
 // std::invalid_argument when empty.
 Extremes nanextremes(const MatrixBase& m);

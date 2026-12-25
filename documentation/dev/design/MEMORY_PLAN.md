@@ -105,7 +105,8 @@ uint64_t room();                    // diagnostics and the planner; never read b
   the same ledger; and a write-behind pass never releases a range a running call's plan holds
   resident (`Plan::held`: the pass writes those pages and leaves them; the third invariant of
   §4.10, "nothing acts on a call's memory but its plan", with a control in which the same pass
-  releases them). One stays open as an xfail: a freed block the pool keeps is no room until
+  releases them; on Windows the same for the resident parts given back before a refusal,
+  `write_behind_release_resident`). One stays open as an xfail: a freed block the pool keeps is no room until
   a refusal gives it back (660's fix); counting it as room now would let a plan count it for a
   file's pages, which the pool cannot hand out, so it waits for owned buffers.
   `tests/engine/test_ledger_equals_device.py` holds the I/O ledger against the device's counters
@@ -194,10 +195,49 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   sizes the blocks it holds from what the plan grants, never from the shape alone. The tiled
   product (strips held), the slab LU and Cholesky (`slab_group`: the earlier groups read
   P / (2 G) times), the slab solves (`solve_group`: X's blocks a group at a time, the factor read
-  once a group; on the RAM route with the factor streamed all the same, a `Plan::step` claim
-  beside it). Shapes still fix the BLAS calls (slabs, blocks, chunks), so values never depend on
-  the grant. The block Krylov solver and `trace(A @ B)`'s blocks declare their operands
-  (`Cost::operands`), so their residency is the plan's from the start.
+  once a group, the groups from the plan's work on either route). Shapes still fix the BLAS calls
+  (slabs, blocks, chunks), so values never depend on the grant. The block Krylov solver and
+  `trace(A @ B)`'s blocks declare their operands (`Cost::operands`), so their residency is the
+  plan's from the start.
+- **The plan decides by predicted device bytes** (2026-12-25; LAYER_ENFORCEMENT.md §4.3). A cost
+  lists every storage the call touches: its operands (`Cost::operands`), the temporaries it makes
+  and sweeps (`Cost::temps`) and its result, and each route says what it does to each of them past
+  the memory (`Route::sweeps(store, work)`: reads and writes in multiples of its bytes; by default
+  an operand read `passes` times, a temporary written and read once, the result written once).
+  The plan evaluates every candidate, the RAM route on the same footing as the others: a route
+  (one per part, below), a working memory (each route's least and wanted, and the room past each
+  set of storages that could be kept), and what stays in memory. A kept operand costs its one
+  load, a kept temporary or result nothing; a streamed storage its bytes times its sweeps. The
+  fewest predicted device bytes win (a tie, within a MiB or a millionth, goes to the earlier route,
+  then the larger work). What stays is one rule: what a route needs in memory first (a result
+  factored in place, `result_in_ram`), then by bytes saved per byte kept (the swept most stays,
+  the written once goes to disk first), then what saves nothing while room is left (a storage
+  read once keeps its pages). The decision places the call's storage: each declared temporary
+  and the result is matched to the call's first new storage of its exact size, in declaration
+  order, and goes where the decision put it (kept: drawn from the claim; else a file); the
+  operands' records (`Plan::of`) are the decision's. It replaces `Route::temps_in_ram` (PR 775's
+  special case: the RAM route only while the factor fit beside the result).
+- **Costs compose** (`Cost::parts`). An entry that runs other entries (the inverse: the factor,
+  then the solve) declares them as parts, each with its own cost and the map of its storages to
+  the composed cost's (the factor's result is the inverse's temporary F, the solve's operand).
+  The composed plan decides every part's route and work and places the shared storages once; each
+  part's own plan, made inside the call, finds its part (by its cost's `op`, in order) and takes
+  that route and work instead of deciding again, claiming nothing (E4: a call never re-decides
+  halfway). For `inv` past one slab at n = 54,000 with room for one of A, F and X: F (read once
+  a group of X's blocks) stays and X (written once) goes to its file, written a large group of
+  columns at a time; the run before kept X and read F from a file 7 times.
+- **One record of the decision** (`core::Decision`, `Plan::decision()`): each part's route and
+  work, each storage's place and predicted read and written bytes, the peak, and the routes'
+  arithmetic where they declare it (`Route::arithmetic`: multiply-adds for the products, the slab
+  LU and the solves; recorded for the time-left estimate, not weighed by the choice). The trace prints it
+  (`plan: ...` in the kernel log); the I/O check compares each operand's reads with its predicted
+  sweeps past the memory.
+- **Preview.** `Plan::preview(cost, room)` is the decision as a pure function (the constructor
+  is that function at the budget's figures). `Plan::Previewing(room)` puts the thread in preview
+  mode: a public call runs to its governing plan, which records its decision at `room` and
+  throws `Plan::Previewed`, so the call unwinds before any work. From Python,
+  `_pycauset._plan_preview(fn, room)` returns the decision as a dict (None when the call made no
+  plan): CI dry-runs the plan at sizes it cannot run.
 
 ### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
 One way for every routine to read an operand past the memory: the value reader (Values.hpp),
@@ -422,9 +462,14 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
    required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
-   `ram.block_krylov` (basis + scratch) and `ooc.krylov_basis_file` (the basis a budget-placed
-   file, its scratch claimed: 4 m^2 + n m doubles, counted past one panel); V and W are an
-   `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
+   one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
+   V read every pass and written once, W written a block an expansion, that block read back, and
+   read whole only at a restart), each kept or put in a file by the plan beside A by the device
+   bytes it saves (it was three routes, both in RAM, W a file, both files, which left the bases
+   out of the comparison); the scratch claimed is 4 m^2 + n (min(m, k + 2w) + 4w)
+   doubles (the projected problem, the Ritz vectors, a few blocks), counted past one panel. V and
+   W are `Eigen::Map`s over two DenseMatrix storages, placed in that order, and a restart
+   multiplies them in place. Not yet: thin
    products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
    window, float32 operators (their products stay float32's single products).
    *After step 4 (528's 1 GB cliff):* the panel loop (now `io::StoredRows`) keeps the
@@ -460,6 +505,13 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
    236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
    their kernels.
+   *Known limit (decided 2026-12-25):* below the tiled minimum (one grid block of A's rows held,
+   two of B's 2,048-column strips streamed: 364 MB at n = 8,000) the product runs `ram.gemm`,
+   which reads B once per row panel of the grid (3 passes of the operands at n = 8,000, whatever
+   the room), past the read class's bound at rooms of 0.3 and 0.6 of a matrix (the plan's grid
+   test lists both). A room-sized part would need a finer grid (in RAM about 8-26% slower from the
+   extra BLAS calls) or a K split (other summation bits on that route), so the grid and the bits
+   stay; the plan predicts and the trace shows the 3 passes.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
    *As built:* first `src/compute/ooc/MirrorTiles.hpp`, now the access planner

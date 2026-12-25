@@ -65,7 +65,12 @@ passes among the routes whose minimum fits), claims its working memory from the 
 MemoryError) before anything is written. Every refusal for RAM is one text, `budget::refuse`: what
 the call needs, the room it had, and what bounded the room (the machine's free memory less the
 reserve, or `set_memory_limit` less what PyCauset holds) with both figures; the plan, a claim and
-the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out), then the room is read again. Every family entry plans (`entry_plan`), and so do the products, the matrix-vector entries
+the export guard raise it, nothing else writes its own. Before any of them refuses, `budget::give_back` hands back what PyCauset holds by choice: closing temporaries, the pool's free buffers, and its own mapped file pages (every write-behind view written and released, clean private ones paged out), then the room is read again. A governing plan also decides by the room as it would be with what
+is held by choice given back (`budget::room_giving_back_held`: the write-behind's resident parts
+and the closing temporaries), and gives them back when its pick needs more than `room()`. On Windows
+a newly mapped file gets a resident part of three quarters of the room for held memory, which is owed
+while its pages are not in memory: an inverse of a loaded 23 GB file on a 32 GB PC was planned in
+5.3 GB of 21.3 before. Every family entry plans (`entry_plan`), and so do the products, the matrix-vector entries
 (math/MatVec.cpp), the slab routes and the LAPACK entries (`cpu::lapack_cost`: for the dense factorizations, the kernel's own buffers plus the workspace LAPACK's own query asks for, `blas::*_workspace`, and OpenBLAS's working buffers; measured copies only for solve, lstsq and the matrix functions); the routines without a
 plan are listed in [[internals/Architecture|the engine map]], "Known gaps". A RAM route whose result goes to a
 file also holds the file writer's least stripes (`RangeWriter::least_held`, one per worker and the

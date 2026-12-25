@@ -157,6 +157,8 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("vector_norms", in, 0);  // (as reduce_axis's)
     with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
@@ -203,6 +205,10 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
+    // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
+    // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("reduce_axis", in, 0);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
@@ -213,6 +219,31 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
         out = axis_lines<C>(a, op, by_rows, axis, dt);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
+    return out;
+}
+
+// nanmean's lines: nansum and count_notnan of each line in one pass (Both), each vector as
+// reduce_axis gives it (an integer or bit matrix has no nan: its sums and the line length).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count_axis(const MatrixBase& m, int axis) {
+    if (axis != 0 && axis != 1) throw std::invalid_argument("nansum_count_axis: axis must be 0 or 1");
+    const uint64_t lines = axis == 1 ? m.rows() : m.cols(), len = axis == 1 ? m.cols() : m.rows();
+    if (value_kind(m) == ReductionValue::Kind::Int)
+        return {reduce_axis(m, "sum", axis), vector_of<int64_t>(lines, [&](uint64_t) { return static_cast<int64_t>(len); })};
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    const bool by_rows = lines_are_rows(m, axis);
+    std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> out;
+    with_reduce_compute(m, value_kind(m), [&](auto c) {
+        using C = decltype(c);
+        using S = SumOf<C, true>;
+        const auto acc = lines_of<C, Both<S, Count<C, true>>>(a, by_rows);
+        std::vector<typename S::Line> v;
+        v.reserve(acc.size());
+        for (const auto& q : acc) v.push_back(q.a.line());
+        out.first = S::lines(v, m.get_data_type(), "nansum", axis);
+        out.second = vector_of<int64_t>(acc.size(), [&](uint64_t q) { return static_cast<int64_t>(acc[q].b.c); });
+    });
+    debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;
 }
 

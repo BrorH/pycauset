@@ -26,7 +26,9 @@ class _Explicit:
     """Inside: file-backed storage for every new object, a read handle for every file, explicit
     reads on for any size (mode 2), no resident part (a small file would lie inside it whole and be
     read through the mapping: no direct read at all), the derived-value cache off (a cached
-    relation count would not read the file again)."""
+    relation count would not read the file again) with value ranges still kept, as by default (with
+    neither, an integer op's dtype rule scans its operand before the op reads it: two reads that the
+    I/O check names, of a setting no user runs)."""
 
     def __enter__(self):
         self.threshold = pc._native._set_thread_placement(-1)
@@ -35,6 +37,7 @@ class _Explicit:
         native._set_explicit_reads(2, 0)
         native._set_io_hints(True, True, False)
         native._set_derived_cache(False)
+        native._keep_value_ranges(True)
         return self
 
     def __exit__(self, *exc):
@@ -42,6 +45,7 @@ class _Explicit:
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
         pc._native._set_thread_placement(self.threshold)
         native._set_derived_cache(True)  # (on by default; no getter)
+        native._keep_value_ranges(False)  # (off by default)
         return False
 
 
@@ -125,7 +129,8 @@ def test_reductions_of_a_dense_file_and_of_pending_results_are_the_same_on_both_
         assert on[3][0] == pytest.approx((a.astype(np.float64) * np.flip(a, 0)).sum(), rel=1e-5)
 
 
-@pytest.mark.parametrize("shape,dtype", [((1100, 900), np.float64), ((700, 300), np.int32), ((3100, 3100), np.float64)])
+@pytest.mark.parametrize("shape,dtype", [((1100, 900), np.float64), ((700, 300), np.int32), ((3100, 3100), np.float64),
+                                         ((1400, 300), np.int32)])  # (past 1 MiB: judged by the I/O check on Linux too)
 def test_element_wise_results_of_dense_files_are_the_same_on_both_routes(shape, dtype):
     # An element-wise result's flat span (E2): its stored operands walked together by the
     # stored-rows source, read on the explicit route in pieces of whole tasks (3100 x 3100 float64:
@@ -343,3 +348,32 @@ def test_a_file_that_fit_when_mapped_is_read_explicitly_once_it_does_not(tmp_pat
         native._set_derived_cache(True)
     assert got == want
     assert log == {"io.explicit"}, log
+
+
+@pytest.mark.parametrize("n", [4097, 33001])
+def test_the_relation_count_reads_the_bits_once(n):
+    # The count read 256 ranges of a few KB each, every one rounded out to whole sectors: the
+    # bits twice at n = 4097 (1.98 reads; order::row_ranges now keeps a range at a scan piece).
+    from pycauset import _ledger as L
+    with _Explicit():
+        C = _stored(n, seed=n).C
+        want = int(np.asarray(C).sum())
+        for fn in (lambda: int(pc.sum(C)), lambda: int(pc.count_nonzero(C))):
+            m = L.measure(fn, C=C)
+            assert int(m.result) == want
+            assert 0.9 <= m.passes("C") <= 1.05, m.passes("C")
+
+
+def test_a_restriction_reads_only_around_the_chosen_rows():
+    # The restriction read its rows through a cursor (the mapping); out of core it now reads ranges
+    # of the pass around the chosen rows only (order::ChosenRows).
+    from pycauset import _ledger as L
+    n = 33001
+    with _Explicit():
+        C = _stored(n, seed=5).C
+        idx = np.array(sorted(set(range(0, n, 997)) | set(range(20000, 20040))), dtype=np.int64)
+        m = L.measure(lambda: native._restrict_bits(C, idx), C=C)
+        got = np.asarray(m.result)
+        e = np.asarray(C)[np.ix_(idx, idx)]
+        assert np.array_equal(got, np.triu(e, 1))
+        assert 0 < m.of("C").read < 0.1 * m.of("C").bytes, (m.of("C").read, m.of("C").bytes)

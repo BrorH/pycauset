@@ -1228,16 +1228,26 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         if constexpr (rules::is_blas_v<typename decltype(tag)::type>) e = sizeof(typename decltype(tag)::type);
     });
     const uint64_t ce = e ? e : 16;
-    uint64_t want = 0, copies = 0, a_file = 0;  // (a_file: A's bytes read from its file)
+    // The operands the kernel reads in place are the cost's operands (their residency and their
+    // sweeps the plan's); the others are written out first, a copy in the RAM route's work.
+    uint64_t want = 0, copies = 0, a_file = 0, files = 0;  // (a_file: A's bytes read from its file)
+    core::Cost cost;
+    bool stored_a = false, stored_b = false;
     for (const MatrixBase* x : {&a, &b}) {
         const auto mp = x->shared_mapper();
         const bool stored = mp && !mp->is_pending() && mm_dense_ready(*x, c);
-        if (!stored) copies += x->rows() * x->cols() * ce;
+        (x == &a ? stored_a : stored_b) = stored;
+        if (!stored) {
+            copies += x->rows() * x->cols() * ce;
+            want += x->rows() * x->cols() * ce;
+            continue;
+        }
         // (A window is read at its base's stride: about its own rows' bytes.)
-        const uint64_t bytes = x->is_subview() ? x->rows() * x->cols() * ce : mp ? mp->get_data_size() : 0;
-        const uint64_t read = stored ? (x->is_file_backed() ? bytes : 0) : x->rows() * x->cols() * ce;
-        if (x == &a && stored) a_file = read;
-        want += read;
+        const uint64_t bytes = x->is_subview() ? x->rows() * x->cols() * ce : mp->get_data_size();
+        if (x == &a && x->is_file_backed()) a_file = bytes;
+        files += bytes;  // (the stored operands: the tiled route wants them held; in RAM they cost the plan nothing)
+        if (x == &b && b.shared_mapper() == a.shared_mapper() && stored_a) continue;  // (one storage: A @ A.T)
+        cost.add_operand(mp.get(), bytes);
     }
     // A A^T or A^T A of one storage (gemm_watched's ?syrk case: the same window of it).
     const bool gram = copies == 0 && a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
@@ -1250,7 +1260,6 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
     auto passes = [=](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
-    core::Cost cost;
     cost.op = "matmul";
     // (A packed result: its upper triangle.)
     cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
@@ -1260,29 +1269,54 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         auto mag = [](const std::optional<IntRange>& x) { return x ? std::max<int128>(x->hi, -x->lo) : int128(1) << 64; };
         temps += cpu::int_split_storage_bytes(m, k, n, mag(ra), mag(rb));
     }
-    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
+    const uint64_t ram_strips = (rows + step - 1) / step;
+    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, a_file || want ? passes(ram_strips) : 1.0, false};
     cost.n_routes = 1;
+    // Past the memory A is read once and B once per strip of C's rows (the RAM route's strips, or
+    // the tiled route's held strips at its work); one storage for both (A @ A.T): B's.
+    const int ia = stored_a ? 0 : -1, nops = cost.n_operands;
+    const int ib = !stored_b ? -1 : b.shared_mapper() == a.shared_mapper() && stored_a ? ia : (stored_a ? 1 : 0);
+    auto sweeps = [ia, ib, nops](uint64_t strips) {
+        return [ia, ib, nops, strips](int i, uint64_t) {
+            if (i >= nops) return core::Sweeps{0, 1};
+            return core::Sweeps{i == ib ? double(strips) : i == ia ? 1.0 : 0.0, 0};
+        };
+    };
+    cost.routes[0].sweeps = sweeps(ram_strips);
+    // (the counter's formula, blas::cost: a Gram product's ?syrk half the ?gemm's)
+    const double mnk = gram ? blas::cost::syrk(int64_t(m), int64_t(k)) : blas::cost::gemm(int64_t(m), int64_t(n), int64_t(k));
+    cost.routes[0].arithmetic = [mnk](uint64_t) { return mnk; };
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
-    if (thin) cost.routes[0].passes = 1.0;
+    if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1);
     // A thin product of a file, as A @ v's (matvec_cost): the RAM route while its operands fit
     // (its minimum), else the panel product's streaming route, two panels of working memory. The
     // RAM route past the room claimed what was left and no walk had room for its read buffers, so
     // the file was read in the mapping, fault by fault (A @ X of 4 columns, a 14.8 GB float64 file
     // on 15 GB: 12.6 s, A @ v 6.0).
     if (thin && a_file) {
-        cost.routes[0].work_min = want;
+        // (Its operands' pages are the RAM route's work, not kept beside it: undeclared.)
+        cost.n_operands = 0;
+        cost.routes[0].work_min = cost.routes[0].work_want = want + files;
+        cost.routes[0].sweeps = nullptr;
         cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0, true};
+        cost.routes[1].arithmetic = cost.routes[0].arithmetic;
         cost.n_routes = 2;
     }
-    if (e && want && step < m && k >= 2 && !thin) {
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps, 1.0, false};
+    if (e && want + files && step < m && k >= 2 && !thin) {
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + files + 2 * ooc::kPanelBytes, temps, 1.0, false};
         // (B is read once per held strip of the work the plan grants.)
         cost.routes[1].passes_at = [=](uint64_t work) {
             const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
                                                                           grid.rows, grid.cols, work, true).held);
             return passes((m + held - 1) / held);
         };
+        cost.routes[1].sweeps = [=](int i, uint64_t work) {
+            const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                          grid.rows, grid.cols, work, true).held);
+            return sweeps((m + held - 1) / held)(i, work);
+        };
+        cost.routes[1].arithmetic = cost.routes[0].arithmetic;
         cost.n_routes = 2;
     }
     return cost;

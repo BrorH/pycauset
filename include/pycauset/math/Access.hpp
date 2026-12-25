@@ -280,8 +280,11 @@ inline std::vector<Piece> plan(const Layout& L, const Region& g, uint64_t rows_p
     // one is a longer piece of the result. Over its own rows a mirror piece follows the direct
     // piece of the same rows, both in the cache.)
     const uint64_t outside = d0 < d1 ? std::min(m1, d0) : m1;
+    // (Those outside end at the region's own rows, so a mirror piece over them starts where a direct
+    // piece does: a held read's pair, io::HeldPiece.)
     for (uint64_t r = m0; r < m1;) {
-        const uint64_t step = std::max(rows_per_piece, r + kWide <= outside ? kWide : 0);
+        uint64_t step = std::max(rows_per_piece, r + kWide <= outside ? kWide : 0);
+        if (r < outside) step = std::min(step, outside - r);
         out.push_back({r, std::min(m1, r + step), true});
         r += step;
     }
@@ -307,19 +310,34 @@ inline uint64_t mirror_first(const Layout& L, const Region& g, uint64_t r) {
     return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0;
 }
 
-// A file's runs of mirror piece p of g asked for at once: each stored row's values of the region's
-// rows (a dense bit storage, elem 0: the words holding them; its pieces are read by
-// values::Reader's piece_bits).
+// The stored bytes piece p of g reads: f(r, start, bytes) for each of its stored rows r in order
+// that has a run in it, start its first byte. A direct piece's run of row r is its columns
+// [max(g.j0, first(r)), g.j1); a mirror piece's the region's rows [mirror_first(r), g.i1) (a dense
+// bit storage, elem 0: the words holding them, from word mirror_first(r) / 64). read() takes a run
+// from `start` (a caller may hand it over read: held runs).
+template <typename F>
+void piece_runs(const Layout& L, const Region& g, const Piece& p, F&& f) {
+    for (uint64_t r = p.r0; r < p.r1; ++r) {
+        if (!p.mirror) {
+            const uint64_t lo = L.packed() ? std::max(g.j0, L.first(r)) : g.j0;
+            if (lo < g.j1) f(r, L.at(r, lo), (g.j1 - lo) * L.elem);
+            continue;
+        }
+        const uint64_t a = mirror_first(L, g, r);
+        if (a >= g.i1) continue;
+        if (L.elem) f(r, L.at(r, a), (g.i1 - a) * L.elem);
+        else f(r, L.stored_row(r).ptr + a / 64 * 8, ((g.i1 + 63) / 64 - a / 64) * 8);
+    }
+}
+
+// A file's runs of mirror piece p of g asked for at once (piece_runs).
 inline void ask_mirror(const Layout& L, const Region& g, const Piece& p) {
     const char* starts[kWide];
     size_t sizes[kWide], count = 0;
-    for (uint64_t r = p.r0; r < p.r1; ++r) {
-        const uint64_t f = mirror_first(L, g, r);
-        if (f >= g.i1) continue;
-        if (L.elem) starts[count] = L.at(r, f), sizes[count++] = (g.i1 - f) * L.elem;
-        else starts[count] = L.stored_row(r).ptr + f / 64 * 8, sizes[count++] = ((g.i1 + 63) / 64 - f / 64) * 8;
+    piece_runs(L, g, p, [&](uint64_t, const char* at, uint64_t bytes) {
+        starts[count] = at, sizes[count++] = bytes;
         if (count == kWide) core::read_soon_runs(starts, sizes, count), count = 0;
-    }
+    });
     core::read_soon_runs(starts, sizes, count);
 }
 
@@ -330,8 +348,12 @@ inline void ask_mirror(const Layout& L, const Region& g, const Piece& p) {
 // unless `ask` is false: g is one tile of a region read in parallel tiles (raw_rows), whose every tile
 // would ask for the same stored rows' pages again (a mirror piece: one madvise per stored row per
 // tile, 1.2 million in a Cholesky at n = 6000 under a 600 MB limit, twice its time).
+// `held`: the piece's runs read already (piece_runs' runs, held[r - p.r0] stored row r's start; a
+// file on the explicit read route, io::HeldPiece): taken from there, nothing asked for.
 template <typename In, typename F>
-void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true) {
+void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false, bool ask = true,
+          const char* const* held = nullptr) {
+    if (held) ask = false;
     if (!p.mirror) {
         if (ask && L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
             const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
@@ -342,7 +364,7 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
         for (uint64_t r = p.r0; r < p.r1; ++r) {
             const uint64_t lo = L.packed() ? std::max(g.j0, L.first(r)) : g.j0;
             if (L.zeros && g.j0 < lo) f(r, g.j0, std::min(lo, g.j1), static_cast<const In*>(nullptr), false);
-            if (lo < g.j1) f(r, lo, g.j1, reinterpret_cast<const In*>(L.at(r, lo)), false);
+            if (lo < g.j1) f(r, lo, g.j1, reinterpret_cast<const In*>(held ? held[r - p.r0] : L.at(r, lo)), false);
         }
         return;
     }
@@ -365,7 +387,10 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
             uint64_t from[B], lo = a1;
             for (uint64_t q = 0; q < qn; ++q) {
                 from[q] = std::max(a0, first(p.r0 + q0 + q));
-                src[q] = from[q] < a1 ? reinterpret_cast<const In*>(L.at(p.r0 + q0 + q, from[q])) : nullptr;
+                const uint64_t r = p.r0 + q0 + q;
+                src[q] = from[q] >= a1 ? nullptr
+                         : held        ? reinterpret_cast<const In*>(held[r - p.r0]) + (from[q] - first(r))
+                                       : reinterpret_cast<const In*>(L.at(r, from[q]));
                 lo = std::min(lo, from[q]);
             }
             if (L.zeros)  // (a triangle's rows above its stored ones: structural zeros)

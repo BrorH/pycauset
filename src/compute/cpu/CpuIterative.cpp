@@ -489,7 +489,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
     const core::Plan plan(cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
-                                                  static_cast<double>(ncv), 1, false));
+                                                  static_cast<double>(ncv), 1));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
@@ -589,8 +589,8 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     data.clear();
     data.shrink_to_fit();
     std::vector<double> mu(n);
-    lapack_int info = LAPACKE_zheevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n),
-        reinterpret_cast<lapack_complex_double*>(h.data()), static_cast<lapack_int>(n), mu.data());
+    lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h.data(),
+                                  static_cast<lapack_int>(n), mu.data());
     if (info > 0) throw std::runtime_error(std::string(op) + " failed to converge");
     if (info < 0) throw std::runtime_error(std::string(op) + ": illegal argument");
     return mu;

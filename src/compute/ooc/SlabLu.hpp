@@ -27,6 +27,7 @@
 
 #include <complex>
 #include <cstdint>
+#include <span>
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -73,12 +74,20 @@ uint64_t set_slab_group(uint64_t group);
 // lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
 // "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a group of
 // slabs and two chunks in memory: at least one slab, at most all) past it; refused when not even
-// one slab fits.
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0);
-// The solve's plan with such a factor: X (n x nrhs) and one block of its columns in memory; past
-// the memory a group of blocks, the factor read once a group (its passes from the work granted:
-// Route::passes_at). `temps`: what the call writes out beside X (the factor, a converted copy of A).
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps);
+// one slab fits. `ops`: the operands whose columns make up the m x n matrix, in order (A; solve's
+// [A | B]: A and B), each its storage (or null when it is made later) and `cols[i]` its columns
+// (none given: one operand of all n), declared with the storages' sweeps (each read once, its
+// stored rows whole in memory and a group's columns at a time past it; F, past the memory, its
+// earlier slabs read by each later group, and once more by the fix-up when `want_l`). Kept alive by the caller while the plan is made.
+// `want_l` false: the factor's L left in its slabs' order (slab_lu_factor's): no fix-up pass.
+core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0,
+                        std::span<const core::Operand> ops = {}, std::span<const uint64_t> cols = {}, bool want_l = true);
+// The solve's plan with such a factor `f` (its operand: the factor's storage, or null for one an
+// earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
+// them, the factor read once a group and X written a group's columns at a time (the sweeps the
+// plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
+                           const core::Operand& f);
 // The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
 // factor, the reader's block of B), and the blocks of a group: the most whose working memory fits
 // in `work` (the plan's), at least 1 (set_slab_group's fixed group, when set, for tests).
@@ -107,9 +116,12 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 // only, every block sees the same calls). `singular_raises`: an exact zero pivot
 // raises (solve's LinAlgError). piv null: f is a Cholesky factor L (A = L L^H, only its lower
 // triangle read; cho_solve), the same chunks and blocks, L forwards and L^H backwards.
+// `own_order` (trans 0 only): f is slab_lu_factor's with want_l false, each slab's L in the row
+// order of its own interchanges; the forward pass applies each slab's interchanges as it reaches
+// the slab (as the factor's own updates do), so the factor needs no pass to put L in LAPACK's order.
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises, uint64_t work);
+                   bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order = false);
 
 // X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
 // columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero

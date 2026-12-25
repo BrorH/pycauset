@@ -132,7 +132,8 @@ bool bulk(const zip::Side<R>& S) {
 template <typename R>
 uint64_t band_of(const zip::Side<R>& S, uint64_t rows, uint64_t n, uint64_t most) {
     if (bulk(S)) return std::clamp<uint64_t>(kPageRun / sizeof(R), std::min<uint64_t>(rows, 32), std::max<uint64_t>(rows, 1));
-    return std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most);
+    // (Bands the walk can hold: values::walk_tile.)
+    return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most));
 }
 // Rows [i0, i1) into buf (n wide): in bulk where the reader reads so, else a row at a time in pieces.
 template <typename R>
@@ -190,6 +191,7 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
     bool created = false;
     auto out = flat ? result(a, 1, rows * n, dt, Structure::DENSE, false, created) : result(a, rows, n, dt, st, diag, created);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(*out);
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
     io::Stored result_io(*out, created);
@@ -265,6 +267,7 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
     bool created = false;
     auto out = result(a, rows, n, dt, Structure::DENSE, false, created);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(*out);
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
     io::Stored result_io(*out, created);

@@ -39,6 +39,40 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace ooc {
+// OpenBLAS's row-major no-transpose gemv (interface/gemv.c, driver/level2/gemv_thread.c) runs
+// single-threaded below 115200 x GEMM_MULTITHREAD_THRESHOLD (4) elements, else splits the rows
+// into one range a BLAS thread, each ceil(rows left / threads left) (at least 4), and its kernel
+// takes a range's rows in groups of 4 from the range's start, the last few singly, each group's
+// sums in another order. So blocks start at those ranges and at multiples of 4 rows from a
+// range's start; each block (at most block_rows rows, a multiple of 4: a range is never narrower)
+// runs single-threaded itself, and its kernel's own column blocks are the whole call's. So any
+// such split of a range's rows gives the same sums. tests/engine/test_products_promotion.py
+// checks the bits (a BLAS update that changes these rules fails there).
+std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads_split, uint64_t block_rows) {
+    std::vector<uint64_t> ranges{0};
+    const uint64_t threads = !threads_split || rows * cols < 115200 * 4
+                                 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
+    for (uint64_t left = rows, t = 0; left > 0; ++t) {
+        const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
+        ranges.push_back(ranges.back() + w);
+        left -= w;
+    }
+    const uint64_t k = 4 * std::max<uint64_t>(block_rows / 4, 1);
+    std::vector<uint64_t> starts{0};
+    for (size_t r = 0; r + 1 < ranges.size(); ++r)
+        for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
+    return starts;
+}
+
+GemvPieces gemv_pieces(const std::vector<uint64_t>& blocks, uint64_t row_bytes, uint64_t cap) {
+    GemvPieces g{{0}, {0}};
+    for (size_t b = 1; b + 1 < blocks.size(); ++b)
+        if ((blocks[b + 1] - g.rows.back()) * row_bytes > cap) g.rows.push_back(blocks[b]), g.first.push_back(b);
+    g.rows.push_back(blocks.back());
+    g.first.push_back(blocks.size() - 1);
+    return g;
+}
+
 namespace {
 // One panel of stored rows [i0, i0 + k) at ap (leading dimension ld, sc columns): its outputs
 // (untransposed) or its sum into y (transposed; the first panel writes, the others add).
@@ -61,6 +95,24 @@ void panel_call(bool tr, bool conj, uint64_t i0, blas_int k, uint64_t sc, const 
         blas::gemm(CblasRowMajor, conj ? CblasConjNoTrans : CblasNoTrans, CblasNoTrans, k, W, c, f, ap, ld, x, W, T(0),
                    y + i0 * w, W);
     }
+}
+
+// Blocks [b0, b1) of gemv_row_blocks' starts, row r0's stored values at p (leading dimension ld):
+// y's rows, each block one single-threaded ?gemv, the blocks in parallel; every block (the whole
+// matrix in one piece): the one ?gemv they emulate.
+template <typename T>
+void gemv_blocks(const std::vector<uint64_t>& starts, size_t b0, size_t b1, uint64_t r0, const T* p, blas_int ld,
+                 uint64_t sc, T f, const T* x, T* y) {
+    if (b0 == 0 && b1 + 1 == starts.size()) {
+        blas::gemv(CblasRowMajor, CblasNoTrans, static_cast<blas_int>(starts.back()), static_cast<blas_int>(sc), f, p, ld, x, 1,
+                   T(0), y, 1);
+        return;
+    }
+    ParallelForFew(b1 - b0, [&](size_t q) {  // (a few heavy blocks too: one a BLAS thread's range)
+        const uint64_t i0 = starts[b0 + q], i1 = starts[b0 + q + 1];
+        blas::gemv(CblasRowMajor, CblasNoTrans, static_cast<blas_int>(i1 - i0), static_cast<blas_int>(sc), f,
+                   p + (i0 - r0) * static_cast<uint64_t>(ld), ld, x, 1, T(0), y + i0, 1);
+    });
 }
 
 // The panels of sr stored rows of row_bytes each: a function of the shape and dtype only.
@@ -86,12 +138,22 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         return;
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
-    const std::optional<core::ReadRoute> route = io::explicit_route(storage, a);
-    io::StoredRows(io::pitched_rows(a, sr, row_bytes, storage && storage->is_file_backed()), {row_panels(sr, row_bytes), run},
-                   io::Passes::again, io::MadeRows{}, route ? &*route : nullptr)
+    const bool file = storage && storage->is_file_backed();
+    // The route asked once (walk_of: explicit, or a file read by pieces; else none).
+    const std::optional<io::Walk> walk = file ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
+    // Untransposed y = S x: NumPy's one ?gemv's row blocks (gemv_row_blocks), in pieces of whole
+    // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
+    // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
+    const bool blocks = w == 1 && !tr && !conj;
+    const uint64_t cap = gemv_piece_cap(blocks && walk, sr * row_bytes);
+    const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
+    const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
+    io::StoredRows(io::pitched_rows(a, sr, row_bytes, file), {blocks ? g.rows : row_panels(sr, row_bytes), run},
+                   io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const T* p = reinterpret_cast<const T*>(q.data);
-            panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
+            if (blocks) gemv_blocks(starts, g.first[q.index], g.first[q.index + 1], q.r0, p, ld, sc, f, x, y);
+            else panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
             if (!seen) return;
             std::mutex lock;
             ParallelForRange(0, (q.r1 - q.r0) * sc, [&](size_t q0, size_t q1) {
@@ -221,14 +283,28 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const int64_t pitch = sr.step * static_cast<int64_t>(bc);                   // its stored rows apart
     const T* first = base + sr.first * bc;
     auto row_at = [first, pitch](uint64_t i) { return first + static_cast<int64_t>(i) * pitch; };
-    const std::vector<uint64_t> starts = ooc::row_panels(sr.count, n * sizeof(T));
-    const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr.count) * n);
+    // Untransposed: the copy's ?gemv row blocks (ooc::gemv_row_blocks, NumPy's bits), in pieces of
+    // whole blocks; transposed: the copy's panels.
+    const bool blocks = !op_t && !conj;
+    const uint64_t cap = ooc::kPanelBytes;  // (a gathered panel's scratch: at most a panel)
+    const std::vector<uint64_t> bl =
+        blocks ? ooc::gemv_row_blocks(sr.count, n, true, ooc::gemv_block_rows(n, n * sizeof(T), cap)) : std::vector<uint64_t>{};
+    const ooc::GemvPieces g = blocks ? ooc::gemv_pieces(bl, n * sizeof(T), cap) : ooc::GemvPieces{};
+    const std::vector<uint64_t> starts = blocks ? g.rows : ooc::row_panels(sr.count, n * sizeof(T));
+    uint64_t widest = 0;
+    for (size_t q = 0; q + 1 < starts.size(); ++q) widest = std::max(widest, starts[q + 1] - starts[q]);
+    const core::PoolScratch<T> panel(widest * n);
     T* out = panel.get();
     auto compute = [&](uint64_t i0, uint64_t i1) {
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) gather_run(row_at(i) + sc.first, sc.step, n, out + (i - i0) * n);
         }, std::max<size_t>(1, (size_t{1} << 14) / n));
-        ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
+        if (blocks) {
+            const size_t p = static_cast<size_t>(std::lower_bound(g.rows.begin(), g.rows.end(), i0) - g.rows.begin());
+            ooc::gemv_blocks(bl, g.first[p], g.first[p + 1], i0, static_cast<const T*>(out), static_cast<blas_int>(n), n, T(1), x, y);
+        } else {
+            ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
+        }
     };
     // The selected rows read by the stored-rows source (each row's selected run, the first piece
     // asked for too: a backward walk's faults get no read-around, x @ A[::-2] of a file 3x the
@@ -320,11 +396,17 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
                 const uint64_t row_bytes = sc * sizeof(T);
-                io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {ooc::row_panels(sr, row_bytes)}, io::Passes::once,
-                               made_rows(s))
+                // Untransposed: the eager result's ?gemv row blocks (NumPy's bits) in pieces of whole blocks.
+                const uint64_t cap = ooc::kPanelBytes;  // (a gathered panel's scratch: at most a panel)
+                const std::vector<uint64_t> bl =
+                    tr ? std::vector<uint64_t>{} : ooc::gemv_row_blocks(sr, sc, true, ooc::gemv_block_rows(sc, row_bytes, cap));
+                const ooc::GemvPieces g = tr ? ooc::GemvPieces{} : ooc::gemv_pieces(bl, row_bytes, cap);
+                io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {tr ? ooc::row_panels(sr, row_bytes) : g.rows},
+                               io::Passes::once, made_rows(s))
                     .for_each([&](const io::RowPiece& q) {
-                        ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, reinterpret_cast<const T*>(q.data),
-                                        static_cast<blas_int>(sc), T(1), xp, 1, yp);
+                        const T* p = reinterpret_cast<const T*>(q.data);
+                        if (tr) ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, static_cast<blas_int>(sc), T(1), xp, 1, yp);
+                        else ooc::gemv_blocks(bl, g.first[q.index], g.first[q.index + 1], q.r0, p, static_cast<blas_int>(sc), sc, T(1), xp, yp);
                     });
             }
             Y->set_scalar(1.0);
