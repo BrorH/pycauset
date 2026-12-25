@@ -170,7 +170,7 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     void* base = nullptr;
     visit_dtype(r, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        base = static_cast<DenseMatrix<T>&>(*out).data();
+        base = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
     });
     const uint64_t words = bits ? static_cast<DenseMatrix<bool>&>(*out).stride_bytes() / 8 : 0;
     visit_dtype(c, [&](auto tag) {

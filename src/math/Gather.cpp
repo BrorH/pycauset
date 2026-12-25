@@ -316,7 +316,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         const auto pin = a.shared_mapper();
         const uint64_t* sw = a.data();
         const uint64_t ss = a.stride_bytes() / 8;
-        uint64_t* ow = out->data();
+        uint64_t* ow = out->data(PYCAUSET_RAW);
         const uint64_t words = (count + 63) / 64;
         run_loop(run, count, [&] {
             // One fixed stored row read at varying positions (a vector, a row of a matrix, a
@@ -432,7 +432,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
     const uint64_t* sw = a.data();
     const uint64_t ss = a.stride_bytes() / 8;
     const bool along_row = row_fixed != a.is_transposed();  // the moving axis is a storage row's bits
-    uint64_t* ow = out->data();
+    uint64_t* ow = out->data(PYCAUSET_RAW);
     const uint64_t words = (count + 63) / 64;
     // Across the stored rows of a file, each chunk's words asked for first (core::runs_ahead): a
     // fault reads 128 KB around it, so a column of a 2.8 GB bit file (18.75 KB rows) read all of it
@@ -1078,7 +1078,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
                 for (uint64_t k = 0; k < nr0; ++k) ix.get()[k] = r0 + k;
                 for (uint64_t k = 0; k < nb; ++k) ix.get()[nr0 + k] = b0 + k;
                 const uint64_t ps = part.stride_bytes() / 8, pw = (nb + 63) / 64, nw = (nc + 63) / 64;
-                if (stored(Positions(ix.get(), nr0), Positions(ix.get() + nr0, nb), BitSink{part.data(), ps, nb})) {
+                if (stored(Positions(ix.get(), nr0), Positions(ix.get() + nr0, nb), BitSink{part.data(PYCAUSET_RAW), ps, nb})) {
                     const uint64_t* p = part.data();
                     ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
                         for (size_t k = k0; k < k1; ++k) {
@@ -1113,7 +1113,7 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     const int cs = run_step(cols);
     if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_conjugated() && nr > 0 && (cs > 0 || (cs < 0 && a.is_transposed()))) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(), out->stride_bytes() / 8, nc});  // whole words shifted into place
+        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), out->stride_bytes() / 8, nc});  // whole words shifted into place
         return out;
     }
     auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
@@ -1123,7 +1123,7 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     const auto pin = a.shared_mapper();
     const uint64_t* sw = a.data();
     const uint64_t ss = a.stride_bytes() / 8;
-    uint64_t* ow = out->data();
+    uint64_t* ow = out->data(PYCAUSET_RAW);
     const uint64_t os = out->stride_bytes() / 8;
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
@@ -1202,7 +1202,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
         // Bits: a band's rows x its points' column span gathered as a matrix (the pieces, the
         // transposed word blocks), its points' bits picked from it.
         auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
-        const BitSink sink{out->data(), 0, count};
+        const BitSink sink{out->data(PYCAUSET_RAW), 0, count};
         access::Bands band{};
         row_bands(count, [&](uint64_t q) { return row(pt(q)); }, bit_band_rows(a, band), ~uint64_t{0}, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             uint64_t j0 = ~uint64_t{0}, j1 = 0;  // (a row's points by column: its first and last)
@@ -1214,7 +1214,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             for (uint64_t j = j0; j < j1; ++j) ix.get()[i1 - i0 + j - j0] = j;
             const uint64_t ts = tile.stride_bytes() / 8;
             const Positions br(ix.get(), i1 - i0), bc(ix.get() + (i1 - i0), j1 - j0);
-            const BitSink to{tile.data(), ts, j1 - j0};
+            const BitSink to{tile.data(PYCAUSET_RAW), ts, j1 - j0};
             if (reads_by_tiles<int64_t>(a)) rows_into_bits(a, br, bc, to);  // (not bits_into's whole copy a band)
             else bits_into(a, br, bc, to);
             const uint64_t* const t = tile.data();
@@ -1281,7 +1281,7 @@ std::unique_ptr<DenseMatrix<T>> rows_matrix(const MatrixBase& a, Positions rows,
     const uint64_t nr = rows.size(), nc = cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(), out->stride_bytes() / 8, nc});
+        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), out->stride_bytes() / 8, nc});
         return out;
     } else {
         std::unique_ptr<DenseMatrix<T>> out;
@@ -1299,7 +1299,7 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
     const uint64_t n = rows.size() * cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseVector<bool>>(n, std::string());  // zeroed
-        bits_into(a, rows, cols, BitSink{out->data(), 0, cols.size()});
+        bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), 0, cols.size()});
         return out;
     } else {
         std::unique_ptr<DenseVector<T>> out;
@@ -1339,7 +1339,7 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     };
     if constexpr (rules::Rules<T>::is_bool) {
         constexpr uint64_t kChunk = 4096;  // (whole words of the bits: through the mapping)
-        auto* o = out->data();
+        auto* o = out->data(PYCAUSET_RAW);
         ParallelBlocks((count + kChunk - 1) / kChunk, kChunk * 8, [&](size_t c0, size_t c1) {
             points(c0 * kChunk, std::min(count, c1 * kChunk), [&](uint64_t k, const R& x) {
                 if (x != R(0)) o[k >> 6] |= uint64_t{1} << (k & 63);
@@ -1443,7 +1443,7 @@ public:
             words_ = bits_tile_->data(), stride_ = bits_tile_->stride_bytes() / 8;
             trace_ = "index.bit_words";
             fill_ = [this](uint64_t i0, uint64_t i1) {
-                std::memset(bits_tile_->data(), 0, band_ * stride_ * 8);  // (bit_words writes into zeroed words)
+                std::memset(bits_tile_->data(PYCAUSET_RAW), 0, band_ * stride_ * 8);  // (bit_words writes into zeroed words)
                 core::PoolScratch<uint64_t> ix(i1 - i0);
                 for (uint64_t i = i0; i < i1; ++i) ix.get()[i - i0] = i;
                 values::bit_words(*a_, Positions(ix.get(), i1 - i0), 0, cols_, *bits_tile_);
@@ -1599,7 +1599,7 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
         UninitializedStorage u;
         return ObjectFactory::create_vector(out.count, DataType::INT64, Structure::VECTOR);
     };
-    auto data = [](VectorBase& v) { return cls::expect<DenseVector<int64_t>>(v).data(); };
+    auto data = [](VectorBase& v) { return cls::expect<DenseVector<int64_t>>(v).data(PYCAUSET_RAW); };
     const bool any = out.count > 0;
     int64_t* a = nullptr;
     int64_t* b = nullptr;
@@ -1615,7 +1615,7 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
             out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, DataType::INT64,
                                                       Structure::DENSE);
         }
-        if (any) a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data();
+        if (any) a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data(PYCAUSET_RAW);
     }
     if (!any) return out;
     const auto nc = static_cast<int64_t>(src.cols());
@@ -1833,7 +1833,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     const uint64_t* cp = cols.data();
     if constexpr (rules::Rules<T>::is_bool) {
         // One thread: a transposed target's rows share words, and so do a row's columns.
-        uint64_t* w = d->data();
+        uint64_t* w = d->data(PYCAUSET_RAW);
         const uint64_t ss = d->stride_bytes() / 8;
         uint64_t one_word = (values.scalar && *static_cast<const bool*>(values.scalar)) ? 1 : 0;
         const uint64_t* vw = v ? v->data() : &one_word;
@@ -1922,7 +1922,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         }
     } else {
         const uint64_t bc = d->base_cols();
-        T* base = d->data() + d->row_offset() * bc + d->col_offset();
+        T* base = d->data(PYCAUSET_RAW) + d->row_offset() * bc + d->col_offset();
         const T* vp = v ? v->data() : static_cast<const T*>(values.scalar);
         const auto at = [&](uint64_t rr, uint64_t cc) -> const T& {
             const auto [vi, vj] = vpos(rr, cc);
@@ -2004,7 +2004,7 @@ template <typename T>
 std::unique_ptr<MatrixBase> reshaped(const MatrixBase& a, Positions rows, Positions cols, uint64_t p, uint64_t q) {
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseMatrix<bool>>(p, q, std::string());  // zeroed
-        if (p && q) bits_into(a, rows, cols, BitSink{out->data(), 0, cols.size(), q, out->stride_bytes() / 8});
+        if (p && q) bits_into(a, rows, cols, BitSink{out->data(PYCAUSET_RAW), 0, cols.size(), q, out->stride_bytes() / 8});
         return out;
     } else {
         std::unique_ptr<DenseMatrix<T>> out;
@@ -2030,7 +2030,7 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
     };
     const uint64_t n = cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
-        uint64_t* w = out->data();
+        uint64_t* w = out->data(PYCAUSET_RAW);
         const uint64_t stride = out->stride_bytes() / 8;
         ParallelBlocks(rows.size(), n / 64 + 1, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) {
@@ -2041,7 +2041,7 @@ std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Position
             }
         });
     } else {
-        T* d = out->data();
+        T* d = out->data(PYCAUSET_RAW);
         ParallelBlocks(rows.size(), n, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) {
                 uint64_t b = 0, e = 0;
@@ -2125,7 +2125,7 @@ namespace values {
 void bit_words(const MatrixBase& a, Positions rows, uint64_t c0, uint64_t width, DenseMatrix<bool>& out) {
     core::PoolScratch<uint64_t> cols(width);
     for (uint64_t j = 0; j < width; ++j) cols.get()[j] = c0 + j;
-    bits_into(a, rows, Positions(cols.get(), width), BitSink{out.data(), out.stride_bytes() / 8, width});
+    bits_into(a, rows, Positions(cols.get(), width), BitSink{out.data(PYCAUSET_RAW), out.stride_bytes() / 8, width});
 }
 
 void bit_words(const MatrixBase& a, DenseMatrix<bool>& out) {

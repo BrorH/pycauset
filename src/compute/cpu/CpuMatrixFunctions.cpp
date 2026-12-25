@@ -280,7 +280,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     if (n == 0) return;
     if (n == 1) {  // scipy's expm of a 1 x 1 matrix: exp of its value (inf, 0 for -inf; Pade gave nan)
         debug_trace::set_last("cpu.expm.scalar");
-        O.data()[0] = std::exp(A.data()[0]);
+        O.data(PYCAUSET_RAW)[0] = std::exp(A.data()[0]);
         return;
     }
     Powers<T> p;
@@ -298,8 +298,8 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     const DataType dt = in.get_data_type();
     auto um = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
     auto vm = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
-    T* u = cls::expect<DenseMatrix<T>>(*um).data();
-    T* v = cls::expect<DenseMatrix<T>>(*vm).data();
+    T* u = cls::expect<DenseMatrix<T>>(*um).data(PYCAUSET_RAW);
+    T* v = cls::expect<DenseMatrix<T>>(*vm).data(PYCAUSET_RAW);
     const T* a = p.a.data();
     const T* a2 = p.a2.data();
     const T* a4 = p.a4.data();
@@ -394,7 +394,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     auto xm = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE);
     if (upper) solve_triangular(*vm, *um, *xm, true);
     else solve(*vm, *um, *xm);
-    T* x = cls::expect<DenseMatrix<T>>(*xm).data();
+    T* x = cls::expect<DenseMatrix<T>>(*xm).data(PYCAUSET_RAW);
     each_row(n, [&](int64_t i) {
         for (int64_t j = i * n; j < (i + 1) * n; ++j) x[j] = R(2) * x[j];
         x[i * n + i] += R(1);
@@ -414,7 +414,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
             cur[i * n + i + 1] =
                 rules::Rules<T>::from_complex(exp_sinch(diag[i] * scale, diag[i + 1] * scale) * super[i] * scale);
     }
-    T* o = O.data();
+    T* o = O.data(PYCAUSET_RAW);
     each_row(n, [&](int64_t i) { std::copy(cur + i * n, cur + (i + 1) * n, o + i * n); });
 }
 
@@ -796,7 +796,7 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     if (!kComplex<T> && !log && !negative_real) {
         res.ill_conditioned = sqrt_schur(t.data(), n, n);
         res.value = ObjectFactory::create_matrix(n, n, in.get_data_type(), Structure::DENSE);
-        T* o = cls::expect<DenseMatrix<T>>(*res.value).data();
+        T* o = cls::expect<DenseMatrix<T>>(*res.value).data(PYCAUSET_RAW);
         if (upper) transpose_copy(t.data(), o, n);
         else back_transform(z.data(), t.data(), o, n);
         return res;
@@ -819,7 +819,7 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     const DataType cdt = MatrixTraits<C>::data_type;
     const C* rowmajor = nullptr;
     auto cm = ObjectFactory::create_matrix(n, n, cdt, Structure::DENSE);
-    C* co = cls::expect<DenseMatrix<C>>(*cm).data();
+    C* co = cls::expect<DenseMatrix<C>>(*cm).data(PYCAUSET_RAW);
     if (upper) transpose_copy(ct.data(), co, n);
     else back_transform(cz.data(), ct.data(), co, n);
     rowmajor = co;
@@ -828,7 +828,7 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
         return res;
     }
     res.value = ObjectFactory::create_matrix(n, n, MatrixTraits<R>::data_type, Structure::DENSE);
-    R* o = cls::expect<DenseMatrix<R>>(*res.value).data();
+    R* o = cls::expect<DenseMatrix<R>>(*res.value).data(PYCAUSET_RAW);
     each_row(n, [&](int64_t i) {
         for (int64_t j = i * n; j < (i + 1) * n; ++j) o[j] = rowmajor[j].real();
     });

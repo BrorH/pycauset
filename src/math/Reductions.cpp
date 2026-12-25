@@ -113,7 +113,7 @@ static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     const ProductView* p = &*pv;
     auto ones = [](uint64_t n) {
         auto v = std::make_unique<DenseVector<double>>(n, std::string());
-        std::fill(v->data(), v->data() + n, 1.0);
+        std::fill(v->data(PYCAUSET_RAW), v->data(PYCAUSET_RAW) + n, 1.0);
         return v;
     };
     const auto col = vector_matrix_multiply(*ones(p->left->rows()), *p->left);  // 1^T L

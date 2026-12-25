@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include <cstdint>
 #include <string>
@@ -71,7 +73,7 @@ public:
 
     // Get the raw data pointer (useful for bulk operations)
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
-    uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
+    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Fill all logical entries with a value.
     void fill(bool value);

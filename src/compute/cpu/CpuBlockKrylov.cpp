@@ -176,8 +176,8 @@ public:
     BlockKrylov(const MatrixBase& a, cpu::TopkKind kind, uint64_t w, uint64_t mcap, const std::string& op)
         : a_(a), n_(a.rows()), kind_(kind), w_(w), mcap_(mcap),
           basis_(std::make_unique<DenseMatrix<double>>(2 * mcap, n_, std::string())),
-          V_(basis_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
-          W_(basis_->data() + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
+          V_(basis_->data(PYCAUSET_RAW), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
+          W_(basis_->data(PYCAUSET_RAW) + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
           op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
