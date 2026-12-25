@@ -217,7 +217,7 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
         const auto c = pattern::stored_columns(s, has_diagonal, i, n);
         if (c.j0 >= c.j1) return;
         if (!t) return unpack_bits(w + i * stride, c.j0, c.j1 - c.j0, map::out_row<bool>(*out, i));
-        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i)));
+        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i, PYCAUSET_RAW)));
     });
     return out;
 }
@@ -296,7 +296,7 @@ std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
         return row;
     }
     auto row = std::make_unique<DenseMatrix<int64_t>>(1, n, std::string());
-    if (n) std::copy(v.begin(), v.end(), row->data());
+    if (n) std::copy(v.begin(), v.end(), row->data(PYCAUSET_RAW));
     return dt == DataType::INT64 ? std::unique_ptr<MatrixBase>(std::move(row)) : convert(*row, dt, Keep::Dense);
 }
 

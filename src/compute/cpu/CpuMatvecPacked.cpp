@@ -747,7 +747,7 @@ bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBas
         return false;
     std::vector<W> y(n);
     if (!packed_t<W>(m, read_x<W>(v, n, w.c0).data(), 1, y.data(), &w)) return false;
-    W* out = cls::expect<DenseVector<W>>(result).data();
+    W* out = cls::expect<DenseVector<W>>(result).data(PYCAUSET_RAW);
     std::copy(y.begin() + w.r0, y.begin() + w.r1, out);
     result.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.packed_window");
@@ -770,7 +770,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
     if (m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m)) return false;
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;  // (read_x's)
-    W* y = out->data();
+    W* y = out->data(PYCAUSET_RAW);
     if (st == Structure::DIAGONAL) {
         if (kConverted<T> || mags) return false;  // (their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
@@ -957,7 +957,7 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
             const MemoryMapper* mp = a.require_mapper();
             const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
                                                            mp->get_data_size(), a.is_transposed());
-            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(), b.cols(), cls::expect<DenseMatrix<T>>(x).data(),
+            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(), b.cols(), cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
                                           io::walk_of(a, mp->get_data(), L.offset(0), L.offset(n) - L.offset(0)));
             done = true;
         }

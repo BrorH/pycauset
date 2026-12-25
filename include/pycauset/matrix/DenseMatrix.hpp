@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/core/Keys.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 
@@ -114,7 +116,7 @@ public:
         const uint64_t storage_col = col_offset() + (is_transposed() ? i : j);
         const uint64_t idx = storage_row * storage_cols + storage_col;
         ensure_unique({WriteRun{idx * sizeof(T), sizeof(T), 0, 1}});  // (the write gate: this element)
-        data()[idx] = value;
+        data(PYCAUSET_RAW)[idx] = value;
     }
 
     void set_element_double(uint64_t i, uint64_t j, double value) override {
@@ -176,7 +178,7 @@ public:
         return pycauset::view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {

@@ -243,9 +243,9 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
             T v{};
             if (s.kind == ScalarArg::Kind::Int) v = s.negative ? static_cast<T>(s.i) : static_cast<T>(s.u);
             else v = static_cast<T>(s.as_complex().real());
-            static_cast<DenseMatrix<T>&>(*m).data()[0] = v;
+            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = v;
         } else {
-            static_cast<DenseMatrix<T>&>(*m).data()[0] = R::from_complex(s.as_complex());
+            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = R::from_complex(s.as_complex());
         }
     });
     return m;
