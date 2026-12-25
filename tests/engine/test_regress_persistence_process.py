@@ -609,8 +609,10 @@ def test_opened_file_pages_are_released_and_values_kept(tmp_path):
             assert native._resident_bytes() > 0 or native._get_ram_safety_margin() > 2**40
         else:
             assert native._resident_bytes() == 0
-        native._set_io_hints(True, True, False)  # no resident part: the pass releases every page
         before = psutil.Process().memory_info().rss
+        # No resident part: switched off, it is let go at once (catalog 855), and the pass releases
+        # every other page.
+        native._set_io_hints(True, True, False)
         # (Windows: the first write maps the copy-on-write view in the read-only one's place and
         # trims the pages read through that one then: one registration per file, catalog 616.)
         m[3, 4] = 7.5
