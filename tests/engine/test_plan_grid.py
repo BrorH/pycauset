@@ -65,13 +65,10 @@ ROOM_FRACTIONS = [0.3, 0.6, 1.1, 1.6, 2.2, 3.5, 8.0]  # rooms as multiples of on
 
 # The cells whose prediction is past their class today (2026-12-25), each with its cause. A list
 # that only shrinks: a cell that comes under its bound fails here (strict) until it leaves the list.
-_KEPT_FACTOR_GROUPS = ("bound: kept factor groups (PR 827): X written in column groups beside a kept factor has no "
-                       "page allowance")
 _GEMM_ROOM = ("a known limit (MEMORY_PLAN.md, the product below its grid's block): the tiled route needs one block of "
               "the product's grid held and two strips streamed (364 MB at n = 8000); below that the RAM route reads "
               "B once per row panel of the grid (3 passes), since a finer grid or a K split would change the bits")
 KNOWN = {
-    ("inverse", 20_000, 1.6): _KEPT_FACTOR_GROUPS, ("inverse", 8_000, 2.2): _KEPT_FACTOR_GROUPS,
     ("matrix product", 8_000, 0.3): _GEMM_ROOM, ("matrix product", 8_000, 0.6): _GEMM_ROOM,
 }
 
