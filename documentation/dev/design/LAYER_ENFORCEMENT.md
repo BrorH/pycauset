@@ -505,7 +505,12 @@ are not in them), so the time left is an estimate and the gates are on the count
 **Built** (2026-12-25): the tier column; the **work counter** (`core/WorkCount.hpp`,
 `_native._work_counted`): every BLAS / LAPACK call counts its multiply-adds by one formula per
 routine (`blas::cost` in `Blas.hpp`), and the library's own names live in `blas::raw`, so a kernel
-that calls around the count does not compile (five did; they now call `blas::`). The progress
+that calls around the count does not compile (five did; they now call `blas::`). That held only
+for an unqualified name: `blas::` reaches `blas::raw` by a using-directive, so `blas::cblas_dgemm`
+compiled anywhere. `tools/check_layers.py` closes it: the library's own names (`cblas_*`,
+`LAPACKE_*`, `blas::raw`, a using-directive or alias of `raw`) appear only in the door's files
+(`BLAS_DOOR`: Blas.hpp, BlasFunctions.def, the rate calibration in WorkEstimate.cpp, the nan-check
+switch in CpuLinalg.cpp). The counter, the class bound and their tests are guard files. The progress
 line's first estimate of a blocking call is that same formula (`WorkEstimate`'s factors rescaled),
 so there is one count, not two. The block eigensolver counts its Eigen products and projected
 problems too. Measured on the counter: a product is m n k exactly, `inv` 4 n^3 / 3, `eigvalsh`
