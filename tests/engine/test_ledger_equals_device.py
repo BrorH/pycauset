@@ -94,7 +94,8 @@ CHILD = textwrap.dedent(
 def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dict:
     p = tmp_path / "a.pycauset"
     pc.save(operand, p)
-    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=dict(own_memory_env(), ROOM_MIB=str(room_mib)),
+    env = dict(own_memory_env(), ROOM_MIB=str(room_mib))
+    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=env,
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, (r.stdout + r.stderr)[-4000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
