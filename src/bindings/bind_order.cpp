@@ -495,7 +495,7 @@ void bind_order(py::module_& m) {
                 const uint64_t n = L->rows();
                 const uint64_t words = n < 2 ? 0 : (pycauset::access::layout_of(*L).offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;
                 py::array_t<uint64_t> y(static_cast<py::ssize_t>(words));
-                if (words) std::memcpy(y.mutable_data(), L->require_mapper()->get_data(), words * 8);
+                if (words) std::memcpy(y.mutable_data(), L->require_mapper()->get_data(PYCAUSET_READ), words * 8);
                 return y;
             }
             throw std::invalid_argument("_order_family: no family '" + family + "'");

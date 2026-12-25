@@ -180,7 +180,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     const bool real_factor = rounded && rounded->get_scalar().imag() == 0.0;
     const double rs = rounded ? rounded->get_scalar().real() : 1.0;
     const uint16_t* stored_halves = nullptr;  // (a dense storage's)
-    if constexpr (cls::kind_v<M> == cls::Kind::Dense) stored_halves = reinterpret_cast<const uint16_t*>(typed.data());
+    if constexpr (cls::kind_v<M> == cls::Kind::Dense) stored_halves = reinterpret_cast<const uint16_t*>(typed.data(PYCAUSET_READ));
     const auto dot = pick_half_row_dot();
     const uint64_t tr = std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1), 1, 64);
     std::atomic<bool> ok{true};
@@ -200,7 +200,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
         // pool, then its blocks.
         if (typed.is_transposed()) {
             const auto columns = pick_half_columns();
-            const auto* S = reinterpret_cast<const uint16_t*>(typed.data());
+            const auto* S = reinterpret_cast<const uint16_t*>(typed.data(PYCAUSET_READ));
             const uint64_t w = std::max<uint64_t>(8, ((rows + 31) / 32 + 7) / 8 * 8);
             const uint64_t nb = (rows + w - 1) / w;
             // A file's panel is copied out first, in contiguous pieces across the pool: read where

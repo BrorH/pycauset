@@ -193,7 +193,7 @@ public:
         uint64_t row_offset_bytes = get_row_offset(i);
         uint64_t col_index = has_diagonal_ ? (j - i) : (j - (i + 1));
         
-        const char* base_ptr = static_cast<const char*>(require_mapper()->get_data());
+        const char* base_ptr = static_cast<const char*>(require_mapper()->get_data(PYCAUSET_READ));
         const T* row_ptr = reinterpret_cast<const T*>(base_ptr + row_offset_bytes);
         
         return row_ptr[col_index];
@@ -217,7 +217,7 @@ public:
     }
 
     T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
+    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);

@@ -66,7 +66,7 @@ public:
 
     T get(uint64_t i) const {
         if (i >= n_) throw std::out_of_range("Index out of bounds");
-        return data()[i];
+        return data(PYCAUSET_READ)[i];
     }
 
     double element_as_double(uint64_t i) const override {
@@ -81,7 +81,7 @@ public:
     }
 
     T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
+    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
 
 
@@ -105,7 +105,7 @@ public:
     bool get(uint64_t i) const;
     double element_as_double(uint64_t i) const override;
 
-    const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
+    const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
     uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     

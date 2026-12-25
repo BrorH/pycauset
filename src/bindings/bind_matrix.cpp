@@ -198,7 +198,7 @@ py::object export_numpy(const MatrixBase& mat) {
         py::array_t<bool> out(shape);
         bool* dst = out.mutable_data();
         const auto& b = static_cast<const DenseMatrix<bool>&>(src);
-        const uint64_t* words = b.data();
+        const uint64_t* words = b.data(PYCAUSET_READ);
         const uint64_t stride = b.stride_bytes() / 8;
         without_gil(n_elements, [&] {
             pycauset::ParallelFor(0, rows, [&](size_t i) { pycauset::unpack_bits(words + i * stride, 0, cols, dst + i * cols); });
@@ -218,7 +218,7 @@ py::object export_numpy(const MatrixBase& mat) {
         return py::array(py::dtype(np_dt->name), shape, data, owner);
     }
     py::array out(py::dtype(np_dt->name), shape);
-    const void* data = src.require_mapper()->get_data();
+    const void* data = src.require_mapper()->get_data(PYCAUSET_READ);
     export_copy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()), rows * cols);
     return out;
 }
@@ -806,7 +806,7 @@ void bind_matrix_classes(py::module_& m) {
         auto* keep = new std::shared_ptr<MemoryMapper>(mp);
         py::capsule owner(keep, [](void* p) { delete static_cast<std::shared_ptr<MemoryMapper>*>(p); });
         py::array_t<uint8_t> out({static_cast<py::ssize_t>(mp->get_data_size())}, {static_cast<py::ssize_t>(1)},
-                                 static_cast<const uint8_t*>(mp->get_data()), owner);
+                                 static_cast<const uint8_t*>(mp->get_data(PYCAUSET_READ)), owner);
         py::detail::array_proxy(out.ptr())->flags &= ~py::detail::npy_api::NPY_ARRAY_WRITEABLE_;
         return out;
     };

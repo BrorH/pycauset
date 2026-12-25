@@ -15,7 +15,7 @@ TEST(CoWTest, DenseMatrixLazyCopy) {
     auto mat2 = std::unique_ptr<DenseMatrix<double>>(static_cast<DenseMatrix<double>*>(mat2_base.release()));
 
     // Check they share data
-    EXPECT_EQ(mat1->data(), mat2->data());
+    EXPECT_EQ(mat1->data(PYCAUSET_READ), mat2->data(PYCAUSET_READ));
     EXPECT_EQ(mat1->get(0, 0), 1.0);
     EXPECT_EQ(mat2->get(0, 0), 1.0);
 
@@ -23,7 +23,7 @@ TEST(CoWTest, DenseMatrixLazyCopy) {
     mat2->set(0, 0, 2.0);
 
     // Check they no longer share data
-    EXPECT_NE(mat1->data(), mat2->data());
+    EXPECT_NE(mat1->data(PYCAUSET_READ), mat2->data(PYCAUSET_READ));
 
     // Check values
     EXPECT_EQ(mat1->get(0, 0), 1.0); // Should be unchanged
@@ -38,12 +38,12 @@ TEST(CoWTest, DenseMatrixLazyCopyWriteOriginal) {
     auto mat2_base = mat1->clone();
     auto mat2 = std::unique_ptr<DenseMatrix<double>>(static_cast<DenseMatrix<double>*>(mat2_base.release()));
 
-    EXPECT_EQ(mat1->data(), mat2->data());
+    EXPECT_EQ(mat1->data(PYCAUSET_READ), mat2->data(PYCAUSET_READ));
 
     // Modify mat1
     mat1->set(0, 0, 3.0);
 
-    EXPECT_NE(mat1->data(), mat2->data());
+    EXPECT_NE(mat1->data(PYCAUSET_READ), mat2->data(PYCAUSET_READ));
     EXPECT_EQ(mat1->get(0, 0), 3.0);
     EXPECT_EQ(mat2->get(0, 0), 1.0);
 }
