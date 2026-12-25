@@ -177,7 +177,7 @@ slab routine alike (the LU's earlier chunks and its fix-up of L, the solves' pas
 right-hand side, the unpack, the Cholesky's earlier chunks): a chunk of the factor's columns is a
 piece, and the rows it uses (from its first column down, or down to its last) are the piece's
 **window** (`io::Pieces::cols`: columns [j0, j1) of each stored row, a packed row's from its first
-stored column). On the explicit route only the windows' runs are read (runs less than 64 KB apart
+stored column). On the explicit route only the windows' runs are read (runs whose sectors touch
 as one read, up to four reads of a piece side by side), into the source's two buffers laid out as
 the storage (a dense chunk's columns are the routine's leading dimension unchanged; the Cholesky
 gathers its packed rows into the layout its updates read). The pages a fault would have read

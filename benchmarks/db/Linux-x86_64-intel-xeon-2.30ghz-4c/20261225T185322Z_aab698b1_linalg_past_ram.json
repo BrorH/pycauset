@@ -1,0 +1,265 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "aab698b1e94b8b86b7dd11e9de761e6f74cbbf47",
+  "time": "2026-12-25T17:37:01+00:00",
+  "author_time": "2026-12-25T17:37:01+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-0b4gv1' of https://github.com/BrorH/pycauset into claude/project-thread-6rw9xp"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "lu_factor[n=8000]",
+   "fullname": "linalg_past_ram::dense::lu_factor[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 100491264,
+    "files_bytes": 512000000,
+    "read_bytes": 1148321792,
+    "written_bytes": 779706368,
+    "passes": 2.243,
+    "result": "DenseMatrix (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.7518343370002185,
+    "max": 5.7518343370002185,
+    "mean": 5.7518343370002185,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.7518343370002185,
+    "iqr": 0.0,
+    "q1": 5.7518343370002185,
+    "q3": 5.7518343370002185,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.7518343370002185,
+    "hd15iqr": 5.7518343370002185,
+    "ops": 0.1738575802796043,
+    "total": 5.7518343370002185,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "solve (nrhs 1)[n=8000]",
+   "fullname": "linalg_past_ram::dense::solve (nrhs 1)[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 84574208,
+    "files_bytes": 512064000,
+    "read_bytes": 2049658880,
+    "written_bytes": 512753664,
+    "passes": 4.003,
+    "result": "error 8.95e-16, residual 9.85e-18 (checked in 0.4 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.2800608790003025,
+    "max": 6.2800608790003025,
+    "mean": 6.2800608790003025,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.2800608790003025,
+    "iqr": 0.0,
+    "q1": 6.2800608790003025,
+    "q3": 6.2800608790003025,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.2800608790003025,
+    "hd15iqr": 6.2800608790003025,
+    "ops": 0.15923412515695007,
+    "total": 6.2800608790003025,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "inv[n=8000]",
+   "fullname": "linalg_past_ram::dense::inv[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 135278592,
+    "files_bytes": 1024000000,
+    "read_bytes": 2836434944,
+    "written_bytes": 1024315392,
+    "passes": 5.54,
+    "result": "|inv(A) b - x0| / |x0| = 1.73e-15 (checked in 0.6 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.390942754999742,
+    "max": 13.390942754999742,
+    "mean": 13.390942754999742,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13.390942754999742,
+    "iqr": 0.0,
+    "q1": 13.390942754999742,
+    "q3": 13.390942754999742,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.390942754999742,
+    "hd15iqr": 13.390942754999742,
+    "ops": 0.07467734111749769,
+    "total": 13.390942754999742,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "cholesky[n=8000]",
+   "fullname": "linalg_past_ram::dense::cholesky[n=8000]",
+   "params": {
+    "n": 8000
+   },
+   "param": "8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 301764608,
+    "files_bytes": 0,
+    "read_bytes": 346705920,
+    "written_bytes": 16384,
+    "passes": 0.677,
+    "result": "|L L^T v - S v| / |S v| = 8.27e-16 (checked in 0.3 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.280315689999952,
+    "max": 2.280315689999952,
+    "mean": 2.280315689999952,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.280315689999952,
+    "iqr": 0.0,
+    "q1": 2.280315689999952,
+    "q3": 2.280315689999952,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.280315689999952,
+    "hd15iqr": 2.280315689999952,
+    "ops": 0.4385357713343721,
+    "total": 2.280315689999952,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-25T18:53:22.005007+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "8000",
+  "--ops",
+  "inv",
+  "lu_factor",
+  "cholesky",
+  "solve",
+  "--mem-limit",
+  "500M",
+  "--slab-bytes",
+  "40960000",
+  "--dir",
+  "/tmp/lin",
+  "--profile",
+  "window-reads-old"
+ ],
+ "profile": {
+  "name": "window-reads-old",
+  "timer": "time.perf_counter",
+  "n": 8000,
+  "nrhs": 1,
+  "memory_limit_bytes": 524288000,
+  "ram_bytes": 16868503552,
+  "slab_bytes": 40960000,
+  "engine_limit": null,
+  "backing_dir_free_bytes": 62511050752,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "11450",
+   "PYCAUSET_MASSIVE_CGROUP": "/sys/fs/cgroup/memory/process_api/01a2ae43-d783-75e8-ac42-56af1ec2b814/claude-code-bash/pycauset-memtest-11448/cgroup.procs",
+   "PYCAUSET_MASSIVE_CHILD": "524288000"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 524288000,
+   "git": "aab698b1e94b"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 33.456
+}

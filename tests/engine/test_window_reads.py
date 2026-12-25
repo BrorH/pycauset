@@ -26,8 +26,8 @@ def _expected(x, starts, j0, j1):
 @pytest.mark.parametrize("backward", [False, True])
 def test_a_window_reads_only_its_runs(backward):
     """Rows of 256 KB, windows of a few KB to most of a row (and one empty): the values of the
-    mapping, and the bytes read those of the windows' sectors (runs more than 64 KB apart are
-    reads of their own; a window's sectors rounded out at both ends)."""
+    mapping, and the bytes read those of the windows' sectors (runs whose sectors do not touch
+    are reads of their own; a window's sectors rounded out at both ends)."""
     rows, cols = 96, 32768  # float64: 256 KB a row, 24 MB
     x = np.random.default_rng(1).standard_normal((rows, cols))
     starts = list(range(0, rows + 1, 8))
@@ -52,12 +52,13 @@ def test_a_window_reads_only_its_runs(backward):
 
 
 def test_windows_close_together_are_one_read():
-    """Rows of 8 KB (runs less than 64 KB apart): a piece's runs one read, the values the same."""
+    """Rows of 8 KB, windows that leave out less than a sector between rows (the sectors of
+    consecutive runs touch): a piece's runs one read, the values the same."""
     rows, cols = 4096, 1024  # 32 MB
     x = np.random.default_rng(2).standard_normal((rows, cols))
     starts = list(range(0, rows + 1, 256))
-    j0 = [p * 50 for p in range(len(starts) - 1)]
-    j1 = [cols] * (len(starts) - 1)
+    j0 = [p * 20 for p in range(len(starts) - 1)]
+    j1 = [cols - p * 20 for p in range(len(starts) - 1)]
     with _Explicit():
         a = pc.matrix(x)
         before = native._explicit_reads_issued()

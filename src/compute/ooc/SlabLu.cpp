@@ -160,11 +160,13 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     core::Cost c;
     c.op = "cholesky";
     c.result_bytes = n * (n + 1) / 2 * elem + n * 8;  // (rows aligned to 8 bytes)
-    // (The same buffers on both routes: L^T is packed, so no slab is its storage; past the memory a
-    // group of slabs.)
+    // (A slab buffer on both routes: L^T is packed, so no slab is its storage; past the memory a
+    // group of slabs. With L^T in memory the earlier chunks are its own rows: not the stored-rows
+    // source's two buffers, only the chunk gathered from them.)
     // (Route 0's passes: a slab at a time past the memory, P / 3, as the LU's.)
     const uint64_t work = slab_cholesky_work(n, elem);
-    c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
+    const uint64_t in_ram = work - chunk_buffer_columns(w, n) * n * elem;
+    c.routes[0] = core::Route{"ram.slab_cholesky", in_ram, in_ram, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
     c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, (slabs + 1) / 2), 0, 2.0, false};
     c.routes[1].passes_at = [=](uint64_t granted) {
         return 1.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(n, n, elem, granted, true)));
@@ -464,9 +466,10 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
     // The later slabs' interchanges on each slab's L columns (rows from the slab's end down), a
     // chunk at a time (a read and a write of L: not when L is not wanted).
     // Each chunk's rows from its slab's end down (its window) swapped in place in memory, else in
-    // the slab buffer and written back.
-    // (Each column is written once, after it is read: one route for the whole fix-up.)
-    const std::optional<core::ReadRoute> fix_route = want_l && w < k ? factor_route(fs, F) : std::nullopt;
+    // the slab buffer and written back. Read through the mapping (its runs asked for): the bytes
+    // are rewritten where they were read, and pages a direct read let go were read again by the
+    // write's faults (lu_factor at n = 8,000 under 500 MB: 2.29 GB read against 1.63).
+    const std::optional<core::ReadRoute> fix_route;
     for (uint64_t k0 = 0; want_l && k0 + w < k; k0 += w) {
         const uint64_t k1 = k0 + w;
         ChunkPieces fix;
@@ -702,19 +705,34 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
 
 }  // namespace
 
+// An exact zero on the factor's diagonal (columns of `cols` stored values, n of them): solve's
+// LinAlgError, before any work. The diagonal by chunks, each column's diagonal block its window: a
+// sector a column past the memory, where the diagonal read through the mapping faulted the pages
+// around every pivot in (inv at n = 8,000 under 500 MB: 0.55 GB, the factor whole).
+template <typename T>
+void raise_on_zero_pivot(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t cols) {
+    const access::Layout F = factor_rows(f, n, cols, sizeof(T), f_file);
+    const uint64_t u = chunk_columns(slab_columns(n, n, sizeof(T)));
+    ChunkPieces diag;
+    for (uint64_t k0 = 0; k0 < n; k0 += u) diag.add(k0, std::min(n, k0 + u), k0, std::min(n, k0 + u));
+    walk(F, std::move(diag.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
+        const T* l = reinterpret_cast<const T*>(piece.data);
+        for (uint64_t j = piece.r0; j < piece.r1; ++j)
+            if (l[(j - piece.r0) * n + j] == T(0))
+                throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+    });
+}
+
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                    bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order) {
-    if (singular_raises)
-        for (uint64_t j = 0; j < n; ++j)
-            if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+    if (singular_raises) raise_on_zero_pivot(f, f_file, fs, n, n);
     solve_by_chunks(f, f_file, fs, n, piv, b, nrhs, x, x_file, trans, work, false, own_order);
 }
 
 template <typename T>
 void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work) {
-    for (uint64_t j = 0; j < n; ++j)
-        if (f[j * n + j] == T(0)) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+    raise_on_zero_pivot(f, f_file, fs, n, n + nrhs);
     solve_by_chunks<T>(f, f_file, fs, n, nullptr, nullptr, nrhs, x, x_file, 0, work, true);
 }
 

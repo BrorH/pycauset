@@ -287,9 +287,11 @@ void read_sync(const ReadRoute& r, char* p, uint64_t at, uint64_t want, uint64_t
 struct SectorRead {
     uint64_t at, end;
 };
-// Runs less than this apart are one read: the bytes between them cost less than another request
-// (an I/O size, never a value boundary).
-constexpr uint64_t kReadGap = uint64_t{64} << 10;
+// Runs this close (in bytes between their sectors) are one read; 0: those whose sectors touch, as
+// HeldPiece's (an I/O size, never a value boundary). Reading through gaps of 64 KB hid the
+// windows of an n = 8,000 factor (its columns are 64 KB: every chunk read whole, inv's factor
+// reads 1.76 GB against 1.01).
+constexpr uint64_t kReadGap = 0;
 
 // The reads into p (file offset origin at p), up to kLanes side by side (one request at a time
 // left a chunk of 160 runs of 200 KB waiting on each in turn).
