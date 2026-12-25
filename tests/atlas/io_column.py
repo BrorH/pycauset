@@ -70,6 +70,7 @@ KNOWN: set[str] = {
     # (CI, 2026-12-25: tests/scale and Windows, not in the first collection.)
     # finding 6: the walk's buffers join the plan's floor (ONE_READ_PATH.md, phase C)
     'io check: a walk\'s read buffers found no room: read through the mapping',
+    'unplanned: transitive percolation placed # bytes with no plan',  # (r2's order layer, 2026-12-25)
     'io check: largest eigenvalues made a file of # MiB and wrote it past the shared writer',
     'io check: Cholesky decomposition made a file of # MiB and wrote it past the shared writer',
     'io check: LU decomposition made a file of # MiB and wrote it past the shared writer',
