@@ -1035,7 +1035,7 @@ void MemoryMapper::open_file(bool create_new) {
     // first write (several ms for an 8 MB result).
     if (hFile_ == INVALID_HANDLE_VALUE) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one.
-        base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
+        base_ptr_ = pycauset::core::pool_acquire(PYCAUSET_SCRATCH, map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
         heap_ = true;
         heap_bytes_ = map_size;
@@ -1331,7 +1331,7 @@ void MemoryMapper::open_file(bool create_new) {
     if (anonymous) {
         // From the buffer pool (BufferPool.hpp): a recently freed block of the size if there is one,
         // whose pages are already set up (a fresh one faults each page on first write).
-        base_ptr_ = pycauset::core::pool_acquire(map_size, !pycauset::UninitializedStorage::active());
+        base_ptr_ = pycauset::core::pool_acquire(PYCAUSET_SCRATCH, map_size, !pycauset::UninitializedStorage::active());
         if (base_ptr_ == nullptr) throw std::bad_alloc();
         heap_ = true;
         heap_bytes_ = map_size;

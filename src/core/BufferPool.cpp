@@ -259,9 +259,9 @@ void uncount(void* p, size_t bytes) {
 }
 }  // namespace
 
-void* pool_acquire(size_t bytes, bool zero) { return counted(acquire(bytes, zero, false), bytes); }
+void* pool_acquire(key::Scratch, size_t bytes, bool zero) { return counted(acquire(bytes, zero, false), bytes); }
 void pool_release(void* block, size_t bytes) { uncount(block, bytes), release(block, bytes, false); }
-void* pool_acquire_aligned(size_t bytes, bool zero) { return counted(acquire(bytes, zero, true), bytes); }
+void* pool_acquire_aligned(key::Scratch, size_t bytes, bool zero) { return counted(acquire(bytes, zero, true), bytes); }
 void pool_release_aligned(void* block, size_t bytes) { uncount(block, bytes), release(block, bytes, true); }
 
 uint64_t pool_in_use() { return g_in_use.load(std::memory_order_relaxed); }

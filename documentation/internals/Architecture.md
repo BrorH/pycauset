@@ -1211,7 +1211,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 18 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1226,12 +1226,13 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
+- `src/math/ReductionsAxis.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 11 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1240,6 +1241,7 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
+- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
