@@ -43,6 +43,9 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
           "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 256 MiB, 0 restores it). "
           "Returns the previous setting.");
+    m.def("_set_sparse_files", [](bool on) { return pycauset::set_sparse_files(on); }, py::arg("on"),
+          "Tests only: new backing files sparse and no disk-room check, for the operands of a previewed call "
+          "(never read or written: MemoryMapper.hpp). Returns the previous setting.");
     m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
           "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
           "as many as the plan's claim holds). Returns the previous setting.");

@@ -88,3 +88,37 @@ def test_more_room_never_predicts_more_bytes(a_file):
 
 def test_no_plan_previews_none():
     assert nat._plan_preview(lambda: None, 1 << 30) is None
+
+
+def test_solve_past_one_slab_declares_both_operands(a_file):
+    """solve past one slab factors [A | B]: A and B are both its operands, each read once past
+    the memory (a slab's columns at a time), not undeclared reads beside a result-only plan."""
+    b = pc.matrix(np.random.default_rng(8).standard_normal((N, 200)), storage="disk")
+    d = nat._plan_preview(lambda: pc.solve(a_file, b), 12 * MB)
+    ops = _store(d, "operand")
+    assert [o["bytes"] for o in ops] == [N * N * 8, N * 200 * 8], d["text"]
+    for o in ops:
+        assert o["read"] >= o["bytes"] and o["write"] == 0, d["text"]
+
+
+@pytest.fixture
+def sparse_files():
+    before = nat._set_sparse_files(True)
+    try:
+        yield
+    finally:
+        nat._set_sparse_files(before)
+
+
+def test_inverse_at_full_size_previewed(sparse_files):
+    """The run of catalog 852 itself: n = 54,000 (A, F and X 23 GB each) with room for two of them
+    beside the work, previewed on a sparse A (never read: the preview unwinds before any work)."""
+    n = 54_000
+    a = pc.empty((n, n), storage="disk")
+    bytes_ = n * n * 8
+    d = nat._plan_preview(lambda: pc.inv(a), 2 * bytes_ + (2 << 30))
+    assert d is not None and not d["refused"], d
+    (f,) = _store(d, "temp")
+    assert f["kept"] and f["read"] == 0 and f["write"] == 0, d["text"]
+    # About one matrix's traffic (the run kept X and read F from a file 7 times: 8 matrices' worth).
+    assert d["read"] + d["write"] <= 2.2 * bytes_, d["text"]
