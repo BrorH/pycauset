@@ -113,9 +113,12 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
     // in runs of the slab's width); F (the result) on the route past the memory written once and
     // read P / (2 G) times by the later groups, then read and written once more by the fix-up.
     const int ops = c.n_operands;
-    const double a_runs = a && m > 0 && n > 0 ? column_run_factor(w * (a->bytes / (m * n))) : 1.0;
+    const uint64_t a_elem = a && m > 0 && n > 0 ? a->bytes / (m * n) : 0;
+    const double a_runs = a_elem ? column_run_factor(w * a_elem) : 1.0;
+    // (In memory A's rows are read whole, once: slab_lu_factor.)
+    const double a_whole = a_elem ? column_run_factor(n * a_elem) : 1.0;
     c.routes[0].sweeps = [=](int i, uint64_t) {
-        return i < ops ? core::Sweeps{a_runs, 0} : core::Sweeps{0, 1};
+        return i < ops ? core::Sweeps{a_whole, 0} : core::Sweeps{0, 1};
     };
     c.routes[1].sweeps = [=](int i, uint64_t work) {
         if (i < ops) return core::Sweeps{a_runs, 0};
@@ -416,8 +419,14 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
         // The group's columns of A in one read (its slabs are adjacent, leading dimension m): a row's
         // run of the group's columns at a time, not of one slab's.
         // ([A | rhs]: rhs's columns after A's.)
-        if (g0 < na) read_columns<T>(a, 0, m, g0, std::min(g1, na), slab(g0));
-        if (g1 > na) read_columns<T>(*rhs, 0, m, std::max(g0, na) - na, g1 - na, slab(g0) + (std::max(g0, na) - g0) * m);
+        // (In memory every column at once, before the first slab: each stored row of A read once
+        // whole, not a run of it a slab: the plan's grid found 1.25 to 1.6 reads of A, growing with n.)
+        if (!f_file && g0 == 0) {
+            read_columns<T>(a, 0, m, 0, na, f);
+            if (rhs) read_columns<T>(*rhs, 0, m, 0, n - na, f + na * m);
+        }
+        if (f_file && g0 < na) read_columns<T>(a, 0, m, g0, std::min(g1, na), slab(g0));
+        if (f_file && g1 > na) read_columns<T>(*rhs, 0, m, std::max(g0, na) - na, g1 - na, slab(g0) + (std::max(g0, na) - g0) * m);
         for (size_t q = 0; q < cs.size(); ++q) {
             const T* l = f + cs[q].c0 * m;
             if (f_file) {
