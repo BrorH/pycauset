@@ -274,6 +274,18 @@ void bind_diagnostics(py::module_& m) {
     // The plan's preview (core/MemoryPlan.hpp, Plan::Previewing): `fn` (a call) runs to its
     // governing plan, which decides at `room` bytes and unwinds the call; the decision, or None
     // when the call made no plan.
+    // The scratch the last governing plan held against its claims (core/MemoryPlan.hpp,
+    // Plan::last_scratch; LAYER_ENFORCEMENT.md §2.3).
+    m.def("_plan_scratch", [](bool reset) {
+        const auto r = pycauset::core::Plan::last_scratch(reset);
+        py::dict d;
+        d["op"] = r.op;
+        d["claimed"] = r.claimed;
+        d["peak"] = r.peak;
+        d["over"] = r.over;
+        d["unplanned"] = r.unplanned;
+        return d;
+    }, py::arg("reset") = false);
     m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
         pycauset::core::Plan::Previewing preview(room);
         try {
