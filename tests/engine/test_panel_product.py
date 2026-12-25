@@ -201,7 +201,8 @@ def test_the_block_krylov_basis_is_planned():
             got = pc.eigvalsh(s, k=3)
         finally:
             log = list(native._debug_kernel_log_stop())
-    assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and "krylov basis" in k and
+               k.split("krylov basis")[1].split(";")[0].endswith("kept") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
     pc.set_memory_limit(1)  # no room: the basis is a file
     s = pc.matrix(a + a.T)  # (a new storage: the first answer is kept in the old one's derived-value cache)
@@ -211,7 +212,8 @@ def test_the_block_krylov_basis_is_planned():
     finally:
         log = list(native._debug_kernel_log_stop())
         pc.set_memory_limit(old)
-    assert any(k.startswith("plan: eigenvalues; route ooc.krylov_basis_file") for k in log), log[:5]
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and "krylov basis" in k and
+               k.split("krylov basis")[1].split(";")[0].endswith("streamed") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
 
 

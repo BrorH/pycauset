@@ -462,8 +462,11 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
    required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
-   `ram.block_krylov` (basis + scratch) and `ooc.krylov_basis_file` (the basis a budget-placed
-   file, its scratch claimed: 4 m^2 + n m doubles, counted past one panel); V and W are an
+   one route, `block_krylov`, claiming the scratch (4 m^2 + n m doubles, counted past one panel),
+   and the basis (2 n m doubles) its declared temporary (`Cost::temps`, "krylov basis": about one
+   read of it a block product, each column written once), kept or put in a file by the plan
+   against A's reads (it was two routes, the basis in RAM or a budget-placed file, and cost
+   nothing in the comparison); V and W are an
    `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
    products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
    window, float32 operators (their products stay float32's single products).

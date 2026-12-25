@@ -196,7 +196,11 @@ void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::s
     }
 }
 
+static std::atomic<bool> g_sparse_files{false};
+bool pycauset::set_sparse_files(bool on) { return g_sparse_files.exchange(on); }
+
 void pycauset::require_storage_room(uint64_t bytes, const std::string& what) {
+    if (g_sparse_files.load(std::memory_order_relaxed)) return;
     // (The directory is made with its first file: the nearest one that exists is on its disk.)
     std::error_code ec;
     std::filesystem::path dir = get_storage_root();
@@ -944,7 +948,14 @@ void MemoryMapper::open_file(bool create_new) {
             const std::wstring dir = pycauset::path_from_utf8(filename_).parent_path().wstring();
             auto too_little = [&] { return disk_room_at(dir, avail, disk) && need + disk_reserve(disk) > avail; };
             // Temporaries still closing (Closer) free their space when done: waited for first.
-            bool short_of_space = too_little();
+            const bool sparse = g_sparse_files.load(std::memory_order_relaxed);
+            DWORD sparse_ret = 0;
+            if (sparse && !DeviceIoControl(hFile_, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &sparse_ret, nullptr)) {
+                CloseHandle(hFile_);
+                hFile_ = INVALID_HANDLE_VALUE;
+                throw std::runtime_error("set_sparse_files: the backing directory's file system has no sparse files");
+            }
+            bool short_of_space = !sparse && too_little();
             if (short_of_space && drain_closing_temporaries()) short_of_space = too_little();
             if (short_of_space) {
                 CloseHandle(hFile_);
@@ -1255,18 +1266,24 @@ void MemoryMapper::open_file(bool create_new) {
                 // The free space is checked first: fallocate of more than the disk holds
                 // reserved every free block before it failed, so for a moment any other
                 // writer to that disk got ENOSPC, and the error then counted 0 bytes free.
-                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
-                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
-                int rc;
-                do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
+                const bool sparse = g_sparse_files.load(std::memory_order_relaxed);
+                if (!sparse && !fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!sparse && !fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
+                int rc = 0;
+                if (sparse) {  // (sized, no blocks)
+                    if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
+                } else {
+                    do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
+                }
                 if (rc != 0) {
                     const int err = errno;
                     if (err != EOPNOTSUPP && err != ENOSYS) extend_failed(fd, total_required_size, err);
                     if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
                 }
 #else
-                if (!fits_free_space(fd, grows)) drain_closing_temporaries();
-                if (!fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
+                const bool sparse = g_sparse_files.load(std::memory_order_relaxed);
+                if (!sparse && !fits_free_space(fd, grows)) drain_closing_temporaries();
+                if (!sparse && !fits_free_space(fd, grows)) size_failed(fd, total_required_size, ENOSPC);
                 if (ftruncate(fd, total_required_size) == -1) extend_failed(fd, total_required_size, errno);
 #endif
             }

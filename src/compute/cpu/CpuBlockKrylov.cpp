@@ -403,8 +403,8 @@ public:
     uint64_t n_;
     cpu::TopkKind kind_;
     uint64_t w_, mcap_;
-    // V and W (n x mcap each, column-major): one storage placed by the plan (krylov_cost), in RAM
-    // on its RAM route, in a file past the room.
+    // V and W (n x mcap each, column-major): one storage, the plan's declared temporary
+    // (krylov_cost), kept in memory or a file as it decided.
     std::unique_ptr<DenseMatrix<double>> basis_;
     MapMat V_, W_;
     Mat H_;
@@ -434,28 +434,38 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
-// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (2 n mcap doubles) and
-// its working memory, the projected problem (H and its eigensolves: about 4 mcap^2 doubles) and a
-// restart's residual block (n mcap). The RAM route holds the basis in memory; past the room the
-// basis is a file (the second route: its scratch only claimed). Working memory below a panel
-// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Past the
-// file route's minimum: MemoryError with the numbers before anything is allocated (it was
-// std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
+// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (2 n mcap doubles), the
+// projected problem (H and its eigensolves: about 4 mcap^2 doubles) and a restart's residual block
+// (n mcap). The block solver's basis is the call's declared temporary (`basis`), placed by the
+// plan by what it costs past the memory against A's: each expansion orthogonalizes against the
+// basis so far and takes its residual from V and W, about one read of the whole basis a block
+// product, each column written once (a restart rewrites it in place: that write uncounted). With
+// none (Spectra's) the bases are claimed in memory. Working memory below a panel (ooc/Panels.hpp:
+// 64 MB, the scale of every routine's own scratch) is not claimed. Past the minimum: MemoryError
+// with the numbers before anything is allocated (it was std::bad_alloc, or an OOM kill, at n =
+// 10^5, k = 20,000).
+core::Temp krylov_basis(uint64_t n, uint64_t mcap) { return core::Temp{"krylov basis", 2 * n * mcap * sizeof(double)}; }
+
 core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes, int bases,
-                       bool basis_file) {
+                       const core::Temp* basis) {
     const double d = sizeof(double);
-    const double basis = static_cast<double>(bases) * d * static_cast<double>(n) * static_cast<double>(mcap);
+    const double in_ram = basis ? 0.0 : static_cast<double>(bases) * d * static_cast<double>(n) * static_cast<double>(mcap);
     double work = d * (4.0 * static_cast<double>(mcap) * static_cast<double>(mcap) + static_cast<double>(n) * static_cast<double>(mcap));
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    c.routes[0] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, passes, false};
-    c.routes[1] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), passes, false};
-    c.n_routes = basis_file ? 2 : 1;
+    c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes, false};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (a && a->storage) c.operands = a, c.n_operands = 1;
+    if (basis) {
+        c.temps = basis, c.n_temps = 1;
+        const int ops = c.n_operands;
+        c.routes[0].sweeps = [ops, passes](int i, uint64_t) {
+            return i < ops ? core::Sweeps{passes, 0} : core::Sweeps{passes, 1};
+        };
+    }
     c.bound_storage = false;  // (the products' storage is their own plans')
     c.why = "the block Krylov basis's projected problem and restart block";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
@@ -486,7 +496,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // restart more; how many is not known before), the passes declared to the plan.
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
-    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1))));
+    const core::Temp basis = krylov_basis(n, mcap);
+    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, &basis));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32
