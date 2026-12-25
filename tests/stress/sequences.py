@@ -1019,7 +1019,12 @@ def child(args):
         pc.set_memory_limit(rss()[0] + args.limit)
     log = open(os.path.join(out, f"{args.seed}.jsonl"), "w", buffering=1)
     stack = open(os.path.join(out, f"{args.seed}.stack"), "w")
-    seq = Sequence(args.seed, args.n, files)
+    if args.big:  # formula-valued objects of gigabytes (tests/stress/big.py): no mirrors
+        from tests.stress import big
+        big.Wrong, big.Skip = Wrong, Skip
+        seq = big.BigSequence(args.seed, args.n, saves)
+    else:
+        seq = Sequence(args.seed, args.n, files)
     seq.saves = saves
     base_anon = None
     vol_base = volume_used(vol) if args.volume else 0
@@ -1066,6 +1071,14 @@ def child(args):
             used = volume_used(vol) - vol_base
             visible = visible_bytes(vol)
             held = unlinked_held(vol)
+            # A file whose last mapping just went gives its blocks back over a moment (a 1 GB
+            # temporary closed off the caller's thread: about 1 GB "unexplained" for one step, gone
+            # by the next): the gap counts only if it outlasts two seconds.
+            settle = time.monotonic()
+            while used - visible - held > args.vol_slack and time.monotonic() - settle < 2.0:
+                time.sleep(0.1)
+                used, visible, held = volume_used(vol) - vol_base, visible_bytes(vol), unlinked_held(vol)
+            rec["vol_settle_s"] = round(time.monotonic() - settle, 2)
             rec["vol_used_mib"] = round(used / MIB, 1)
             rec["vol_visible_mib"] = round(visible / MIB, 1)
             rec["vol_unlinked_mib"] = round(held / MIB, 1)
@@ -1158,6 +1171,8 @@ def run_seed(seed, args) -> dict:
            "--verify-every", str(args.verify_every), "--out", args.out]
     if args.stop_on_wrong:
         cmd.append("--stop-on-wrong")
+    if args.big:
+        cmd.append("--big")
     if args.volume:
         cmd += ["--volume", args.volume]
         vol_before = volume_used(args.volume)
@@ -1369,6 +1384,7 @@ def main(argv=None):
         q.add_argument("--slow", type=float, default=30.0)
         q.add_argument("--creep", type=parse_bytes, default=64 * MIB)
         q.add_argument("--stop-on-wrong", action="store_true")
+        q.add_argument("--big", action="store_true", help="formula-valued objects of gigabytes (tests/stress/big.py)")
         q.add_argument("--volume", default="", help="put the backing directory and saves on this volume "
                        "(a small one that fills), and account for its used space after every step and exit")
         q.add_argument("--kill-after", default="", help="A:B: SIGKILL each seed after a time drawn in [A, B] s")
