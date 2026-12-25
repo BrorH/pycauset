@@ -6,10 +6,10 @@ count to the textbook formula of the operations that go to the library, and its 
 sizes to the declared order: the complexity gate, which catches a term of the wrong order at CI
 scale (a per-step c^3 where c was declared) long before a clock would.
 """
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 counted = pc._native._work_counted
 

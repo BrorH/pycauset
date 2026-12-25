@@ -6,9 +6,9 @@ does not depend on the room; every class equals Once while what it holds fits; p
 bound grows with (what must be held together) / room and never falls as the room shrinks; a result
 is never swept; the union of classes is the largest of theirs.
 """
-import pytest
-
 import pycauset as pc
+
+import pytest
 
 bound = pc._native._bound
 GB = 1 << 30
