@@ -88,12 +88,13 @@ static double column_run_factor(uint64_t run_bytes) {
     return run_bytes ? 1.0 + 2.0 * 4096.0 / static_cast<double>(run_bytes) : 1.0;
 }
 
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, const core::Operand* a) {
+core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, std::span<const core::Operand> ops,
+                        std::span<const uint64_t> cols) {
     const uint64_t w = slab_columns(m, n, elem), slabs = (n + w - 1) / w;
     core::Cost c;
     c.op = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
-    if (a) c.operands = a, c.n_operands = 1;
+    if (!ops.empty()) c.operands = ops.data(), c.n_operands = static_cast<int>(ops.size());
     // In memory: the factor is the result (in place), the reader's block of A beside it; only with
     // F in RAM (a file F needs the buffers of the route below, which it claims: catalog 676).
     const uint64_t reader = reader_bytes(m, n, elem);
@@ -109,19 +110,24 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
     c.routes[1].passes_at = [=](uint64_t work) {
         return 2.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
     };
-    // The storages past the memory: A read once a slab's columns at a time (rows of a row-major A
-    // in runs of the slab's width); F (the result) on the route past the memory written once and
-    // read P / (2 G) times by the later groups, then read and written once more by the fix-up.
-    const int ops = c.n_operands;
-    const uint64_t a_elem = a && m > 0 && n > 0 ? a->bytes / (m * n) : 0;
-    const double a_runs = a_elem ? column_run_factor(w * a_elem) : 1.0;
-    // (In memory A's rows are read whole, once: slab_lu_factor.)
-    const double a_whole = a_elem ? column_run_factor(n * a_elem) : 1.0;
+    // The storages past the memory: each operand read once a slab's columns at a time (rows of a
+    // row-major operand in runs of the slab's width, or of its columns where it has fewer); in
+    // memory its stored rows read whole, once, in their order (slab_lu_factor): each page once,
+    // the rows' runs adjacent (a page each side of each row counted 1.13 reads of A at n = 8,000
+    // and put solve past its class in the plan's grid). F (the result) on the route past
+    // the memory written once and read P / (2 G) times by the later groups, then read and written
+    // once more by the fix-up.
+    const int n_ops = c.n_operands;
+    std::vector<double> runs(ops.size(), 1.0);
+    for (size_t i = 0; i < ops.size(); ++i) {
+        const uint64_t ci = i < cols.size() ? cols[i] : n, stored = m && ci ? ops[i].bytes / (m * ci) : 0;
+        if (stored) runs[i] = column_run_factor(std::min(w, ci) * stored);
+    }
     c.routes[0].sweeps = [=](int i, uint64_t) {
-        return i < ops ? core::Sweeps{a_whole, 0} : core::Sweeps{0, 1};
+        return i < n_ops ? core::Sweeps{1.0, 0} : core::Sweeps{0, 1};
     };
     c.routes[1].sweeps = [=](int i, uint64_t work) {
-        if (i < ops) return core::Sweeps{a_runs, 0};
+        if (i < n_ops) return core::Sweeps{runs[i], 0};
         const double groups = static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
         return core::Sweeps{1.0 + groups, 2.0};
     };

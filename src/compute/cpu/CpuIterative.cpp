@@ -489,7 +489,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
     const core::Plan plan(cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
-                                                  static_cast<double>(ncv), 1, false));
+                                                  static_cast<double>(ncv), 1));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);

@@ -232,7 +232,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
         const DataType ldt = promotion::resolve_linalg(a.get_data_type());
         const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, &op_a));
+        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}));
         auto [f, piv] = slab_factor(a, nullptr, ldt, plan, true);
         return std::make_tuple(f->transpose(), std::move(piv));
     });
@@ -243,7 +243,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(
     const DataType ldt = promotion::resolve_linalg(a.get_data_type());
     if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
     const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, &op_a));
+    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}));
     auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
     return {f->transpose(), std::move(piv)};
 }
@@ -277,7 +277,8 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     auto stored = [&](uint64_t r, uint64_t c) {
         return result_bytes_of(r, c, dt, r == c ? Structure::TRIANGULAR : Structure::DENSE);
     };
-    core::Cost cost = ooc::slab_lu_cost(m, n, e, temps);
+    const core::Operand op_a = operand_of(&a, m * n * e);
+    core::Cost cost = ooc::slab_lu_cost(m, n, e, temps, {&op_a, 1});
     cost.op = "lu";
     cost.result_bytes = stored(m, k) + stored(k, n) + m * 8;
     cost.temps_written = temps;
@@ -670,8 +671,11 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             // columns from it), and the backward pass, after the factor's buffers are given back,
             // needs less. The factor of A and B is placed as the result is (in memory while
             // both fit: the factor's in-memory route), so both count as the result.
+            // A and B its operands, each read once a slab's columns at a time (B's: its columns).
             const uint64_t nrhs = b.cols();
-            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e);
+            const core::Operand ops[] = {operand_of(&a, n * n * e), operand_of(&b, n * nrhs * e)};
+            const uint64_t cols[] = {n, nrhs};
+            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e, 0, ops, cols);
             cost.op = "solve";
             cost.result_bytes += n * nrhs * e;
             const core::Plan plan(cost);
@@ -839,7 +843,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // inside, takes its part's route and work.
         const uint64_t e = lapack_elem(dt), nn = n * n * e;
         const core::Operand op_a = operand_of(&a, nn), op_f{nullptr, nn};
-        const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, &op_a);
+        const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1});
         const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f);  // (a copy of F, if not in dt)
         const core::Temp f_temp{"factor", nn};
         const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
