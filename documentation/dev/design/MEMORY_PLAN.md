@@ -462,9 +462,12 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
    required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
-   `ram.block_krylov` (basis + scratch) and `ooc.krylov_basis_file` (the basis a budget-placed
-   file, its scratch claimed: 4 m^2 + n m doubles, counted past one panel); V and W are an
-   `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
+   `ram.block_krylov` (basis + scratch), `ooc.krylov_w_file` (V in RAM as part of the claim, W
+   a budget-placed file: W is written a block an expansion and read whole only at a restart) and
+   `ooc.krylov_basis_file` (both files); the scratch claimed is 4 m^2 + n (min(m, k + 2w) + 4w)
+   doubles (the projected problem, the Ritz vectors, a few blocks), counted past one panel. V and
+   W are `Eigen::Map`s over two DenseMatrix storages, placed in that order, and a restart
+   multiplies them in place. Not yet: thin
    products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
    window, float32 operators (their products stay float32's single products).
    *After step 4 (528's 1 GB cliff):* the panel loop (now `io::StoredRows`) keeps the
