@@ -53,6 +53,12 @@ uint64_t held(Held kind);
 // plan about to refuse, or an export, asks it; a claim inside a call never does.
 enum class GiveBack { held, files };
 bool give_back(GiveBack what = GiveBack::held);
+// room() as it would be after give_back(GiveBack::held): what a plan decides by, so that memory
+// held by choice (the write-behind's resident parts of a just-loaded file, which are owed while
+// their pages are not in memory yet) does not take the room from the call (an inverse of a loaded
+// 23 GB file on a 32 GB machine was planned in 5.3 GB of 21.3: the load's view had been given a
+// 16 GB resident part). The plan gives it back when its pick needs more than room().
+uint64_t room_giving_back_held();
 // A call is running: a governing plan lives (MemoryPlan.cpp counts them) or a claim is held.
 void plan_governs(int delta);
 bool calls_running();

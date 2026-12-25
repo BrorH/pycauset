@@ -111,14 +111,23 @@ def sparse_files():
 
 
 def test_inverse_at_full_size_previewed(sparse_files):
-    """The run of catalog 852 itself: n = 54,000 (A, F and X 23 GB each) with room for two of them
-    beside the work, previewed on a sparse A (never read: the preview unwinds before any work)."""
+    """The run of catalog 852 itself: n = 54,000 (A, F and X 23.3 GB each) at the room a 32 GB
+    machine really has (about 20 GB: 21.9 GB free on Bror's PC, less the reserve), previewed on a
+    sparse A (never read: the preview unwinds before any work). Less than one matrix fits, so A,
+    F and X are all streamed: A read once, F written once and read by the LU's second group and
+    twice by the solve (two groups of X's columns), X written once. (A room of two matrices, as
+    this test had, no 32 GB machine can give: it predicted 1 matrix of traffic while the PC read
+    224 GB and wrote 97 GB.)"""
     n = 54_000
     a = pc.empty((n, n), storage="disk")
     bytes_ = n * n * 8
-    d = nat._plan_preview(lambda: pc.inv(a), 2 * bytes_ + (2 << 30))
+    d = nat._plan_preview(lambda: pc.inv(a), 20 * 10**9)
     assert d is not None and not d["refused"], d
+    assert d["peak"] <= 20 * 10**9, d["text"]
+    # No fix-up pass over L (lu_factor_u's order; the solve applies each slab's interchanges):
+    # F written once. The LU's groups take the room: the earlier slabs read about 0.16 of F.
     (f,) = _store(d, "temp")
-    assert f["kept"] and f["read"] == 0 and f["write"] == 0, d["text"]
-    # About one matrix's traffic (the run kept X and read F from a file 7 times: 8 matrices' worth).
-    assert d["read"] + d["write"] <= 2.2 * bytes_, d["text"]
+    assert f["write"] <= 1.01 * bytes_ and f["read"] <= 2.3 * bytes_, d["text"]
+    # About 5.2 matrices of traffic (3.2 read, 2.0 written; 9.6 before: the fix-up, groups of half
+    # the slabs and A's columns counted a slab's width at a time).
+    assert d["read"] <= 3.3 * bytes_ and d["write"] <= 2.05 * bytes_, d["text"]

@@ -655,7 +655,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             f.known = true;
         } else {
             if (attempt && !budget::give_back(attempt == 1 ? budget::GiveBack::held : budget::GiveBack::files)) continue;
-            room = budget::room();
+            // (with what is held by choice: given back below when the pick needs it)
+            room = attempt ? budget::room() : budget::room_giving_back_held();
         }
         f.room = room;
         f.avail = sat_add(room, outer_claim);
@@ -714,6 +715,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         return w;
     }();
     const uint64_t want = sat_add(pick.work, kept_storage);
+    // The pick took memory held by choice (room_giving_back_held): given back before it is claimed.
+    if (known && !outer && want > budget::room()) budget::give_back(budget::GiveBack::held);
     if (known && want > 0 && !(outer && outer_claim >= pick.work)) {
         const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
         s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});

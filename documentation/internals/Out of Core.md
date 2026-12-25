@@ -117,7 +117,12 @@ the identity's columns without writing the identity. `solve` past one slab folds
 into the factor: it factors [A | B] (`slab_lu_factor`'s `rhs`), so B's columns come out as
 L^-1 P B while each slab of L is in memory, and only U's backward pass reads the factor again
 (`slab_lu_back`). solve, `det` and `slogdet` read U and the interchanges only, so they skip the
-final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). At n = 30,000
+final pass that puts L's rows in LAPACK's order (`want_l` false, `lu_factor_u`). `inv` skips it
+too: its solve's forward pass takes L in its slabs' order (`slab_lu_solve`'s `own_order`) and
+applies each slab's interchanges to X's rows as it reaches that slab, as the factor's own updates
+do. That is a read and a write of F fewer, and `slab_lu_cost(want_l)` leaves the pass out of the cost
+(an inverse at n = 54,000 with 20 GB of room: 224 GB predicted before, 121 GB after, with the
+next two changes). At n = 30,000
 under 4 GB this took solve from 121 to 110 s and its reads from 29.7 to 20.7 GB. Past one slab
 nothing reuses the factor: the derived-value cache keeps no factor that large. `cho_solve` with a slabbed Cholesky factor
 goes by the same loop (`solve_by_chunks`: no interchanges, L forwards and L^H backwards, both from
@@ -133,14 +138,18 @@ the LU kernel's whole call, with no chunk buffers. The plans name the route (`ra
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
 the reader's block (a sixteenth of a slab: about 400 MB in all for 256 MiB slabs) and refuse below that.
 Past the memory the slabs go a **group** at a time, as many as the plan's claim holds
-(`ooc::slab_group`; the route's want is half the slabs, and a nested plan, as `lu` inside `lu_factor`, claims nothing and gets one slab): the group's slabs are read from A, each
+(`ooc::slab_group`; the route's want is every slab, and the plan weighs a group's room against the
+earlier reads it saves: groups of half the slabs read F once more than 0.86 of a matrix of room
+held. A nested plan, as `lu` inside `lu_factor`, claims nothing and gets one slab): the group's slabs are read from A, each
 earlier group's chunks are read once and applied to every slab of the group, and the group's own
 earlier slabs are used from memory (the Cholesky puts those chunks, whose grid crosses the slabs'
 boundaries, into the layout a slab alone reads them in: one chunk buffer more). Each slab still
 sees the same calls on the same shapes in the same order, so the group size changes the reads
 only, never a value (tests/engine/test_slab_linalg.py's same-bits test at groups of 2, 3 and all).
-Reads of the earlier slabs: about P / (2 G) passes over F for P slabs in groups of G (P = the
-factor's size over a slab); a slab at a time (G = 1) that was P / 2, 24 passes at n = 80,000 with
+Reads of the earlier slabs: each group reads every slab before it, about P / (2 G) passes over F
+for P slabs in groups of G (P = the factor's size over a slab). The cost counts their exact sum,
+with the groups ending at the last slab (the first the smallest), and A's rows in runs of a group's
+width, which is what the factor reads; a slab at a time (G = 1) that was P / 2, 24 passes at n = 80,000 with
 1 GiB slabs (1.2 TB of the 1.5 TB a Windows solve read in 47 min). The flops per byte read are
 about a group's width over 4, so the factorization stays compute-bound on an NVMe drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs

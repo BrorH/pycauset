@@ -124,6 +124,13 @@ void bind_diagnostics(py::module_& m) {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });
     // The budget's figures and the terms of its one account (tests/engine/test_room_conservation.py).
+    // A file-backed matrix's write-behind view given a resident part of `bytes` (held by choice, as
+    // Windows gives a new view: tests/engine/test_room_conservation.py).
+    m.def("_write_behind_set_keep", [](const pycauset::MatrixBase& a, uint64_t bytes) {
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        pycauset::core::write_behind_set_keep(mapper->get_data(), bytes);
+    }, py::arg("a"), py::arg("bytes"));
     m.def("_budget_figures", []() {
         namespace b = pycauset::core::budget;
         py::dict d;
@@ -132,7 +139,11 @@ void bind_diagnostics(py::module_& m) {
         d["room_for_files"] = b::room_for_files();
         d["room_giving_back_files"] = b::room_giving_back_files();
         d["room_for_held"] = b::room_for_held();
+        d["room_giving_back_held"] = b::room_giving_back_held();
         d["claimed"] = b::claimed();
+        d["held_dirty"] = b::held(b::Held::dirty);
+        d["held_resident"] = b::held(b::Held::resident);
+        d["held_closing"] = b::held(b::Held::closing);
         d["pool_in_use"] = pycauset::core::pool_in_use();
         d["pool_held"] = pycauset::core::pool_held();
         return d;

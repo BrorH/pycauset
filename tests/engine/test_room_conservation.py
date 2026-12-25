@@ -284,3 +284,32 @@ def test_giving_back_the_resident_parts_spares_what_a_running_calls_plan_holds()
         assert held["spared"] >= held["kept"] - SLACK, held
         """
     )
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no process reading")
+def test_a_plan_takes_the_memory_held_by_choice():
+    # Windows gives a newly mapped file a resident part (the write-behind's, held in the ledger and
+    # owed while its pages are not in memory): an inverse of a loaded 23 GB file on a 32 GB PC was
+    # planned in 5.3 GB of 21.3, the load's view holding 16 GB. A plan decides by the room with what
+    # is held by choice given back (room_giving_back_held), and gives it back when its pick needs it.
+    # Here a slabbed inverse keeps its factor and result in memory (2 matrices) only with A's part
+    # given back: decided at room() alone (the preview at that room, as before) X is streamed.
+    _child(
+        """
+        native._set_slab_bytes(2 << 20)
+        n = 2048
+        N = n * n * 8
+        rng = np.random.default_rng(0)
+        a = pc.matrix(rng.standard_normal((n, n)) + n ** 0.5 * np.eye(n), storage="disk")
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + int(2.2 * N))
+        native._write_behind_set_keep(a, N)   # (as Windows' resident share of a new view)
+        f = native._budget_figures()
+        assert f["held_resident"] >= N - MIB, f
+        assert f["room"] < 1.3 * N and f["room_giving_back_held"] > 2.1 * N, f
+        d = native._plan_preview(lambda: pc.inv(a), f["room"])
+        assert "result 34 MB streamed" in d["text"], d["text"]
+        x = pc.inv(a)
+        assert x.backing_file in ("", ":memory:"), x.backing_file
+        assert np.abs(np.asarray(x) @ np.asarray(a) - np.eye(n)).max() < 1e-10
+        """
+    )
