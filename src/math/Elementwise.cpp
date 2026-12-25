@@ -53,7 +53,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     if (a.is_subview() || b.is_subview()) return nullptr;
     // The closure reads the bits of a strictly upper C (C ± C^T); a diagonal goes the dense way.
-    if (static_cast<const TriangularMatrixBase&>(a).has_diagonal()) return nullptr;
+    if (cls::stored_diagonal(a)) return nullptr;
     // The cells in the bit +- bit result dtype (int8: 0 / 1 sums).
     const DataType r = promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
                                           DataType::BIT, DataType::BIT).result_dtype;
@@ -337,7 +337,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     if (!(ia || ib) || !(ia || da == DataType::BIT) || !(ib || db == DataType::BIT)) return nullptr;
     // uint64 with a signed integer: no integer dtype holds both ranges, so NumPy computes
     // in float64 (inexact) and PyCauset raised. The exact result's range picks int64 or uint64.
-    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
+    if (uint64_with_signed(da, db)) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) return nullptr;
         const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
@@ -546,7 +546,7 @@ std::unique_ptr<MatrixBase> lazy_zip(Ew op, const MatrixBase& a, const MatrixBas
                                                     : promotion::BinaryOp::ElementwiseMultiply;
     const DataType da = a.get_data_type(), db = b.get_data_type();
     DataType dt = promotion::resolve(bop, da, db).result_dtype;
-    auto integer = [](DataType d) { return d != DataType::UINT64 && (is_int_dtype(d) || d == DataType::BIT); };
+    auto integer = [](DataType d) { return d != DataType::UINT64 && is_integer_or_bit(d); };
     if (lazy_float(da) && lazy_float(db)) {
         if (!lazy_float(dt)) return nullptr;
     } else if (integer(da) && integer(db) && (da != DataType::BIT || db != DataType::BIT) && is_int_dtype(dt)) {

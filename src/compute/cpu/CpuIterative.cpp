@@ -193,7 +193,7 @@ namespace {
 // The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
 // n x k eigenvector matrix (float64 or complex128, row-major, new storage).
 // The outputs the entry made, in their dtype (float32 / complex64 for single-precision work,
-// float64 / complex128 otherwise: lapack_dtype's): value t and column t written from double
+// float64 / complex128 otherwise: promotion::resolve_linalg's): value t and column t written from double
 // precision, rounded once.
 struct TopkOut {
     std::function<void(uint64_t, std::complex<double>)> set_value;

@@ -25,6 +25,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -62,7 +63,10 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             auto c = a.clone();  // the storage shared copy-on-write: a write to either copies it
             return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
         }
-        // The values as dense bit words (the reader's bit write-out, RawRows.hpp).
+        // The values as dense bit words (the reader's bit write-out, RawRows.hpp), under the
+        // call's plan (the result's place and disk room, decided before it is made).
+        const MatrixBase* in[] = {&a};
+        const core::Plan plan = entry_plan("convert", in, result_bytes_of(rows, cols, DataType::BIT, Structure::DENSE));
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());  // zeroed
         values::bit_words(a, *out);
         return out;
@@ -195,6 +199,8 @@ std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
 // each stored row copied: a triangle's bits a word at a time (row_window, the one copy between bit
 // rows), the bytes of a symmetric or a diagonal matrix unpacked.
 static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, bool has_diagonal) {
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("pack_as", in, result_bytes_of(a.rows(), a.cols(), DataType::BIT, s));
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = static_cast<const DenseMatrix<bool>&>(copy ? *copy : a);
@@ -236,7 +242,9 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // The same class, plain (A.copy() of a dense matrix, a triangle or a symmetric matrix): its
     // storage copied. (Element by element, copy() of a 1900 x 2950 window took 80-90 ms in every
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
-    if (a.get_structure() == s && is_plain(a) && !values::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
+    if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
+        const MatrixBase* in[] = {&a};
+        const core::Plan plan = entry_plan("copy", in, result_bytes_of(n, cols, dt, s));
         MatrixOptions opts;
         opts.has_diagonal = has_diagonal;
         auto out = make_matrix(s, dt, n, cols, "", opts);

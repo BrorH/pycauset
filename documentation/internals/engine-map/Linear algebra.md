@@ -27,7 +27,7 @@ flowchart TD
   B --> MN["matmul_now then pack_as by resolve_product_structure"]
   MN --> PN["product_now (LinearAlgebra.cpp:1287)"]
   PN --> R5i["R5i int panels: Plan(panel_cost), reads working()"]
-  PN --> BM["bounded_matmul, int_matmul_exact (no plan)"]
+  PN --> BM["bounded_matmul, int_matmul_exact (entry plan)"]
   PN --> R1["R1 identity"]
   PN --> R2["R2 bit: path count, bit kernels (no plan)"]
   PN --> R3["R3 triangular: cpu::matmul (no plan)"]
@@ -78,8 +78,8 @@ flowchart TD
   SF --> LR["Loader: std::async reads, read_soon_runs, read_done"]
   SF --> LL["cpu::lu_factor recursion, ?getrf leaves, ?trsm, ?gemm"]
   SR --> LS["cpu::lu_solve: trsm_right, raw x.data() writes"]
-  INV["inv (derived_algebra::inverse)"] --> IT["upper triangular: triangular_inverse, no plan"]
-  INV --> IB["Bunch-Kaufman: sytrf, sytri, no blocking"]
+  INV["inv (derived_algebra::inverse)"] --> IT["upper triangular: triangular_inverse (lapack_cost plan)"]
+  INV --> IB["Bunch-Kaufman: sytrf, sytri (cpu::blocking)"]
   INV --> IS["slabbed: solve_plan + lu_factor + slab_solve_with"]
   INV --> ID["dense: solve(a, eye), nested"]
   LU["lu (own Plan)"] --> LF
@@ -137,9 +137,8 @@ flowchart TD
 
 ### Rules with no plan at all
 - Products: R2 bit (`LinearAlgebra.cpp:1395-1430`), R3 triangular (`:1431-1450`), R4 diag@diag (`:1451-1504`), R4b diag@triangular (`:1505-1561`), R4c diag@any (`:1562-1593`, raw writes into `typed.data()` through `diag_dense_blocks` `:1031-1118`), `int_matmul_exact` (`:141-189`, a whole `std::vector` copy of `b`), `nonnegative_int_power` and `capped_product` (`:229-308`), `dot` (`src/math/VectorProducts.cpp:273-325`), `outer` (`src/math/Kron.cpp:185` through `kron`).
-- Solvers: the triangular `solve` branch (`Decompositions.cpp:701-713`), the upper triangular `inv` (`:807-811`), `compute_k` (`src/compute/cpu/CpuSolver.cpp:48-148`, raw `LAPACKE_dtrtri` at `:85` with no `cpu::blocking`).
+- Solvers: the triangular `solve` branch (`Decompositions.cpp:701-713`), `compute_k` (`src/compute/cpu/CpuSolver.cpp:48-148`; its ?trtri is a `cpu::blocking` step since PR 773).
 - Eigen: the Spectra Arnoldi route (`src/compute/cpu/CpuIterative.cpp:488-555`). The choice between Arnoldi and the block Krylov-Schur route is made by `core::Plan::of` residency with no governing plan (`CpuIterative.cpp:384-391`). The block route calls `build_for_passes` before its own `Plan(krylov_cost)` (`src/compute/cpu/CpuBlockKrylov.cpp:469-471`), so any operand build runs unplanned. `eig_topk` creates the output `w` and `v` before the solver's plan (`Decompositions.cpp:1128-1131`).
-- `dense_product_sum` creates its result (`LinearAlgebra.cpp:1640`) before the per term plans (`:1644`), which then do not count the result.
 
 ### Writes and scratch
 - In `src/compute/cpu/CpuLinalg.cpp`, `eigh_t`, `eig_t`, `qr_t`, `svd_dense`, `lstsq_dense` hand their results to the sink (`io::write_rows`), while `lu_solve_t` (`:598`), `cho_solve_t` (`:638`) and `solve_triangular_dense` (`:704-718`) copy B into X and run `?trsm` on `x.data()` directly. The dense solve family writes raw.
@@ -153,7 +152,7 @@ flowchart TD
 ### Threads and BLAS
 - `BlasTurn` (`src/compute/cpu/BlasGuard.cpp:48-64`, `kTurnFromWork` 2^24) is taken only for bindings declared `Work::Cubic` with a BLAS dtype (`src/bindings/bindings_common.hpp:209-246`). `_matrix_norm` (ord 2, -2, nuc run an SVD), `lu_solve`, `cho_solve`, `eig_topk`, `eigvals_arnoldi`, `eigvals_skew`, `eig_skew` are declared element sized (`src/bindings/bind_math.cpp:232-233`, `:300`, `:311`, `:409`, `:421`, `:432`, `:441`), so their dense LAPACK work runs without the turn.
 - 32-bit narrowing at BLAS calls: `attempt_direct_path` casts M, N, K, lda, ldb, ldc to `int` (`CpuMatmul.cpp:295-300`); `trsm_right` and `solve_triangular_dense` pass `(int)nrhs`, `(int)n` (`CpuLinalg.cpp:543-576`, `:704-718`); `CpuSolverMatvec.cpp:187`, `:322`. `require_blas_dims` (`src/compute/cpu/CpuKernelsCommon.hpp:96-101`) guards the products, not every trsm path. The library is ILP64 (`Blas.hpp`), so the casts are the only narrowing.
-- `triangular_inverse` and `symmetric_inverse` (`CpuLinalg.cpp` around `:782-850`) only call `begin_blocking_step`; `sytrf`/`sytri` run on the calling thread without `cpu::blocking`. `skew_hermitian_solve` calls `LAPACKE_zheevd` raw (`CpuIterative.cpp:586`).
+- `skew_hermitian_solve` calls `LAPACKE_zheevd` raw (`CpuIterative.cpp:586`).
 - `cpu::blocking` (`WorkEstimate.hpp/.cpp`) moves a LAPACK step to a watched thread only when the estimate is 0.5 s or more at the 1024^3 flops per second dgemm rate.
 
 ### Solver routes
@@ -187,7 +186,7 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | matmul R3 triangular | yes | yes | yes | part: convert first | no (`:1431-1450`) | no | part: raw | no: 2 GiB factory scratch (`CpuMatmul.cpp:680-748`) | no | n/a |
 | matmul R4/R4b/R4c diagonal | yes | yes | part | yes | no (`:1451-1593`) | no | no: raw typed.data() (`:1081-1118`) | part | no | n/a |
 | matrix_power | yes | yes | part | part | part: via matmul; int power none (`:259-308`) | no | no: raw in int power | no | no | n/a |
-| matvec / vecmat | yes | yes | yes | yes | part: built, never read (`MatVec.cpp:987`) | no: fixed 16 MB / 64 MB | part: make_unique results | part: half new[] per tile (`CpuMatvecHalf.cpp:272`) | part | yes (pending A(Bx)) |
+| matvec / vecmat | yes | yes | yes | yes | part: built, never read (`MatVec.cpp:987`) | no: fixed 16 MB / 64 MB | part: make_unique results | yes (PoolScratch per tile) | part | yes (pending A(Bx)) |
 | block products | yes | yes | part | yes | part: nested per column (`MatVec.cpp:1235-1252`) | no | part | part | part | part |
 | outer | yes | part | part (kron) | yes | no (`Kron.cpp:185`) | no | no: raw | n/a | no | no |
 | dot / vdot / inner | yes | yes | part | part: whole read_rows vectors (`VectorProducts.cpp:273-325`) | no | no | n/a | no | no | no |
@@ -196,8 +195,8 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | solve slabbed | yes | yes | yes | yes (Loader) | yes | part: claimed() group; solve want equals min (`SlabLu.cpp:122-135`) | yes (write_rows accounted) | yes | yes | n/a |
 | solve triangular | yes | yes | yes | part: ready_input | no (`Decompositions.cpp:701-713`) | no | no: raw (`CpuLinalg.cpp:704-718`) | n/a | no | n/a |
 | lstsq | yes | yes | yes | yes | yes | no | yes (sink) | part: std::vector | yes (blocking) | n/a |
-| inv | yes | yes | yes | yes | part: nested; triangular none (`Decompositions.cpp:807`) | no | part | part | part: BK no blocking | yes (derived) |
-| pinv | yes | yes | part | yes | yes | no | no: raw serial loops (`:1459-1500`) | no | part | no |
+| inv | yes | yes | yes | yes | part: nested | no | part | part | yes | yes (derived) |
+| pinv | yes | yes | part | yes | yes | no | no: raw serial loops (`:1459-1500`) | no | part | yes (derived, inv's algebra) |
 | lu | yes | yes | yes | yes | part: outer then nested (`:292`, `:244`) | no: group 1 | yes | yes | yes | yes (cached_tuple) |
 | lu_factor | yes | yes | yes | yes | yes | yes when top level (`:236`) | yes | yes | yes | yes |
 | lu_solve / cho_solve | yes | yes | yes | yes | yes | no | no: raw (`CpuLinalg.cpp:598`, `:638`) | yes | no BlasTurn (`bind_math.cpp:300`, `:311`) | n/a |
@@ -206,16 +205,16 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | svd / svdvals | yes | yes | yes | yes | yes | no | yes (sink) | part | yes | yes |
 | det / slogdet | yes | yes | yes | yes | part: inside lu_factor_u | no | n/a | yes | yes | yes (derived scalar) |
 | eig / eigh / eigvals / eigvalsh dense | yes | yes | yes | yes | yes | no | yes (sink) | part | yes | yes |
-| top-k block Krylov-Schur | part: float64 | yes | yes | yes | part: build_for_passes before plan (`CpuBlockKrylov.cpp:470`) | no | part: Eigen maps raw | part: per pass vectors | yes | no |
-| top-k Arnoldi (Spectra) | part | yes | part | yes | no (`CpuIterative.cpp:488-555`) | no | part | no | part: check per product | no |
-| top-k dense / skew | part | yes | yes | yes | yes (`CpuIterative.cpp:401`) | no | part | part | no: zheevd raw, no BlasTurn | no |
+| top-k block Krylov-Schur | part: float64 | yes | yes | yes | part: build_for_passes before plan (`CpuBlockKrylov.cpp:470`) | no | part: Eigen maps raw | part: per pass vectors | yes | yes (derived: k, m, tol) |
+| top-k Arnoldi (Spectra) | part | yes | part | yes | no (`CpuIterative.cpp:488-555`) | no | part | no | part: check per product | yes (derived: k, m, tol) |
+| top-k dense / skew | part | yes | yes | yes | yes (`CpuIterative.cpp:401`) | no | part | part | no: zheevd raw, no BlasTurn | yes (derived: k, m, tol) |
 | expm | yes | yes | yes | part: always converts (`MatrixFunctions.cpp:129`) | yes | no | no: raw O.data() (`CpuMatrixFunctions.cpp:417`) | no: n^2 vectors | yes | no |
 | sqrtm / logm | yes | yes | yes | part | yes | no | no: raw | part | yes (trsyl3, trsm blocking) | no |
 | norm (each ord) | yes | yes | yes: reduce family or SVD | yes | part: SVD ords only | no | n/a | n/a | part: no BlasTurn (`bind_math.cpp:232`) | yes (derived scalar) |
 | cond | yes | yes | part (python) | yes | part | no | n/a | n/a | part | part |
 | matrix_rank | yes | yes | yes (svd values) | yes | yes | no | n/a | n/a | yes | yes |
 | trace | yes | yes | yes (reduce) | yes | n/a | n/a | n/a | n/a | yes | yes (pending products) |
-| compute_k | part: float64 | part | part | part | no (`CpuSolver.cpp:48-148`) | no | no: raw | no: per column vectors | no: dtrtri unblocked | no |
+| compute_k | part: float64 | part | part | part | no (`CpuSolver.cpp:48-148`) | no | no: raw | no: per column vectors | yes (dtrtri a `cpu::blocking` step) | no |
 | triangular inverse | yes | yes | yes | yes | no (`Decompositions.cpp:807-811`) | no | part | n/a | part: begin_blocking_step only | yes (derived) |
 
 ## Key call paths
