@@ -393,7 +393,8 @@ void bind_diagnostics(py::module_& m) {
                     for (uint64_t j = j0[q.index]; j < j1[q.index]; ++j) sums[q.index] += x[(r - q.r0) * a.cols() + j];
             });
         return sums;
-    });
+    }, py::arg("a"), py::arg("starts"), py::arg("j0"), py::arg("j1"), py::arg("backward") = false,
+          "Internal (tests): each piece's sum of its window's values, the file walked by windowed pieces.");
     m.def("_debug_io_plant", [](const std::string& kind, const pycauset::MatrixBase& a) -> py::object {
         // Judged at its own call boundary, as a public call is; not one (core/Operators.inc lists those).
         struct Boundary {
