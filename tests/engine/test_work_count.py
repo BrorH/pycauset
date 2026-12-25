@@ -45,8 +45,6 @@ def test_a_product_counts_m_n_k(dtype, factor):
     a = pc.matrix(rng.standard_normal((m, k)).astype(dtype))
     b = pc.matrix(rng.standard_normal((k, n)).astype(dtype))
     w, c = work_of(lambda: np.asarray(a @ b))
-    if w == 0:
-        pytest.skip("this product ran in the engine's own kernel (its tiles are not counted yet)")
     assert w == pytest.approx(factor * m * n * k, rel=0.02)
 
 
@@ -188,3 +186,29 @@ def test_a_family_grows_with_its_elements():
         a = pc.matrix(np.ones((n, n)))
         return work_of(lambda: np.asarray(a + a), "kernels")[0]
     assert np.log2(add(1600) / add(800)) == pytest.approx(2.0, abs=0.05)
+
+
+# ---- the engine's own products ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dtype", ["int64", "int32", "float64", "complex128"])
+def test_every_product_counts_at_least_m_n_k(dtype):
+    """Every dense product is counted, whichever kernel takes it (BLAS, exact float64 panels of
+    integers, the 128-bit integer loop): never less than its m n k terms, and within the few
+    digit products an exact integer product takes."""
+    m, k, n = 300, 250, 200
+    rng = np.random.default_rng(7)
+    a = pc.matrix((rng.integers(-50, 50, (m, k)) if dtype.startswith("int") else rng.standard_normal((m, k))).astype(dtype))
+    b = pc.matrix((rng.integers(-50, 50, (k, n)) if dtype.startswith("int") else rng.standard_normal((k, n))).astype(dtype))
+    w, _ = work_of(lambda: np.asarray(a @ b))
+    factor = 4 if dtype.startswith("complex") else 1
+    assert factor * m * n * k <= w <= 12 * factor * m * n * k
+
+
+def test_the_path_counts_count_their_terms():
+    """C @ C of a causal matrix (the order layer's path counts): the n (n - 1) (n - 2) / 6 terms
+    i < k < j."""
+    n = 1200
+    c = pc.causal_matrix(np.triu(np.random.default_rng(8).random((n, n)) < 0.2, 1))
+    w, _ = work_of(lambda: np.asarray(c @ c), "kernels")
+    assert w >= n * (n - 1) * (n - 2) / 6

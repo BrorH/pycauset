@@ -539,10 +539,12 @@ operator's applications are BLAS calls and count there. So an iterative eigensol
 applications are counted whatever its operator. Measured: a 2D Pauli-Jordan operator's
 application is its sweeps (n 3000 -> 6000: x2.12), and at n = 3000 its applications for k = 40
 are 14.7 M units against the solver's own 491 M: the solver's dense arithmetic, not its operator,
-is the cost (the Christmas miracle's remaining time). Still uncounted: the engine's own product
-kernels (integer, bit-by-bit and triangular products that take no BLAS), the integer and
-diagonal matrix-vector routes, the order families other than the products (ranks, links,
-intervals, restriction, closure), and the rest of Eigen.
+is the cost (the Christmas miracle's remaining time). The engine's own product kernels count
+their terms too (the 128-bit integer loop m n k, the triangular rows n^3 / 6, bit x dense and bit
+x bit m n k, the path counts n (n - 1) (n - 2) / 6), so every dense product counts at least its
+m n k whichever kernel takes it. Still uncounted: the integer and diagonal matrix-vector routes,
+the order families other than the products and path counts (ranks, links, intervals,
+restriction, closure), and the rest of Eigen.
 
 ### 4.10 Tested against the record: the third this design did not cover
 
