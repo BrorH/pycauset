@@ -138,7 +138,7 @@ Built (phase 4a):
   tier, 31 with a class, 12 exempt.
 - **The default is the strictest, and the only one free to write.** `ROW("x", Once, "")` needs
   nothing. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
-  with `layer-exception`. `Operators.hpp`, where a class is defined, is a guard file.
+  with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a class is defined, is a guard file.
 - **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
   package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
   names the engine gives in C++ to rows as well. A new public function fails CI until it has a
@@ -228,7 +228,7 @@ What keeps this from being the loophole:
   `bound(class, sizes, room)`), with the argument for each bound in its comment. A new class is
   a guard-file change.
 - `once` is the default and takes nothing. Every other row is listed in the scorecard and counted:
-  the count goes up only with `layer-exception`, which is the maintainer's.
+  the count goes up only with Bror's sign-off (SIGNOFF.md), which is the maintainer's.
 - A class is held from both sides. A route's formula (`Route::passes_at`) above its class's bound
   fails the preview; a routine reading above its route's formula fails the ledger. A generous
   declaration has nowhere to sit.
@@ -488,7 +488,7 @@ A core row:
   under the claim, work within the formula, and the time left within a stated factor once a
   tenth of the run is done;
 - is never exempt and never on the meter's list of known breaches.
-The set only grows (`floors` in `tools/layers.json`; leaving it needs `layer-exception`). `Rest`
+The set only grows (`floors` in `tools/layers.json`; leaving it needs Bror's sign-off). `Rest`
 keeps the default contract of its read class, at CI scale.
 
 **How this section is tested.** Design made tonight was wrong three times when measured, so this
@@ -611,13 +611,19 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   scorecard below.
 - **The guard files** (`GUARDS` in `tools/check_layers.py`): the keys, the planted cases, the
   table, the checks, their workflows. A PR that changes one carries `layer-guards`.
-- **Only down:** without `layer-exception`, no file joins a legacy list, no bypass count rises in
+- **Only down, unless Bror signs off:** a file joining a legacy list, a bypass count rising in
   total (a ratchet's count, or the entries of a hand-kept list of allowed breaches: the meter's
-  `KNOWN` and `DECLARED`), no layer is added with an open lock, no lock is opened or removed
-  (`tools/check_pr_rules.py`).
-- **The check cannot be changed by the PR it judges:** `.github/workflows/layer-guards.yml` runs
-  on `pull_request_target`, from the base branch's copy of the tools, reading the PR as data.
-- **Both labels are the maintainer's.** Every use is written to the issue "Layer guards: labels
+  `KNOWN` and `DECLARED`), a layer added with an open lock, a lock opened or removed: each is a
+  declared exception (`tools/check_pr_rules.py --only signoff`). Its PR is neither red nor green.
+  The required status "Bror's sign-off" stays yellow until Bror approves it at its head commit
+  (SIGNOFF.md).
+- **The check runs the base branch's tools:** `.github/workflows/layer-guards.yml` checks out the
+  base branch's copy of the tools and reads the PR as data. It runs on `pull_request`. GitHub now
+  runs `pull_request_target` from the default branch (main) and blocks it in public repositories,
+  so until 25 Dec 2026 "Layer guards" had never run at all. The workflow file is therefore the PR's
+  own copy. Changing it changes a guard file, which the base tools report. The stronger form is
+  that file on main with `pull_request_target` allowed for it.
+- **Both sign-offs are the maintainer's** (the `layer-guards` label; the approval of SIGNOFF.md). Every use of the label is written to the issue "Layer guards: labels
   used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
   label: the rule and the log are what holds this.)
 - Still to ask of the maintainer: make "R2 rules" and "Layer guards" required status checks on
