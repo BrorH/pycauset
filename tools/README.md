@@ -26,6 +26,7 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 | `gen_api_docs.py` | regenerates the function pages from docstrings | `tests/engine/test_api_docs.py`; CLAUDE.md |
 | `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
 | `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
+| `select_tests.py` | the tests a PR's changed paths can affect (the per-PR tier) | `ci.yml` (scope); CLAUDE.md |
 | `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
 | `build_profile.py` | per-unit compile time and peak memory (a compiler launcher), and their ranking | by hand (`documentation/internals/Build System.md`) |
 | `int_sweep.py`, `extreme_sweep.py` | integer and extreme-value sweeps against exact references | by hand |
