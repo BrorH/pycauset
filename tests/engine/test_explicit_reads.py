@@ -343,3 +343,32 @@ def test_a_file_that_fit_when_mapped_is_read_explicitly_once_it_does_not(tmp_pat
         native._set_derived_cache(True)
     assert got == want
     assert log == {"io.explicit"}, log
+
+
+@pytest.mark.parametrize("n", [4097, 33001])
+def test_the_relation_count_reads_the_bits_once(n):
+    # The count read 256 ranges of a few KB each, every one rounded out to whole sectors: the
+    # bits twice at n = 4097 (1.98 reads; order::row_ranges now keeps a range at a scan piece).
+    from pycauset import _ledger as L
+    with _Explicit():
+        C = _stored(n, seed=n).C
+        want = int(np.asarray(C).sum())
+        for fn in (lambda: int(pc.sum(C)), lambda: int(pc.count_nonzero(C))):
+            m = L.measure(fn, C=C)
+            assert int(m.result) == want
+            assert 0.9 <= m.passes("C") <= 1.05, m.passes("C")
+
+
+def test_a_restriction_reads_only_around_the_chosen_rows():
+    # The restriction read its rows through a cursor (the mapping); out of core it now reads ranges
+    # of the pass around the chosen rows only (order::ChosenRows).
+    from pycauset import _ledger as L
+    n = 33001
+    with _Explicit():
+        C = _stored(n, seed=5).C
+        idx = np.array(sorted(set(range(0, n, 997)) | set(range(20000, 20040))), dtype=np.int64)
+        m = L.measure(lambda: native._restrict_bits(C, idx), C=C)
+        got = np.asarray(m.result)
+        e = np.asarray(C)[np.ix_(idx, idx)]
+        assert np.array_equal(got, np.triu(e, 1))
+        assert 0 < m.of("C").read < 0.1 * m.of("C").bytes, (m.of("C").read, m.of("C").bytes)
