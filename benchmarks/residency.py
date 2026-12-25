@@ -1600,6 +1600,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     return out
 
 
+def _account_text(a: dict | None) -> str:
+    """The memory account's check on the result line: what the worst plan took past its claims."""
+    if not a or not a.get("samples"):
+        return ""
+    return f"  account +{a['unaccounted'] / 2**20:.0f} MB past {a['claimed'] / 2**20:.0f} claimed ({a['op']})"
+
+
 def _big_names(n: int) -> tuple[str, str]:
     """The past-RAM files for a given n: the random matrix and its symmetric A + A.T."""
     return f"a{n // 1000}k.pycauset", f"s{n // 1000}k.pycauset"
@@ -1784,8 +1791,7 @@ def main(argv=None) -> int:
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
                   f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}"
-                  + (f"  account +{last['account']['unaccounted'] / 2**20:.0f} MB past {last['account']['claimed'] / 2**20:.0f}"
-                     f" claimed ({last['account']['op']})" if last.get("account") and last["account"].get("samples") else "")
+                  + _account_text(last.get("account"))
                   + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
             if last.get("io_routes"):
