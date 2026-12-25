@@ -1,10 +1,13 @@
 #pragma once
 
+#include "pycauset/core/Int128.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
+#include <initializer_list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,15 +27,24 @@ namespace cpu {
 // complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
 // one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
-// An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
-// a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
-// reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
-bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
+// An integer product (operands of any class and view, values integers with |a| <= A, |b| <= B)
+// into a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
+// reader. Contract at the definition (CpuProductPanels.cpp); false outside it. `work`: the working
+// memory of the entry plan made from int_panel_route (its panels: Plan::working).
+bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B,
+                        uint64_t work);
+// The storage the dense kernel's exact integer product past one dgemm (digits of A and B, summed
+// in 128 bits: CpuMatmul.cpp) makes beside its result, for operands of magnitudes at most A, B.
+uint64_t int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B);
 // A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
-// panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
+// panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp), under
+// the plan made from panel_route(a, b, the result's dtype).
 void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
-// ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
-void cholesky(const MatrixBase& in, MatrixBase& out);
+// The panel products' route for the entry's plan (core::Cost): their panel buffers' working
+// memory, wanted a 64 MB panel each (the integer product's shorter with less room, at least 16 MB
+// held). int_panel_route: none outside int_product_panels' exact panels.
+std::optional<core::Route> int_panel_route(const MatrixBase& a, const MatrixBase& b, int128 A, int128 B);
+core::Route panel_route(const MatrixBase& a, const MatrixBase& b, DataType t);
 
 void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 // y = M x, one ?gemv a panel of stored rows (the panel product, src/compute/ooc/PanelProduct.cpp).
@@ -69,9 +81,6 @@ bool block_product_ok(const MatrixBase& m);
 bool closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts);
 // Whether closure_block_multiply takes `m` (its contract but for x and w).
 bool closure_product_ok(const MatrixBase& m);
-// closure_product_ok, and large enough that the eigensolver multiplies blocks of 4 (one pass
-// over the bits for several vectors pays from kRowPassCols columns).
-bool closure_block_ok(const MatrixBase& m);
 
 double dot(const VectorBase& a, const VectorBase& b);
 
@@ -81,23 +90,24 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     const std::string& output_path);
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
-enum class LapackWork { LuFactor, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
+// (lu_factor, lu and cholesky are planned by their slabs: compute/ooc/SlabLu.hpp.)
+// (SvdFull: svd with full_matrices, its U m x m and V^H n x n; Svd: the reduced factors.
+// QrComplete: qr with mode="complete", its Q m x m and R m x n.)
+enum class LapackWork { Eigvalsh, Eigh, Eigvals, Eig, Qr, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm, Pinv, SvdFull, QrComplete };
 // The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
 // Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
 // LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
 // the call. The entry functions (math/) make the plan before they write anything for the call (a
 // conversion of the operand, an output, a right-hand side), so a refusal past RAM costs nothing
 // and names the numbers; the kernels do not check again. The eigen routines' refusal points to
-// the top-k solvers, which work out of core.
-core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
+// the top-k solvers, which work out of core. `written`: the operands the entry writes out in `dt`
+// (those not lapack_reads_in_place), counted with the outputs as storage the call creates.
+core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
+                       std::initializer_list<const MatrixBase*> written = {});
+// Whether the LAPACK kernels read m as it is (plain dense storage of `dt`); else it is written out.
+bool lapack_reads_in_place(const MatrixBase& m, DataType dt);
 
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
-// LU with partial pivoting (?getrf's), as SciPy's lu_factor: F (n x m, new dense) holds the
-// m x n factor column by column in its row-major buffer; piv (int32, min(m, n)) the 0-based
-// row interchanges.
-void lu_factor(const MatrixBase& in, MatrixBase& F, VectorBase& piv);
-// SciPy's lu with p_indices (p int64 m row indices, A = L[p] U) from lu_factor's F and piv.
-void lu_unpack(const MatrixBase& F, const VectorBase& piv, VectorBase& p, MatrixBase& L, MatrixBase& U);
 // X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H. F and B plain
 // dense of one LAPACK dtype; `singular_raises`: an exact zero pivot raises LinAlgError.
 void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, MatrixBase& X, int trans,
@@ -160,8 +170,6 @@ enum class TopkKind { General, Symmetric, Antisymmetric };
 // float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).
 void eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
               TopkKind kind, std::complex<double> factor, const char* op);
-void eigvals_skew(const MatrixBase& a, VectorBase& out, int k);
-void eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k);
 
 }  // namespace cpu
 

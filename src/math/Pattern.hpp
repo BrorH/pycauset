@@ -5,8 +5,13 @@
 
 #include <cstdint>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/Types.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
@@ -88,9 +93,24 @@ inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint6
     }
 }
 
+// The values a class stores of a rows x n matrix: stored_columns summed over its rows (closed
+// form). A family's loop walks them: its work (core/WorkCount.hpp, kernels), one unit a value.
+inline uint64_t stored_count(Structure st, bool has_diagonal, uint64_t rows, uint64_t n) {
+    if (st == Structure::DENSE || st == Structure::VECTOR || rows != n) return rows * n;
+    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return n;
+    if (st == Structure::TRIANGULAR && !has_diagonal) return n * (n - (n > 0)) / 2;
+    return n * (n + 1) / 2;  // packed-ok (a count: the triangle with its diagonal, the symmetric family)
+}
+
 // Whether m is a triangle that stores its diagonal (false for every other class).
 inline bool has_diagonal(const MatrixBase& m) {
     return m.get_structure() == Structure::TRIANGULAR && cls::stored_diagonal(m);
+}
+
+// A family's loop over m's stored values (the result it writes, or the operand it reduces),
+// counted as it is handed out: one unit a value (core/WorkCount.hpp, kernels).
+inline void count_loop(const MatrixBase& m) {
+    work::add(double(stored_count(m.get_structure(), has_diagonal(m), m.rows(), m.cols())), work::Kind::kernels);
 }
 
 // Where m's structural zeros are (ViewValue.hpp's structural-zero rule: 0 times anything is 0): a
@@ -132,5 +152,24 @@ struct StructuralRule {
         }
     }
 };
+
+// The zero matrix (a zero block, cls::zero_identity) is a structural zero all through (ViewValue.hpp's
+// rule; Differences from NumPy): f of it, for an f with f(0) = 0 (a map, a conversion, a product
+// with a scalar), is the zero of `result` in its shape, with no storage, whatever f does to inf or
+// nan. Null where `a` is not one or `result` holds no factor (bool).
+inline std::unique_ptr<MatrixBase> zero_result(const MatrixBase& a, DataType result) {
+    if (!rules::holds_factor(result) || !cls::zero_identity(a)) return nullptr;
+    return ObjectFactory::create_zero(a.rows(), a.cols(), result);
+}
+// The same for a product of two operands (`op`: a matmul, rows x cols; an element-wise product of
+// one shape), where either is the zero matrix: 0 against inf and nan in the other. Float and
+// complex results (an integer product is 0 already, in the dtype its value bounds give).
+inline std::unique_ptr<MatrixBase> zero_result(promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b, uint64_t rows,
+                                               uint64_t cols) {
+    if (!cls::zero_identity(a, b)) return nullptr;
+    const DataType r = promotion::resolve(op, a.get_data_type(), b.get_data_type()).result_dtype;
+    if (rules::int_bits(r) != 0 || !rules::holds_factor(r)) return nullptr;
+    return ObjectFactory::create_zero(rows, cols, r);
+}
 
 }  // namespace pycauset::pattern

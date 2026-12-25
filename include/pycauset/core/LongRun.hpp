@@ -124,6 +124,13 @@ private:
 };
 // The overall fraction done, in [0, 1), of the operation an OwnProgress on this thread holds.
 void report_progress(double fraction);
+// The same in units of work: `done` of a forecast `total` (an iterative solver's block products
+// done, and done plus those its convergence trend says are left). The bar shows done / total,
+// never going back; the time left is the units' recent rate over the units left (TimeLeft.hpp).
+void report_work(double done, double total);
+// The OwnProgress on this thread will report: until it does, the line says "estimating time
+// left..." rather than "time left unknown".
+void expect_progress();
 
 // ParallelFor's calling thread, after one of its chunks, at time `now`: `done` of `total` items
 // finished, the loop started at `started`. Throws pycauset::interrupted after Ctrl-C. Outside an
@@ -135,6 +142,18 @@ void long_run_tick(std::chrono::steady_clock::time_point now, size_t done, size_
 void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
+
+// The GIL audit (tests, bug catalog 632): every engine call that does real work releases the GIL
+// and runs watched (the bindings' one adapter, without_gil / watched). A
+// binding that forgot it held the GIL, and Ctrl-C and the progress line, for the whole call
+// (`A.copy()`, `A == B`, `v @ C`, `fill`, `outer`, `flip`: seconds past the memory). While the
+// audit is on, the points where work fans out (a parallel loop on the pool, a large copy, a
+// blocking step) call the bindings' probe, which records the Python caller when this thread
+// holds the GIL. Off: one relaxed load per point.
+using GilProbe = void (*)(const char* where);
+void set_gil_probe(GilProbe probe);
+void set_gil_audit(bool on);
+void gil_audit_point(const char* where);
 
 // Bindings release the GIL and watch an engine call only from this many operand elements on
 // (default 2^18: smaller calls take less than the release and re-acquire); tests set 0.

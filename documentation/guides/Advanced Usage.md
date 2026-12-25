@@ -8,7 +8,7 @@ progress line in a batch job, a trace of what the engine did. Each one is a func
 
 | setting | default | functions |
 |---|---|---|
-| backing directory: where files of objects that do not fit in RAM go | `.pycauset` in the working directory at import | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) |
+| backing directory: where files of objects that do not fit in RAM go | `.pycauset` in the working directory, made at the first file | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) |
 | memory reserve: RAM left free for the machine | 10% of the RAM, at most 2 GiB | [`set_memory_reserve`](../docs/functions/pycauset.set_memory_reserve.md), [`get_memory_reserve`](../docs/functions/pycauset.get_memory_reserve.md) |
 | memory limit: the most memory PyCauset holds | none | [`set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md), [`get_memory_limit`](../docs/functions/pycauset.get_memory_limit.md) |
 | threads (PyCauset's pool and OpenBLAS) | the CPUs this process may use | [`set_num_threads`](../docs/functions/pycauset.set_num_threads.md), [`get_num_threads`](../docs/functions/pycauset.get_num_threads.md) |
@@ -47,17 +47,19 @@ my_folder = tempfile.mkdtemp()
 False
 ```
 
-The file is deleted when the last object using it goes, and every backing directory is cleaned
-up at exit (or, after a crash, at the next import). To keep a matrix, save it with
+The file is deleted when the last object using it goes, and the files left in a backing directory
+are removed at exit (or, after a crash, at the next import). The default directory, `.pycauset`
+in the working directory, is made at the first file and stays, empty. To keep a matrix, save it with
 [`pc.save`](../docs/functions/pycauset.save.md)
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).
 
-```pycon
->>> f = M.backing_file
->>> del M
->>> os.path.exists(f)
-False
-```
+`backing_file` is the name the file was made under. On Linux the name leaves the directory as
+soon as the file is made (the file lives on while an object uses it), which is why a killed
+process leaves nothing behind, so you will not see the file with `ls`. Its disk space comes back
+when the last object using it goes.
+
+A file is refused before it is made, with a `MemoryError` naming the bytes, when it would leave
+less than 5% of the disk (at most 10 GiB) free for the rest of the machine.
 
 ## Memory reserve
 
@@ -115,18 +117,27 @@ from the environment, when it is set there:
 
 ### Using PyCauset from several Python threads
 
-Long operations (products, `solve`, `inv`, `det`, the eigensolvers, `svd` and the other
-factorisations, element-wise operations, `sum`) let other Python threads run while they compute,
-so several of them can compute at once. Four determinants
-([`pc.det`](../docs/functions/pycauset.det.md)) on four threads:
+Engine calls let other Python threads run while they compute: factorisations, eigensolvers
+and products (`solve`, `inv`, [`pc.det`](../docs/functions/pycauset.det.md), `eig`, `svd`, `@`, ...)
+from about 64 x 64, element-wise operations and reductions (`+`, `sum`, ...) from about 128 x 128.
+Each call uses every core by default, so factorisations, eigensolvers and products from several
+Python threads take turns: they take as long together as one after another (not longer), and a
+call gives the same bits whatever else runs. Small calls (below about 256 x 256) take no turn, so
+they never wait behind a long one. To compute several at once, give each call one thread
+with `pc.set_num_threads(1)`: then they run side by side (four `det` of 600 x 600 on a 4-core
+machine: about 2.9x sooner than with the default threads). Four determinants of 600 x 600 on four
+threads:
 
 ```pycon
 >>> from concurrent.futures import ThreadPoolExecutor
->>> mats = [pc.ones((200, 200)) + pc.identity(200) for _ in range(4)]
+>>> before = pc.get_num_threads()
+>>> pc.set_num_threads(1)
+>>> mats = [pc.ones((600, 600)) + pc.identity(600) for _ in range(4)]
 >>> with ThreadPoolExecutor(4) as pool:
 ...     dets = list(pool.map(pc.det, mats))
 >>> [round(d) for d in dets]
-[201, 201, 201, 201]
+[601, 601, 601, 601]
+>>> pc.set_num_threads(before)
 ```
 
 Different objects can be used from different threads, and one object can be read by several
@@ -160,7 +171,7 @@ matrix before it starts. Here it is lowered to 1000 bytes only to show the error
 >>> np.asarray(pc.zeros((100, 100)))
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling; pass allow_huge=True via pycauset.to_numpy(...) to override.
+MemoryError: Export to NumPy (80000 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.set_export_max_bytes(None)
 ```
 
@@ -207,10 +218,12 @@ pc.set_bool_print(**previous)
 
 When a call is slower than you expect, a trace tells you whether it ran from a file and which
 routine did the work. [`pc.set_io_trace(True)`](../docs/functions/pycauset.set_io_trace.md)
-records each `pc.<op>(...)` call: where each operand was stored (`"memory"`, `"file"` for a
-saved file, `"temp"` for a temporary file, `"pending"` for a product not computed yet) and the
-name of the routine that did the work. Tracing covers the functions, not the operators, so to
-trace a product write [`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md), the same
+records each call of the linear-algebra functions (`pc.matmul`, `pc.dot`, `solve`, `inv`, `det`,
+the decompositions, eigensolvers and norms, `trace`) and of the bitwise functions: where each
+operand was stored (`"memory"`, `"file"` for a saved file, `"temp"` for a temporary file,
+`"pending"` for a product not computed yet) and the name of the routine that did the work.
+Reductions (`pc.sum`, `pc.max`, ...), element-wise functions, `kron`, `expm`, `save` and `load`
+are not traced, and neither are the operators, so to trace a product write [`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md), the same
 product as `A.dot(B)`.
 
 [`pc.last_io_trace("matmul")`](../docs/functions/pycauset.last_io_trace.md) returns the most
@@ -225,7 +238,7 @@ confirms that the product read it from there:
 >>> [op["storage"] for op in trace["operands"]]
 ['temp', 'memory']
 >>> trace["kernels"]
-['cpu.matvec.gemv']
+['io.mapped: fits in memory', 'cpu.matvec.gemv']
 ```
 
 <!--
@@ -236,16 +249,17 @@ del F, y
 ```
 -->
 
-`'cpu.matvec.gemv'` is a matrix-vector product on the CPU. A trace of [`pc.matmul(A.dot(B), x)`](../docs/functions/pycauset.matmul.md)
+`'io.mapped: fits in memory'` is the file's read route: it fits in memory, so it is read through the mapping, not with explicit reads. `'cpu.matvec.gemv'` is a matrix-vector product on the CPU. A trace of [`pc.matmul(A.dot(B), x)`](../docs/functions/pycauset.matmul.md)
 shows two of them and no matrix product, which is how you can check that a chain was evaluated
 from the right ([[guides/Lazy Evaluation|Lazy Evaluation]]).
 
 ## Debug log
 
 With [`pc.debug_mode = True`](../docs/parameters/pycauset.debug_mode.md), each [`pc.matmul`](../docs/functions/pycauset.matmul.md),
-`inv`, `solve`, `save` and `load` call writes two lines to the error stream: one naming
-each operand's class, shape, dtype and storage (`DenseMatrix 2x2 float64 RAM`), and one with
-the time taken (`[pycauset] matmul: 0.000s`).
+`inv`, `solve`, `save` and `load` call writes a line to the error stream naming each
+operand's class, shape, dtype and storage (`DenseMatrix 2x2 float64 RAM`) and one with the time
+taken (`[pycauset] matmul: 0.000s`). Every call, operators included, also writes a `kernel:` line
+for each routine it chose ([`debug_mode`](../docs/parameters/pycauset.debug_mode.md)).
 
 ## Warnings
 
@@ -254,7 +268,8 @@ PyCauset warns, and never fails, when it does something you may not have expecte
 | warning | for example |
 |---|---|
 | `PyCausetDTypeWarning` | `float32` with `float64` computed in `float32` |
-| `PyCausetOverflowRiskWarning` | a result that may need a wider integer type than you chose |
+| `PyCausetLinAlgWarning` | a linear-algebra result that may be inaccurate (`sqrtm` of a singular matrix) |
+| `PyCausetOverflowRiskWarning` | a NumPy array assigned into an integer matrix, cast from a float or a wider integer (values may not fit) |
 | `PyCausetPerformanceWarning` | a plot that draws a sample of a large set |
 | `PyCausetStorageWarning` | objects left in an old backing directory |
 

@@ -22,7 +22,7 @@ from tests.atlas import atlas as A
 
 native = pc._native
 pytestmark = pytest.mark.filterwarnings("ignore")
-MAT_STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+MAT_STRUCTURES = [s for s in A.STRUCTURES if s != "vector"]
 VIEWS = ["plain", "T", "scaled_float", "conj", "window0", "lazy_sum"]
 OPS = [
     ("add", operator.iadd, operator.add, True),
@@ -101,7 +101,7 @@ def test_inplace_is_the_operator_written_into_the_matrix(structure):
     print(structure, checked, "in place,", raised, "refused")
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int64", "int16", "complex_float64"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int64", "int16", "complex128"])
 @pytest.mark.parametrize("structure", ["dense", "triangular", "symmetric", "diagonal"])
 def test_inplace_writes_into_the_matrix_storage(dtype, structure):
     m = A.build(structure, dtype, A.reference(structure, dtype, 3), 3)

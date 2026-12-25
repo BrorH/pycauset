@@ -1,6 +1,9 @@
 #pragma once
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include <optional>
+#include <string>
+#include <string_view>
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/gil_safe_call_once.h>
@@ -54,10 +57,27 @@ void bind_order(py::module_& m);
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 
 namespace pycauset_bindings {
+
+// An operation the engine names by NumPy's name for it (a ufunc reached as np.<name>(M), a function
+// the Python layer passes by name): the label the Python layer gives the same function
+// (operation_names.label: underscores are spaces), so an operation has one name at the call
+// boundary and one row in core/Operators.inc (np.floor_divide(M, 2) reported "floor_divide" beside
+// pc.floor_divide's "floor divide").
+class OperationNamedAsNumpy {
+public:
+    explicit OperationNamedAsNumpy(std::string_view numpy_name) : label_(numpy_name), name_(spaced(label_)) {}
+
+private:
+    static const char* spaced(std::string& s) {
+        std::replace(s.begin(), s.end(), '_', ' ');
+        return s.c_str();
+    }
+    std::string label_;  // (before name_: the engine holds a pointer to it while the operation runs)
+    pycauset::core::OperationName name_;
+};
 
 // The Python class of an object is its structure's base class (the tag names it: ClassQuestions.hpp).
 template <typename Base, typename Obj>
@@ -87,14 +107,17 @@ inline const void* structure_class_of(const pycauset::MatrixBase* src, const std
 }
 
 inline const void* structure_class_of(const pycauset::VectorBase* src, const std::type_info*& type) {
-    using S = pycauset::Structure;
     if (src == nullptr) {
         type = nullptr;
         return nullptr;
     }
-    if (src->get_structure() == S::UNIT_VECTOR) return as_structure<pycauset::UnitVector>(src, type);
     return as_structure<pycauset::DenseVectorBase>(src, type);
 }
+
+// A warning of class `category` (pycauset._internal.warnings) from engine work: at once on a
+// Python thread, else at the end of the operation (bind_order.cpp). `may_raise`: an error filter
+// raises here (to stop the work); otherwise it is reported as unraisable.
+void notice(std::string text, const char* category, bool may_raise);
 
 // NumPy export of any matrix (every class, dtype, view): bind_matrix.cpp.
 py::object export_matrix_numpy(const pycauset::MatrixBase& m);
@@ -162,9 +185,11 @@ inline bool must_not_retake_gil() {
 // PyEval_RestoreThread: the destructor lets that unwinding through (noexcept(false); pybind11's
 // dispatcher rethrows it), where a noexcept one stopped it with std::terminate (the check alone
 // left the CI failure as it was).
+// (Each release is counted, g_gil_releases, for the GIL audit's small-call side.)
+extern std::atomic<uint64_t> g_gil_releases;
 class GilRelease {
 public:
-    GilRelease() : state_(PyEval_SaveThread()) {}
+    GilRelease() : state_(PyEval_SaveThread()) { g_gil_releases.fetch_add(1, std::memory_order_relaxed); }
     ~GilRelease() noexcept(false) {
         if (must_not_retake_gil())
             for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -191,59 +216,127 @@ private:
 // From core::watch_from_elements() operand elements on (2^18: calls of milliseconds and more)
 // the call runs watched (core::run_watched, on this thread: Ctrl-C and the progress line, named by
 // the outermost OperationName on this thread's stack: the Python layer's or the operator's).
-template <typename F>
-auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
-    std::vector<std::shared_ptr<MemoryMapper>> pins;
-    pins.reserve(operands.size());
-    for (const auto* o : operands) {
-        pins.push_back(o->shared_mapper());
-        elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
-    }
-    if (elements < pycauset::core::watch_from_elements()) return f();
-    GilRelease release;
-    using R = decltype(f());
-    if constexpr (std::is_void_v<R>) {
-        pycauset::core::run_watched([&] { f(); });
-    } else {
-        std::optional<R> out;
-        pycauset::core::run_watched([&] { out.emplace(f()); });
-        return std::move(*out);
-    }
-}
-
-template <typename F>
-auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f) {
-    return without_gil_sized(0.0, operands, std::forward<F>(f));
-}
-
-// The same for work given by its size alone (no operands to pin).
-template <typename F>
-auto released_and_watched(double elements, F&& f) {
-    if (elements < pycauset::core::watch_from_elements()) return f();
-    GilRelease release;
-    using R = decltype(f());
-    if constexpr (std::is_void_v<R>) {
-        pycauset::core::run_watched([&] { f(); });
-    } else {
-        std::optional<R> out;
-        pycauset::core::run_watched([&] { out.emplace(f()); });
-        return std::move(*out);
-    }
-}
-
-// The same for element-wise operations, scalar operations and reductions, which are fast: the
-// GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
-// much as `a + b` of a small matrix). Same values either way. Not watched: their loops are
-// ParallelFor's, which poll Ctrl-C and draw progress themselves (long_run_tick).
+// From kGilFreeElements elements on, the cheap entries (element-wise operations, scalar
+// operations, reductions: Release::Early) let the GIL go too: releasing and pinning cost about
+// as much as `a + b` of a small matrix. Same values either way; their loops are ParallelFor's,
+// which poll Ctrl-C and draw progress themselves (long_run_tick) below the watch threshold.
+// Work::Cubic sizes a call by its work instead (bug catalog 681): each operand counts rows x cols x
+// min(rows, cols), the order of a factorization's or a product's work. Counted by elements, eig of
+// 500 x 500 (0.2 s) kept the GIL, and det / inv / svd below 512 x 512 ran one Python thread at a time.
+// Such calls take their turn on the BLAS budget (BlasTurn) once the GIL is let go.
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
+enum class Release { Watched, Early };
+enum class Work { Elements, Cubic };
+
 template <typename F>
-auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
-    if (elements < kGilFreeElements) return f();
+auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, Release from, F&& f,
+                      bool sized_by_operands = true, Work work = Work::Elements, bool blas = true) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
-    pins.reserve(operands.size());
-    for (const auto* o : operands) pins.push_back(o->shared_mapper());
+    pins.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const PersistentObject* o = operands[i];
+        if (o == nullptr) continue;
+        pins.push_back(o->shared_mapper());
+        if (!sized_by_operands) continue;
+        const double r = static_cast<double>(o->get_rows()), c = static_cast<double>(o->get_cols());
+        elements += work == Work::Cubic ? r * c * std::min(r, c) : r * c;
+    }
+    const double watch_from = pycauset::core::watch_from_elements();
+    if (elements < (from == Release::Early ? std::min(watch_from, static_cast<double>(kGilFreeElements)) : watch_from))
+        return f();
     GilRelease release;
-    return f();
+    std::optional<pycauset::BlasTurn> turn;  // (after release: waited for with the GIL let go)
+    if (work == Work::Cubic && blas) turn.emplace(elements);
+    if (elements < watch_from) return f();
+    using R = decltype(f());
+    if constexpr (std::is_void_v<R>) {
+        pycauset::core::run_watched([&] { f(); });
+    } else {
+        std::optional<R> out;
+        pycauset::core::run_watched([&] { out.emplace(f()); });
+        return std::move(*out);
+    }
+}
+
+// The one adapter, in four forms: over engine objects (pinned and sized by their elements, or by
+// their work: Work::Cubic), over
+// work given by its size alone (no operands to pin), or over engine objects pinned but sized by the
+// work (a selection of a few elements of a large matrix: C[[1, 2]] keeps the GIL). `watched(...)` below is the same for a
+// binding whose whole body is engine work.
+template <typename F>
+auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f, Release from = Release::Watched) {
+    return without_gil_over(0.0, operands.begin(), operands.size(), from, std::forward<F>(f));
+}
+
+// blas = false: a call sized by its work that never calls BLAS (an integer or bit product) takes no turn.
+template <typename F>
+auto without_gil(Work work, std::initializer_list<const PersistentObject*> operands, F&& f, bool blas = true) {
+    return without_gil_over(0.0, operands.begin(), operands.size(), Release::Watched, std::forward<F>(f), true, work,
+                            blas);
+}
+
+template <typename F>
+auto without_gil(double elements, F&& f, Release from = Release::Watched) {
+    return without_gil_over(elements, nullptr, 0, from, std::forward<F>(f));
+}
+
+template <typename F>
+auto without_gil(double elements, std::initializer_list<const PersistentObject*> pinned, F&& f, Release from = Release::Watched) {
+    return without_gil_over(elements, pinned.begin(), pinned.size(), from, std::forward<F>(f), false);
+}
+
+// A binding that keeps the GIL over engine work by rule (a write: another thread could otherwise
+// take a view of the storage being written and see part of the write, Bindings & Dispatch.md):
+// the GIL audit leaves its work out while one lives on the thread (bindings.cpp).
+extern thread_local int t_gil_kept;
+struct GilKept {
+    GilKept() { ++t_gil_kept; }
+    ~GilKept() { --t_gil_kept; }
+    GilKept(const GilKept&) = delete;
+    GilKept& operator=(const GilKept&) = delete;
+};
+
+// One adapter for a binding whose body is engine work on its arguments (bug catalog 632):
+// `m.def("outer", watched([](const VectorBase& a, const VectorBase& b) { ... }))`. Its engine-object
+// arguments (PersistentObject's family, by reference or shared_ptr) are pinned and sized, and the
+// body runs as without_gil's: the GIL released and the call watched (Ctrl-C, the progress line)
+// from core::watch_from_elements() elements on. A body that takes a Python object does not compile
+// (it would touch Python without the GIL): convert the object first, as the binding's own wrapper.
+// Bindings that each decided for themselves left ~10 entries holding the GIL over seconds of work
+// (round 14's gil.py; the audit test, tests/engine/test_gil_audit.py, finds the next one).
+namespace detail {
+template <class T>
+constexpr bool is_python_arg_v = std::is_base_of_v<py::handle, std::decay_t<T>>;
+template <class T>
+struct is_shared_ptr : std::false_type {};
+template <class T>
+struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {};
+template <class T>
+const PersistentObject* engine_operand(const T& x) {
+    using D = std::decay_t<T>;
+    if constexpr (std::is_base_of_v<PersistentObject, D>) {
+        return &x;
+    } else if constexpr (is_shared_ptr<D>::value) {
+        if constexpr (std::is_base_of_v<PersistentObject, typename D::element_type>) return x.get();
+        else return nullptr;
+    } else {
+        return nullptr;
+    }
+}
+template <class F, class R, class... Args>
+auto watched_call(F f, R (F::*)(Args...) const) {
+    static_assert(!(is_python_arg_v<Args> || ...),
+                  "watched(): the body takes a Python object, which it may not touch without the GIL");
+    return [f](Args... args) -> R {
+        const PersistentObject* operands[] = {engine_operand(args)..., nullptr};
+        return without_gil_over(0.0, operands, sizeof...(Args), Release::Watched, [&]() -> R { return f(std::forward<Args>(args)...); });
+    };
+}
+}  // namespace detail
+
+template <class F>
+auto watched(F f) {
+    return detail::watched_call(std::move(f), &F::operator());
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's
@@ -251,24 +344,6 @@ auto maybe_without_gil(uint64_t elements, std::initializer_list<const Persistent
 inline uint64_t dim_arg(int64_t n) {
     if (n < 0) throw py::value_error("negative dimensions are not allowed");
     return static_cast<uint64_t>(n);
-}
-
-// An element index along an axis of length `dim`: negative counts from the end, as A[i, j].
-inline uint64_t index_arg(int64_t i, uint64_t dim) {
-    if (i < 0) i += static_cast<int64_t>(dim);
-    if (i < 0 || static_cast<uint64_t>(i) >= dim) throw py::index_error("index out of bounds");
-    return static_cast<uint64_t>(i);
-}
-
-// An index given as any Python integer (2**64 too: IndexError, not a signature dump).
-inline uint64_t index_arg(const py::handle& i, uint64_t dim) {
-    if (py::isinstance<py::bool_>(i) || !PyIndex_Check(i.ptr())) throw py::type_error("an index must be an integer");
-    const py::object k = py::reinterpret_steal<py::object>(PyNumber_Index(i.ptr()));
-    if (!k) throw py::error_already_set();
-    int overflow = 0;
-    const long long v = PyLong_AsLongLongAndOverflow(k.ptr(), &overflow);
-    if (overflow != 0) throw py::index_error("index out of bounds");
-    return index_arg(static_cast<int64_t>(v), dim);
 }
 
 // A user's dtype argument (a name, a NumPy code, np.float32, np.dtype(...), int, ...) through

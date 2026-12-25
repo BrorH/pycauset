@@ -39,7 +39,7 @@ Rule of thumb:
 - A top-level name that is not in `pycauset.__all__` and has no API page (`pycauset.MemoryGovernor`), other than
   the dtype sentinels and warning classes.
 
-See also: [[internals/Python Internals|Python Internals]] and [[internals/Bindings & Dispatch|Bindings & Dispatch]].
+See also: [[internals/engine-map/Python package|Python package]] (the engine map's chapter) and [[internals/Bindings & Dispatch|Bindings & Dispatch]].
 
 ---
 
@@ -82,17 +82,17 @@ Exported sentinels (examples):
 - Unsigned: `pycauset.uint8`, `pycauset.uint16`, `pycauset.uint32`, `pycauset.uint64`
 - Floats: `pycauset.float16`, `pycauset.float32`, `pycauset.float64`
 - Bit/boolean: `pycauset.bit`, `pycauset.bool_`
-- Complex floats: `pycauset.complex_float16`, `pycauset.complex_float32`, `pycauset.complex_float64` (aliases: `pycauset.complex64`, `pycauset.complex128`)
+- Complex floats: `pycauset.complex64`, `pycauset.complex128`
 
 Rule:
 - Sentinel names follow NumPy conventions (including `_` suffix for built-in names like `bool_`).
 
 - Names: `"int8"` ... `"int64"`, `"uint8"` ... `"uint64"`, `"float16"`, `"float32"`,
-  `"float64"`, `"bool"`, `"complex_float16"`, `"complex_float32"`, `"complex_float64"`
+  `"float64"`, `"bool"`, `"complex64"`, `"complex128"`
   (any case).
 - PyCauset aliases: `"int"` (int32, PyCauset's default integer), `"uint"` (uint32), `"float"`,
   `"double"` (float64), `"single"` (float32), `"half"` (float16), `"bit"` / `"bool_"` (bool),
-  `"complex"` (complex_float64), `"complex16"` (complex_float16).
+  `"complex"` (complex128).
 - Everything NumPy accepts as a dtype: NumPy dtypes and scalar types (`np.float32`), names
   (`"complex64"`, `"complex128"`) and type codes, which mean what they mean in NumPy
   (`"i8"` is int64, `"f4"` float32, `"<u2"` uint16).

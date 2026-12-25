@@ -10,6 +10,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
@@ -465,6 +466,13 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     // scratch (the layout rebased to them), the operands read once (catalog 574).
     const std::optional<ElementwiseRows> src = m.shared_mapper()->is_pending() ? elementwise_rows(m) : std::nullopt;
     if (src && src->dtype != MatrixTraits<T>::data_type) return false;
+    // The application's work (core/WorkCount.hpp, kernels): each stored value of the window's rows
+    // times w vectors, twice where the mirror is scattered too.
+    {
+        const double wr = double(wr1 - wr0), wc = double(wc1 - wc0);
+        const double stored = std::min(wr * wc, (wr * wc + std::min(wr, wc)) / 2);
+        work::add(blas::units<W>(stored * double(w) * (gather && scatter ? 2.0 : 1.0)), work::Kind::kernels);
+    }
     const MemoryMapper* mp = src ? nullptr : m.require_mapper();
     // The stored rows (math/Access.hpp; made rows: each panel's L is the layout rebased to them).
     const access::Layout rows_at = access::packed_layout(*tri, sizeof(T), mp ? mp->get_data() : nullptr,
@@ -523,22 +531,23 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // A window reads the stored rows [lo, hi) only: the rows in it up to its last column
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
+        // By panels when the rows are made (each panel's into scratch) or the walk reads by pieces
+        // (io::walk_of: a file past the memory, each panel read into the walk's buffer on the
+        // explicit route); L is the walk's piece (made, read, or in the mapping).
+        const char* first_row = reinterpret_cast<const char*>(L.stored_row(lo).ptr);
+        const std::optional<io::Walk> walk =
+            mp ? io::walk_of(m, mp->get_data(), first_row - static_cast<const char*>(mp->get_data()), offset(hi) - offset(lo)) : std::nullopt;
         std::vector<uint64_t> starts{lo, hi};
-        if (src || ooc::read_by_panels(L.file, L.stored_row(lo).ptr, offset(hi) - offset(lo))) {
+        if (src || walk) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
         auto panels = [&](auto&& body) {
-            if (!src) return ooc::for_each_panel(starts, L.base, L.file, offset, body);
-            uint64_t most = 0;
-            for (size_t p = 0; p + 1 < starts.size(); ++p) most = std::max(most, offset(starts[p + 1]) - offset(starts[p]));
-            const core::PoolScratch<char> made(most);
-            for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                const uint64_t r0 = starts[p], r1 = starts[p + 1];
-                make_rows(*src, offset(r0), offset(r1), made.get(), p + 2 < starts.size() ? offset(starts[p + 2]) : 0);
-                L = rows_at.rebased(made.get(), r0);
-                body(p, r0, r1);
-            }
+            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
+                .for_each([&](const io::RowPiece& q) {
+                    L = rows_at.rebased(q.data, q.r0);
+                    body(q.index, q.r0, q.r1);
+                });
         };
         panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
@@ -745,7 +754,7 @@ bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBas
         return false;
     std::vector<W> y(n);
     if (!packed_t<W>(m, read_x<W>(v, n, w.c0).data(), 1, y.data(), &w)) return false;
-    W* out = cls::expect<DenseVector<W>>(result).data();
+    W* out = cls::expect<DenseVector<W>>(result).data(PYCAUSET_RAW);
     std::copy(y.begin() + w.r0, y.begin() + w.r1, out);
     result.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.packed_window");
@@ -768,7 +777,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
     if (m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m)) return false;
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;  // (read_x's)
-    W* y = out->data();
+    W* y = out->data(PYCAUSET_RAW);
     if (st == Structure::DIAGONAL) {
         if (kConverted<T> || mags) return false;  // (their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
@@ -850,23 +859,22 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
+void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const std::optional<io::Walk>& walk) {
     const uint64_t n = L.rows;
     const bool lower = L.transposed;
-    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
+    access::Layout P = L;  // the walk's piece (read on the walk's explicit route, or mapped)
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(P.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
     auto offset = [&](uint64_t i) { return L.offset(i); };
-    const char* const base = L.base;
-    const bool file = L.file;
     auto pivot = [](T d) {
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
     };
     std::copy(b, b + n * k, x);  // (updated in place, then divided)
-    const std::vector<uint64_t> starts = ooc::read_by_panels(file, base + offset(0), offset(n) - offset(0))
-                                             ? ooc::panel_starts(n, kSolveBlock, offset)
-                                             : std::vector<uint64_t>{0, n};
+    const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    ooc::for_each_panel(starts, base, file, offset, [&](size_t, uint64_t p0, uint64_t p1) {
+    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr).for_each([&](const io::RowPiece& q) {
+        const uint64_t p0 = q.r0, p1 = q.r1;
+        P = L.rebased(q.data, p0);  // (a block's rows read only their own stored rows)
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
         for (uint64_t q = 0; q < nb; ++q) {
             const uint64_t r0 = p0 + (lower ? q : nb - 1 - q) * kSolveBlock, r1 = std::min(p1, r0 + kSolveBlock);
@@ -916,7 +924,7 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
                 }
             });
         }
-    }, 0, !lower);
+    });
 }
 }  // namespace
 
@@ -954,10 +962,10 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
             const MemoryMapper* mp = a.require_mapper();
-            cpu_detail::packed_solve_t<T>(access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
-                                                                mp->get_data_size(), a.is_transposed()),
-                                          cls::expect<DenseMatrix<T>>(b).data(), b.cols(),
-                                          cls::expect<DenseMatrix<T>>(x).data());
+            const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
+                                                           mp->get_data_size(), a.is_transposed());
+            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(), b.cols(), cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
+                                          io::walk_of(a, mp->get_data(), L.offset(0), L.offset(n) - L.offset(0)));
             done = true;
         }
     });

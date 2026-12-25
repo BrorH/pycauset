@@ -1,7 +1,8 @@
 #pragma once
 // Estimates for the blocking BLAS / LAPACK calls, so the progress line can show the time left of
-// an operation that is one call (core/LongRun.hpp: begin_blocking_step). Work is counted as
-// m * n * k (n^3 for a square factorization; 4x for complex values); its seconds are the work
+// an operation that is one call (core/LongRun.hpp: begin_blocking_step). Work is the routine's
+// own count (blas::cost in Blas.hpp, multiply-adds, 4x for complex values: the figure its call
+// adds to core/WorkCount.hpp, so the estimate and the count are one formula); its seconds are the work
 // over this machine's matrix-product rate (one 1024^3 dgemm, timed the first time an estimate is
 // asked for) times a factor per kind of call: measured once on the development machine, then
 // replaced by each call's own (its time at its size).

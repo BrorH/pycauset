@@ -1,17 +1,19 @@
 // Matrix functions: scipy.linalg's expm, sqrtm and logm (MatrixFunctions.hpp). The entry decides
 // the result dtype and class from the operand's class; the work is the map family (a diagonal),
-// eigh (the symmetric family), the engine's products (a strictly triangular expm) or the
-// kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle, everything else).
+// eigh (the symmetric family) or the kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle,
+// a strict one such as a causal matrix included; everything else).
 #include "pycauset/math/MatrixFunctions.hpp"
 
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -32,16 +34,10 @@ enum class Fn { Exp, Sqrt, Log };
 
 MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn::Sqrt : MathFn::Log; }
 
-DataType complex_of(DataType d) {
-    return d == DataType::FLOAT32 ? DataType::COMPLEX_FLOAT32 : d == DataType::FLOAT64 ? DataType::COMPLEX_FLOAT64 : d;
-}
-
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
 // precision for logm (scipy's logm returns float64 / complex128 for every input).
 DataType compute_dtype(Fn f, DataType in) {
-    const DataType d = lapack_dtype(in, in);
-    if (f != Fn::Log) return d;
-    return is_complex_dtype(d) ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+    return promotion::resolve_linalg(in, f == Fn::Log ? DataType::FLOAT64 : in);
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative
@@ -71,7 +67,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     if (a.get_structure() == Structure::IDENTITY) {
         const std::complex<double> s = view_value(1.0, a.get_scalar(), a.is_conjugated());
         const bool cplx = needs_complex(f, real, {s});
-        auto out = make_matrix(Structure::IDENTITY, cplx ? complex_of(cd) : cd, n, n);
+        auto out = make_matrix(Structure::IDENTITY, cplx ? promotion::resolve_complex(cd) : cd, n, n);
         out->set_scalar(scalar_fn(f, s, cplx || !real));
         debug_trace::set_last("matfn.identity");
         return out;
@@ -79,8 +75,8 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     std::vector<std::complex<double>> d(n);
     read_diagonal(a, d.data());
     const bool cplx = needs_complex(f, real, d);
-    auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? complex_of(cd) : cd);
-    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? promotion::resolve_complex(cd) : cd);
+    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     debug_trace::set_last("matfn.diagonal");
     return out;
 }
@@ -99,15 +95,15 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const DataType cd = compute_dtype(f, a.get_data_type());
     // (eigh computes in the LAPACK dtype; logm's double precision is asked for first.)
     std::unique_ptr<MatrixBase> widened;
-    if (lapack_dtype(a.get_data_type(), a.get_data_type()) != cd) widened = convert(a, cd, Keep::Structure);
+    if (promotion::resolve_linalg(a.get_data_type()) != cd) widened = convert(a, cd, Keep::Structure);
     auto [w, v] = eigh(widened ? *widened : a);
     const uint64_t n = a.rows();
     std::vector<std::complex<double>> ev(n);
     if (n > 0) read_rows(*as_row_matrix(*w), 0, 1, ev.data());
     const bool cplx = needs_complex(f, true, ev);
     auto row = as_row_matrix(*w);
-    if (cplx) row = convert(*row, complex_of(w->get_data_type()));
-    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    if (cplx) row = convert(*row, promotion::resolve_complex(w->get_data_type()));
+    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     auto vd = dispatch_matmul(*v, *d);
     auto vh = v->transposed_clone();
     if (is_complex_dtype(vh->get_data_type())) vh->set_conjugated(!vh->is_conjugated());
@@ -118,24 +114,6 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const bool hermitian_input = is_complex_dtype(a.get_data_type());
     if (cplx && hermitian_input) return r;
     return pack_as(*r, cplx || !hermitian_input ? Structure::SYMMETRIC : Structure::HERMITIAN);
-}
-
-// e^C of a strictly upper triangular C (nilpotent: C^n = 0), such as a causal matrix: the finite
-// series I + C + C^2 / 2! + ..., ending at the first power that is exactly zero, through the
-// engine's triangular products. Every term of a non-negative C (a causal matrix's paths) adds, so
-// no term cancels another.
-std::unique_ptr<MatrixBase> nilpotent_exp(const MatrixBase& a, DataType cd) {
-    const uint64_t n = a.rows();
-    const auto cf = convert(a, cd, Keep::Structure);
-    auto sum = add(*make_matrix(Structure::IDENTITY, cd, n, n), *cf);
-    std::unique_ptr<MatrixBase> term = cf->view_clone();
-    for (uint64_t k = 2; k <= n; ++k) {
-        term = scalar_op(*dispatch_matmul(*term, *cf), ScalarOpKind::TrueDiv, ScalarArg::from_int64(static_cast<int64_t>(k)));
-        if (norm(*term) == 0.0) break;
-        sum = add(*sum, *term);
-    }
-    debug_trace::set_last("matfn.nilpotent_series");
-    return sum->get_structure() == Structure::TRIANGULAR ? std::move(sum) : pack_as(*sum, Structure::TRIANGULAR, true);
 }
 
 // The operand as the kernels read it: plain dense in `dt`, after the plan of the dense kernel
@@ -158,6 +136,10 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         res.value = make_matrix(Structure::DENSE, cd, 0, 0);
         return res;
     }
+    // scipy's sqrtm and logm refuse a matrix holding inf or nan (check_finite), of every class:
+    // the symmetric family's eigh returned nan for it (and LAPACK printed a DLASCL complaint).
+    if (f != Fn::Exp && (contains(*unary_math(a, MathFn::Isnan), false) || contains(*unary_math(a, MathFn::Isinf), false)))
+        throw std::invalid_argument("array must not contain infs or NaNs");
     const Structure st = a.get_structure();
     if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
         res.value = diagonal_fn(a, f);
@@ -171,10 +153,6 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         if (a.is_transposed()) {  // a lower triangle: f(A) = f(A^T)^T
             res = apply(*a.transposed_clone(), f);
             res.value = res.value->transpose();
-            return res;
-        }
-        if (f == Fn::Exp && !cls::stored_diagonal(a)) {
-            res.value = nilpotent_exp(a, cd);
             return res;
         }
         core::Plan plan;

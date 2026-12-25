@@ -6,12 +6,14 @@ from typing import Any
 from .. import ops as _ops
 
 
-def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
+def eigh(
+    a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None
+) -> tuple[Any, Any]:
     """The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd` on NumPy's layout (a column-major copy, UPLO='L'): in double precision the
     eigenvectors are NumPy's, signs included (bit for bit with the same LAPACK build); in single
@@ -24,9 +26,11 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     copied, so it can be larger than RAM (a file-backed matrix, or the lazy Pauli-Jordan
     operator `pc.pauli_jordan(c)` over the causal bits). Its memory, besides the matrix's own storage, is the
     Krylov basis (2m vectors of length n: m = max(64, 2k + 16) for the causal closures from
-    32,768 elements, max(30, 2k + 2) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
-    passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
-    buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
+    32,768 elements, max(30, 2k + 2) otherwise), the solver's other working vectors, the n x k
+    result, and for a file-backed matrix the read buffers of the passes (up to a quarter of the
+    free memory). For the Pauli-Jordan matrix with k = 10 that is about 300 vectors of length n
+    (470 MB measured at n = 200,000; about 2.4 GB at n = 10^6) plus the buffers.
+    Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
     This is not the full spectrum's order (ascending, as NumPy's): `w[-1]` is the largest
     eigenvalue without `k` and the k-th largest in magnitude with it, so read `w[0]` for the
     largest in magnitude of a top-k result, or sort it. For the Pauli-Jordan matrix, whose
@@ -45,17 +49,12 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     (`eigvalsh`) from max(8, n / 115) and n / 35. Its values agree with the other function's to
     rounding (bit for bit otherwise).
 
-    **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
-    error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
-    pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
-    eigenvalue repeated exactly among the k largest can come back once, and the next distinct
-    value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
-    266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
-    96.04, -96.04, -96.04). Every returned pair is a true
-    eigenpair; what is missing cannot be detected from them. Symmetric structures do this
-    (lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
-    For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
-    resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
+    **Repeated eigenvalues.** A Krylov solver sees as many copies of an eigenvalue as it has
+    start vectors: the top-k solver starts from blocks of 4, and when a converged value shows
+    4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
+    k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
+    -266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
+    values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again.
     The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
     rounding level of the largest one instead.
 
@@ -70,9 +69,19 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+    dtype : dtype or None
+        The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
@@ -119,15 +128,15 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     pauli_jordan : the Pauli-Jordan matrix of a causal set
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigh(a, k, m, tol)
+    return _ops.eigh(a, k, m, tol, dtype)
 
 
-def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
+def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None) -> Any:
     """The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK `?syevd` /
     `?heevd`. The result is kept with the matrix (a derived value) until it changes. With `k`,
     the k of largest magnitude only, out of core: as `eigh` with `k` (see there), without the
@@ -144,14 +153,24 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+    dtype : dtype or None
+        The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
     DenseVector
-        Real, ascending (float32 or float64). With `k`: float64, by descending magnitude, a
+        Real, ascending (float32 or float64). With `k`: the same dtype, by descending magnitude, a
         different order (`w[-1]` is then the smallest in magnitude of the k; see `eigh`).
 
     Raises
@@ -187,18 +206,27 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     svdvals : the singular values only
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigvalsh(a, k, m, tol)
+    return _ops.eigvalsh(a, k, m, tol, dtype)
 
 
-def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:
+def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = None, dtype: Any = None) -> Any:
     """The `k` eigenvalues of largest magnitude by a restarted Krylov method.
 
     `a` is read only through matrix-vector products, so it is never copied (a pending product
     `A @ B` is computed first, once): any structure and real dtype, in RAM or in a file, and
-    lazy closures such as `C - C.T` read C's bits.
+    lazy closures such as `C - C.T` read C's bits. A complex `a` whose values are all imaginary
+    (the Pauli-Jordan iD, in any class) or all real is solved as that real matrix (read once into
+    a real copy, unless it is a closure), the values times i or 1.
     Symmetric and antisymmetric input (both detected exactly: the class, else every element)
     take a block Krylov-Schur solver; everything else implicitly restarted Arnoldi (Spectra,
-    MPL-2.0). Deterministic: the starting vectors come from a fixed seed (the same on every
+    MPL-2.0) while the matrix stays in memory, and the same block solver with a general
+    projection (its complex values from the real Schur form, in conjugate pairs) where it is read
+    past the memory (a view counts its own window): in memory Arnoldi is 3-12x faster on a
+    crowded spectrum, past the memory a pass is a read of the file and the block solver needs
+    about 7x fewer (the 4 largest eigenvalues of a 7.2 GB float64 file at 2.1x the free memory:
+    69 passes and 441 s against 10 and 63 s; EIGEN_PAST_RAM.md). Both return the top k to `tol`;
+    which one runs depends on the free memory, as every route past it. Deterministic: the
+    starting vectors come from a fixed seed (the same on every
     platform), and for the lazy causal closures and the packed classes (symmetric, antisymmetric,
     triangular) the values do not depend on the thread count; a dense matrix's products go
     through BLAS, whose sums can change in the last digit with the thread count. Where the Krylov
@@ -223,9 +251,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     perturbations at rounding level. A causal matrix stored dense (nilpotent: every eigenvalue
     0) gives values of modulus 0.08-7 at n = 60-2,000, each an exact eigenvalue of a matrix
     within about 1e-15 ||a|| of it. For such matrices use `eigvals` (dense, balanced first:
-    exact zeros there) or keep the triangular class. For symmetric and antisymmetric `a` every
-    returned value is checked once more with a fresh product of its Ritz vector; a value that
-    fails raises RuntimeError.
+    exact zeros there) or keep the triangular class. Every returned value is checked once more
+    with a fresh product of its Ritz vector (Arnoldi's too: on a non-normal tridiagonal Toeplitz
+    it converged to values of modulus 28-30 for a matrix of norm 3.7); a value that fails raises
+    RuntimeError.
 
     Non-symmetric `a` (Arnoldi): every returned value is an eigenvalue to `tol`, but the set is
     the largest the method converged to, not certainly the k largest. Where many eigenvalues
@@ -234,15 +263,13 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     7; SciPy's ARPACK `eigs` 1 in 3). No residual test detects a value that was never found; a
     larger m makes it rarer, and `eigvals` finds every eigenvalue where n allows.
 
-    Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it multiplies
-    vectors in a pass (one start vector spans one direction of each eigenspace), so with one
-    product per pass an eigenvalue of multiplicity 2 or more is returned once, and the next
-    distinct value follows (a symmetric matrix with eigenvalues 5, 5, 5, 2: `k = 2` gives 5, 2;
-    NumPy 5, 5). The 4-vector passes see up to 4 copies. More copies can come back, depending on
-    k and the matrix (the subspace grows with k, and rounding separates the copies). Eigenvalues
-    closer together than `tol` resolves behave the same way: ten within 1e-9 of 1 among 390
-    values in [-0.5, 0.5] gave nine 1s and then -0.5 for k = 10. Each returned value is an
-    eigenvalue to `tol`; for multiplicities and tight clusters use `eigvalsh` or `eigvals_skew`.
+    Repeated eigenvalues: a Krylov method sees as many copies of an eigenvalue as it has start
+    vectors (one start vector spans one direction of each eigenspace). The symmetric and
+    antisymmetric solver starts from blocks of 4, and when a converged value shows as many
+    copies as its start vectors it adds 4 fresh random directions and goes on, so every copy
+    among the k largest comes back (5 to 12 copies of one value; ten within 1e-9 of 1 among 390
+    values in [-0.5, 0.5], k = 10: ten 1s). Arnoldi (general `a`) starts from one vector and
+    can return a repeated eigenvalue once; `eigvals` finds every eigenvalue where n allows.
 
     Parameters
     ----------
@@ -252,14 +279,16 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         How many eigenvalues (1 <= k <= n).
     m : int, optional
         The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of
-        m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30)
-        for one product per pass (from product counts on 4D Pauli-Jordan matrices:
-        benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes,
-        max(2k + 1, 60) for Arnoldi (non-symmetric
-        input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least
-        2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by
-        default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
-    tol : float
+        m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16)
+        for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256,
+        2k + 64); one vector would find one copy of a repeated eigenvalue), max(4k + 20, 60) for
+        Arnoldi (non-symmetric input: on a crowded spectrum, such as a random matrix's disc, 2k + 1
+        took 1-9x the restarts at random across tol and seeds, and more often returned a value
+        just below the k-th largest). A given m,
+        and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with
+        blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
+    tol : float or None
+        (None: 1e-6, as for every values-only call.)
         The relative residual each eigenvalue w must reach for its unit Ritz vector x:
         symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1
         the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a
@@ -268,16 +297,26 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         an absolute floor (a matrix of norm below about 1e-5 is better scaled up first).
         In (0, 1). For symmetric and other normal `a`, the relative accuracy of each
         eigenvalue. float32 `a` is multiplied in single precision: a tol below 1.19e-07 raises
-        ValueError, and residuals stop near 1e-7 of the largest value (convert to float64 for
-        more digits). Scales from about 1e-280 to 1e300 are handled (sums of squares are
+        ValueError, and residuals stop near 1e-7 of the largest value: the floor is then
+        `4 eps32 sqrt(n) |w_1|` (eps32 = 1.19e-07; 1.4e-5 of |w_1| at n = 900), the rounding of
+        a single-precision product (convert to float64 for more digits). Scales from about
+        1e-280 to 1e300 are handled (sums of squares are
         rescaled by powers of two, exactly); below that the products themselves lose digits
         (subnormal numbers), and the solver raises rather than return them.
+    dtype : dtype or None
+        The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
+        reading `a` as `a.astype(dtype)` does. With no `tol`, single-precision input
+        (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this
+        flag; a `tol` of your own gives none.
 
     Returns
     -------
     DenseVector
-        Length k, by descending magnitude (ties by real part, then imaginary part): float64 for
-        symmetric `a`, complex_float64 otherwise. Antisymmetric `a`: purely imaginary values
+        Length k, by descending magnitude (ties by real part, then imaginary part): real for
+        symmetric `a`, complex otherwise; single precision (float32, complex64) for
+        single-precision `a`, else double. Antisymmetric `a`: purely imaginary values
         (real parts exactly 0), each pair +i mu before -i mu.
 
     Raises
@@ -289,8 +328,8 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         Non-square `a`, k / m below 1, k above n, `tol` not in (0, 1), or below
         float32's precision for float32 `a`.
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one), or
-        k / m not an integer.
+        A complex matrix whose values are neither all real nor all imaginary, or k / m not an
+        integer.
 
     Examples
     --------
@@ -312,14 +351,16 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
 
-    return _ops.eigvals_arnoldi(a, k, m, tol)
+    return _ops.eigvals_arnoldi(a, k, m, tol, dtype)
 
 
-def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
+def eig(
+    a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None
+) -> tuple[Any, Any]:
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
     complex64, complex128 as is. LAPACK `?geev`. The result is always complex, also when every
     eigenvalue is real (a deliberate difference: NumPy's `eig` then returns a real array).
     Single-precision input is solved in single
@@ -334,7 +375,9 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     through matrix-vector products only: `a` is never copied, so it can be larger than RAM (a
     file-backed matrix, or a lazy closure over the causal bits). Symmetric and antisymmetric
     input (decided exactly) and the Pauli-Jordan iD take a block Krylov solver, any other real
-    matrix implicitly restarted Arnoldi. Order: descending magnitude, ties by the larger real
+    matrix implicitly restarted Arnoldi in memory and the block solver past it (a block of
+    vectors a pass: one read of the file each; see
+    `eigvals_arnoldi`). Order: descending magnitude, ties by the larger real
     part, then the larger imaginary part; values and vectors complex128. For a non-normal
     matrix a small residual does not bound the error (the causal matrix itself is nilpotent:
     its eigenvalues are its diagonal, 0, and its eigenvectors are not computed with `k`), and
@@ -343,17 +386,15 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     (the Pauli-Jordan D) gives each pair +i l before -i l; D's eigenvector for +i l is iD's for
     -l, so within each pair the columns come in the other order than `eigh(1j * D, k=k)`'s.
 
-    **Repeated eigenvalues: the top-k solver can return fewer copies than there are, with no
-    error.** A Krylov solver sees as many copies of an eigenvalue as it multiplies vectors in a
-    pass (one for every matrix but the causal closures from 32,768 elements, which take 4): an
-    eigenvalue repeated exactly among the k largest can come back once, and the next distinct
-    value follows in its place (for iD of `synthetic.product_order([12, 12, 12])`, k = 6:
-    266.72, -266.72, 96.04, -96.04, 62.08, -62.08, where NumPy has 266.72, -266.72, 96.04,
-    96.04, -96.04, -96.04). Every returned pair is a true
-    eigenpair; what is missing cannot be detected from them. Symmetric structures do this
-    (lattices, grids, product orders, highly regular posets); a sprinkle in practice does not.
-    For such matrices use the full decomposition (no `k`). Eigenvalues closer than `tol`
-    resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measurements).
+    **Repeated eigenvalues.** A Krylov solver sees as many copies of an eigenvalue as it has
+    start vectors: the top-k solver of a symmetric or antisymmetric
+    matrix (and of iD) starts from blocks of 4, and when a converged value shows
+    4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
+    k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
+    -266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
+    values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again. A
+    general matrix takes Arnoldi, from one start vector: a repeated eigenvalue can come back
+    once there, with no error; use the full decomposition (no `k`) for such a matrix.
     The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
     rounding level of the largest one instead.
 
@@ -368,9 +409,19 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+    dtype : dtype or None
+        The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
@@ -378,7 +429,7 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
         `(w, v)`: `w` the eigenvalues, always complex (complex64 or complex128; NumPy: real when
         they all are), in LAPACK's order, `v` a
         complex matrix whose columns are the normalised right eigenvectors. With `k`: the k by
-        descending magnitude, `v` n x k (complex128).
+        descending magnitude, `v` n x k (complex64 for single-precision input, else complex128).
 
     Raises
     ------
@@ -412,14 +463,14 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     eig_skew : the k largest eigenpairs of a skew-symmetric matrix
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eig(a, k, m, tol)
+    return _ops.eig(a, k, m, tol, dtype)
 
 
-def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
+def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None) -> Any:
     """The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
 
     Every dtype, structure and view, computed with integers and bool in
-    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex_float16 / complex_float32 in
+    float64, float16 (which NumPy's linalg refuses) / float32 in single precision, complex64 in
     complex64, complex128 as is. LAPACK `?geev`; a triangular, diagonal or identity matrix's
     eigenvalues are its diagonal entries (exact, no solve). The result is always complex, also
     when every eigenvalue is real (a deliberate difference: NumPy's `eigvals` then returns a
@@ -442,16 +493,26 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+    dtype : dtype or None
+        The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
+        silently). `dtype="float64"` (complex128 for complex input: a real dtype for complex input
+        raises TypeError, as it would drop the imaginary parts) solves in double precision,
+        reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
     DenseVector
         Always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order
         (a triangular, diagonal or identity
-        matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by
+        matrix: the diagonal's order; NumPy promises no order either). With `k`: the same dtype, by
         descending magnitude.
 
     Raises
@@ -482,24 +543,28 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     eigvals_arnoldi : the k largest eigenvalues by a Krylov method
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigvals(a, k, m, tol)
+    return _ops.eigvals(a, k, m, tol, dtype)
 
 
 def eigvals_skew(a: Any, k: int) -> Any:
     """The `k` eigenvalues of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    (and one zero for odd n), purely imaginary here (real parts exactly 0) and each pair exact
+    (`-w` is the conjugate of `w`, bit for bit). Order: descending magnitude, and eigenvalues of
+    equal magnitude (to 1e-12 of the largest) +i first: a simple pair is `+i lambda, -i lambda`,
+    a twice repeated one `+i lambda, +i lambda, -i lambda, -i lambda`. They come from the top-k
+    solver of `eig` with `k` (its block solver for antisymmetric input: matrix-vector products
+    only, so a file-backed matrix or a lazy `0.5 * (C - C.T)` is never copied), to a residual of
+    1e-10 of each `|w|` (the values to about 1e-14 of the largest; the vectors to about 1e-10
+    over the gap to the next value), or from LAPACK's Hermitian solver on `iA` where that is
+    faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
+    under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
+    double precision.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -516,13 +581,15 @@ def eigvals_skew(a: Any, k: int) -> Any:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
         differs), or a nan element (named as such).
-    numpy.linalg.LinAlgError
-        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
+    RuntimeError
+        An infinite element ("the matrix has an inf or nan element", or a product that is not
+        finite: as `eig` with `k`), or no convergence to the tolerance.
 
     Examples
     --------
@@ -547,19 +614,23 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     """The `k` eigenpairs of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
+    (and one zero for odd n), purely imaginary here (real parts exactly 0) and each pair exact
+    (`-w` is the conjugate of `w`, bit for bit). Order: descending magnitude, and eigenvalues of
+    equal magnitude (to 1e-12 of the largest) +i first: a simple pair is `+i lambda, -i lambda`,
+    a twice repeated one `+i lambda, +i lambda, -i lambda, -i lambda`. They come from the top-k
+    solver of `eig` with `k` (its block solver for antisymmetric input: matrix-vector products
+    only, so a file-backed matrix or a lazy `0.5 * (C - C.T)` is never copied), to a residual of
+    1e-10 of each `|w|` (the values to about 1e-14 of the largest; the vectors to about 1e-10
+    over the gap to the next value), or from LAPACK's Hermitian solver on `iA` where that is
+    faster (a small matrix, or `k` a fair share of n: the same rule as `eig`). n = 3,000, k = 4:
+    under 1 s, where the whole dense solve took 3.0 s. A single-precision matrix is read in
+    double precision. The eigenvectors are
     orthonormal. This is the diagonalisation that builds the
     Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives, or the
+    same values stored as a dense complex matrix) the values are i times those of the real matrix
+    (imaginary parts 0), each pair `-lambda` first; a complex matrix whose values are all real is
+    taken as that real matrix.
 
     Parameters
     ----------
@@ -577,13 +648,15 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     Raises
     ------
     TypeError
-        A complex matrix other than the Pauli-Jordan iD (i times a real antisymmetric one).
+        A complex matrix whose values are neither all real nor all imaginary (the Pauli-Jordan iD,
+        i times a real antisymmetric matrix, is taken in any class, stored dense too).
     ValueError
         `a` not square, k < 1, or `a` not exactly skew-symmetric (every `A[i, j] == -A[j, i]` and a
         zero diagonal, checked element by element; the message names the first pair that
         differs), or a nan element (named as such).
-    numpy.linalg.LinAlgError
-        An infinite element ("Eigenvalues did not converge", as NumPy's `eigvalsh`).
+    RuntimeError
+        An infinite element ("the matrix has an inf or nan element", or a product that is not
+        finite: as `eig` with `k`), or no convergence to the tolerance.
 
     Examples
     --------

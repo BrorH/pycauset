@@ -80,8 +80,8 @@ and each pair comes `+i mu` first.
 ### 4.2 The solver: block Krylov-Schur with W = A V kept
 
 A basis V (n x c, orthonormal) and **W = A V from real products**. H = V^T W, made exactly
-symmetric or antisymmetric, is the projection. Ritz pairs from H: symmetric by Eigen's
-`SelfAdjointEigenSolver`; antisymmetric through the Hermitian -iH (eigenvalue mu, vector y:
+symmetric or antisymmetric, is the projection. Ritz pairs from H: symmetric by LAPACK's
+`?syevd`; antisymmetric through the Hermitian -iH by `?heevd` (eigenvalue mu, vector y:
 H y = i mu y). A pair +-i mu is one item whose real plane (Re y, Im y) is an invariant subspace of
 H, so everything n-long stays real.
 
@@ -91,14 +91,30 @@ H, so everything n-long stays real.
   Rayleigh-Ritz direction).
 - Restart (basis full): keep the leading items' real columns (about half the basis, never
   fewer than the wanted ones): V Y, W Y, H = Y^T H Y. **No product, no recurrence**: the kept
-  part's residual W - V H has rank <= b and is the next block.
-- Convergence: the wanted values' residuals ||W y - theta V y|| (from W: real products, not a
-  recurrence estimate) within half the threshold (§4.4).
-- Cost besides the passes: O(n c b) per pass for the orthogonalization and O(n c k) for the
-  residuals, in Eigen on one thread (deterministic): ~0.3-1 s per pass at n = 10^6, against
-  14.6 s for the pass.
+  part's residual (W - V H) Y is R Y[new, :], R the newest block's residual, so the next block is
+  made from R (n x b; it was the n x p residual of all of it). After a probe, whose fresh
+  directions took the place of a block's residual, the residual of all of it.
+- Convergence: the wanted values' residuals within half the threshold (§4.4), every step from
+  the residual block R = W[:, new] - V H(:, new) (n x b; the older columns' residuals are in the
+  basis already, each block's residual having made the next block): W y - theta V y = R y[new]
+  to the projected solve's rounding, and with R = F T (Householder) its norm is ||T y[new]||,
+  b x b work an item. The n-row Ritz vectors X = V Y are made once, when these pass, for the
+  independent check; a check that then fails is told apart by the basis's own residuals
+  ||W y - theta V y|| (from W: real products): within the target, the products disagree (the
+  error), past it the residual block missed a part and the solve goes on.
+- Cost besides the passes: O(n c b) per pass for the orthogonalization, the residual block and
+  H's new columns, in three fused passes over V and one product (each pass reads a row chunk of
+  V once for Z -= V S and V^T Z), plus the projected solve (c^3, on the BLAS threads), taken
+  after every c^3 / min(n^2, n c b) expansions where that is above one (a stored matrix's pass
+  or the expansion's own basis work, the smaller). The independent check multiplies a pass of
+  whole items at a time (16 columns), never holding the n x k products. Until
+  2026-12-25 the residuals were made from X = V Y and A X = W Y every step (n c k: at k = 300,
+  n = 10^5, 168 s of 234 s) and the projected solve ran in Eigen on one thread (23 s a step at
+  c = 2016, k = 1000).
 - Memory: V and W, 2 n m doubles: n = 10^6, m = 64: 1 GB (today: Spectra's m + 1 vectors, 0.25
-  GB). Stated in the docstring.
+  GB). Stated in the docstring. Where both do not fit, V stays in RAM and W is a file
+  (the plan's choice: both are its declared temporaries, V swept every pass, W about twice): n = 10^6, k = 1000 (m = 2016) holds 16 GB of basis and 8 GB of Ritz
+  vectors in RAM, not 32 + 16 GB.
 
 Why W and not a three-term block Lanczos: residuals from real products (the recurrence's
 estimates are what fails under loss of orthogonality), restarts that are plain algebra, no
@@ -126,12 +142,16 @@ for w float64 vectors, **column c bit for bit `matrix_vector_multiply(a, X[:, c]
   the available memory, between 1 and 4 GiB (a wave's end leaves the disk idle: §6, Windows);
   n = 10^6, w = 8: ~2.7 GB, one wave on a machine with 11 GB available. `heavy_items` runs a wave of fewer than 32 ranges on the pool
   (ParallelFor runs fewer than 32 items inline).
-- **Every other class: w single products** through the matvec entry, and the solver uses
-  **w = 1** for them: w single products cost w passes, and the block method needs more products
-  in all (k = 10: 96 against 29). So block width 8 only where one pass serves 8 vectors.
-  (`matrix_block_width`.) The thin matmul for dense out-of-core matrices is a later step, not R1.
-- Below 32,768 rows the closure's single products are bit_gather + bit_scatter (other summation
-  orders): w = 1 there too (in RAM, a pass is milliseconds).
+- **Every other class: w single products** through the matvec entry, with the same w = 4. It
+  was w = 1 (w single products cost w passes, and the block method needs more products in all:
+  k = 10, 96 against 29), until catalog 641: a Krylov space from one start vector holds one
+  direction of each eigenspace, so a repeated eigenvalue came back once (10, 10, -10 gave 10,
+  -10, 7 on float32, on any window, on a small closure). A block of w finds up to w copies, so
+  there is no width 1. It cost 1.3-1.6x on float32 (n = 2,000-5,000, k = 10), nothing on a
+  float64 window, 1.4x on a small closure (milliseconds). (`matrix_block_width`.) float32
+  storage (dense, triangle, symmetric, antisymmetric) now has its block product, in single
+  precision (X rounded to float32, one ?sgemm a panel or the packed kernel in float32): past the
+  memory 40 passes became 10 (3.3-4.3x, EIGEN_PAST_RAM.md); in RAM 5-7% (n = 2,000-5,000).
 
 ### 4.4 The independent residual check, and the threshold
 
@@ -153,16 +173,21 @@ docstring says so.
 
 ### 4.5 Defaults
 
-- Block width: 4 for the closure from 32,768 rows, else 1 (above; 8 until the Windows
-  measurements of §6: out of core a 4-wide pass costs a single pass, an 8-wide one 1.4-1.5).
+- Block width: 4 (above; 8 until the Windows measurements of §6: out of core a 4-wide pass costs
+  a single pass, an 8-wide one 1.4-1.5), never 1 (catalog 641).
 - m: `m=None` now means "the engine's default for the solver it takes" (Python passes 0):
-  max(2k + 1, 30) for w = 1 and Arnoldi (as today), max(64, 2k + 4w) for w > 1 (w = 4: k = 20 gives 64).
+  max(2k + 1, 60) for Arnoldi, max(64, 2k + 4w) for the block solver (w = 4: k = 20 gives 64).
   A given m is used as given, raised to 2k + 2w (room for the wanted values plus a block).
 
 ### 4.6 Determinism, platforms
 
-- Same values on any thread count: the block product's sums are fixed by the matrix; Eigen's
-  products run on one thread (EIGEN_DONT_PARALLELIZE); the start vectors come from Spectra's
+- Same values on any thread count: the block product's sums are fixed by the matrix; the n-long
+  products of the basis go in row blocks fixed by n, each in Eigen on one thread
+  (EIGEN_DONT_PARALLELIZE), their partial sums added in block order. The projected solves run
+  in LAPACK on the BLAS budget, whose count never changes around a call (BlasTurn): the same
+  bits on every run with one budget, and a budget of 1 against 2 or 4 differs in the last bit
+  (8.5e-16 of the largest value, eigvals_skew of a 2D sprinkle, n = 20,000, k = 60), as every
+  LAPACK routine of the engine does; the start vectors come from Spectra's
   `SimpleRandom` (the same stream on every platform; `std::normal_distribution` is not).
 - Different CPUs may differ in the last bits (Eigen's SIMD width; FMA allowed, R1.md §8).
 - Windows rules (CLAUDE.md): no `__int128`, no `small` / `near` / `far`; the new kernel's lambdas
@@ -179,7 +204,8 @@ Five lenses, answered.
 
 1. **"The block method needs more products: in RAM it is slower."** True for in-RAM operators
    whose product costs w passes (k = 10: 96 products against 29); hence w = 1 there and w = 8
-   only for the one-pass closure kernel. For the closure in RAM from 32,768 rows the question is
+   only for the one-pass closure kernel (later: w = 4 everywhere, since one vector misses the
+   copies of a repeated eigenvalue, catalog 641). For the closure in RAM from 32,768 rows the question is
    whether an 8-wide pass costs less than 2.4 single passes: measured in §6.
 2. **"Bit-identical is asserted, not shown."** The outer pass is the same code for both, the
    inner loop's order argument is in §4.3; the test multiplies 4D and 2D closures (float64 and

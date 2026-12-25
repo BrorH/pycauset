@@ -1,6 +1,8 @@
 """pc.build: the builder page served from Python, and the set it sends back (the HTTP protocol;
 the page itself is checked in a headless browser by tools/check_builder.js)."""
+import functools
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -91,14 +93,19 @@ def test_kept_labels_come_back_with_the_set():
     t.join(10)
 
 
+@functools.lru_cache(maxsize=1)
 def _node_with_playwright():
+    """Node, when it finds Playwright from the repository (where CI installs it, and where
+    tools/check_builder.js resolves it), whatever directory an earlier test moved to."""
     import shutil
     import subprocess
+    from pathlib import Path
 
     node = shutil.which("node")
     if not node:
         return None
-    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
+    root = Path(__file__).resolve().parents[2]
+    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True, cwd=root).returncode == 0
     return node if ok else None
 
 
@@ -133,7 +140,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
     r = subprocess.run([_node_with_playwright(), str(tool), "--files", str(tmp_path / "cases.json"), str(tmp_path)],
                        capture_output=True, text=True, timeout=180)
     assert r.returncode == 0, r.stdout + r.stderr
-    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for", "writer", "created"}
+    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for", "writer", "created", "drawn"}
     for case in cases:
         page = tmp_path / (case["name"] + ".pycauset")
         payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
@@ -146,7 +153,9 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
             slot, _, meta = container._read_active_slot_and_typed_metadata(f)
             slots.append(slot)
             metas.append(meta)
-        assert metas[0]["writer"]["pycauset"] == "builder page" and metas[0]["created"].endswith("Z")
+        assert metas[0]["writer"]["pycauset"] == "builder page"
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", metas[0]["created"])
+        assert metas[0]["drawn"] == "Drawn in the online causal set builder" and "drawn" not in metas[1]
         assert {k: v for k, v in metas[0].items() if k not in ignored} == \
             {k: v for k, v in metas[1].items() if k not in ignored}, case["name"]
         a, b = page.read_bytes(), engine.read_bytes()
@@ -311,8 +320,10 @@ def test_a_set_drawn_in_the_browser_reaches_python(tmp_path):
     c = out["result"]
     assert c.n == 4 and int(pc.sum(c.C)) == 4 and len(c.longest_chain()) == 3
     assert list(c.labels) == [0, 1, 3, 2]  # kept while a point moved past another
-    # The files the page downloaded: the same set, and its causal matrix.
+    assert c.drawn == build_mod.DRAWN == "Drawn with pc.build()"
+    # The files the page downloaded: the same set, and its causal matrix, with where they were drawn.
     saved = pc.load(saves / "causal_set.pycauset", verify=True)
-    assert list(saved.labels) == [0, 1, 3, 2]
+    assert list(saved.labels) == [0, 1, 3, 2] and saved.drawn == build_mod.DRAWN
+    assert pc.info(saves / "causal_matrix.pycauset")["drawn"] == build_mod.DRAWN
     np.testing.assert_array_equal(pc.to_numpy(saved.C), pc.to_numpy(c.C))
     np.testing.assert_array_equal(pc.to_numpy(pc.load(saves / "causal_matrix.pycauset", verify=True)), pc.to_numpy(c.C))

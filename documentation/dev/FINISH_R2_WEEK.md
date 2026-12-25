@@ -182,7 +182,7 @@ out first [blocks]. Each a separate PR with old-vs-new numbers.
 
 When you (or a thread) raise a new issue during the week:
 
-1. **It goes in one line into the catalog** (BUG_CATALOG.md and the mirror) with the goal tag it
+1. **It goes in one line into the catalog** (a new `documentation/dev/catalog/<number>.md`, `python tools/catalog.py new`; and the mirror) with the goal tag it
    serves, if any. The running threads keep working on their current item.
 2. **The coordinator sorts it, in one reply to you:**
    - it breaks a scorecard row, or makes a machine freeze or fill its disk: it becomes the **next**
@@ -219,7 +219,19 @@ When you (or a thread) raise a new issue during the week:
   `tools/check_dispatch.py` (product guards outside the planner counted; the baseline only goes
   down). Plan: https://claude.ai/artifact/QxhSbq7p3w5K21DofyYUFi. The first item after the
   week, with `__array_function__`.
-- **Future work, later in R2 or R3 (not started now):** vectors as ndim-1 matrices instead of a
+- **The dtype rule for solvers, and a lazy astype (Bror, 22 December, R2; slot 4 owns it):**
+  float32 in means float32 work, never a silent promotion for accuracy; a user asks for more
+  with `astype` or a `dtype=` argument. `dtype=` lives in the shared layer (one place, the
+  conversion astype uses, no per-function code): the operand is read in that dtype through the
+  shared typed reader, tile by tile, and no float64 copy is stored. `astype` becomes lazy the
+  same way: today it is lazy only until the first read, which writes the whole copy (n = 6,000
+  float32: +289 MB on one element read, and on `eigvalsh(A.astype("float64"), k=5)`).
+  Operations that factor in place (dense LU, a full eigh, the matrix functions) still need a
+  real copy in the working dtype. The iterative eigensolvers turn it on first, with the default
+  tol 1e-10 for float64 / complex128 (float32 keeps today's), and a warning, once per call site,
+  where float32 is predictably inaccurate and float64 costs little, naming `dtype="float64"`.
+  The `dtype=` of every other operation comes later, on the same piece.
+ instead of a
   separate `VectorBase` model (about 140 conversion sites, `bind_vector.cpp` re-implementing
   indexing and operators, about 80 Python vector / matrix branches). The element-wise operator
   front's leftovers in the bindings (about eight operand ladders, four scalar rules; `M + [1, 2]`

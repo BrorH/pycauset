@@ -8,7 +8,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/Float16.hpp"
 #include <complex>
 #include <stdexcept>
@@ -29,6 +28,25 @@ std::unique_ptr<MatrixBase> ObjectFactory::create_matrix(
     return make_matrix(mtype, dtype, rows, cols, backing_file, opts);
 }
 
+std::unique_ptr<MatrixBase> ObjectFactory::create_zero(uint64_t rows, uint64_t cols, DataType dtype) {
+    auto z = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
+    z->set_scalar(0.0);
+    return z;
+
+}
+
+uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
+                                     const MatrixOptions& opts) {
+    return visit_structure(mtype, [&](auto st) -> uint64_t {
+        constexpr Structure S = decltype(st)::value;
+        return visit_dtype(dtype, [&](auto tag) -> uint64_t {
+            using T = typename decltype(tag)::type;
+            if constexpr (!offered<S, T>()) throw_unsupported(S, dtype);
+            else return ClassOf<S, T>::type::storage_bytes(rows, cols, opts.has_diagonal);
+        });
+    });
+}
+
 // --- Vector Creation ---
 
 std::unique_ptr<VectorBase> ObjectFactory::create_vector(
@@ -43,10 +61,6 @@ std::unique_ptr<VectorBase> ObjectFactory::create_vector(
             using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
             return std::make_unique<V>(n, backing_file);
         });
-    }
-
-    if (mtype == Structure::UNIT_VECTOR) {
-        throw std::runtime_error("UnitVector requires an active index for creation");
     }
 
     throw std::runtime_error("Unknown Vector Type");
@@ -76,25 +90,16 @@ std::unique_ptr<VectorBase> ObjectFactory::clone_vector(
     DataType dtype,
     Structure mtype,
     uint64_t seed,
-    std::complex<double> scalar,
-    bool is_transposed
+    std::complex<double> scalar
 ) {
-    uint64_t n = rows;
-    std::unique_ptr<VectorBase> vec;
-
-    if (mtype == Structure::UNIT_VECTOR) {
-        vec = std::make_unique<UnitVector>(n, mapper, dtype);
-    } else {
-        vec = visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
-            using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
-            return std::make_unique<V>(n, mapper);
-        });
-    }
-
+    (void)mtype;  // the one vector structure
+    std::unique_ptr<VectorBase> vec = visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
+        using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
+        return std::make_unique<V>(rows, mapper);
+    });
     if (vec) {
         vec->set_seed(seed);
         vec->set_scalar(scalar);
-        vec->set_transposed(is_transposed);
     }
     return vec;
 }

@@ -28,11 +28,12 @@ towards $\eta_1$.
 
 ## Methods
 
-*   **dimension()**, **is_causal(u, v)**, **sprinkle(n, seed=None)**, **boundary()**,
+*   **dimension()**, **is_causal(u, v)**, **sprinkle(n, seed=None, \*, density=None)**, **boundary()**,
     **display_axes()** (`["eta", "x", ...]`): as for
     [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], in the
     conformal chart.
 *   **volume()** → *float*: the integral of $(\ell / |\eta|)^d$ over the conformal diamond.
+*   **log_volume()** → *float*: the natural log of the volume, finite in every dimension.
 *   **conformal_factor(eta)**: $\Omega(\eta) = \ell / |\eta|$ (NumPy arrays too).
 
 The 4D `pauli_jordan` uses the flat-space link formula with the set's density; whether it
@@ -46,7 +47,7 @@ import pycauset as pc
 st = pc.spacetime.DeSitter(4, eta0=-2.0, eta1=-1.0)
 print(round(st.volume(), 4))                   # 0.0279
 c = st.sprinkle(3000, seed=1)
-print(round(c.myrheim_meyer_dimension(), 1))   # 3.9
+print(round(c.myrheim_meyer_dimension(), 1))   # 4.0
 ```
 
 ## See also

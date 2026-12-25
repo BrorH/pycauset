@@ -1,0 +1,3205 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c846a9b001e3667bd4e7f4d8bab5f94a378f5359",
+  "time": "2026-12-24T02:14:01+00:00",
+  "author_time": "2026-12-24T02:14:01+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-7o8cj4",
+  "subject": "LAPACK claims: eig, eigh and qr sized from LAPACK's workspace query (catalog 810 follow-up)"
+ },
+ "benchmarks": [
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 150 MB[op=qr,dtype=float64,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 150 MB[op=qr,dtype=float64,n=3000,container_mb=150]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "qr,float64,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03311435199998414,
+    "max": 0.03311435199998414,
+    "mean": 0.03311435199998414,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03311435199998414,
+    "iqr": 0.0,
+    "q1": 0.03311435199998414,
+    "q3": 0.03311435199998414,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03311435199998414,
+    "hd15iqr": 0.03311435199998414,
+    "ops": 30.19838648814505,
+    "total": 0.03311435199998414,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 150 MB[op=qr,dtype=bool,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 150 MB[op=qr,dtype=bool,n=3000,container_mb=150]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "qr,bool,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002745729998423485,
+    "max": 0.0002745729998423485,
+    "mean": 0.0002745729998423485,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002745729998423485,
+    "iqr": 0.0,
+    "q1": 0.0002745729998423485,
+    "q3": 0.0002745729998423485,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002745729998423485,
+    "hd15iqr": 0.0002745729998423485,
+    "ops": 3642.018700215133,
+    "total": 0.0002745729998423485,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 150 MB[op=eig,dtype=float64,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 150 MB[op=eig,dtype=float64,n=3000,container_mb=150]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eig,float64,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.026298609000150464,
+    "max": 0.026298609000150464,
+    "mean": 0.026298609000150464,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.026298609000150464,
+    "iqr": 0.0,
+    "q1": 0.026298609000150464,
+    "q3": 0.026298609000150464,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.026298609000150464,
+    "hd15iqr": 0.026298609000150464,
+    "ops": 38.02482481085896,
+    "total": 0.026298609000150464,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 150 MB[op=eig,dtype=bool,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 150 MB[op=eig,dtype=bool,n=3000,container_mb=150]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eig,bool,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002711449999424076,
+    "max": 0.0002711449999424076,
+    "mean": 0.0002711449999424076,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002711449999424076,
+    "iqr": 0.0,
+    "q1": 0.0002711449999424076,
+    "q3": 0.0002711449999424076,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002711449999424076,
+    "hd15iqr": 0.0002711449999424076,
+    "ops": 3688.0635829995185,
+    "total": 0.0002711449999424076,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 150 MB[op=eigvals,dtype=float64,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 150 MB[op=eigvals,dtype=float64,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigvals,float64,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.804434741999785,
+    "max": 4.804434741999785,
+    "mean": 4.804434741999785,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.804434741999785,
+    "iqr": 0.0,
+    "q1": 4.804434741999785,
+    "q3": 4.804434741999785,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.804434741999785,
+    "hd15iqr": 4.804434741999785,
+    "ops": 0.20814103088093205,
+    "total": 4.804434741999785,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 150 MB[op=eigvals,dtype=bool,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 150 MB[op=eigvals,dtype=bool,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigvals,bool,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003149060000851023,
+    "max": 0.0003149060000851023,
+    "mean": 0.0003149060000851023,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0003149060000851023,
+    "iqr": 0.0,
+    "q1": 0.0003149060000851023,
+    "q3": 0.0003149060000851023,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0003149060000851023,
+    "hd15iqr": 0.0003149060000851023,
+    "ops": 3175.5507984279543,
+    "total": 0.0003149060000851023,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 150 MB[op=eigh,dtype=float64,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 150 MB[op=eigh,dtype=float64,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigh,float64,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "killed"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 150 MB[op=eigh,dtype=bool,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 150 MB[op=eigh,dtype=bool,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigh,bool,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009820310001487087,
+    "max": 0.0009820310001487087,
+    "mean": 0.0009820310001487087,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0009820310001487087,
+    "iqr": 0.0,
+    "q1": 0.0009820310001487087,
+    "q3": 0.0009820310001487087,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0009820310001487087,
+    "hd15iqr": 0.0009820310001487087,
+    "ops": 1018.2977928889926,
+    "total": 0.0009820310001487087,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 150 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 150 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigvalsh,float64,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "killed"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 150 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=150]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 150 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=150]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 150
+   },
+   "param": "eigvalsh,bool,3000,150",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00023793099990143673,
+    "max": 0.00023793099990143673,
+    "mean": 0.00023793099990143673,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00023793099990143673,
+    "iqr": 0.0,
+    "q1": 0.00023793099990143673,
+    "q3": 0.00023793099990143673,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00023793099990143673,
+    "hd15iqr": 0.00023793099990143673,
+    "ops": 4202.899161581515,
+    "total": 0.00023793099990143673,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 200 MB[op=qr,dtype=float64,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 200 MB[op=qr,dtype=float64,n=3000,container_mb=200]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "qr,float64,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003040070000679407,
+    "max": 0.0003040070000679407,
+    "mean": 0.0003040070000679407,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0003040070000679407,
+    "iqr": 0.0,
+    "q1": 0.0003040070000679407,
+    "q3": 0.0003040070000679407,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0003040070000679407,
+    "hd15iqr": 0.0003040070000679407,
+    "ops": 3289.3979407596407,
+    "total": 0.0003040070000679407,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 200 MB[op=qr,dtype=bool,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 200 MB[op=qr,dtype=bool,n=3000,container_mb=200]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "qr,bool,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002736750000167376,
+    "max": 0.0002736750000167376,
+    "mean": 0.0002736750000167376,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002736750000167376,
+    "iqr": 0.0,
+    "q1": 0.0002736750000167376,
+    "q3": 0.0002736750000167376,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002736750000167376,
+    "hd15iqr": 0.0002736750000167376,
+    "ops": 3653.9691237374304,
+    "total": 0.0002736750000167376,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 200 MB[op=eig,dtype=float64,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 200 MB[op=eig,dtype=float64,n=3000,container_mb=200]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eig,float64,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00046688400016137166,
+    "max": 0.00046688400016137166,
+    "mean": 0.00046688400016137166,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00046688400016137166,
+    "iqr": 0.0,
+    "q1": 0.00046688400016137166,
+    "q3": 0.00046688400016137166,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00046688400016137166,
+    "hd15iqr": 0.00046688400016137166,
+    "ops": 2141.8596474806686,
+    "total": 0.00046688400016137166,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 200 MB[op=eig,dtype=bool,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 200 MB[op=eig,dtype=bool,n=3000,container_mb=200]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eig,bool,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000262775999999576,
+    "max": 0.000262775999999576,
+    "mean": 0.000262775999999576,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.000262775999999576,
+    "iqr": 0.0,
+    "q1": 0.000262775999999576,
+    "q3": 0.000262775999999576,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.000262775999999576,
+    "hd15iqr": 0.000262775999999576,
+    "ops": 3805.5225743660512,
+    "total": 0.000262775999999576,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 200 MB[op=eigvals,dtype=float64,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 200 MB[op=eigvals,dtype=float64,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigvals,float64,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003760209999654762,
+    "max": 0.0003760209999654762,
+    "mean": 0.0003760209999654762,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0003760209999654762,
+    "iqr": 0.0,
+    "q1": 0.0003760209999654762,
+    "q3": 0.0003760209999654762,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0003760209999654762,
+    "hd15iqr": 0.0003760209999654762,
+    "ops": 2659.4259365615576,
+    "total": 0.0003760209999654762,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 200 MB[op=eigvals,dtype=bool,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 200 MB[op=eigvals,dtype=bool,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigvals,bool,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002757400000064081,
+    "max": 0.0002757400000064081,
+    "mean": 0.0002757400000064081,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002757400000064081,
+    "iqr": 0.0,
+    "q1": 0.0002757400000064081,
+    "q3": 0.0002757400000064081,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002757400000064081,
+    "hd15iqr": 0.0002757400000064081,
+    "ops": 3626.6047725276,
+    "total": 0.0002757400000064081,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 200 MB[op=eigh,dtype=float64,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 200 MB[op=eigh,dtype=float64,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigh,float64,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00025745199991433765,
+    "max": 0.00025745199991433765,
+    "mean": 0.00025745199991433765,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00025745199991433765,
+    "iqr": 0.0,
+    "q1": 0.00025745199991433765,
+    "q3": 0.00025745199991433765,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00025745199991433765,
+    "hd15iqr": 0.00025745199991433765,
+    "ops": 3884.219195549972,
+    "total": 0.00025745199991433765,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 200 MB[op=eigh,dtype=bool,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 200 MB[op=eigh,dtype=bool,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigh,bool,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002616939998461021,
+    "max": 0.0002616939998461021,
+    "mean": 0.0002616939998461021,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002616939998461021,
+    "iqr": 0.0,
+    "q1": 0.0002616939998461021,
+    "q3": 0.0002616939998461021,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002616939998461021,
+    "hd15iqr": 0.0002616939998461021,
+    "ops": 3821.2568900627584,
+    "total": 0.0002616939998461021,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 200 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 200 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigvalsh,float64,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002568209999935789,
+    "max": 0.0002568209999935789,
+    "mean": 0.0002568209999935789,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002568209999935789,
+    "iqr": 0.0,
+    "q1": 0.0002568209999935789,
+    "q3": 0.0002568209999935789,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002568209999935789,
+    "hd15iqr": 0.0002568209999935789,
+    "ops": 3893.7625818176953,
+    "total": 0.0002568209999935789,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 200 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=200]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 200 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=200]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 200
+   },
+   "param": "eigvalsh,bool,3000,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00024766299998191244,
+    "max": 0.00024766299998191244,
+    "mean": 0.00024766299998191244,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00024766299998191244,
+    "iqr": 0.0,
+    "q1": 0.00024766299998191244,
+    "q3": 0.00024766299998191244,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00024766299998191244,
+    "hd15iqr": 0.00024766299998191244,
+    "ops": 4037.7448390475483,
+    "total": 0.00024766299998191244,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 250 MB[op=qr,dtype=float64,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 250 MB[op=qr,dtype=float64,n=3000,container_mb=250]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "qr,float64,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002696290000585577,
+    "max": 0.0002696290000585577,
+    "mean": 0.0002696290000585577,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002696290000585577,
+    "iqr": 0.0,
+    "q1": 0.0002696290000585577,
+    "q3": 0.0002696290000585577,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002696290000585577,
+    "hd15iqr": 0.0002696290000585577,
+    "ops": 3708.799868644772,
+    "total": 0.0002696290000585577,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 250 MB[op=qr,dtype=bool,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 250 MB[op=qr,dtype=bool,n=3000,container_mb=250]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "qr,bool,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002586289999726432,
+    "max": 0.0002586289999726432,
+    "mean": 0.0002586289999726432,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002586289999726432,
+    "iqr": 0.0,
+    "q1": 0.0002586289999726432,
+    "q3": 0.0002586289999726432,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002586289999726432,
+    "hd15iqr": 0.0002586289999726432,
+    "ops": 3866.5424221791686,
+    "total": 0.0002586289999726432,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 250 MB[op=eig,dtype=float64,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 250 MB[op=eig,dtype=float64,n=3000,container_mb=250]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eig,float64,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00037494900016099564,
+    "max": 0.00037494900016099564,
+    "mean": 0.00037494900016099564,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00037494900016099564,
+    "iqr": 0.0,
+    "q1": 0.00037494900016099564,
+    "q3": 0.00037494900016099564,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00037494900016099564,
+    "hd15iqr": 0.00037494900016099564,
+    "ops": 2667.0293815175396,
+    "total": 0.00037494900016099564,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 250 MB[op=eig,dtype=bool,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 250 MB[op=eig,dtype=bool,n=3000,container_mb=250]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eig,bool,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002871670001241,
+    "max": 0.0002871670001241,
+    "mean": 0.0002871670001241,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002871670001241,
+    "iqr": 0.0,
+    "q1": 0.0002871670001241,
+    "q3": 0.0002871670001241,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002871670001241,
+    "hd15iqr": 0.0002871670001241,
+    "ops": 3482.2942732550996,
+    "total": 0.0002871670001241,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 250 MB[op=eigvals,dtype=float64,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 250 MB[op=eigvals,dtype=float64,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigvals,float64,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.156867170000169,
+    "max": 4.156867170000169,
+    "mean": 4.156867170000169,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.156867170000169,
+    "iqr": 0.0,
+    "q1": 4.156867170000169,
+    "q3": 4.156867170000169,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.156867170000169,
+    "hd15iqr": 4.156867170000169,
+    "ops": 0.2405657816581037,
+    "total": 4.156867170000169,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 250 MB[op=eigvals,dtype=bool,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 250 MB[op=eigvals,dtype=bool,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigvals,bool,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.334237055999893,
+    "max": 4.334237055999893,
+    "mean": 4.334237055999893,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.334237055999893,
+    "iqr": 0.0,
+    "q1": 4.334237055999893,
+    "q3": 4.334237055999893,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.334237055999893,
+    "hd15iqr": 4.334237055999893,
+    "ops": 0.23072111356154323,
+    "total": 4.334237055999893,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 250 MB[op=eigh,dtype=float64,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 250 MB[op=eigh,dtype=float64,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigh,float64,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003438260000621085,
+    "max": 0.0003438260000621085,
+    "mean": 0.0003438260000621085,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0003438260000621085,
+    "iqr": 0.0,
+    "q1": 0.0003438260000621085,
+    "q3": 0.0003438260000621085,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0003438260000621085,
+    "hd15iqr": 0.0003438260000621085,
+    "ops": 2908.4478771802037,
+    "total": 0.0003438260000621085,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 250 MB[op=eigh,dtype=bool,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 250 MB[op=eigh,dtype=bool,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigh,bool,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00023876199998085212,
+    "max": 0.00023876199998085212,
+    "mean": 0.00023876199998085212,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00023876199998085212,
+    "iqr": 0.0,
+    "q1": 0.00023876199998085212,
+    "q3": 0.00023876199998085212,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00023876199998085212,
+    "hd15iqr": 0.00023876199998085212,
+    "ops": 4188.271165764219,
+    "total": 0.00023876199998085212,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 250 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 250 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigvalsh,float64,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7891211640001075,
+    "max": 0.7891211640001075,
+    "mean": 0.7891211640001075,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7891211640001075,
+    "iqr": 0.0,
+    "q1": 0.7891211640001075,
+    "q3": 0.7891211640001075,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7891211640001075,
+    "hd15iqr": 0.7891211640001075,
+    "ops": 1.2672325184271243,
+    "total": 0.7891211640001075,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 250 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=250]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 250 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=250]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 250
+   },
+   "param": "eigvalsh,bool,3000,250",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8605331580001803,
+    "max": 0.8605331580001803,
+    "mean": 0.8605331580001803,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8605331580001803,
+    "iqr": 0.0,
+    "q1": 0.8605331580001803,
+    "q3": 0.8605331580001803,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8605331580001803,
+    "hd15iqr": 0.8605331580001803,
+    "ops": 1.1620702708585118,
+    "total": 0.8605331580001803,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 300 MB[op=qr,dtype=float64,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 300 MB[op=qr,dtype=float64,n=3000,container_mb=300]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "qr,float64,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7530928559999666,
+    "max": 0.7530928559999666,
+    "mean": 0.7530928559999666,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7530928559999666,
+    "iqr": 0.0,
+    "q1": 0.7530928559999666,
+    "q3": 0.7530928559999666,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7530928559999666,
+    "hd15iqr": 0.7530928559999666,
+    "ops": 1.327857503935802,
+    "total": 0.7530928559999666,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 300 MB[op=qr,dtype=bool,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 300 MB[op=qr,dtype=bool,n=3000,container_mb=300]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "qr,bool,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0802654449998954,
+    "max": 1.0802654449998954,
+    "mean": 1.0802654449998954,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.0802654449998954,
+    "iqr": 0.0,
+    "q1": 1.0802654449998954,
+    "q3": 1.0802654449998954,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.0802654449998954,
+    "hd15iqr": 1.0802654449998954,
+    "ops": 0.9256984055433679,
+    "total": 1.0802654449998954,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 300 MB[op=eig,dtype=float64,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 300 MB[op=eig,dtype=float64,n=3000,container_mb=300]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eig,float64,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.465235778000078,
+    "max": 6.465235778000078,
+    "mean": 6.465235778000078,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.465235778000078,
+    "iqr": 0.0,
+    "q1": 6.465235778000078,
+    "q3": 6.465235778000078,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.465235778000078,
+    "hd15iqr": 6.465235778000078,
+    "ops": 0.15467340006420224,
+    "total": 6.465235778000078,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 300 MB[op=eig,dtype=bool,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 300 MB[op=eig,dtype=bool,n=3000,container_mb=300]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eig,bool,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00029289999997672567,
+    "max": 0.00029289999997672567,
+    "mean": 0.00029289999997672567,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00029289999997672567,
+    "iqr": 0.0,
+    "q1": 0.00029289999997672567,
+    "q3": 0.00029289999997672567,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00029289999997672567,
+    "hd15iqr": 0.00029289999997672567,
+    "ops": 3414.1345171712587,
+    "total": 0.00029289999997672567,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 300 MB[op=eigvals,dtype=float64,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 300 MB[op=eigvals,dtype=float64,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigvals,float64,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.117386973999828,
+    "max": 4.117386973999828,
+    "mean": 4.117386973999828,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.117386973999828,
+    "iqr": 0.0,
+    "q1": 4.117386973999828,
+    "q3": 4.117386973999828,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.117386973999828,
+    "hd15iqr": 4.117386973999828,
+    "ops": 0.24287248352285717,
+    "total": 4.117386973999828,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 300 MB[op=eigvals,dtype=bool,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 300 MB[op=eigvals,dtype=bool,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigvals,bool,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.55180647200018,
+    "max": 4.55180647200018,
+    "mean": 4.55180647200018,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.55180647200018,
+    "iqr": 0.0,
+    "q1": 4.55180647200018,
+    "q3": 4.55180647200018,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.55180647200018,
+    "hd15iqr": 4.55180647200018,
+    "ops": 0.21969299577022097,
+    "total": 4.55180647200018,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 300 MB[op=eigh,dtype=float64,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 300 MB[op=eigh,dtype=float64,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigh,float64,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00027465299990581116,
+    "max": 0.00027465299990581116,
+    "mean": 0.00027465299990581116,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00027465299990581116,
+    "iqr": 0.0,
+    "q1": 0.00027465299990581116,
+    "q3": 0.00027465299990581116,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00027465299990581116,
+    "hd15iqr": 0.00027465299990581116,
+    "ops": 3640.9578644432704,
+    "total": 0.00027465299990581116,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 300 MB[op=eigh,dtype=bool,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 300 MB[op=eigh,dtype=bool,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigh,bool,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00024324199989678164,
+    "max": 0.00024324199989678164,
+    "mean": 0.00024324199989678164,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00024324199989678164,
+    "iqr": 0.0,
+    "q1": 0.00024324199989678164,
+    "q3": 0.00024324199989678164,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00024324199989678164,
+    "hd15iqr": 0.00024324199989678164,
+    "ops": 4111.132125308723,
+    "total": 0.00024324199989678164,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 300 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 300 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigvalsh,float64,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6721947529999852,
+    "max": 0.6721947529999852,
+    "mean": 0.6721947529999852,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6721947529999852,
+    "iqr": 0.0,
+    "q1": 0.6721947529999852,
+    "q3": 0.6721947529999852,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6721947529999852,
+    "hd15iqr": 0.6721947529999852,
+    "ops": 1.4876640966580439,
+    "total": 0.6721947529999852,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 300 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=300]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 300 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=300]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 300
+   },
+   "param": "eigvalsh,bool,3000,300",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.699137157999985,
+    "max": 0.699137157999985,
+    "mean": 0.699137157999985,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.699137157999985,
+    "iqr": 0.0,
+    "q1": 0.699137157999985,
+    "q3": 0.699137157999985,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.699137157999985,
+    "hd15iqr": 0.699137157999985,
+    "ops": 1.4303345038342554,
+    "total": 0.699137157999985,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 350 MB[op=qr,dtype=float64,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 350 MB[op=qr,dtype=float64,n=3000,container_mb=350]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "qr,float64,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7547087159998682,
+    "max": 0.7547087159998682,
+    "mean": 0.7547087159998682,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7547087159998682,
+    "iqr": 0.0,
+    "q1": 0.7547087159998682,
+    "q3": 0.7547087159998682,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7547087159998682,
+    "hd15iqr": 0.7547087159998682,
+    "ops": 1.3250145106316416,
+    "total": 0.7547087159998682,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 350 MB[op=qr,dtype=bool,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 350 MB[op=qr,dtype=bool,n=3000,container_mb=350]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "qr,bool,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.0681932119998692,
+    "max": 1.0681932119998692,
+    "mean": 1.0681932119998692,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.0681932119998692,
+    "iqr": 0.0,
+    "q1": 1.0681932119998692,
+    "q3": 1.0681932119998692,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.0681932119998692,
+    "hd15iqr": 1.0681932119998692,
+    "ops": 0.9361602271632133,
+    "total": 1.0681932119998692,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 350 MB[op=eig,dtype=float64,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 350 MB[op=eig,dtype=float64,n=3000,container_mb=350]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eig,float64,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.309235849000061,
+    "max": 6.309235849000061,
+    "mean": 6.309235849000061,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.309235849000061,
+    "iqr": 0.0,
+    "q1": 6.309235849000061,
+    "q3": 6.309235849000061,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.309235849000061,
+    "hd15iqr": 6.309235849000061,
+    "ops": 0.15849779972300262,
+    "total": 6.309235849000061,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 350 MB[op=eig,dtype=bool,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 350 MB[op=eig,dtype=bool,n=3000,container_mb=350]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eig,bool,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.444273916999919,
+    "max": 6.444273916999919,
+    "mean": 6.444273916999919,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.444273916999919,
+    "iqr": 0.0,
+    "q1": 6.444273916999919,
+    "q3": 6.444273916999919,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.444273916999919,
+    "hd15iqr": 6.444273916999919,
+    "ops": 0.15517651994307874,
+    "total": 6.444273916999919,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 350 MB[op=eigvals,dtype=float64,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 350 MB[op=eigvals,dtype=float64,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigvals,float64,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.9445039409999936,
+    "max": 3.9445039409999936,
+    "mean": 3.9445039409999936,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.9445039409999936,
+    "iqr": 0.0,
+    "q1": 3.9445039409999936,
+    "q3": 3.9445039409999936,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.9445039409999936,
+    "hd15iqr": 3.9445039409999936,
+    "ops": 0.25351730279840573,
+    "total": 3.9445039409999936,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 350 MB[op=eigvals,dtype=bool,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 350 MB[op=eigvals,dtype=bool,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigvals,bool,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.8452358120000554,
+    "max": 3.8452358120000554,
+    "mean": 3.8452358120000554,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.8452358120000554,
+    "iqr": 0.0,
+    "q1": 3.8452358120000554,
+    "q3": 3.8452358120000554,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.8452358120000554,
+    "hd15iqr": 3.8452358120000554,
+    "ops": 0.2600620739251519,
+    "total": 3.8452358120000554,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 350 MB[op=eigh,dtype=float64,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 350 MB[op=eigh,dtype=float64,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigh,float64,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00028156200005469145,
+    "max": 0.00028156200005469145,
+    "mean": 0.00028156200005469145,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00028156200005469145,
+    "iqr": 0.0,
+    "q1": 0.00028156200005469145,
+    "q3": 0.00028156200005469145,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00028156200005469145,
+    "hd15iqr": 0.00028156200005469145,
+    "ops": 3551.6156292601877,
+    "total": 0.00028156200005469145,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 350 MB[op=eigh,dtype=bool,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 350 MB[op=eigh,dtype=bool,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigh,bool,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "refused"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000204247000056057,
+    "max": 0.000204247000056057,
+    "mean": 0.000204247000056057,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.000204247000056057,
+    "iqr": 0.0,
+    "q1": 0.000204247000056057,
+    "q3": 0.000204247000056057,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.000204247000056057,
+    "hd15iqr": 0.000204247000056057,
+    "ops": 4896.032743323246,
+    "total": 0.000204247000056057,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 350 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 350 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigvalsh,float64,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6713036400001329,
+    "max": 0.6713036400001329,
+    "mean": 0.6713036400001329,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6713036400001329,
+    "iqr": 0.0,
+    "q1": 0.6713036400001329,
+    "q3": 0.6713036400001329,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6713036400001329,
+    "hd15iqr": 0.6713036400001329,
+    "ops": 1.489638876380593,
+    "total": 0.6713036400001329,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 350 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=350]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 350 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=350]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 350
+   },
+   "param": "eigvalsh,bool,3000,350",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.694587760000104,
+    "max": 0.694587760000104,
+    "mean": 0.694587760000104,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.694587760000104,
+    "iqr": 0.0,
+    "q1": 0.694587760000104,
+    "q3": 0.694587760000104,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.694587760000104,
+    "hd15iqr": 0.694587760000104,
+    "ops": 1.4397028821812958,
+    "total": 0.694587760000104,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 400 MB[op=qr,dtype=float64,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 400 MB[op=qr,dtype=float64,n=3000,container_mb=400]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "qr,float64,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6478756249998696,
+    "max": 0.6478756249998696,
+    "mean": 0.6478756249998696,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6478756249998696,
+    "iqr": 0.0,
+    "q1": 0.6478756249998696,
+    "q3": 0.6478756249998696,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6478756249998696,
+    "hd15iqr": 0.6478756249998696,
+    "ops": 1.543506132060766,
+    "total": 0.6478756249998696,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 400 MB[op=qr,dtype=bool,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 400 MB[op=qr,dtype=bool,n=3000,container_mb=400]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "qr,bool,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7008743999999751,
+    "max": 0.7008743999999751,
+    "mean": 0.7008743999999751,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7008743999999751,
+    "iqr": 0.0,
+    "q1": 0.7008743999999751,
+    "q3": 0.7008743999999751,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7008743999999751,
+    "hd15iqr": 0.7008743999999751,
+    "ops": 1.4267891650772742,
+    "total": 0.7008743999999751,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 400 MB[op=eig,dtype=float64,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 400 MB[op=eig,dtype=float64,n=3000,container_mb=400]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eig,float64,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.339696710999988,
+    "max": 6.339696710999988,
+    "mean": 6.339696710999988,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.339696710999988,
+    "iqr": 0.0,
+    "q1": 6.339696710999988,
+    "q3": 6.339696710999988,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.339696710999988,
+    "hd15iqr": 6.339696710999988,
+    "ops": 0.1577362523139164,
+    "total": 6.339696710999988,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 400 MB[op=eig,dtype=bool,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 400 MB[op=eig,dtype=bool,n=3000,container_mb=400]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eig,bool,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.673414786999956,
+    "max": 6.673414786999956,
+    "mean": 6.673414786999956,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.673414786999956,
+    "iqr": 0.0,
+    "q1": 6.673414786999956,
+    "q3": 6.673414786999956,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.673414786999956,
+    "hd15iqr": 6.673414786999956,
+    "ops": 0.14984832082489982,
+    "total": 6.673414786999956,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 400 MB[op=eigvals,dtype=float64,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 400 MB[op=eigvals,dtype=float64,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigvals,float64,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.064630195000063,
+    "max": 4.064630195000063,
+    "mean": 4.064630195000063,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.064630195000063,
+    "iqr": 0.0,
+    "q1": 4.064630195000063,
+    "q3": 4.064630195000063,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.064630195000063,
+    "hd15iqr": 4.064630195000063,
+    "ops": 0.24602484162768573,
+    "total": 4.064630195000063,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 400 MB[op=eigvals,dtype=bool,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 400 MB[op=eigvals,dtype=bool,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigvals,bool,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.985826422999935,
+    "max": 3.985826422999935,
+    "mean": 3.985826422999935,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.985826422999935,
+    "iqr": 0.0,
+    "q1": 3.985826422999935,
+    "q3": 3.985826422999935,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.985826422999935,
+    "hd15iqr": 3.985826422999935,
+    "ops": 0.2508889986351561,
+    "total": 3.985826422999935,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 400 MB[op=eigh,dtype=float64,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 400 MB[op=eigh,dtype=float64,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigh,float64,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2990279900000132,
+    "max": 1.2990279900000132,
+    "mean": 1.2990279900000132,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.2990279900000132,
+    "iqr": 0.0,
+    "q1": 1.2990279900000132,
+    "q3": 1.2990279900000132,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.2990279900000132,
+    "hd15iqr": 1.2990279900000132,
+    "ops": 0.7698063534412294,
+    "total": 1.2990279900000132,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 400 MB[op=eigh,dtype=bool,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 400 MB[op=eigh,dtype=bool,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigh,bool,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.434680027000013,
+    "max": 1.434680027000013,
+    "mean": 1.434680027000013,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.434680027000013,
+    "iqr": 0.0,
+    "q1": 1.434680027000013,
+    "q3": 1.434680027000013,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.434680027000013,
+    "hd15iqr": 1.434680027000013,
+    "ops": 0.697019531310441,
+    "total": 1.434680027000013,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 400 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 400 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigvalsh,float64,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6789894380001442,
+    "max": 0.6789894380001442,
+    "mean": 0.6789894380001442,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6789894380001442,
+    "iqr": 0.0,
+    "q1": 0.6789894380001442,
+    "q3": 0.6789894380001442,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6789894380001442,
+    "hd15iqr": 0.6789894380001442,
+    "ops": 1.47277695945513,
+    "total": 0.6789894380001442,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 400 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=400]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 400 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=400]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 400
+   },
+   "param": "eigvalsh,bool,3000,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7050322329998835,
+    "max": 0.7050322329998835,
+    "mean": 0.7050322329998835,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7050322329998835,
+    "iqr": 0.0,
+    "q1": 0.7050322329998835,
+    "q3": 0.7050322329998835,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7050322329998835,
+    "hd15iqr": 0.7050322329998835,
+    "ops": 1.4183748674086014,
+    "total": 0.7050322329998835,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 450 MB[op=qr,dtype=float64,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 450 MB[op=qr,dtype=float64,n=3000,container_mb=450]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "qr,float64,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6653979600000639,
+    "max": 0.6653979600000639,
+    "mean": 0.6653979600000639,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6653979600000639,
+    "iqr": 0.0,
+    "q1": 0.6653979600000639,
+    "q3": 0.6653979600000639,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6653979600000639,
+    "hd15iqr": 0.6653979600000639,
+    "ops": 1.5028600328139028,
+    "total": 0.6653979600000639,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 450 MB[op=qr,dtype=bool,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 450 MB[op=qr,dtype=bool,n=3000,container_mb=450]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "qr,bool,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7192267489999722,
+    "max": 0.7192267489999722,
+    "mean": 0.7192267489999722,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7192267489999722,
+    "iqr": 0.0,
+    "q1": 0.7192267489999722,
+    "q3": 0.7192267489999722,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7192267489999722,
+    "hd15iqr": 0.7192267489999722,
+    "ops": 1.3903821032663493,
+    "total": 0.7192267489999722,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 450 MB[op=eig,dtype=float64,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 450 MB[op=eig,dtype=float64,n=3000,container_mb=450]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eig,float64,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.257515337999848,
+    "max": 6.257515337999848,
+    "mean": 6.257515337999848,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.257515337999848,
+    "iqr": 0.0,
+    "q1": 6.257515337999848,
+    "q3": 6.257515337999848,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.257515337999848,
+    "hd15iqr": 6.257515337999848,
+    "ops": 0.15980783841268856,
+    "total": 6.257515337999848,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 450 MB[op=eig,dtype=bool,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 450 MB[op=eig,dtype=bool,n=3000,container_mb=450]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eig,bool,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.392596845000071,
+    "max": 6.392596845000071,
+    "mean": 6.392596845000071,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.392596845000071,
+    "iqr": 0.0,
+    "q1": 6.392596845000071,
+    "q3": 6.392596845000071,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.392596845000071,
+    "hd15iqr": 6.392596845000071,
+    "ops": 0.15643095040197064,
+    "total": 6.392596845000071,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 450 MB[op=eigvals,dtype=float64,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 450 MB[op=eigvals,dtype=float64,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigvals,float64,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.9947785589999967,
+    "max": 3.9947785589999967,
+    "mean": 3.9947785589999967,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.9947785589999967,
+    "iqr": 0.0,
+    "q1": 3.9947785589999967,
+    "q3": 3.9947785589999967,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.9947785589999967,
+    "hd15iqr": 3.9947785589999967,
+    "ops": 0.2503267666106448,
+    "total": 3.9947785589999967,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 450 MB[op=eigvals,dtype=bool,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 450 MB[op=eigvals,dtype=bool,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigvals,bool,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.9422633609999593,
+    "max": 3.9422633609999593,
+    "mean": 3.9422633609999593,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.9422633609999593,
+    "iqr": 0.0,
+    "q1": 3.9422633609999593,
+    "q3": 3.9422633609999593,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.9422633609999593,
+    "hd15iqr": 3.9422633609999593,
+    "ops": 0.2536613890114,
+    "total": 3.9422633609999593,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 450 MB[op=eigh,dtype=float64,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 450 MB[op=eigh,dtype=float64,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigh,float64,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.262812619999977,
+    "max": 1.262812619999977,
+    "mean": 1.262812619999977,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.262812619999977,
+    "iqr": 0.0,
+    "q1": 1.262812619999977,
+    "q3": 1.262812619999977,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.262812619999977,
+    "hd15iqr": 1.262812619999977,
+    "ops": 0.7918831219789506,
+    "total": 1.262812619999977,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 450 MB[op=eigh,dtype=bool,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 450 MB[op=eigh,dtype=bool,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigh,bool,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4158538020001288,
+    "max": 1.4158538020001288,
+    "mean": 1.4158538020001288,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.4158538020001288,
+    "iqr": 0.0,
+    "q1": 1.4158538020001288,
+    "q3": 1.4158538020001288,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.4158538020001288,
+    "hd15iqr": 1.4158538020001288,
+    "ops": 0.7062876114661937,
+    "total": 1.4158538020001288,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 450 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 450 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigvalsh,float64,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6741650159999608,
+    "max": 0.6741650159999608,
+    "mean": 0.6741650159999608,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6741650159999608,
+    "iqr": 0.0,
+    "q1": 0.6741650159999608,
+    "q3": 0.6741650159999608,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6741650159999608,
+    "hd15iqr": 0.6741650159999608,
+    "ops": 1.4833163636008935,
+    "total": 0.6741650159999608,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 450 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=450]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 450 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=450]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 450
+   },
+   "param": "eigvalsh,bool,3000,450",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6705329659998824,
+    "max": 0.6705329659998824,
+    "mean": 0.6705329659998824,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6705329659998824,
+    "iqr": 0.0,
+    "q1": 0.6705329659998824,
+    "q3": 0.6705329659998824,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6705329659998824,
+    "hd15iqr": 0.6705329659998824,
+    "ops": 1.4913509860157648,
+    "total": 0.6705329659998824,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr float64 in 500 MB[op=qr,dtype=float64,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::qr float64 in 500 MB[op=qr,dtype=float64,n=3000,container_mb=500]",
+   "params": {
+    "op": "qr",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "qr,float64,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6371837899998809,
+    "max": 0.6371837899998809,
+    "mean": 0.6371837899998809,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6371837899998809,
+    "iqr": 0.0,
+    "q1": 0.6371837899998809,
+    "q3": 0.6371837899998809,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6371837899998809,
+    "hd15iqr": 0.6371837899998809,
+    "ops": 1.5694059009256762,
+    "total": 0.6371837899998809,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "qr bool in 500 MB[op=qr,dtype=bool,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::qr bool in 500 MB[op=qr,dtype=bool,n=3000,container_mb=500]",
+   "params": {
+    "op": "qr",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "qr,bool,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6498525580000205,
+    "max": 0.6498525580000205,
+    "mean": 0.6498525580000205,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6498525580000205,
+    "iqr": 0.0,
+    "q1": 0.6498525580000205,
+    "q3": 0.6498525580000205,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6498525580000205,
+    "hd15iqr": 0.6498525580000205,
+    "ops": 1.538810592786754,
+    "total": 0.6498525580000205,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig float64 in 500 MB[op=eig,dtype=float64,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eig float64 in 500 MB[op=eig,dtype=float64,n=3000,container_mb=500]",
+   "params": {
+    "op": "eig",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eig,float64,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.1869923489998655,
+    "max": 6.1869923489998655,
+    "mean": 6.1869923489998655,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.1869923489998655,
+    "iqr": 0.0,
+    "q1": 6.1869923489998655,
+    "q3": 6.1869923489998655,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.1869923489998655,
+    "hd15iqr": 6.1869923489998655,
+    "ops": 0.1616294224384569,
+    "total": 6.1869923489998655,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eig bool in 500 MB[op=eig,dtype=bool,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eig bool in 500 MB[op=eig,dtype=bool,n=3000,container_mb=500]",
+   "params": {
+    "op": "eig",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eig,bool,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.762614853000059,
+    "max": 6.762614853000059,
+    "mean": 6.762614853000059,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.762614853000059,
+    "iqr": 0.0,
+    "q1": 6.762614853000059,
+    "q3": 6.762614853000059,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.762614853000059,
+    "hd15iqr": 6.762614853000059,
+    "ops": 0.14787179541303846,
+    "total": 6.762614853000059,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals float64 in 500 MB[op=eigvals,dtype=float64,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigvals float64 in 500 MB[op=eigvals,dtype=float64,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigvals,float64,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.03534416399998,
+    "max": 4.03534416399998,
+    "mean": 4.03534416399998,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.03534416399998,
+    "iqr": 0.0,
+    "q1": 4.03534416399998,
+    "q3": 4.03534416399998,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.03534416399998,
+    "hd15iqr": 4.03534416399998,
+    "ops": 0.24781033769589644,
+    "total": 4.03534416399998,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvals bool in 500 MB[op=eigvals,dtype=bool,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigvals bool in 500 MB[op=eigvals,dtype=bool,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigvals",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigvals,bool,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.245795401000123,
+    "max": 4.245795401000123,
+    "mean": 4.245795401000123,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.245795401000123,
+    "iqr": 0.0,
+    "q1": 4.245795401000123,
+    "q3": 4.245795401000123,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.245795401000123,
+    "hd15iqr": 4.245795401000123,
+    "ops": 0.23552712873645393,
+    "total": 4.245795401000123,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh float64 in 500 MB[op=eigh,dtype=float64,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigh float64 in 500 MB[op=eigh,dtype=float64,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigh,float64,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.26035555999988,
+    "max": 1.26035555999988,
+    "mean": 1.26035555999988,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.26035555999988,
+    "iqr": 0.0,
+    "q1": 1.26035555999988,
+    "q3": 1.26035555999988,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.26035555999988,
+    "hd15iqr": 1.26035555999988,
+    "ops": 0.793426896137226,
+    "total": 1.26035555999988,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigh bool in 500 MB[op=eigh,dtype=bool,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigh bool in 500 MB[op=eigh,dtype=bool,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigh,bool,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.2842962630002148,
+    "max": 1.2842962630002148,
+    "mean": 1.2842962630002148,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.2842962630002148,
+    "iqr": 0.0,
+    "q1": 1.2842962630002148,
+    "q3": 1.2842962630002148,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.2842962630002148,
+    "hd15iqr": 1.2842962630002148,
+    "ops": 0.7786365411232476,
+    "total": 1.2842962630002148,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh float64 in 500 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh float64 in 500 MB[op=eigvalsh,dtype=float64,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "float64",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigvalsh,float64,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6772588610001549,
+    "max": 0.6772588610001549,
+    "mean": 0.6772588610001549,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6772588610001549,
+    "iqr": 0.0,
+    "q1": 0.6772588610001549,
+    "q3": 0.6772588610001549,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6772588610001549,
+    "hd15iqr": 0.6772588610001549,
+    "ops": 1.4765402973439594,
+    "total": 0.6772588610001549,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "lapack_containers",
+   "name": "eigvalsh bool in 500 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=500]",
+   "fullname": "lapack_claims::lapack_containers::eigvalsh bool in 500 MB[op=eigvalsh,dtype=bool,n=3000,container_mb=500]",
+   "params": {
+    "op": "eigvalsh",
+    "dtype": "bool",
+    "n": 3000,
+    "container_mb": 500
+   },
+   "param": "eigvalsh,bool,3000,500",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "outcome": "ran"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6872374439999476,
+    "max": 0.6872374439999476,
+    "mean": 0.6872374439999476,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6872374439999476,
+    "iqr": 0.0,
+    "q1": 0.6872374439999476,
+    "q3": 0.6872374439999476,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6872374439999476,
+    "hd15iqr": 0.6872374439999476,
+    "ops": 1.4551011571483528,
+    "total": 0.6872374439999476,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T03:05:02.560555+00:00",
+ "version": "5.1.0",
+ "suite": "lapack_claims",
+ "argv": [
+  "--ops",
+  "qr",
+  "eig",
+  "eigvals",
+  "eigh",
+  "eigvalsh",
+  "--containers",
+  "150",
+  "200",
+  "250",
+  "300",
+  "350",
+  "400",
+  "450",
+  "500",
+  "--profile",
+  "branch-containers-final"
+ ],
+ "profile": {
+  "name": "branch-containers-final",
+  "timer": "time.perf_counter",
+  "repeat": 3,
+  "n": 3000,
+  "containers": [
+   150,
+   200,
+   250,
+   300,
+   350,
+   400,
+   450,
+   500
+  ],
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 153.583
+}

@@ -1,0 +1,120 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "098eb610c247728b0679de61f94989a152680ee6",
+  "time": "2026-12-24T22:22:47Z",
+  "author_time": "2026-12-24T22:22:47Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Structure checks answer from the class where its values are known finite (a closure)"
+ },
+ "benchmarks": [
+  {
+   "group": "pj_eig_trend",
+   "name": "eigvals_skew(pauli_jordan, k=30)[n=1000000,k=30,d=2,seed=1]",
+   "fullname": "pj_eig_trend::pj_eig_trend::eigvals_skew(pauli_jordan, k=30)[n=1000000,k=30,d=2,seed=1]",
+   "params": {
+    "n": 1000000,
+    "k": 30,
+    "d": 2,
+    "seed": 1
+   },
+   "param": "1000000,30,2,1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "products": 36,
+    "product_s": 1.3768567000006442,
+    "device_read_gb": 0.000707072,
+    "device_written_gb": 0.302185984,
+    "peak_wset_gb": 3.236429824,
+    "route": "ram.block_krylov",
+    "claim_bytes": 1824184832,
+    "agree_rel": null
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 37.27528220000386,
+    "max": 37.27528220000386,
+    "mean": 37.27528220000386,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 37.27528220000386,
+    "iqr": 0.0,
+    "q1": 37.27528220000386,
+    "q3": 37.27528220000386,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 37.27528220000386,
+    "hd15iqr": 37.27528220000386,
+    "ops": 0.026827429357460277,
+    "total": 37.27528220000386,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-24T23:38:42.153786+00:00",
+ "version": "5.1.0",
+ "suite": "pj_eig_trend",
+ "argv": [
+  "--n",
+  "1000000",
+  "--k",
+  "30",
+  "--ref",
+  "C:\\scratch\\eigtrend\\vals"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "16272",
+   "PYCAUSET_IO_TRACE": "1"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-1688-g098eb610c247"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 74.639
+}

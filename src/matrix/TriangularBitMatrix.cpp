@@ -19,7 +19,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& backing_
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     // Calculate offsets for bits (1 bit per element), aligned to 64 bits
-    uint64_t size_in_bytes = init_layout(1, 64);
+    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
     initialize_storage(size_in_bytes, backing_file, "causal_matrix", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n);
@@ -35,7 +35,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n,
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     
-    uint64_t size_in_bytes = init_layout(1, 64);
+    uint64_t size_in_bytes = init_layout(1, kRowAlignmentBits);
     initialize_storage(size_in_bytes, backing_file, "", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n, offset, false);
@@ -95,7 +95,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
     }
     if (inside == 0) return;
     ensure_unique();
-    auto* base = static_cast<char*>(require_mapper()->get_data());
+    auto* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
     if (run) {
         // A slice of columns: each row's stored part packed 64 values to a word (8 bytes to 8
         // bits by one multiply: byte q of v lands in bit 56 + q of v * 0x0102040810204080) and
@@ -194,7 +194,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
 
     // Writes rows through the storage's own mapping. Shared file pages are written back by the
     // kernel, so no windowed mapping is needed.
-    char* const base = static_cast<char*>(require_mapper()->get_data());
+    char* const base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
     const uint64_t n = rows();
     const bool half = density == 0.5;  // fair coins 64 at a time; p = 0.50005 is not 0.5
     std::bernoulli_distribution dist(density);

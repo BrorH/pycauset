@@ -29,8 +29,8 @@ DiagonalMatrix([[1.  , 0.  , 0.  ],
   [`pc.solve_triangular`](../docs/functions/pycauset.solve_triangular.md): one triangular
   solve, no LU.
 * A matrix of 0 and 1 above the diagonal, such as the causal matrix of a causal set, belongs in
-  [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md): one bit per pair, 8 times
-  less than a NumPy bool array and 64 times less than float64, so every pass over it reads that
+  [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md): one bit per pair above the diagonal,
+  about 16 times less than a NumPy bool array and 128 times less than float64, so every pass over it reads that
   much less. `C - C.T` and `C + C.T` of it take no memory of their own.
 
 [[guides/Matrix Guide|Matrix Guide]] lists the classes and what each stores. To see which kernel
@@ -43,7 +43,7 @@ ran for a call, use an IO trace ([[guides/Advanced Usage|Advanced Usage]], "IO t
 | float64, complex128 | the defaults, as in NumPy |
 | float32, complex64 | half the memory and half the bytes every pass reads; LAPACK runs in single precision |
 | integers, bool | exact results that never wrap around: a sum that does not fit in int8 is int16 |
-| unsigned integers, float16, `complex_float16` | storing data: they compute through a wider type, and are often slower than NumPy. Compute in the dtypes above. |
+| unsigned integers, float16 | storing data compactly. Unsigned integers cost the same as signed ones. float16 products and solvers run in float32 (a product takes about 2x the float32 time), so compute in float32 or float64 when speed matters. |
 
 [[guides/howto/Choose a dtype|Choose a dtype]] says which to pick, and
 [[guides/Value Bounds|Value Bounds]] explains how integer results get their dtype.
@@ -87,8 +87,8 @@ diagonal ([[guides/Lazy Evaluation|Lazy Evaluation]]). To make the most of it:
   of `C`. Written as `0.5 * C - (0.5 * C).T`, the two halves are separate objects, PyCauset
   cannot tell they are the same, and the result is computed in full.
 * **Leave views as views.** [`pc.materialize`](../docs/functions/pycauset.materialize.md) computes
-  a view into a matrix of its own. It helps only for very many single-element reads of one
-  view, not for speed in general.
+  a view into a matrix of its own. It does not make later reads faster, and it costs the
+  memory of the stored matrix.
 
 To time code fairly, see [[guides/howto/Time an Operation|Time an Operation]].
 
@@ -108,7 +108,7 @@ give the default, and the use of several Python threads are in
 
 ## Memory and disk
 
-A matrix over 1 GiB lives in a file, and an operation on it runs at the speed of the disk, so
+A matrix that does not fit in the free RAM, less the memory reserve, lives in a file, and an operation on it runs at the speed of the disk, so
 the number of passes over the file is what costs. [[guides/Storage and Memory|Storage and
 Memory]] explains where an object lives and the settings. The times for a causal set of a
 million events are in BENCHMARKS.md, "Bigger than RAM".

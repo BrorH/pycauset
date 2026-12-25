@@ -7,10 +7,12 @@
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/ScalarOps.hpp"  // is_plain
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
@@ -45,7 +47,7 @@ namespace {
 // ... all raised, and LAPACK printed to stderr). One process-wide switch,
 // set when the engine loads.
 [[maybe_unused]] const bool kLapackeNanCheckOff = [] {
-    LAPACKE_set_nancheck(0);
+    blas::raw::LAPACKE_set_nancheck(0);
     return true;
 }();
 
@@ -57,24 +59,34 @@ using cpu_detail::require_blas_dims;
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
-// dst (cols x rows, row-major) = src (rows x cols, row-major) transposed, conjugated when Conj:
-// a row-major buffer copied column-major for LAPACK, or a column-major result read back (the
-// eigenvectors of A from those of A^T). 64 x 64 tiles, the tile rows in parallel: the
-// element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+// Rows [i0, i1) of dst = src^T (dst cols x rows, row-major; src rows x cols, row-major), row i
+// at dst + (i - i0) * rows, conjugated when Conj: a row-major buffer copied column-major for
+// LAPACK, or a column-major result read back (the eigenvectors of A from those of A^T). 64 x 64
+// tiles: the element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+template <bool Conj, typename T>
+void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1, T* dst) {
+    constexpr size_t B = 64;
+    for (size_t t0 = i0; t0 < i1; t0 += B) {
+        const size_t t1 = std::min(i1, t0 + B);
+        for (size_t j0 = 0; j0 < rows; j0 += B) {
+            const size_t j1 = std::min(rows, j0 + B);
+            for (size_t i = t0; i < t1; ++i)
+                for (size_t j = j0; j < j1; ++j) {
+                    const T v = src[j * cols + i];
+                    if constexpr (Conj) dst[(i - i0) * rows + j] = rules::Rules<T>::conj(v);
+                    else dst[(i - i0) * rows + j] = v;
+                }
+        }
+    }
+}
+
+// All of dst = src^T, 64-row tiles of dst in parallel (into the kernels' own buffers).
 template <bool Conj, typename T>
 void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
     constexpr size_t B = 64;
     ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
-        const size_t i0 = bi * B, i1 = std::min(cols, i0 + B);
-        for (size_t j0 = 0; j0 < rows; j0 += B) {
-            const size_t j1 = std::min(rows, j0 + B);
-            for (size_t i = i0; i < i1; ++i)
-                for (size_t j = j0; j < j1; ++j) {
-                    const T v = src[j * cols + i];
-                    if constexpr (Conj) dst[i * rows + j] = rules::Rules<T>::conj(v);
-                    else dst[i * rows + j] = v;
-                }
-        }
+        const size_t i0 = bi * B;
+        transpose_rows<Conj, T>(src, rows, cols, i0, std::min(cols, i0 + B), dst + i0 * rows);
     });
 }
 
@@ -100,6 +112,15 @@ DenseMatrix<T>& out_matrix(MatrixBase& m) {
     return d;
 }
 
+// An output the entry made, written whole from the kernel's own buffers by the shared band writer
+// (io::write_rows, core/Stored.hpp): fill(i0, i1, dst) writes rows [i0, i1), row i at
+// dst + (i - i0) * cols.
+template <typename T, typename F>
+void write_rows(MatrixBase& out, F&& fill) {
+    auto& d = out_matrix<T>(out);
+    io::write_rows<T>(d, d.cols(), fill);
+}
+
 template <typename T>
 DenseVector<T>& out_vector(VectorBase& v) {
     auto& d = cls::expect<DenseVector<T>>(v);
@@ -114,57 +135,118 @@ template <typename F>
 void with_lapack_input(const char* op, std::initializer_list<const MatrixBase*> ins, F&& f) {
     const DataType dt = (*ins.begin())->get_data_type();
     for (const MatrixBase* m : ins)
-        if (m->get_structure() != Structure::DENSE || !is_plain(*m) || m->get_data_type() != dt) contract(op);
+        if (!cpu::lapack_reads_in_place(*m, dt)) contract(op);
     if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, f)) contract(op);
 }
 
 }  // namespace
 
-core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt) {
-    // Copies of the m x n operand each routine holds in RAM: the copy itself and its workspace
-    // (?heevd with vectors: lwork n^2 and lrwork 2 n^2 besides the copy, measured peak of
-    // eigvalsh about 2.1-2.3x its input; ?gesdd with vectors about 4 n^2 with the factors).
-    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
+bool cpu::lapack_reads_in_place(const MatrixBase& m, DataType dt) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
+}
+
+core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt,
+                            std::initializer_list<const MatrixBase*> written) {
     const double mn = static_cast<double>(m) * static_cast<double>(n);
+    const double k = static_cast<double>(std::min(m, n));
+    // The routines not sized by a query: copies of the m x n operand they hold in RAM, measured.
+    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
+    // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the input,
+    // Z, their complex forms, the product's scratch and the result, in complex (a real operand's
+    // Schur form is taken in complex: twice its width).
     double copies = 1.1;
-    switch (w) {
-        case LapackWork::Eigh: copies = 3.0; break;
-        case LapackWork::Eig: copies = 2.2; break;
-        case LapackWork::Qr: case LapackWork::Lu: copies = 2.0; break;
-        case LapackWork::Svd: copies = 4.0; break;
-        // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
-        // input, Z, their complex forms, the product's scratch and the result, in complex (a
-        // real operand's Schur form is taken in complex: twice its width).
-        case LapackWork::Expm: copies = 9.0; break;
-        case LapackWork::Sqrtm: case LapackWork::Logm: copies = is_complex_dtype(dt) ? 6.0 : 12.0; break;
-        default: break;
-    }
+    if (w == LapackWork::Expm) copies = 10.0;
+    if (w == LapackWork::Sqrtm || w == LapackWork::Logm) copies = is_complex_dtype(dt) ? 6.0 : 12.0;
     double bytes = copies * mn;
     if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
     if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
-    double width = 0.0;
-    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(
-            dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
-        throw std::logic_error("lapack_cost: not a LAPACK dtype");
-    bytes *= width;
-    static constexpr const char* kName[] = {"lu_factor", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
-                                            "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
+    // The factors' shapes: svd's U m x uc and V^H vr x n, qr's Q m x uc and R vr x n
+    // (full_matrices: U m x m, V^H n x n, ?gesdd job 'A'; mode='complete': Q m x m, R m x n).
+    const bool svd = w == LapackWork::Svd || w == LapackWork::SvdFull || w == LapackWork::Pinv || w == LapackWork::Svdvals;
+    const bool qr = w == LapackWork::Qr || w == LapackWork::QrComplete;
+    const bool full = (w == LapackWork::SvdFull || w == LapackWork::QrComplete) && m != n;
+    const double uc = full ? static_cast<double>(m) : k;
+    const double vr = !full ? k : w == LapackWork::SvdFull ? static_cast<double>(n) : static_cast<double>(m);
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
+    // The dense factorizations: what the kernel holds while the routine runs, its own buffers (in
+    // elements of T) and the workspace LAPACK's query asks for (blas::*_workspace, which LAPACKE
+    // allocates around the call). ?heevd: the column-major copy. ?geev: the copy, the right
+    // vectors and a real routine's wr, wi. ?geqrf + ?orgqr: the m x max(n, uc) column-major buffer
+    // and tau. ?gesdd: the copy and the factors' buffers. (They were copies of the operand,
+    // measured at 3,000: eig 2.2 for 4.0 used, as LAPACKE transposed the row-major operand and
+    // vectors; svd 5.4.)
+    double width = 0.0, kept = 0.0;  // kept: what the kernel still holds while it writes its outputs
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto t) {
+            using T = typename decltype(t)::type;
+            width = sizeof(T);
+            if (!(eigen || qr || svd) || m == 0 || n == 0) return;
+            const auto lm = static_cast<lapack_int>(m), ln = static_cast<lapack_int>(n);
+            const bool vectors = w == LapackWork::Eigh || w == LapackWork::Eig;
+            double held = mn;
+            blas::Workspace ws;
+            // (While the outputs are written: ?heevd's and ?geev's copy, which then holds the
+            // vectors; qr's buffer, Q's columns; svd's factors, the copy freed.)
+            if (w == LapackWork::Eigvalsh || w == LapackWork::Eigh) {
+                kept = mn;
+                ws = blas::heevd_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
+            } else if (eigen) {
+                kept = mn;
+                held += (vectors ? mn : 0.0) + (is_complex_dtype(dt) ? 0.0 : 2.0 * n);
+                ws = blas::geev_workspace(vectors ? 'V' : 'N', ln, static_cast<T*>(nullptr));
+            } else if (qr) {
+                held = kept = static_cast<double>(m) * std::max(static_cast<double>(n), uc) + k;
+                ws = blas::qr_workspace(lm, ln, static_cast<lapack_int>(uc), static_cast<T*>(nullptr));
+            } else {
+                const char job = w == LapackWork::Svdvals ? 'N' : full ? 'A' : 'S';
+                kept = job == 'N' ? 0.0 : static_cast<double>(m) * uc + vr * static_cast<double>(n);
+                held += kept;
+                ws = blas::gesdd_workspace(job, lm, ln, static_cast<lapack_int>(std::max(1.0, vr)), static_cast<T*>(nullptr));
+            }
+            kept *= width;
+            const double real = width / (is_complex_dtype(dt) ? 2 : 1);
+            bytes = (held + ws.work) * width + ws.rwork * real + ws.iwork * sizeof(lapack_int);
+            // And OpenBLAS's working buffers: 28-30 MB touched by the first blocked call in a
+            // process (from n of about 1,000, on any thread count; measured with eigvalsh, qr in a
+            // 200 MB container was OOM-killed without it) and kept after. Counted as 32 MiB for a
+            // copy at least that large; a smaller call's share stays within the reserve.
+            constexpr double kBlasBuffers = double(uint64_t{32} << 20);
+            if (held * width >= kBlasBuffers) bytes += kBlasBuffers, kept += kBlasBuffers;
+        }))
+        throw std::logic_error("lapack_cost: not a LAPACK dtype");
+    if (!(eigen || qr || svd)) bytes *= width;
+    static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
+                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "pinv", "svd", "qr"};
+    // An operand it reads in another dtype or layout is converted first, and the copy is in RAM
+    // while the routine runs (it is the routine's input): part of what the call needs, not of what
+    // placement may put in a file (a bool svd of 3,000 claimed 288 MB and used 413: catalog 810).
+    for (const MatrixBase* x : written)
+        if (x && !lapack_reads_in_place(*x, dt)) {
+            bytes += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+            kept += static_cast<double>(x->rows()) * static_cast<double>(x->cols()) * width;
+        }
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
-    // The outputs (placed in RAM from the claim while they fit): about one copy of the operand;
-    // values only, a vector; a solve, n x nrhs. lu_factor's factor is its working copy (counted
-    // in the claim, which places it in RAM).
+    // The storage the call creates (placed in RAM from the claim while it fits): the operands it
+    // writes out in dt, and the outputs: values only, a vector; a solve, n x nrhs; svd U and V^H
+    // (k = min(m, n) each way); qr Q and R; a real matrix's eigenvectors, complex (twice its
+    // width); otherwise one copy of the operand. (U, V^H, R and complex vectors were counted as one
+    // copy: 65 MB short at n = 3,000.)
     double out = mn;
-    if (w == LapackWork::LuFactor) out = 0;
-    if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * static_cast<double>(std::min(m, n));
+    if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * k;
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
+    // pinv: the SVD's (its peak): then V S^+ and U^H replace U and V^H, and the m x n product
+    // takes what the SVD's workspace gave back (measured: pinv's peak is svd's, 402 MB at 3,000;
+    // counting both stages at once claimed 618).
+    if (w == LapackWork::Svd || w == LapackWork::SvdFull || qr || w == LapackWork::Pinv)
+        out = static_cast<double>(m) * uc + vr * static_cast<double>(n) + k;
+    if (w == LapackWork::Eig && !is_complex_dtype(dt)) out = 2.0 * mn + 2.0 * k;
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
-    // One route, in RAM: the copy and its workspace claimed for the call. Its write-outs (the
-    // operand in the LAPACK dtype) are within the copies counted, not bounded apart.
+    // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
+    // the outputs are placed (in RAM from the claim while they fit, else in files).
     c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0, false};
+    if (eigen || qr || svd) c.routes[0].work_writing = static_cast<uint64_t>(std::min(kept, bytes));
     c.bound_storage = false;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";
     if (eigen)
@@ -188,12 +270,6 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
     return blas::heevd(LAPACK_COL_MAJOR, jobz, 'L', n, a, std::max<lapack_int>(1, n), w);
 }
 
-// n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
-template <typename T>
-double cube_work(double n) {
-    return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-}
-
 template <typename T>
 void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
@@ -206,30 +282,32 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
     const char job = v ? 'V' : 'N';
-    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
-                                          [&] { return heevd<T>(job, n, a.data(), wv.data()); });
+    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, blas::units<T>(blas::cost::heevd(v != nullptr, n)),
+                                          [&] { return heevd<T>(job, n, a.data(), wv.data(PYCAUSET_RAW)); });
     // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
-    if (v) {
-        auto& vm = out_matrix<T>(*v);
-        // The eigenvectors are the columns of the column-major result.
-        transpose_into<false, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), vm.data());
-    }
+    // The eigenvectors are the columns of the column-major result.
+    if (v)
+        write_rows<T>(*v, [&](uint64_t i0, uint64_t i1, T* dst) {
+            transpose_rows<false, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), i0, i1, dst);
+        });
 }
 
-// --- General eigen decomposition (?geev), right eigenvectors.
-// One ?geev call, row-major: complex T fills w (wi unused); real T fills wr, wi.
+// --- General eigen decomposition (?geev), right eigenvectors, on NumPy's layout: A copied
+// column-major, its vectors column-major (the row-major LAPACKE call transposed both into
+// copies of its own: 4 matrices held where 2 do, the same LAPACK input bit for bit).
+// One ?geev call: complex T fills w (wi unused); real T fills wr, wi.
 template <typename T>
 lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_int ldvr) {
-    return blas::geev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
+    return blas::geev(LAPACK_COL_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
 }
 
 template <typename T>
 void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
     std::vector<T> a;
-    copy_input<T>(in, a);
+    copy_input<T>(in, a, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w);
     if (n == 0) return;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
@@ -241,68 +319,38 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
     if constexpr (rules::Rules<T>::is_complex) {
-        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
-        if (v) {
-            auto& vm = out_matrix<C>(*v);
-            std::copy(vr.begin(), vr.end(), vm.data());
-        }
+        info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(PYCAUSET_RAW), nullptr, vr.data(), ldvr); });
+        std::vector<T>().swap(a);
+        if (v) write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) { transpose_rows<false, T>(vr.data(), n, n, i0, i1, dst); });
     } else {
         std::vector<T> wr(n), wi(n);
-        info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
-        C* wp = wv.data();
+        info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
+        C* wp = wv.data(PYCAUSET_RAW);
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
+        // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
+        // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
         if (v) {
-            // A complex pair (j, j+1) stores v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
-            auto& vm = out_matrix<C>(*v);
-            C* dst = vm.data();
-            for (lapack_int j = 0; j < n; ++j) {
-                if (wi[j] != 0 && j + 1 < n) {
-                    for (lapack_int r = 0; r < n; ++r) {
-                        const C z(vr[r * n + j], vr[r * n + j + 1]);
-                        dst[r * n + j] = z;
-                        dst[r * n + j + 1] = std::conj(z);
+            transpose_into<false, T>(vr.data(), static_cast<size_t>(n), static_cast<size_t>(n), a.data());
+            std::vector<T>().swap(vr);
+            write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) {
+                for (uint64_t r = i0; r < i1; ++r) {
+                    const T* src = a.data() + r * n;
+                    C* o = dst + (r - i0) * n;
+                    for (lapack_int j = 0; j < n; ++j) {
+                        if (wi[j] != 0 && j + 1 < n) {
+                            o[j] = C(src[j], src[j + 1]);
+                            o[j + 1] = std::conj(o[j]);
+                            ++j;
+                        } else {
+                            o[j] = C(src[j], 0);
+                        }
                     }
-                    ++j;
-                } else {
-                    for (lapack_int r = 0; r < n; ++r) dst[r * n + j] = C(vr[r * n + j], 0);
                 }
-            }
+            });
         }
     }
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eig: illegal argument to ?geev");
-}
-
-// --- Cholesky (?potrf), lower: A = L L^H.
-template <typename T>
-void cholesky_t(const MatrixBase& in, MatrixBase& out) {
-    std::vector<T> a;
-    copy_input<T>(in, a);
-    const lapack_int n = static_cast<lapack_int>(in.rows());
-    lapack_int info = 0;
-    debug_trace::set_last("cpu.cholesky.potrf");
-    // NumPy's route: ?potrf('L') on A in column-major order (umath_linalg copies A to Fortran
-    // order). The 'U' form on the row-major buffer (A^T) gives the same factor in exact arithmetic
-    // but other nan / inf parts: inf + nan j for a complex infinite off-diagonal, NumPy inf + 0j
-    // (catalog 191). The buffer is transposed in place; L comes back column-major.
-    auto transpose_row = [&](size_t i) {
-        for (size_t j = 0; j < i; ++j) std::swap(a[i * n + j], a[j * n + i]);
-    };
-    if (n < 512) for (lapack_int i = 0; i < n; ++i) transpose_row(static_cast<size_t>(i));
-    else ParallelFor(0, static_cast<size_t>(n), transpose_row);
-    info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
-        return blas::potrf(LAPACK_COL_MAJOR, 'L', n, a.data(), std::max<lapack_int>(1, n));
-    });
-    if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
-    if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
-    // Into an upper triangle with its diagonal, L^T (the caller's L is its transposed view): row j
-    // of L^T is column j of L from the diagonal down, contiguous in the column-major buffer. (L
-    // written dense, read across columns, then packed: float32 n = 128 cost 28% more than ?potrf.)
-    auto& o = cls::expect<TriangularMatrix<T>>(out);
-    if (o.is_transposed() || !o.has_diagonal()) contract("cholesky");
-    const access::Layout L = access::layout_of(o);
-    for (lapack_int j = 0; j < n; ++j)
-        std::copy_n(a.data() + static_cast<size_t>(j) * n + j, n - j, reinterpret_cast<T*>(L.writable_row(j)));
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
@@ -313,8 +361,6 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
 // a column of Q of a full-rank matrix are -1 times NumPy's.)
 template <typename T>
 void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
-    std::vector<T> a;
-    copy_input<T>(in, a);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
@@ -322,34 +368,34 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
     const lapack_int w = std::max(n, qc);
     std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
-    transpose_into<false, T>(a.data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
+    transpose_into<false, T>(cls::expect<DenseMatrix<T>>(in).data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.qr.geqrf");
     const lapack_int ld = std::max<lapack_int>(m, 1);
     if (k > 0) {
-        const double work = double(m) * n * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+        info = cpu::blocking(cpu::Work::Qr, blas::units<T>(blas::cost::geqrf(m, n)), [&] {
             return blas::geqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
-    auto& r = out_matrix<T>(rm);
-    T* rp = r.data();
-    for (lapack_int i = 0; i < rr; ++i)
-        for (lapack_int j = 0; j < n; ++j) rp[static_cast<size_t>(i) * n + j] = (i < k && j >= i) ? c[static_cast<size_t>(j) * m + i] : T(0);
-    auto& qo = out_matrix<T>(qm);
-    T* q = qo.data();
+    // R: the upper triangle of the factored columns' first k rows (c's columns are R's rows).
+    write_rows<T>(rm, [&](uint64_t i0, uint64_t i1, T* dst) {
+        transpose_rows<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), i0, i1, dst);
+        for (uint64_t i = i0; i < i1; ++i)
+            std::fill(dst + (i - i0) * n, dst + (i - i0) * n + (i < static_cast<uint64_t>(k) ? i : n), T(0));
+    });
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
         core::long_run_check_interrupt();  // between the two LAPACK steps
-        const double work = double(m) * qc * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-        info = cpu::blocking(cpu::Work::Qr, work, [&] {
+        info = cpu::blocking(cpu::Work::Qr, blas::units<T>(blas::cost::orgqr(m, qc, k)), [&] {
             return blas::orgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }
-    transpose_into<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), q);
+    write_rows<T>(qm, [&](uint64_t i0, uint64_t i1, T* dst) {
+        transpose_rows<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), i0, i1, dst);
+    });
 }
 
 // --- LU with partial pivoting (LuFactor.hpp, ?getrf's result), held as SciPy's lu_factor: the
@@ -359,43 +405,20 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 // itself, as NumPy's: the LU of the row-major buffer (A^T) has the same determinant in exact
 // arithmetic but other roundings (an exactly singular integer matrix gives -5.3e-15 where NumPy
 // gives 0.0, and solve a huge "inverse" where NumPy raises). A singular A still factors (U has a
-// zero pivot), as SciPy's. Its RAM was claimed by the entry's plan (lapack_cost).
+// zero pivot), as SciPy's. For cpu::solve (a kernel's own matrix, in RAM); pc.lu_factor factors
+// by slabs with the same kernel (compute/ooc/SlabLu.hpp).
 template <typename T>
 void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
     const T* a = cls::expect<DenseMatrix<T>>(in).data();
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
-    T* c = out_matrix<T>(f).data();
+    T* c = out_matrix<T>(f).data(PYCAUSET_RAW);
     transpose_into<false, T>(a, static_cast<size_t>(m), static_cast<size_t>(n), c);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
     debug_trace::set_last("cpu.lu_factor");
     if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
-    int32_t* p = out_vector<int32_t>(piv).data();
+    int32_t* p = out_vector<int32_t>(piv).data(PYCAUSET_RAW);
     for (lapack_int i = 0; i < k; ++i) p[i] = static_cast<int32_t>(ipiv[i] - 1);
-}
-
-// SciPy's lu with p_indices from the factor: A = L[p] U, p the m row indices, L m x k unit
-// lower, U k x n.
-template <typename T>
-void lu_unpack_t(const MatrixBase& f, const VectorBase& piv, VectorBase& pv, MatrixBase& lm, MatrixBase& um) {
-    const T* c = cls::expect<DenseMatrix<T>>(f).data();
-    const lapack_int m = static_cast<lapack_int>(f.cols()), n = static_cast<lapack_int>(f.rows());
-    const lapack_int k = std::min(m, n);
-    auto at = [&](lapack_int i, lapack_int j) { return c[static_cast<size_t>(j) * m + i]; };
-    T* u = out_matrix<T>(um).data();
-    for (lapack_int i = 0; i < k; ++i)
-        for (lapack_int j = 0; j < n; ++j) u[static_cast<size_t>(i) * n + j] = j >= i ? at(i, j) : T(0);
-    T* l = out_matrix<T>(lm).data();
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < k; ++j) l[static_cast<size_t>(i) * k + j] = j < i ? at(i, j) : (j == i ? T(1) : T(0));
-    // Row i of L U is row perm[i] of A (the swaps applied in order), so A = L[p] U with p the
-    // inverse permutation.
-    const int32_t* ip = cls::expect<DenseVector<int32_t>>(piv).data();
-    std::vector<lapack_int> perm(m);
-    for (lapack_int i = 0; i < m; ++i) perm[i] = i;
-    for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ip[i]]);
-    int64_t* p = out_vector<int64_t>(pv).data();
-    for (lapack_int i = 0; i < m; ++i) p[perm[i]] = i;
 }
 
 }  // namespace
@@ -422,19 +445,6 @@ void cpu::eigvals(const MatrixBase& in, VectorBase& w) {
     with_lapack_input("eigvals", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
-void cpu::cholesky(const MatrixBase& in, MatrixBase& out) {
-    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input("cholesky", {&in}, [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
-}
-
-void cpu::lu_factor(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
-    with_lapack_input("lu_factor", {&in}, [&](auto t) { lu_factor_t<typename decltype(t)::type>(in, f, piv); });
-}
-
-void cpu::lu_unpack(const MatrixBase& f, const VectorBase& piv, VectorBase& p, MatrixBase& l, MatrixBase& u) {
-    with_lapack_input("lu", {&f}, [&](auto t) { lu_unpack_t<typename decltype(t)::type>(f, piv, p, l, u); });
-}
-
 void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
     with_lapack_input("qr", {&in}, [&](auto t) { qr_t<typename decltype(t)::type>(in, q, r); });
 }
@@ -445,20 +455,23 @@ namespace {
 // factored as m x n, its U (m x uc) and Vh (vr x n) column-major, transposed into the row-major
 // outputs, so the factors are NumPy's bit for bit with the same LAPACK. (Factoring the row-major
 // buffer as A^T saved the copies but gave other rounding and, for some matrices, singular
-// vectors of the other sign.) One scratch buffer, the input's copy, is reused for the factors.
+// vectors of the other sign.) gesdd writes the factors into buffers of the kernel's own; the
+// outputs are written from them (write_rows), the input's copy freed first.
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     using R = real_of_t<T>;
-    auto* u = &cls::expect<DenseMatrix<T>>(U);
-    auto* vt = &cls::expect<DenseMatrix<T>>(VT);
     auto* s = &cls::expect<DenseVector<R>>(S);
     debug_trace::set_last("cpu.svd.gesdd");
     const uint64_t m = in.rows(), n = in.cols();
     if (m == 0 || n == 0) {
         // No singular values; the square factors of full_matrices=True are identities, as in
         // NumPy (job 'N' left them zero).
-        if (U.cols() == m) for (uint64_t i = 0; i < m; ++i) u->data()[i * m + i] = T(1);
-        if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
+        auto identity = [](uint64_t i0, uint64_t i1, uint64_t w, T* dst) {
+            std::fill(dst, dst + (i1 - i0) * w, T(0));
+            for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * w + i] = T(1);
+        };
+        if (U.cols() == m) write_rows<T>(U, [&](uint64_t i0, uint64_t i1, T* dst) { identity(i0, i1, m, dst); });
+        if (VT.rows() == n) write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { identity(i0, i1, n, dst); });
         return true;
     }
     std::vector<T> a;
@@ -473,24 +486,20 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     const char job = U.cols() == 0 ? 'N'
                    : (U.cols() == m && m != std::min(m, n)) || (VT.rows() == n && n != std::min(m, n)) ? 'A' : 'S';
     const uint64_t uc = U.cols(), vr = VT.rows();
-    // gesdd writes U and Vh column-major; each output's buffer holds its own column-major form
-    // (the same element count), transposed afterwards through the scratch.
-    const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
+    // gesdd writes U and Vh column-major (m x uc, vr x n), transposed into the row-major outputs.
+    std::vector<T> uf(std::max<uint64_t>(m * uc, 1)), vf(std::max<uint64_t>(vr * n, 1));
+    const double work = blas::units<T>(blas::cost::gesdd(job != 'N', static_cast<int64_t>(m), static_cast<int64_t>(n)));
     const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
-        return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(),
-                           u->data(), (lapack_int)std::max<uint64_t>(1, m), vt->data(), (lapack_int)std::max<uint64_t>(1, vr));
+        return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(PYCAUSET_RAW),
+                           uf.data(), (lapack_int)std::max<uint64_t>(1, m), vf.data(), (lapack_int)std::max<uint64_t>(1, vr));
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge");
     if (info < 0) throw std::runtime_error("SVD: illegal argument to gesdd");
     if (job != 'N') {
-        auto to_row_major = [&](T* f, uint64_t rows, uint64_t cols) {
-            // f holds the column-major rows x cols factor, i.e. the row-major cols x rows one.
-            a.resize(std::max<size_t>(a.size(), rows * cols));
-            std::copy_n(f, rows * cols, a.data());
-            transpose_into<false, T>(a.data(), cols, rows, f);
-        };
-        to_row_major(u->data(), m, uc);
-        to_row_major(vt->data(), vr, n);
+        std::vector<T>().swap(a);
+        // A column-major rows x cols factor is the row-major cols x rows one.
+        write_rows<T>(U, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(uf.data(), uc, m, i0, i1, dst); });
+        write_rows<T>(VT, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(vf.data(), n, vr, i0, i1, dst); });
     }
     return true;
 }
@@ -582,7 +591,7 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
                 bool singular_raises) {
     const T* fa = cls::expect<DenseMatrix<T>>(f).data();
     const T* bp = cls::expect<DenseMatrix<T>>(b).data();
-    T* xp = out_matrix<T>(x).data();
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
     if (singular_raises)
@@ -621,7 +630,7 @@ template <typename T>
 void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
     const T* fa = cls::expect<DenseMatrix<T>>(c).data();
     const T* bp = cls::expect<DenseMatrix<T>>(b).data();
-    T* xp = out_matrix<T>(x).data();
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.cho_solve");
     const uint64_t n = c.rows(), nrhs = b.cols();
     std::copy(bp, bp + n * nrhs, xp);
@@ -642,12 +651,12 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     using R = real_of_t<T>;
     auto* A = &cls::expect<DenseMatrix<T>>(a);
     auto* B = &cls::expect<DenseMatrix<T>>(b);
-    auto* X = &cls::expect<DenseMatrix<T>>(x);
     debug_trace::set_last("cpu.lstsq.gelsd");
     const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
-    T* xp = X->data();
-    std::fill(xp, xp + n * k, T(0));
-    if (m == 0 || n == 0 || k == 0) return true;
+    if (m == 0 || n == 0 || k == 0) {
+        write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { std::fill(dst, dst + (i1 - i0) * k, T(0)); });
+        return true;
+    }
     const uint64_t ldb = std::max(m, n);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
     const T* ap = A->data();
@@ -663,14 +672,13 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     lapack_int rank = 0, info = 0;
     const auto M = static_cast<lapack_int>(m), N = static_cast<lapack_int>(n), K = static_cast<lapack_int>(k);
     const auto LDB = static_cast<lapack_int>(ldb);
-    const double lwork = double(M) * N * std::min(M, N) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-    info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
+    info = cpu::blocking(cpu::Work::Lstsq, blas::units<T>(blas::cost::gelsd(M, N, K)), [&]() -> lapack_int {
         return blas::gelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
     if (info < 0) throw std::runtime_error("lstsq: illegal argument to gelsd");
-    for (uint64_t i = 0; i < n; ++i)
-        for (uint64_t c = 0; c < k; ++c) xp[i * k + c] = bc[c * ldb + i];
+    // X's rows are the first n of B's column-major ldb x k buffer, transposed.
+    write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { transpose_rows<false, T>(bc.data(), k, ldb, i0, i1, dst); });
     return true;
 }
 }  // namespace
@@ -693,7 +701,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     const T* ap = A->data();
     for (uint64_t i = 0; i < n; ++i)
         if (ap[i * n + i] == T(0)) throw pycauset::linalg_error("Singular matrix");
-    T* xp = X->data();
+    T* xp = X->data(PYCAUSET_RAW);
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
@@ -775,7 +783,7 @@ void cpu::triangular_inverse(MatrixBase& a) {
         using R = typename rules::Rules<T>::Real;
         // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
         core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0)), true);
-        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        T* p = cls::expect<DenseMatrix<T>>(a).data(PYCAUSET_RAW);
         const lapack_int info = trtri_blocked<T>(ln, p, ln);
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
@@ -797,8 +805,7 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
     with_lapack_input("symmetric_inverse", {&a}, [&](auto tag) {
         using T = typename decltype(tag)::type;
         constexpr bool cplx = rules::Rules<T>::is_complex;
-        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), false);
-        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        T* p = cls::expect<DenseMatrix<T>>(a).data(PYCAUSET_RAW);
         // An inf or nan element: not factored here (?sytrf would stop at it as at a zero pivot); the
         // caller's LU solve gives NumPy's values for it.
         for (uint64_t q = 0; q < n * n && finite; ++q) {
@@ -814,12 +821,17 @@ bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
         // The row-major buffer read column-major is A^T (conj(A) for a Hermitian A), whose inverse is
         // the transpose (conjugate) of A^-1: its lower triangle is A^-1's upper one, row-major.
         std::vector<lapack_int> ipiv(n);
-        lapack_int info = herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                               : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        // Each call a blocking step (Ctrl-C noticed, the progress line drawn), as the other inverses'.
+        lapack_int info = cpu::blocking(cpu::Work::Triangular, blas::units<T>(blas::cost::hetrf(ln)), [&] {
+            return herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
-        info = herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
-                    : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        info = cpu::blocking(cpu::Work::Triangular, blas::units<T>(blas::cost::hetri(ln)), [&] {
+            return herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                        : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        });
         if (info > 0) throw pycauset::linalg_error("Singular matrix");
         if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
         // The row-major upper triangle mirrored below (n^2, against n^3), and every zero made +0.0

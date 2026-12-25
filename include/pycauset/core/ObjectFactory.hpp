@@ -24,6 +24,16 @@ public:
         const MatrixOptions& opts = {}
     );
 
+    // The rows x cols zero matrix of `dtype` with no storage: an identity scaled by 0 (a zero block;
+    // cls::zero_identity). Float, complex and integer dtypes: a bool identity holds no factor.
+    static std::unique_ptr<MatrixBase> create_zero(uint64_t rows, uint64_t cols, DataType dtype);
+
+    // The bytes create_matrix's new storage has: the class's own size rule (its storage_bytes,
+    // which its constructors use), its rows' padding included (a bit row's 64 bytes, a packed
+    // row's 64 bits), for a plan made before the matrix is (math/EntryPlan.hpp).
+    static uint64_t storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,
+                                  const MatrixOptions& opts = {});
+
     // Clones a matrix (Lazy Copy / CoW) sharing the same storage
     static std::unique_ptr<MatrixBase> clone_matrix(
         std::shared_ptr<MemoryMapper> mapper,
@@ -52,8 +62,7 @@ public:
         DataType dtype,
         Structure mtype,
         uint64_t seed = 0,
-        std::complex<double> scalar = 1.0,
-        bool is_transposed = false
+        std::complex<double> scalar = 1.0
     );
 };
 

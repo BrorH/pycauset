@@ -15,9 +15,10 @@
 // The helpers below (logical_of, logical_span, the patches) are the rule's span
 // forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
 
-#include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <complex>
 #include <memory>
 #include <optional>
@@ -27,6 +28,10 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // kRunsAhead
+#include "pycauset/core/MemoryPlan.hpp"   // Plan::of
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -103,39 +108,29 @@ inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, b
 template <typename C, typename In>
 PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t stride, C* __restrict out,
                                                uint64_t len, std::complex<double> s, bool conj) {
-    constexpr bool kHalf = std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>;
+    constexpr bool kHalf = std::is_same_v<In, float16_t>;
     constexpr bool kComplexIn = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
     if constexpr (kHalf) {
-        constexpr bool kC = std::is_same_v<In, complex_half>;
-        constexpr uint64_t per = kC ? 2 : 1, kChunk = 256;
-        float f[per * kChunk];
-        uint16_t h[per * kChunk];
+        constexpr uint64_t kChunk = 256;
+        float f[kChunk];
+        uint16_t h[kChunk];
         const auto* raw = reinterpret_cast<const uint16_t*>(src);
         for (uint64_t c0 = 0; c0 < len; c0 += kChunk) {
             const uint64_t n = std::min(kChunk, len - c0);
-            const uint16_t* hp = raw + per * c0;
+            const uint16_t* hp = raw + c0;
             if (stride != 1) {
-                for (uint64_t q = 0; q < n; ++q)
-                    for (uint64_t p = 0; p < per; ++p) h[per * q + p] = raw[per * (c0 + q) * stride + p];
+                for (uint64_t q = 0; q < n; ++q) h[q] = raw[(c0 + q) * stride];
                 hp = h;
             }
-            cpu_detail::halves_to_floats(hp, f, per * n);
+            cpu_detail::halves_to_floats(hp, f, n);
             if (s == std::complex<double>(1.0, 0.0) && !conj) {  // the value itself
-                for (uint64_t q = 0; q < n; ++q) {
-                    if constexpr (kC && is_complex_v<C>) out[c0 + q] = C(f[2 * q], f[2 * q + 1]);
-                    else if constexpr (kC) out[c0 + q] = static_cast<C>(f[2 * q]);
-                    else out[c0 + q] = static_cast<C>(f[q]);
-                }
+                for (uint64_t q = 0; q < n; ++q) out[c0 + q] = static_cast<C>(f[q]);
                 continue;
             }
             for (uint64_t q = 0; q < n; ++q) {
                 // The rule on the widened values, rounded back to half precision as the rule does
                 // for half storage itself (ViewValue.hpp, round_to_storage).
-                if constexpr (kC)
-                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(
-                        view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj)));
-                else
-                    out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
+                out[c0 + q] = rule_value_as<C>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
             }
         }
     } else if constexpr (kComplexIn && is_complex_v<C>) {
@@ -226,11 +221,10 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
     }
 }
 
-// Can the class's typed get read a? Dense get honours windows and transposition; the other
-// classes' get (and the bit specialisation's) honour transposition, not windows: their windows
-// read through the virtual accessor.
+// Can the class's typed get read a? Every class's get honours transposition; windows only where
+// cls::typed_window says so (the others read through the virtual accessor).
 inline bool typed_readable(const MatrixBase& a) {
-    return a.get_structure() != Structure::BLOCK && !(a.is_subview() && (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT));
+    return a.get_structure() != Structure::BLOCK && (!a.is_subview() || cls::typed_window(a));
 }
 
 // Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
@@ -269,7 +263,9 @@ class Reader {
     static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
 
 public:
-    explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
+    explicit Reader(const MatrixBase& a) : Reader(a, a.get_scalar(), a.is_conjugated()) {}
+    // a's values under another view (factor s, conjugation): (1, false) reads its stored values.
+    Reader(const MatrixBase& a, std::complex<double> s, bool conj) : a_(a), s_(s), conj_(conj) {
         // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
         // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
         // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
@@ -309,19 +305,41 @@ public:
         measure(buf, (i1 - i0) * a_.cols());
     }
 
+    // Rows [i0, i1) of a plain dense storage (no window, not transposed, not bits) from its stored
+    // bytes as a walk's piece holds them (`bytes`: row i0's, the rows side by side), through the
+    // view: the bytes themselves where they are C as they are, else buf (row-major, cols() wide).
+    // For a routine that walks the storage itself (io::StoredRows on the explicit route: its
+    // pieces read into the walk's buffers, not the mapping). reads_stored(): whether the class is one.
+    bool reads_stored() const { return stored_fn_ != nullptr; }
+    const C* from_stored(uint64_t i0, uint64_t i1, const void* bytes, C* buf) const {
+        const C* p = stored_fn_(*this, i0, i1, bytes, buf);
+        measure(p, (i1 - i0) * a_.cols());
+        return p;
+    }
+
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
     // them): a copy into the operand's own dtype is these bytes (half precision included). Null
     // otherwise.
     const void* stored_bytes(uint64_t i, uint64_t j0, uint64_t j1) const { return raw_fn_ ? raw_fn_(*this, i, j0, j1) : nullptr; }
 
+    // The band walk (walk_bands; documentation/dev/design/ONE_READ_PATH.md). band_storage(): the
+    // operand whose stored row i holds logical row i (plain dense, a plain triangle or symmetric
+    // storage, a file), so a band of logical rows is a run of stored bytes; null otherwise.
+    // hold(L): while a band is held, every stored read (segment, stored_bytes, scaled_row) is
+    // served from L (band_layout() rebased onto the held bytes); hold(nullptr) lets it go.
+    const MatrixBase* band_storage() const { return band_storage_; }
+    // (A bit storage's band is its rows of words: bit_rows_.)
+    const access::Layout& band_layout() const { return bit_band_ ? bit_rows_ : layout_; }
+    void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }
+
     // Whether segments are read from storage (not the whole row): a kernel may split a long row.
     bool segments_cheap() const { return cheap_; }
 
     // Whole rows [i0, i1) into buf (row-major, cols() wide) where the class is read row by row
     // anyway (bits, closures, transposed packed classes) or its rows below the diagonal are
-    // mirrored (the symmetric family: read a tile at a time, RawRows.hpp's lower_tiles; a row alone
-    // gathers its lower part down a column): one bulk read per tile instead of one per row. False
+    // mirrored (the symmetric family: read a tile at a time by the access planner's pieces,
+    // RawRows.hpp's planned_rows; a row alone gathers its lower part down a column): one bulk read per tile instead of one per row. False
     // where segments are read from storage (use segment()). `result`: the class of what the
     // kernel writes; a result that stores the symmetric family's upper half only reads its stored
     // rows as segments (zero copy).
@@ -334,18 +352,25 @@ public:
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
 
-    // An operand whose whole rows read its storage's columns: a transposed dense one, or the
-    // symmetric family or a triangle's transpose where the result is dense (its lower half), read
-    // by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
+    // An operand whose whole rows read its storage's columns: a transposed dense one or a
+    // triangle's transpose (into any class: tril(T) of an upper triangle read its columns, 16+
+    // reads in the read gate), or the symmetric family where the result is dense (its lower
+    // half), read by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
     // [j0, j1) into dst (j1 - j0 wide), through the view, for every dense operand, the symmetric
     // family and a byte triangle (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
     bool tiles(Structure result = Structure::DENSE) const {
         if (!block_fn_) return false;
         if (mirrored_rows_) return result == Structure::DENSE;
-        if (layout_.zeros) return a_.is_transposed() && result == Structure::DENSE;  // (a triangle's transpose)
+        // Tiles only where the result computes stored values of the operand: a mirrored result
+        // (the symmetric family) computes its upper half, where a triangle's transpose stores
+        // nothing; its known zeros are read as such there (zeros_known: T + T.T reads T once, 771).
+        if (layout_.zeros && is_symmetric_family(result)) return false;
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
+    // Where blocks(): whether its storage stays in memory for the call (core::Plan::of; the read
+    // gate's storage is streamed: read_gate::covers), so a routine may walk it in any order.
+    bool resident() const { return resident_; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
         const access::Region g{i0, i1, j0, j1};
         const uint64_t w = j1 - j0;
@@ -368,26 +393,33 @@ public:
     // (Each run measured as it is handed over, under a MeasuredReads scope.)
     template <typename F>
     void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
-        const auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+        auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
             measure(x, b - a);
             f(i, a, b, x);
         };
         using G = decltype(measured);
-        block_fn_(*this, g, p, {const_cast<void*>(static_cast<const void*>(&measured)), [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
-                                    (*static_cast<const G*>(c))(i, a, b, x);
+        block_fn_(*this, g, p, {&measured, [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<G*>(c))(i, a, b, x);
                                 }, tile});
     }
 
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
     // factor in its own loop instead of through a buffer. Null otherwise.
-    const C* scaled_row(uint64_t i, uint64_t j0) const { return scaled_ ? scaled_ + i * scaled_stride_ + j0 : nullptr; }
+    const C* scaled_row(uint64_t i, uint64_t j0) const {
+        if (scaled_ && held_.base) return reinterpret_cast<const C*>(held_.at(i, j0));  // (a band walk's)
+        return scaled_ ? scaled_ + i * scaled_stride_ + j0 : nullptr;
+    }
     double scale() const { return s_.real(); }
 
     // An upper triangle or a diagonal (no window, not transposed): row i holds its structural
     // zero, zero(), outside columns [first(i), last(i)) (Pattern.hpp's stored columns), so a
     // kernel maps that value once per call instead of once per element.
     bool patterned() const { return pattern_ != Structure::DENSE; }
+    // patterned(), or a square triangle's transpose (no window): a lower pattern, row i holding
+    // zero() outside columns(i) = [0, i] ([0, i) without its diagonal). A kernel that reads only a
+    // row's stored columns maps the rest (T + T.T read T's storage down its columns: catalog 771).
+    bool zeros_known() const { return pattern_ != Structure::DENSE || lower_zeros_; }
 
     // A diagonal or an identity (no window, not transposed): every element off the diagonal is
     // zero(), so a kernel writes the diagonal's values and that one value.
@@ -411,13 +443,14 @@ public:
     bool two_valued() const { return bit_words_ != nullptr; }
     bool bit_run(uint64_t i, uint64_t j, BitRun& run) const {
         if (!bit_words_) return false;
+        const access::Layout& L = held_.base ? held_ : bit_rows_;  // (a band walk's)
         if (!bit_tri_) {  // dense bits
-            run = {reinterpret_cast<const uint64_t*>(bit_words_ + i * bit_stride_), j, a_.cols(), two_[0], two_[1]};
+            run = {reinterpret_cast<const uint64_t*>(L.stored_row(i).ptr), j, a_.cols(), two_[0], two_[1]};
             return true;
         }
         const uint64_t f = bit_tri_->first_col(i), e = f + bit_tri_->row_bits(i);
         if (j >= f && j < e) {
-            run = {reinterpret_cast<const uint64_t*>(bit_rows_.stored_row(i).ptr), j - f, e, two_[0], two_[1]};
+            run = {reinterpret_cast<const uint64_t*>(L.stored_row(i).ptr), j - f, e, two_[0], two_[1]};
             return true;
         }
         if (lower_ && j < i) {
@@ -482,7 +515,10 @@ public:
     // operand stored in C, no window, transpose, factor or conjugation): a kernel may treat the
     // whole matrix as one span. Null otherwise.
     const C* contiguous() const { return flat_; }
-    pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
+    pattern::Columns columns(uint64_t i) const {
+        if (lower_zeros_) return {0, std::min(a_.cols(), has_diagonal_ ? i + 1 : i)};
+        return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols());
+    }
     C zero() const { return zero_; }
 
 private:
@@ -492,7 +528,9 @@ private:
     struct RowSink {
         void* ctx;
         void (*call)(void*, uint64_t, uint64_t, uint64_t, const C*);
-        C* tile = nullptr;  // where a mirror piece the region's width wide may be gathered (block())
+        // The caller's block for the region's values ((i, j) at tile[(i - i0) (j1 - j0) + j - j0]),
+        // where a piece may put them before the call (block(); a map's in-memory result).
+        C* tile = nullptr;
     };
     using BlockFn = void (*)(const Reader&, const access::Region&, const access::Piece&, RowSink);
 
@@ -507,28 +545,57 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
-            runs_file_ = !a_.is_transposed() && (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols() && typed.is_file_backed();
-        if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
-            if (!a_.is_transposed() && !runs_file_ && typed.is_file_backed())
-                ahead_ = std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+            if (!a_.is_subview() && !a_.is_transposed()) stored_fn_ = &Reader::stored_typed<In>;
+        }
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
-        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
+        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)  // (a bool one too: a byte an element)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>, mirror_kind_ = typed.kind();
-        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && !has_raw_rows_v<In, Src>)
-            layout_ = access::layout_of(typed), mirror_kind_ = typed.kind();  // (stored()'s rows; no tiles)
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A transposed dense bit storage (no window): its logical rows are its stored columns, a bit
+        // of every stored row each, so it is read as the planner's mirror pieces too (piece_bits),
+        // a run of words of each stored row a band (catalog 780: astype / square / round of B.T
+        // read its storage 16+ times through the read gate).
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>)
+            if (a_.is_transposed() && !a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_bits;
+        if (block_fn_) resident_ = core::Plan::of(*typed.require_mapper()) == core::Residency::Resident;
+        // A file on the explicit read route (past the memory): each tile's piece has its runs read
+        // (io::HeldPiece), not faulted in through the mapping (ONE_READ_PATH.md, phase B).
+        if (block_fn_ && layout_.file && !resident_)
+            if (const auto route = io::explicit_route(&a_, layout_.base - layout_.origin))
+                held_tiles_ = std::make_shared<io::HeldTiles>(*route);
+        // A file read a stored row after another: its rows by pieces that the stored-rows source
+        // asks for ahead of the reads (stored()). Pieces of about 8 MB of whole rows; a narrow window
+        // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
+        // 1.6 GB/s, a product's panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
+        if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
+            if (!a_.is_transposed() && typed.is_file_backed() && layout_.base) {
+                if constexpr (std::is_same_v<Src, DenseMatrix<In>>)
+                    runs_file_ = (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols();
+                ahead_ = runs_file_ ? core::kRunsAhead
+                                    : std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
+                io::Pieces pieces{{0}, 0, false};
+                for (uint64_t r = 0; r < layout_.stored_rows();) pieces.starts.push_back(r = std::min(layout_.stored_rows(), r + ahead_));
+                ahead_rows_.emplace(layout_, std::move(pieces), io::Passes::once);
+                // Its stored rows in order, row i's bytes those of stored row i: a band walk
+                // (walk_bands) holds them, on the storage's read route.
+                if (!a_.is_subview() && !runs_file_) band_storage_ = &a_;
+            }
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
             bool shifted = false;  // k * C + d I: its diagonal is d, not the structural zero
             if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) shifted = typed.diag().has_value();
-            if (!a_.is_transposed() && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
+            // (A diagonal pattern is its own transpose.)
+            if ((kDiag || !a_.is_transposed()) && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
+                if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
+                zero_ = rule_value_as<C>({});
+            } else if (kTri && !a_.is_subview() && a_.rows() == a_.cols() && !shifted) {  // (transposed)
+                lower_zeros_ = true;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = rule_value_as<C>({});
             }
@@ -561,8 +628,11 @@ private:
             if (!a_.is_transposed() && !a_.is_subview()) {
                 bit_words_ = static_cast<const uint8_t*>(typed.require_mapper()->get_data());
                 if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) bit_stride_ = typed.stride_bytes();
-                else bit_tri_ = &typed, bit_rows_ = access::layout_of(typed);
+                else bit_tri_ = &typed;
+                bit_rows_ = access::layout_of(typed);
                 two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
+                // Its rows of words in order: a band walk holds them (bit_run reads the held band).
+                band_storage_ = &a_, bit_band_ = true;  // (walk_bands reads it only on the explicit route)
             }
         }
         if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled || cls::kind_v<Src> == cls::Kind::Closure) {
@@ -571,6 +641,7 @@ private:
             if (ok) {
                 bit_tri_ = &typed.bits(), bit_rows_ = access::layout_of(*bit_tri_);
                 bit_words_ = reinterpret_cast<const uint8_t*>(bit_rows_.base);
+                band_storage_ = bit_tri_, bit_band_ = true;  // (its bits' rows: bit_run)
                 two_[0] = logical_of<C>(typed.zero(), s_, conj_), two_[1] = logical_of<C>(typed.one(), s_, conj_);
                 if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
                     closure_ = true;
@@ -659,7 +730,9 @@ private:
         const core::PoolScratch<C> buf(g.j1 - g.j0);
         const bool plain = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
         const Structure kind = kind_of(m);
-        access::read<In>(r.layout_, g, p, into ? reinterpret_cast<In*>(sink.tile) : tile.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
+        In* const scratch = into ? reinterpret_cast<In*>(sink.tile) : tile.get();
+        const io::HeldTiles::Taken held = r.held_tiles_ ? r.held_tiles_->take(r.layout_, g, p) : io::HeldTiles::Taken{};
+        access::read<In>(r.layout_, g, p, scratch, [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
             const uint64_t len = j1 - j0;
             if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
                 const C zero = rule_value_as<C>({});
@@ -676,7 +749,7 @@ private:
             }
             const bool diagonal = kind != Structure::DENSE && kind != Structure::SYMMETRIC && j0 <= i && i < j1;
             if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
-                if (mirrored) mirror_run(kind, const_cast<In*>(run), len);  // (run is the piece's scratch)
+                if (mirrored) mirror_run(kind, scratch + (run - scratch), len);  // (a mirrored run lies in the piece's scratch)
             }
             if (plain && !diagonal) return sink.call(sink.ctx, i, j0, j1, reinterpret_cast<const C*>(run));
             logical_span<C>(run, 1, buf.get(), len, r.s_, r.conj_);
@@ -686,22 +759,46 @@ private:
                 else patch_hermitian<C>(m, r.a_, d, 1, 1);
             }
             sink.call(sink.ctx, i, j0, j1, buf.get());
-        }, into);
+        }, into, true, held.held ? held.runs() : nullptr);
     }
 
-    // A file read a stored row after another: at the first row of each panel of `ahead_` rows
-    // (about 8 MB), the next panel asked for (the first too, at row 0), so the disk reads ahead of
-    // the faults. Without it a reduction of a dense file on Windows read 1.6 GB/s, a product's
-    // panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
-    template <typename Row>
-    void ask_ahead(uint64_t i, const Row& row) const {
-        if (i % ahead_ != 0) return;
-        const uint64_t n = a_.rows();
-        const auto ask = [&](uint64_t r0, uint64_t r1) {
-            if (r0 + 1 < r1) core::read_soon(row(r0), static_cast<size_t>(row(r1 - 1) - row(r0)));
+    // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
+    // of [p.r0, p.r1) is logical column r, bit i of it (i, r). Its words over the region's rows
+    // asked for first in a file (access::ask_mirror); then each logical row's bits, transposed 64 x 64
+    // at a time, as their two logical values (the view's), handed over a row at a time.
+    static void piece_bits(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
+        const access::Layout& L = r.layout_;
+        const uint64_t w = p.r1 - p.r0;
+        // (On the explicit route the piece's runs read at once: run s holds words from g.i0 / 64.)
+        const io::HeldTiles::Taken held = r.held_tiles_ ? r.held_tiles_->take(L, g, p) : io::HeldTiles::Taken{};
+        const uint64_t w0 = held.held ? g.i0 / 64 : 0;
+        const auto words = [&](uint64_t s) {
+            return reinterpret_cast<const uint64_t*>(held.held ? held.runs()[s - p.r0] : L.stored_row(s).ptr);
         };
-        if (i == 0) ask(0, std::min(n, ahead_ + 1));
-        if (i + ahead_ < n) ask(i + ahead_, std::min(n, i + 2 * ahead_ + 1));
+        if (L.file && !held.held) access::ask_mirror(L, g, p);
+        const C two[2] = {logical_of<C>(false, r.s_, r.conj_), logical_of<C>(true, r.s_, r.conj_)};
+        // 64 logical rows at a time: the word holding them of each group of 64 stored rows, as a
+        // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are
+        // whole words, turned into values by select_words.
+        const uint64_t groups = (w + 63) / 64;
+        const core::PoolScratch<uint64_t> blk(groups * 64), bits(groups);
+        // (Given the caller's block, each row's values straight into it: a float64 result's extra
+        // copy of every value was a third of its time.)
+        const core::PoolScratch<C> row(sink.tile ? 0 : w);
+        for (uint64_t at = g.i0 / 64; at * 64 < g.i1; ++at) {
+            for (uint64_t k = 0; k < groups; ++k) {
+                uint64_t* b = blk.get() + k * 64;
+                const uint64_t m = std::min<uint64_t>(64, w - k * 64);
+                for (uint64_t q = 0; q < 64; ++q) b[q] = q < m ? words(p.r0 + k * 64 + q)[at - w0] : 0;
+                transpose_bits64(b);
+            }
+            for (uint64_t i = std::max(g.i0, at * 64); i < std::min(g.i1, at * 64 + 64); ++i) {
+                C* out = sink.tile ? sink.tile + (i - g.i0) * (g.j1 - g.j0) + (p.r0 - g.j0) : row.get();
+                for (uint64_t k = 0; k < groups; ++k) bits.get()[k] = blk.get()[k * 64 + (i - at * 64)];
+                select_words(bits.get(), 0, w, two[0], two[1], out);  // (the row's words in one call: a float64 row by tables)
+                sink.call(sink.ctx, i, p.r0, p.r1, out);
+            }
+        }
     }
 
     // Where the segment lies in storage: its first stored value and the step, or null.
@@ -712,22 +809,24 @@ private:
             const uint64_t bc = m.base_cols();
             const In* base = m.data() + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
-                // A narrow window of a file: the next kRunsAhead rows' runs asked for (catalog 551).
-                if (runs_file_ && i % core::kRunsAhead == 0)
-                    core::read_soon_runs(base + i * bc + j0, static_cast<int64_t>(bc * sizeof(In)), (j1 - j0) * sizeof(In),
-                                         std::min<uint64_t>(core::kRunsAhead, a_.rows() - i));
-                else if (ahead_ && j0 == 0) ask_ahead(i, [&](uint64_t r) { return reinterpret_cast<const char*>(base + r * bc); });
+                if (held_.base) return reinterpret_cast<const In*>(held_.at(i, j0));  // (a band walk's)
+                if (ahead_ && i % ahead_ == 0 && (runs_file_ || j0 == 0))
+                    ahead_rows_->reached(i / ahead_, runs_file_ ? j0 * sizeof(In) : 0, runs_file_ ? j1 * sizeof(In) : 0);
                 return base + i * bc + j0;
             }
             stride = static_cast<int64_t>(bc);  // (i, j) is base[j * bc + i]
             return base + j0 * bc + i;
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                              std::is_same_v<Src, SymmetricMatrix<In>>) {
-            if (m.is_subview() || m.is_transposed()) return nullptr;
-            const access::Layout& L = layout_;  // (set for every source stored() reads)
+            if (m.is_subview()) return nullptr;
+            const access::Layout& L = held_.base ? held_ : layout_;  // (set for every source stored() reads; a band walk's)
+            if (m.is_transposed()) {  // (i, j0) is stored (j0, i): one element, where row j0 stores it
+                if (j1 != j0 + 1 || i < L.first(j0) || i >= L.cols) return nullptr;
+                return reinterpret_cast<const In*>(L.at(j0, i));
+            }
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
-            if (ahead_ && j0 == first) ask_ahead(i, [&](uint64_t r) { return L.stored_row(r).ptr; });
+            if (ahead_ && !held_.base && j0 == first && i % ahead_ == 0) ahead_rows_->reached(i / ahead_);
             return reinterpret_cast<const In*>(L.at(i, j0));
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
@@ -763,6 +862,15 @@ private:
         }
         read_rows_into<C>(m, r.a_, i, i + 1, buf);
         return buf + j0;
+    }
+
+    template <typename In>
+    static const C* stored_typed(const Reader& r, uint64_t i0, uint64_t i1, const void* bytes, C* buf) {
+        const In* x = static_cast<const In*>(bytes);
+        if constexpr (std::is_same_v<In, C>)
+            if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return x;
+        logical_span<C>(x, 1, buf, (i1 - i0) * r.a_.cols(), r.s_, r.conj_);
+        return buf;
     }
 
     template <typename Src>
@@ -812,17 +920,24 @@ private:
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
     RawFn raw_fn_ = nullptr;
+    const C* (*stored_fn_)(const Reader&, uint64_t, uint64_t, const void*, C*) = nullptr;
     BlockFn block_fn_ = nullptr;
+    bool resident_ = false;
     access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;
-    bool runs_file_ = false;  // a narrow window of a mapped file (stored(): its runs asked for ahead)
-    uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows of a panel asked for ahead (ask_ahead)
+    bool runs_file_ = false;  // a narrow window of a file (stored(): the runs of its read columns asked for)
+    uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows a piece of ahead_rows_
+    std::optional<io::StoredRows> ahead_rows_;
+    const MatrixBase* band_storage_ = nullptr;  // (walk_bands: its rows can be held)
+    std::shared_ptr<io::HeldTiles> held_tiles_;  // (a file on the explicit route: its tiles' pieces read, io::HeldPiece)
+    mutable access::Layout held_;               // the band a walk holds (base null: none)
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
     const uint8_t* bit_words_ = nullptr;
     const TriangularMatrix<bool>* bit_tri_ = nullptr;
-    access::Layout bit_rows_;  // bit_tri_'s rows (layout_ is the byte storages')
+    access::Layout bit_rows_;  // the bits' rows of words (layout_ is the byte storages')
+    bool bit_band_ = false;    // band_layout() is bit_rows_
     uint64_t bit_stride_ = 0;
     C two_[2] = {}, lower_two_[2] = {}, diag_const_{};
     const DenseMatrix<bool>* lower_ = nullptr;
@@ -835,6 +950,7 @@ private:
             if (probe_) probe_->add(p, len);
     }
     Structure pattern_ = Structure::DENSE;
+    bool lower_zeros_ = false;  // (zeros_known)
     bool has_diagonal_ = false;
     C zero_{};
 };
@@ -852,10 +968,6 @@ std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
     r.with_lower_bits(t.get());
     return t;
 }
-
-// The view over a causal matrix's bits that a is (k * C, C +- C^T: BitClosureMatrix.hpp), or null:
-// its storage is bits, not values of its dtype, whatever its class and dtype say.
-inline const BitView* bit_view(const MatrixBase& a) { return dynamic_cast<const BitView*>(&a); }
 
 // What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
 // read, so the bits of a causal matrix held as points are not built): the logical values of a
@@ -904,6 +1016,88 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
 }
 
 // Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.
+// One operand of a band walk: its reader's band_layout(), band_storage() and hold.
+struct BandOperand {
+    const access::Layout* layout;
+    const MatrixBase* storage;
+    std::function<void(const access::Layout*)> hold;
+};
+template <typename Rd>
+BandOperand band_operand(const Rd& r) {
+    return {&r.band_layout(), r.band_storage(), [&r](const access::Layout* h) { r.hold(h); }};
+}
+
+template <typename Body>
+void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::vector<BandOperand>& ops) {
+    const size_t N = ops.size();
+    const uint64_t ntiles = tile ? (rows + tile - 1) / tile : 0;
+    std::vector<std::optional<core::ReadRoute>> route(N);
+    uint64_t widest = 0;  // the widest explicit operand's bytes per row
+    for (size_t q = 0; q < N; ++q) {
+        const BandOperand& o = ops[q];
+        if (!o.storage || o.layout->stored_rows() != rows || !rows) continue;
+        if ((route[q] = io::explicit_route(o.storage, o.layout->base)))
+            widest = std::max<uint64_t>(widest, std::max<uint64_t>(o.layout->bytes / rows, 1));
+    }
+    if (!widest || ntiles == 0) return (void)body(uint64_t{0}, ntiles);
+    // Bands of about a 32nd of the operand (the walk's two buffers a 16th of it: a walk whose widest
+    // piece is past an eighth reads in the mapping), at most 64 MB of its stored rows (one read
+    // each), whole tiles.
+    const uint64_t target = std::min<uint64_t>(widest * rows / 32, uint64_t{64} << 20);
+    const uint64_t per = std::max<uint64_t>(1, target / std::max<uint64_t>(1, widest * tile));
+    io::Pieces pieces{{0}};
+    for (uint64_t t = per; t < ntiles; t += per) pieces.starts.push_back(t * tile);
+    pieces.starts.push_back(rows);
+    std::vector<io::StoredRows> walk;
+    std::vector<size_t> slot(N, SIZE_MAX);
+    walk.reserve(N);
+    for (size_t q = 0; q < N; ++q) {
+        if (!route[q]) continue;
+        for (size_t k = 0; k < q && slot[q] == SIZE_MAX; ++k)  // (an operand given twice is walked once)
+            if (route[k] && ops[k].layout->base == ops[q].layout->base) slot[q] = slot[k];
+        if (slot[q] != SIZE_MAX) continue;
+        slot[q] = walk.size();
+        walk.emplace_back(*ops[q].layout, pieces, io::Passes::once, io::MadeRows{}, &*route[q]);
+    }
+    std::vector<const io::StoredRows*> walks;
+    for (const io::StoredRows& w : walk) walks.push_back(&w);
+    struct Release {
+        const std::vector<BandOperand>& ops;
+        ~Release() {
+            for (const BandOperand& o : ops) o.hold(nullptr);
+        }
+    } release{ops};
+    std::vector<access::Layout> held(N);
+    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
+        const uint64_t r0 = pieces.starts[p], r1 = pieces.starts[p + 1];
+        for (size_t q = 0; q < N; ++q)
+            if (slot[q] != SIZE_MAX) held[q] = ops[q].layout->rebased(at[slot[q]], r0), ops[q].hold(&held[q]);
+        // (A body that returns false stops the walk: no later band is read, an early stop's.)
+        if constexpr (std::is_same_v<decltype(body(uint64_t{0}, uint64_t{0})), bool>) return body(r0 / tile, (r1 + tile - 1) / tile);
+        else return body(r0 / tile, (r1 + tile - 1) / tile), true;
+    });
+}
+
+// The most rows a walk's tile may have where the tile is the family's own choice (a scan's read
+// buffer): the walk's bands are whole tiles of about a 32nd of the operand, and a band past an
+// eighth of it is read in the mapping (StoredRows), so a tile of more than rows / 32 (at least 32)
+// would leave the walk. Values never depend on it.
+inline uint64_t walk_tile(uint64_t rows, uint64_t tile) {
+    return std::max<uint64_t>(1, std::min<uint64_t>(tile, std::max<uint64_t>(32, rows / 32)));
+}
+
+// The band walk (documentation/dev/design/ONE_READ_PATH.md): a family's row loop over tiles of
+// `tile` rows ([0, rows), the last tile may be short), in bands of whole tiles, body(t0, t1) running
+// tiles [t0, t1) (its own parallel loop). Every operand whose reader can hold bands (band_storage)
+// and whose storage is on the explicit read route (a file past the memory) has each band's stored
+// rows read by the stored-rows source, the next band's read in flight while body runs, and its
+// reader serves every stored read from them. Values never depend on the bands: the tiles are the
+// same tiles. With no such operand, one band: the loop as it was (RAM, a file that stays).
+template <typename Body, typename... R>
+void walk_bands(uint64_t rows, uint64_t tile, const Body& body, const R&... readers) {
+    walk_bands_of(rows, tile, body, std::vector<BandOperand>{band_operand(readers)...});
+}
+
 extern template class Reader<int8_t>;
 extern template class Reader<int16_t>;
 extern template class Reader<int32_t>;

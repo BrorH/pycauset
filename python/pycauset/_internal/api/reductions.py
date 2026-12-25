@@ -40,8 +40,7 @@ def _keep(name: str, keepdims: Any) -> bool:
 def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | None, post: Any = None) -> Any:
     """NumPy's reduction `name` of x: whole(a) with axis None, else the engine's `op` of each line
     (post(result, matrix, axis) applied; op None: post(None, ...) is the result), a 1 x n / n x 1
-    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one);
-    a transposed vector is its 1 x n row."""
+    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one)."""
     a = _ops._import_operand(x)
     keep = _keep(name, keepdims)
     if axis is None:
@@ -51,12 +50,9 @@ def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | No
     axis = _axis_of(a, axis, name)
     m = a
     if isinstance(a, _native.VectorBase):
-        if not a.is_transposed():
-            if not keep:
-                return whole(a)
-            m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
-        else:
-            m = _native._row_matrix(a)
+        if not keep:
+            return whole(a)
+        m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
     r = _native._reduce_axis(m, op, axis) if op else None
     if post is not None:
         r = post(r, m, axis)
@@ -197,8 +193,8 @@ def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     return _extreme(a, 0, "min", axis, out, keepdims, initial, where)
 
 
-def norm(x: Any, ord: Any = None) -> float:
-    """The norm of a vector or matrix with NumPy's `ord` values, computed in the engine.
+def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> Any:
+    """The norm of a vector or matrix, or of each row or column, with NumPy's `ord` values, computed in the engine.
 
     Sums are in double precision. The singular-value norms (`2`, `-2`, `'nuc'`) come from the
     singular values in the input's precision, as `svdvals`: float32 / complex64 input in single
@@ -213,11 +209,18 @@ def norm(x: Any, ord: Any = None) -> float:
         (largest / smallest singular value), `1` / `-1` (max / min column sum of `|x|`),
         `inf` / `-inf` (max / min row sum). Vectors: `None` (2-norm), a real `p`
         (`(sum |x|^p)^(1/p)`), `inf` / `-inf` (max / min `|x|`), `0` (the number of non-zeros).
+    axis : None, int or pair of int
+        `None`: the whole vector or matrix. An integer: the vector norm of each column (`0`) or
+        row (`1`, `-1`), one engine pass (a structured class's zeros counted, not read). A pair:
+        the matrix norm, `(1, 0)` that of the transpose.
+    keepdims : bool
+        With an integer axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
 
     Returns
     -------
-    float
-        The norm.
+    float or vector
+        The norm; with an integer axis a vector of NumPy's dtype (float64 for integers and bool,
+        a real float of the input's precision otherwise), summed in double.
 
     Raises
     ------
@@ -240,6 +243,8 @@ def norm(x: Any, ord: Any = None) -> float:
     print(pc.norm(A))  # 5.477225575051661
     # the largest singular value
     print(pc.norm(A, 2))  # 5.464985704219043
+    # the 1-norm of each column
+    print(pc.norm(A, 1, axis=0))  # [4. 6.]
 
     See Also
     --------
@@ -249,15 +254,42 @@ def norm(x: Any, ord: Any = None) -> float:
     sum : the sum of all elements, or along an axis
     """
 
-    return _ops.norm(x, ord=ord)  # traced (last_io_trace), every ord
+    if axis is None:
+        if _keep("norm", keepdims):
+            raise TypeError("norm: keepdims=True is supported with an axis only")
+        return _ops.norm(x, ord=ord)  # traced (last_io_trace), every ord
+    if isinstance(axis, (tuple, list)):
+        if len(axis) == 1:
+            axis = axis[0]
+        elif len(axis) == 2:
+            a = _ops._import_operand(x)
+            ndim = 1 if isinstance(a, _native.VectorBase) else 2
+            if ndim == 1:
+                raise ValueError("Improper number of dimensions to norm.")  # NumPy's
+            r, c = (_axis_of(a, ax, "norm") for ax in axis)
+            if r == c:
+                raise ValueError("Duplicate axes given.")  # NumPy's
+            if _keep("norm", keepdims):
+                raise TypeError("norm: keepdims=True is supported with an integer axis only")
+            return _ops.norm(a if r == 0 else a.T, ord=ord)
+        else:
+            raise ValueError("Improper number of dimensions to norm.")  # NumPy's
+    if isinstance(ord, str):
+        raise ValueError(f"Invalid norm order '{ord}' for vectors")  # NumPy's
+    p = 2.0 if ord is None else float(ord)
+
+    def lines(_: Any, m: Any, ax: int) -> Any:
+        return _as_dtype(_native._norm_axis(m, p, ax), _native._resolve_dtype("real", str(m.dtype)))
+
+    return _along(x, axis, keepdims, "norm", lambda a: _ops.norm(a, ord=ord), None, lines)
 
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
     """`axis` of the reduction `name` on `a`, checked and made non-negative: an integer (TypeError
-    otherwise) within a's dimensions (AxisError otherwise). A transposed vector has two, (1, n)."""
+    otherwise) within a's dimensions (AxisError otherwise)."""
     if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
         raise TypeError(f"{name}: axis must be an integer or None, not {type(axis).__name__}")
-    ndim = 1 if isinstance(a, _native.VectorBase) and not a.is_transposed() else 2
+    ndim = 1 if isinstance(a, _native.VectorBase) else 2
     axis = int(axis)
     if not -ndim <= axis < ndim:
         raise _np.exceptions.AxisError(axis, ndim)
@@ -311,7 +343,7 @@ def sum(x: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     print(A.sum(axis=1))  # [3 7]
     C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
     # the number of relations of a causal set
-    print(pc.sum(C))  # 248886
+    print(pc.sum(C))  # 242603
 
     See Also
     --------
@@ -331,7 +363,7 @@ def _sum_post(out: Any, a: Any, axis: int) -> Any:
         return out
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    dt = _native._accumulate_dtype(str(a.dtype))  # (NumPy's: int64 / uint64 for integers and bool)
+    dt = _native._resolve_dtype("accumulate", str(a.dtype))  # (NumPy's: int64 / uint64 for integers and bool)
     rows, cols = a.shape
     if axis == 1:
         out = a @ vector(_np.ones(cols), dtype=dt)
@@ -456,7 +488,7 @@ def count_nonzero(a: Any, axis: int | None = None, *, keepdims: bool = False) ->
     --------
     import pycauset as pc
 
-    C = pc.causal_matrix(4)
+    C = pc.causal_matrix(4, populate=False)  # empty
     print(pc.count_nonzero(C))  # 0
     print(pc.count_nonzero(pc.matrix([ [0, 1], [2, 0] ]), axis=0))  # [1 1]
 
@@ -518,7 +550,11 @@ def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
 
     def whole(m: Any) -> Any:
         lo, hi = _native._extremes(m)
-        return hi - lo
+        r = hi - lo
+        if not isinstance(r, (float, complex)):
+            return r  # (an integer range: exact, a Python int)
+        # The exact difference rounded once to the dtype by the engine's cast, as ptp along an axis.
+        return _keeps_dtype(vector([r]), m, 0)[0]
 
     return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
 
@@ -613,11 +649,6 @@ def argmin(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
     return _argextreme(a, axis, keepdims, "argmin", False)
 
 
-# NumPy's dtype of var / std along an axis: a float input's own precision (complex: its real
-# part's), float64 otherwise.
-_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex_float16": "float16", "complex_float32": "float32"}
-
-
 def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool) -> Any:
     if isinstance(ddof, (bool, _np.bool_)) or not isinstance(ddof, (int, float, _np.integer, _np.floating)):
         raise TypeError(f"{name}: ddof must be a number, not {type(ddof).__name__}")
@@ -641,7 +672,7 @@ def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool
             from .ufuncs import sqrt
 
             v = sqrt(v)
-        return _as_dtype(v, _VAR_DTYPE.get(str(m.dtype), "float64"))
+        return _as_dtype(v, _native._resolve_dtype("real", str(m.dtype)))
 
     return _along(a, axis, keepdims, name, whole, "sqdev", post)
 
@@ -651,7 +682,8 @@ def var(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False
     `x.var(axis, ddof=...)`.
 
     `sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
-    span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+    span's mean and squared deviations about a value of the data, joined as Chan et al.; NumPy's
+    value to rounding, also far from zero; a
     complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
     ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 
@@ -890,11 +922,14 @@ def mean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
         n = m.shape[ax]
         if n == 0:
             _nan_warn("Mean of empty slice")
-        half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(m.dtype))
+        half = {"float16": "float32"}.get(str(m.dtype))
         if half and n > 0:
             # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean,
-            # 60000, is not); complex_float16 likewise in complex64. The means rounded once.
-            s = _native._reduce_axis(_native._cast(m, half), "sum", ax)
+            # 60000, is not). The means rounded once. The engine's sums rounded to single (no
+            # float32 copy of the operand); a pending product's by the product route in single.
+            s = _native._reduce_axis(m, "wide_sum", ax)
+            if s is None:
+                s = _sum_post(None, _native._cast(m, half), ax)
             return _native._cast(s / n, str(m.dtype))
         try:
             s = _sum_post(_native._reduce_axis(m, "sum", ax), m, ax)
@@ -941,28 +976,24 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     if _is_int(str(x.dtype)):
         return mean(x, axis=axis, keepdims=keepdims)
 
+    # (The sum and the count in one pass: two calls read the operand twice.)
     def whole(m: Any) -> Any:
-        c = _native._count(m, True)
+        s, c = _native._nansum_count(m)
         if c == 0:
             _nan_warn("Mean of empty slice")
             return complex(_NAN, _NAN) if str(m.dtype).startswith("complex") else _NAN
-        return _native._nansum(m) / c
+        return s / c
 
-    def post(s: Any, m: Any, ax: int) -> Any:
-        c = _native._reduce_axis(m, "count_notnan", ax)
+    def post(_: Any, m: Any, ax: int) -> Any:
+        s, c = _native._nansum_count_axis(m, ax)
         if _native._contains(c, True):
             _nan_warn("Mean of empty slice")
         return _as_dtype(s / c, str(m.dtype))
 
-    return _along(x, axis, keepdims, "nanmean", whole, "nansum", post)
+    return _along(x, axis, keepdims, "nanmean", whole, None, post)
 
 
 # The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).
-def _np_name(dt: str) -> str:
-    """A PyCauset dtype's NumPy name (complex32, which NumPy lacks, as complex64)."""
-    return {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
-
-
 def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     """`dtype=` of the scan `name` checked: a dtype the operand casts to safely (NumPy's
     can_cast(..., "safe")), not bool; None for NumPy's own."""
@@ -971,9 +1002,7 @@ def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
     dt = _normalize_dtype(dtype, np_module=_np)
     if dt is None or dt == "bool":
         raise TypeError(f"{name}: dtype={dtype!r} is not supported")
-    half = dt == "complex_float16"
-    safe = dt == src or (src in ("bool", "int8", "uint8", "float16", "complex_float16") if half else
-                         _np.can_cast(_np_name(src), _np_name(dt), "safe"))
+    safe = dt == src or _np.can_cast(src, dt, "safe")
     if not safe:
         raise TypeError(f"{name}: dtype={dtype!r} is not a safe cast of {src} (only a dtype it casts to safely)")
     return dt
@@ -985,8 +1014,6 @@ def _scan(name: str, a: Any, axis: Any, dtype: Any, out: Any) -> Any:
     if axis is not None:
         axis = _axis_of(x, axis, name)
     if isinstance(x, _native.VectorBase):
-        if x.is_transposed() and axis == 0:  # (a 1 x n row: each column of one element)
-            return _inplace.maybe_into(out, lambda: _native._scan(_native._row_matrix(x), name, 0, dt), name)
         return _inplace.maybe_into(out, lambda: _native._scan(x, name, 0, dt), name)
     return _inplace.maybe_into(out, lambda: _native._scan(x, name, -1 if axis is None else axis, dt), name)
 

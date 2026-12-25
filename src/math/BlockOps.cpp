@@ -104,12 +104,12 @@ std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<ui
 // the matrix product.
 std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& b, bool float_result) {
     if (float_result && b.cols() == 1 && b.rows() > 1 && !grid_of(b)) {
-        auto out = as_row_matrix(*matrix_vector_multiply(a, *as_vector(b.view_clone(), false)));
+        auto out = as_row_matrix(*matrix_vector_multiply(a, *as_vector(b.view_clone())));
         out->set_transposed(true);  // the n x 1 column
         return out;
     }
     if (float_result && a.rows() == 1 && a.cols() > 1 && !grid_of(a))
-        return as_row_matrix(*vector_matrix_multiply(*as_vector(a.view_clone(), false), b));
+        return as_row_matrix(*vector_matrix_multiply(*as_vector(a.view_clone()), b));
     return dispatch_matmul(a, b);
 }
 
@@ -137,7 +137,7 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
     if (r0 == 0 && c0 == 0 && r1 == m.rows() && c1 == m.cols()) return shared(m.view_clone());
     const Structure st = m.get_structure();
     const uint64_t rows = r1 - r0, cols = c1 - c0;
-    if (st == Structure::DENSE && m.get_data_type() != DataType::BIT) return shared(m.windowed_clone(r0, rows, c0, cols));
+    if (cls::typed_window(m)) return shared(m.windowed_clone(r0, rows, c0, cols));
     // A principal window of a structured class is one of that class (a diagonal block of a
     // triangle is a triangle; of a causal matrix, a causal matrix).
     const bool principal = r0 == c0 && r1 == c1 && rows > 0;

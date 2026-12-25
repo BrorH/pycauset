@@ -1,6 +1,8 @@
-# Storage Semantics (Release 1)
+# Storage Semantics
 
-This page is the developer-facing hub for how storage works in Release 1. User-facing guidance lives in [[guides/Storage and Memory]], but the mechanics and invariants are captured here.
+Box in the engine map: persistence and storage ([[internals/Architecture|Architecture]], sections 5.2 and 5.6; [[internals/engine-map/Memory and IO|Memory and I/O]]).
+
+This page is the developer-facing hub for how storage works. User-facing guidance lives in [[guides/Storage and Memory]], but the mechanics and invariants are captured here.
 
 ## Canonical references
 - [[guides/Storage and Memory]] (user workflow + container overview)
@@ -39,7 +41,7 @@ carries derived values, whose payload is always checked before they are trusted
 ([[internals/PyCauset Container Format]]).
 
 ## Debugging checklist
-- Confirm magic/version/endian in the preamble (`PYCAUSET`, format revision 2 (1 for 0.8 files), little-endian).
+- Confirm magic/version/endian in the preamble (`PYCAUSET`, format revision 4 (the only one read), little-endian).
 - Validate header slots: CRC, pointer ranges, alignment (payload 4096-aligned, metadata 16-aligned), choose highest valid generation.
 - Validate metadata framing: `PCMB`, versions supported, payload length within file, CRC32 matches.
 - Validate payload pointer: `payload_offset + payload_length` within file; payload is mmap-friendly at that offset.

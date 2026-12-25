@@ -227,9 +227,14 @@ def _poset_string(text: str):
                 parent[b] = a
 
     if integers:  # rule 5's exception: the integers are the indices
-        n = max(key.values()) + 1
-        index = {name: key[find(name)] for name in order}
-        labels = None
+        # A number merged into another by = is no element of its own (rule 7: one element);
+        # the numbers not named at all are elements with no relations.
+        merged = {key[name] for name in order if find(name) != name}
+        kept = [i for i in range(max(key.values()) + 1) if i not in merged]
+        position = {i: k for k, i in enumerate(kept)}
+        n = len(kept)
+        index = {name: position[key[find(name)]] for name in order}
+        labels = None if not merged else _np.array(kept, dtype=_np.int64)
     else:
         kept = [name for name in order if find(name) == name]
         position = {name: i for i, name in enumerate(kept)}
@@ -527,6 +532,24 @@ class CausalSet:
         a matrix alone and for the other synthetic orders."""
         return self._seed if self._seed_kept else None
 
+    _drawn = None  # where the set was drawn (`drawn`): None unless the builder made it
+
+    @property
+    def drawn(self):
+        """Where the set was drawn, as a note: "Drawn with pc.build()" for a set `pc.build`
+        returned (one drawn or changed in the page), "Drawn in the online causal set builder"
+        for a file the documentation site's builder saved; None for any other set. It travels
+        with the set: through `pc.save` and `pc.load` (`pc.info(path)["drawn"]`), copies and
+        pickles. It is a debugging aid, never read by PyCauset: ``c.drawn = None`` removes it
+        (from the next save on)."""
+        return self._drawn
+
+    @drawn.setter
+    def drawn(self, note):
+        if note is not None and not isinstance(note, str):
+            raise TypeError(f"drawn: a str or None, not {type(note).__name__}")
+        self._drawn = note or None
+
     @property
     def labels(self):
         """The elements' labels, by index: ``labels[k]`` is the label of the element at index
@@ -596,7 +619,7 @@ class CausalSet:
         spacetime's dimension, `density` to this set's."""
         from ._internal.api.construct import _pauli_jordan_of
 
-        d = self._spacetime.dimension() if d is None else int(d)
+        d = self._spacetime.dimension() if d is None else d  # (checked by _pauli_jordan_of)
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
         own = self.density if (self._points is not None and d == 4) else None
@@ -634,7 +657,9 @@ class CausalSet:
         number of links). An int64 NumPy array of ``kmax + 1`` counts (``kmax`` at most ``n - 2``,
         the most an interval can hold; all of them by default).
 
-        A small `kmax` is faster: a pair stops counting once it holds more. Computed once per set
+        A small `kmax` is faster on a dense order (2D, 3D): each row's future is walked counting
+        only the elements that hold at most `kmax`, and a pair stops counting once it holds more
+        (2D n = 80,000: 1.3 s for `kmax=0`, 10 s for all of them). Computed once per set
         (kept with the causal matrix's derived values); rows and columns of the bits are read, so a
         set of points builds its bits first when they fit in memory.
         """
@@ -962,11 +987,12 @@ class CausalSet:
         self._points = points
         self._seed_kept = False
 
-    def save(self, path: str | os.PathLike, *, keep_matrix: bool = False):
+    def save(self, path: str | os.PathLike, *, keep_matrix: bool = False, attrs: dict | None = None):
         """Save the CausalSet to the single-file `.pycauset` container (`keep_matrix`: as
-        `pycauset.save`, the bits of a set of stored points too)."""
+        `pycauset.save`, the bits of a set of stored points too; `attrs`: your notes, as
+        `pycauset.save`)."""
         import pycauset as _pycauset
-        _pycauset.save(self, Path(path), keep_matrix=keep_matrix)
+        _pycauset.save(self, Path(path), keep_matrix=keep_matrix, attrs=attrs)
 
     @staticmethod
     def load(path: str | os.PathLike, *, verify: bool = False) -> 'CausalSet':

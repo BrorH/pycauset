@@ -1,20 +1,32 @@
 // Bindings for tests and measurements: the memory governor's margin and pressure, the
 // write-behind, explicit reads and IO hints, and the kernel / IO traces and the access counter.
 #include "../compute/ooc/TiledGemm.hpp"
+#include "../compute/ooc/SlabLu.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/core/AccessCounter.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"
 
 #include <string>
+
+namespace pycauset::detail {
+uint64_t pool_loops();  // (ParallelUtils.cpp: loops handed to the pool's workers so far)
+}
 
 void bind_diagnostics(py::module_& m) {
     // Test-only: the governor's RAM safety margin. A huge margin makes every operation
@@ -25,10 +37,21 @@ void bind_diagnostics(py::module_& m) {
         [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_safety_margin(bytes); },
         py::arg("bytes"));
     // Write-behind (core/WriteBehind.hpp): passes so far, a pass now, the throttle flag (tests).
+    m.def("_pool_loops", []() { return pycauset::detail::pool_loops(); },
+          "Loops handed to the thread pool's workers so far (a test that small work runs inline).");
     m.def("_write_behind_passes", []() { return pycauset::core::write_behind_passes(); });
     m.def("_set_gemm_panel_flops", [](double flops) { return pycauset::ooc::set_gemm_panel_flops(flops); },
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
                             "0 restores it). Returns the previous setting.");
+    m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
+          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 256 MiB, 0 restores it). "
+          "Returns the previous setting.");
+    m.def("_set_sparse_files", [](bool on) { return pycauset::set_sparse_files(on); }, py::arg("on"),
+          "Tests only: new backing files sparse and no disk-room check, for the operands of a previewed call "
+          "(never read or written: MemoryMapper.hpp). Returns the previous setting.");
+    m.def("_set_slab_group", [](uint64_t group) { return pycauset::ooc::set_slab_group(group); }, py::arg("group"),
+          "Tests only: the slabs the slab LU and Cholesky take at a time past the memory (SlabLu.hpp; 0, the default: "
+          "as many as the plan's claim holds). Returns the previous setting.");
     m.def("_write_behind_flush_now", []() {
         GilRelease nogil;
         pycauset::core::write_behind_flush_now();
@@ -61,6 +84,10 @@ void bind_diagnostics(py::module_& m) {
         d["throttled"] = w.throttled;
         d["write_speed"] = w.write_speed;
         d["resident"] = pycauset::core::resident_bytes();
+        using pycauset::core::budget::Held;  // (the budget's ledger of what the engine holds)
+        d["held_dirty"] = pycauset::core::budget::held(Held::dirty);
+        d["held_resident"] = pycauset::core::budget::held(Held::resident);
+        d["held_closing"] = pycauset::core::budget::held(Held::closing);
         return d;
     }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
     m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
@@ -68,6 +95,15 @@ void bind_diagnostics(py::module_& m) {
           py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
     m.def("_set_available_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_available_override(bytes); },
           py::arg("bytes"), "Internal (tests): every reading's available memory and commit room are `bytes`; 0: the system's.");
+    m.def("_set_file_pages_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_file_pages_override(bytes); },
+          py::arg("bytes"), "Internal (tests): every reading's process file pages in memory are `bytes`; 0: the system's.");
+    m.def("_set_held_resident", [](uint64_t bytes) {
+              using pycauset::core::budget::Held;
+              const uint64_t previous = pycauset::core::budget::held(Held::resident);
+              pycauset::core::budget::hold(Held::resident, bytes);
+              return previous;
+          },
+          py::arg("bytes"), "Internal (tests): sets the ledger's held resident bytes (the write-behind's, Windows); returns the previous.");
     m.def("_set_write_budget", [](uint64_t bytes) { pycauset::core::set_write_budget_override(bytes); },
           py::arg("bytes"), "Internal (tests): a fixed dirty-data budget in bytes; 0: the measured one.");
     m.def("_set_io_hints", [](bool write_behind, bool read_ahead, bool resident) {
@@ -77,6 +113,84 @@ void bind_diagnostics(py::module_& m) {
           "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
     m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
           "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    // Tests: one storage's pages in this process's memory now (IOAccelerator resident_bytes: Windows
+    // the working set's, Linux the page cache's), against which the process-wide reading
+    // (_memory_pressure's process_file_resident) is checked.
+    m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
+              const auto mapper = a.shared_mapper();
+              if (!mapper || mapper->is_heap()) return uint64_t{0};
+              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+          },
+          py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
+    // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
+    // The budget's figures and the terms of its one account (tests/engine/test_room_conservation.py).
+    // A file-backed matrix's write-behind view given a resident part of `bytes` (held by choice, as
+    // Windows gives a new view: tests/engine/test_room_conservation.py).
+    m.def("_write_behind_set_keep", [](const pycauset::MatrixBase& a, uint64_t bytes) {
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        pycauset::core::write_behind_set_keep(mapper->get_data(), bytes);
+    }, py::arg("a"), py::arg("bytes"));
+    m.def("_budget_figures", []() {
+        namespace b = pycauset::core::budget;
+        py::dict d;
+        d["room"] = b::room();
+        d["machine_room"] = b::machine_room();
+        d["room_for_files"] = b::room_for_files();
+        d["room_giving_back_files"] = b::room_giving_back_files();
+        d["room_for_held"] = b::room_for_held();
+        d["room_giving_back_held"] = b::room_giving_back_held();
+        d["claimed"] = b::claimed();
+        d["held_dirty"] = b::held(b::Held::dirty);
+        d["held_resident"] = b::held(b::Held::resident);
+        d["held_closing"] = b::held(b::Held::closing);
+        d["pool_in_use"] = pycauset::core::pool_in_use();
+        d["pool_held"] = pycauset::core::pool_held();
+        return d;
+    }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
+    // A write-behind pass (what="pass") or the resident parts' release before a refusal
+    // ("release_resident", Windows) while a call's plan holds `a` resident (hold) or while no plan
+    // does: what it released of it (the process's file pages before and after) and what it spared
+    // (tests/engine/test_room_conservation.py: nothing acts on a call's memory but its plan).
+    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold, const std::string& what, uint64_t keep) {
+        namespace core = pycauset::core;
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        auto& gov = core::MemoryGovernor::instance();
+        const uint64_t spared0 = core::write_behind_spared();
+        py::dict d;
+        {
+            core::Plan plan;
+            if (hold) {
+                core::Cost cost;
+                cost.op = "a test's plan";
+                plan = core::Plan(cost);
+                d["residency"] = core::Plan::of(*mapper) == core::Residency::Resident ? "resident" : "streamed";
+            }
+            gov.forget_reading();
+            d["before"] = gov.read_pressure().process_file_resident;
+            if (keep) core::write_behind_set_keep(mapper->get_data(), keep);
+            d["kept"] = core::resident_part(mapper->get_data(), mapper->get_data_size());
+            if (what == "release_resident") core::write_behind_release_resident();
+            else core::write_behind_flush_now();
+            gov.forget_reading();
+            d["after"] = gov.read_pressure().process_file_resident;
+        }
+        d["spared"] = core::write_behind_spared() - spared0;
+        return d;
+    }, py::arg("a"), py::arg("hold"), py::arg("what") = "pass", py::arg("keep") = 0);
+    // A claim of working memory held from open to close, as a call's plan holds one.
+    m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
+        auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
+        return reinterpret_cast<uintptr_t>(c);
+    }, py::arg("min"), py::arg("want"));
+    m.def("_budget_claim_bytes", [](uintptr_t id) { return reinterpret_cast<pycauset::core::budget::Claim*>(id)->bytes(); },
+          py::arg("id"));
+    m.def("_budget_claim_close", [](uintptr_t id) { delete reinterpret_cast<pycauset::core::budget::Claim*>(id); },
+          py::arg("id"));
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
@@ -127,7 +241,7 @@ void bind_diagnostics(py::module_& m) {
                                           (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
             } else if (is_vector_object(o)) {
                 const auto& v = o.cast<const pycauset::VectorBase&>();
-                facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
+                facts[i] = py::make_tuple(py::make_tuple(v.size()),
                                           pycauset::dtype_name(v.get_data_type()), v.get_backing_file());
             } else {
                 facts[i] = py::none();
@@ -159,7 +273,7 @@ void bind_diagnostics(py::module_& m) {
     // (matrices, vectors; views share their base's) taken away page by page, a `window` share of
     // them given back at a time; stop returns the counts.
     m.def("_debug_read_gate_supported", []() { return pycauset::core::read_gate::supported(); });
-    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap) {
+    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap, bool files) {
         std::vector<pycauset::core::read_gate::Region> regions;
         for (const py::handle& h : operands) {
             const PersistentObject* o = nullptr;
@@ -167,11 +281,153 @@ void bind_diagnostics(py::module_& m) {
             else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
             else throw py::type_error("_debug_read_gate_start: matrices and vectors only");
             const ::MemoryMapper* mp = o->require_mapper();
-            if (!mp->is_heap()) throw py::value_error("_debug_read_gate_start: RAM storage only");
+            // (A file's mapping too, for the I/O ledger: its explicit reads do not fault, its mapped
+            // reads do; tests/engine/io_ledger.py adds the two.)
+            if (!mp->is_heap() && !files) throw py::value_error("_debug_read_gate_start: RAM storage only");
             regions.push_back({mp->get_data(), mp->get_data_size()});
         }
         pycauset::core::read_gate::start(regions, window, cap);
-    }, py::arg("operands"), py::arg("window"), py::arg("cap"));
+    }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
+    // The plan's preview (core/MemoryPlan.hpp, Plan::Previewing): `fn` (a call) runs to its
+    // governing plan, which decides at `room` bytes and unwinds the call; the decision, or None
+    // when the call made no plan.
+    // The scratch the last governing plan held against its claims (core/MemoryPlan.hpp,
+    // Plan::last_scratch; LAYER_ENFORCEMENT.md §2.3).
+    m.def("_plan_scratch", [](bool reset) {
+        const auto r = pycauset::core::Plan::last_scratch(reset);
+        py::dict d;
+        d["op"] = r.op;
+        d["claimed"] = r.claimed;
+        d["peak"] = r.peak;
+        d["over"] = r.over;
+        d["unplanned"] = r.unplanned;
+        return d;
+    }, py::arg("reset") = false);
+    m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
+        pycauset::core::Plan::Previewing preview(room);
+        try {
+            fn();
+        } catch (py::error_already_set&) {
+            if (!preview.made()) throw;
+        }
+        if (!preview.made()) return py::none();
+        const pycauset::core::Decision& d = preview.decision();
+        py::dict out;
+        out["refused"] = d.refused;
+        py::list parts;
+        for (int p = 0; p < d.n_parts; ++p) {
+            py::dict q;
+            q["op"] = d.parts[p].op;
+            q["route"] = d.parts[p].route_name;
+            q["work"] = d.parts[p].work;
+            q["passes"] = d.parts[p].passes;
+            q["arithmetic"] = d.parts[p].arithmetic;
+            parts.append(q);
+        }
+        out["parts"] = parts;
+        py::list stores;
+        static const char* kinds[] = {"operand", "temp", "result"};
+        for (const auto& st : d.storages) {
+            py::dict q;
+            q["name"] = st.name;
+            q["kind"] = kinds[static_cast<int>(st.kind)];
+            q["bytes"] = st.bytes;
+            q["kept"] = st.kept;
+            q["read"] = st.read;
+            q["write"] = st.write;
+            stores.append(q);
+        }
+        out["storages"] = stores;
+        out["work"] = d.work;
+        out["peak"] = d.peak;
+        out["read"] = d.read;
+        out["write"] = d.write;
+        out["arithmetic"] = d.arithmetic;
+        out["text"] = d.text();
+        return out;
+    }, py::arg("fn"), py::arg("room"));
+    // The I/O ledger (core/IoLedger.hpp): a window's counts per storage, keyed as _storage_key.
+    m.def("_io_ledger_start", []() { return pycauset::core::io_ledger::start(); });
+    m.def("_io_ledger_stop", [](int slot) {
+        py::list out;
+        for (const auto& e : pycauset::core::io_ledger::stop(slot)) {
+            py::dict d;
+            d["key"] = reinterpret_cast<uintptr_t>(e.storage);
+            d["read"] = e.read;
+            d["put"] = e.put;
+            d["written"] = e.written;
+            d["created"] = e.created;
+            d["size"] = e.size;
+            out.append(d);
+        }
+        return out;
+    }, py::arg("slot") = pycauset::core::io_ledger::kNewest);
+    m.def("_io_ledger_checking", []() { return pycauset::core::io_ledger::checking(); });
+    m.def("_io_ledger_set_checking", [](bool on) { pycauset::core::io_ledger::set_checking(on); }, py::arg("on"));
+    m.def("_io_ledger_seen", []() { return pycauset::core::io_ledger::take_seen(); });
+    m.def("_io_ledger_breaches", []() { return pycauset::core::io_ledger::take_breaches(); });
+    // Planted I/O violations (tests/engine/test_io_gate.py): each must be caught, by the call
+    // boundary's check (core/IoLedger.hpp) and by the atlas's I/O column (tests/atlas/io_column.py).
+    // kind: "double_read" (a plain dense file walked twice through the stored-rows source),
+    // "mapped_read" (its bytes summed through the mapping, past the source), "double_write" (a new
+    // dense result put through the shared writer twice), "raw_write" (a new dense result written
+    // and handed back with none of its rows put through the writer). Returns the result (the writes) or the sum.
+    m.def("_debug_io_plant", [](const std::string& kind, const pycauset::MatrixBase& a) -> py::object {
+        // Judged at its own call boundary, as a public call is; not one (core/Operators.inc lists those).
+        struct Boundary {
+            Boundary() { pycauset::core::io_ledger::call_begin("planted I/O violation"); }
+            ~Boundary() { pycauset::core::io_ledger::call_end(); }
+        } boundary;
+        const uint64_t rows = a.rows(), cols = a.cols();
+        if (kind == "double_read" || kind == "mapped_read") {
+            const auto L = pycauset::io::dense_file_rows(a);
+            if (!L) throw py::value_error("_debug_io_plant: a plain dense float64 file");
+            double sum = 0;
+            if (kind == "mapped_read") {
+                const double* x = reinterpret_cast<const double*>(L->base);
+                for (uint64_t k = 0; k < L->bytes / sizeof(double); k += 512 / sizeof(double)) sum += x[k];
+                return py::float_(sum);
+            }
+            const auto route = pycauset::io::explicit_route(&a, L->base);
+            for (int pass = 0; pass < 2; ++pass)
+                pycauset::io::StoredRows(*L, pycauset::io::pieces_by_bytes(*L, 0, rows, 1, std::max<uint64_t>(L->bytes / 16, 4096)),
+                                         pycauset::io::Passes::once, {}, route ? &*route : nullptr)
+                    .for_each([&](const pycauset::io::RowPiece& q) {
+                        const double* x = reinterpret_cast<const double*>(q.data);
+                        for (uint64_t k = 0; k < (q.r1 - q.r0) * cols; ++k) sum += x[k];
+                    });
+            return py::float_(sum);
+        }
+        std::unique_ptr<pycauset::MatrixBase> out =
+            pycauset::ObjectFactory::create_matrix(rows, cols, pycauset::DataType::FLOAT64, pycauset::Structure::DENSE, "", {});
+        // raw_write: a result made and handed back with none of its rows put through the shared
+        // writer (what a write past it looks like to the ledger; a writable mapping does not compile here).
+        if (kind == "raw_write") {
+        } else if (kind == "double_write") {
+            for (int pass = 0; pass < 2; ++pass) {
+                pycauset::io::Stored w(*out, false);
+                auto r = w.rows<double>();
+                for (uint64_t i = 0; i < rows; ++i) {
+                    double* o = r.span(i, cols);
+                    std::fill(o, o + cols, 1.0);
+                    r.put_span(o, i, cols);
+                }
+                w.finish();
+            }
+        } else {
+            throw py::value_error("_debug_io_plant: double_read, mapped_read, double_write or raw_write");
+        }
+        return py::cast(std::shared_ptr<pycauset::MatrixBase>(std::move(out)));
+    }, py::arg("kind"), py::arg("a"));
+    m.def("_storage_key", [](const py::handle& h) -> py::object {
+        const PersistentObject* o = nullptr;
+        if (py::isinstance<pycauset::MatrixBase>(h)) o = h.cast<const pycauset::MatrixBase*>();
+        else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
+        else return py::none();
+        const ::MemoryMapper* mp = o->require_mapper();
+        if (mp->is_pending()) return py::none();  // (never computed to be named)
+        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data()), static_cast<uint64_t>(mp->get_data_size()));
+    }, py::arg("obj"));
     m.def("_debug_read_gate_stop", []() {
         const auto c = pycauset::core::read_gate::stop();
         py::dict d;
@@ -180,6 +436,8 @@ void bind_diagnostics(py::module_& m) {
         d["distinct"] = c.distinct;
         d["jumps"] = c.jumps;
         d["capped"] = c.capped;
+        d["declared"] = c.declared;
+        d["per_region"] = c.per_region;
         return d;
     });
 }

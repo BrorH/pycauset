@@ -1,0 +1,162 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "da1d69441f0ad387c3c4a29ef865cb9654f4c3af",
+  "time": "2026-12-23T07:45:44+00:00",
+  "author_time": "2026-12-23T07:45:44+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "487: the floor is bounded by the machine: half of the larger of what files' pages may fill and PyCauset's own file pages in memory (with 120 MB available it took 972 MB, now 308; past the memory 8 MB is free beside 3.4 GB of PyCauset's pages, and the floor holds: 109.2 -> 64.9 s, 59.7 -> 31.9 GB read). Plan::floor(), the trace names the granted floor"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3468611584,
+    "peak_bytes": 3511554048,
+    "written_bytes": 25600024576,
+    "read_bytes": 33355862016,
+    "device_written_bytes": 25603735552,
+    "device_read_bytes": 33355997184,
+    "temp_files_peak": 2,
+    "write_behind_passes": 154,
+    "pressure": 1,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 62.16160486700028,
+    "max": 62.16160486700028,
+    "mean": 62.16160486700028,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 62.16160486700028,
+    "iqr": 0.0,
+    "q1": 62.16160486700028,
+    "q3": 62.16160486700028,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 62.16160486700028,
+    "hd15iqr": 62.16160486700028,
+    "ops": 0.01608710074554188,
+    "total": 62.16160486700028,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "transposed_copy",
+   "name": "I8[:,:N-3].T.copy()[80k]",
+   "fullname": "residency::transposed_copy::I8[:,:N-3].T.copy()[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3463290880,
+    "peak_bytes": 3506331648,
+    "written_bytes": 6400045056,
+    "read_bytes": 6720430080,
+    "device_written_bytes": 6400782336,
+    "device_read_bytes": 6720430080,
+    "temp_files_peak": 1,
+    "write_behind_passes": 103,
+    "pressure": 2,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 25.01977063999948,
+    "max": 25.01977063999948,
+    "mean": 25.01977063999948,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 25.01977063999948,
+    "iqr": 0.0,
+    "q1": 25.01977063999948,
+    "q3": 25.01977063999948,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 25.01977063999948,
+    "hd15iqr": 25.01977063999948,
+    "ops": 0.0399683919724382,
+    "total": 25.01977063999948,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T08:28:54.320302+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "I8[:,:N-3].T.copy()[80k]",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/work",
+  "--db",
+  "/home/user/db592",
+  "--python",
+  "/tmp/py_592c/"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/py_592c",
+  "measured_commit": "unknown",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 4696645632,
+  "env": {
+   "PYCAUSET_GUARD_PID": "11748"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 95.55
+}

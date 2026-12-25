@@ -538,7 +538,7 @@ def test_a_vector_compared_with_a_two_dimensional_operand_is_two_dimensional():
     # V < M with M of shape (1, n) gave shape (n,); NumPy gives (1, n).
     vals = np.array([1, 2, 3])
     rights = [pc.matrix(np.full((1, 3), 2)), np.full((1, 3), 2), np.full((2, 3), 2), np.full(3, 2), 2]
-    for v, a in ((pc.vector(vals), vals), (pc.UnitVector(3, 1), np.array([0.0, 1.0, 0.0]))):
+    for v, a in ((pc.vector(vals), vals),):
         for r in rights:
             want = a < (np.asarray(r) if isinstance(r, pc.MatrixBase) else r)
             for got in (v < r, v == r):
@@ -769,8 +769,35 @@ def test_top_k_eigen_solvers_take_the_pauli_jordan_operator():
         w, V = pc.eig_skew(M, 4)
         V, w = np.asarray(V), np.asarray(w)
         assert np.abs(np.asarray(M) @ V - V * w).max() < 1e-10
-    with pytest.raises(TypeError, match="real matrices only"):  # other complex matrices: not yet
+    with pytest.raises(TypeError, match="all real or all imaginary"):  # both parts: refused
         pc.eigvals_skew(pc.matrix(np.array([[0, 1j], [1, 0]])), 1)
+
+
+def test_skew_and_arnoldi_take_the_pauli_jordan_operator_stored_dense():
+    """Docs test (linalg.md): eigvals_skew, eig_skew and eigvals_arnoldi took iD only as a closure
+    or an AntiSymmetricMatrix; the same iD stored as a dense complex128 matrix (and 1j * K, any
+    complex matrix whose values are all imaginary, or all real) raised "real matrices only",
+    where eigvalsh(k=) took it. They now share eigvalsh's rule: a = factor B, B real."""
+    C = _d2.sprinkle(300, seed=2).C
+    iD = 0.5j * (C - C.T)
+    dense = pc.matrix(np.asarray(iD))
+    want = np.linalg.eigvalsh(np.asarray(iD))
+    want = np.sort(want[np.argsort(-np.abs(want))][:6])
+    for w in (pc.eigvals_skew(dense, 6), pc.eigvals_arnoldi(dense, 6)):
+        w = np.asarray(w)
+        assert w.dtype == np.complex128 and np.all(w.imag == 0)
+        np.testing.assert_allclose(np.sort(w.real), want, atol=1e-8)
+    np.testing.assert_allclose(np.asarray(pc.eigvals_skew(dense, 6)), np.asarray(pc.eigvals_skew(iD, 6)), rtol=1e-12)
+    w, V = pc.eig_skew(dense, 4)
+    V, w = np.asarray(V), np.asarray(w)
+    assert np.abs(np.asarray(iD) @ V - V * w).max() < 1e-10
+    rng = np.random.default_rng(1)
+    s = rng.standard_normal((8, 8))
+    k = s - s.T
+    for M, f in ((pc.matrix(1j * k), 1j), (pc.matrix(k.astype(np.complex128)), 1)):
+        got, want = np.asarray(pc.eigvals_skew(M, 8)), f * np.linalg.eigvals(k)
+        for part in (np.real, np.imag):
+            np.testing.assert_allclose(np.sort(part(got)), np.sort(part(want)), atol=1e-10)
 
 
 def test_the_named_pauli_jordan_function():
@@ -782,7 +809,7 @@ def test_the_named_pauli_jordan_function():
     c = _d2.sprinkle(200, seed=1)
     Cn = np.asarray(c.C).astype(float)
     for iD in (pc.pauli_jordan(c), c.pauli_jordan(), pc.pauli_jordan(c.C)):
-        assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex_float64"
+        assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex128"
         assert iD.is_lazy or not LAZY
         np.testing.assert_allclose(np.asarray(iD), 0.5j * (Cn - Cn.T))
     w = np.sort(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 4)).real)
@@ -864,11 +891,11 @@ def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     finally:
         pc._native._set_thread_placement(previous)
     A = np.asarray(iD)
-    assert w.dtype == "float64" and V.dtype == "complex_float64"
+    assert w.dtype == "float64" and V.dtype == "complex128"
     # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)
     np.testing.assert_allclose(np.sort(np.asarray(w)), np.sort(_topk_reference(A, 8, True)), rtol=1e-6)
     _assert_eigenpairs(A, w, V, 8)
-    np.testing.assert_array_equal(np.asarray(pc.eigvalsh(iD, k=8)), np.asarray(w))
+    np.testing.assert_allclose(np.asarray(pc.eigvalsh(iD, k=8)), np.asarray(w), rtol=1e-10)  # (tol 1e-6 vs 1e-10)
     Vn = np.asarray(V)
     np.testing.assert_allclose(Vn.conj().T @ Vn, np.eye(8), atol=1e-10)
     assert np.asarray(w)[0] > 0 and np.asarray(w)[1] == -np.asarray(w)[0]  # ties: positive first

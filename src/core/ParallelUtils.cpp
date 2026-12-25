@@ -1,5 +1,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 
+#include "pycauset/core/MemoryPlan.hpp"
+
 #if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
 #include <immintrin.h>
 #endif
@@ -273,6 +275,7 @@ struct Shared {
     SteadyClock::time_point started;
     ChunkFn chunk;
     const void* ctx;
+    pycauset::core::Plan::State* plan = nullptr;  // the caller's governing plan, for the workers' chunks
 };
 
 // One loop for workers and the caller. Seq-cst: a worker that announces itself (in_flight)
@@ -307,6 +310,8 @@ void run_chunks(Shared& st, bool* reported) {
             return;
         }
         const size_t chunk_end = std::min(st.end, chunk_start + st.grain_size);
+        // A worker runs its claimed chunk under the caller's plan (the caller waits for it: in_flight).
+        const pycauset::core::Plan::OnWorker carried(reported ? pycauset::core::Plan::governing_state() : st.plan);
         try {
             // In pieces that double while they take under 10 ms: between pieces a worker sees a
             // failed loop (Ctrl-C on the calling thread) and leaves its chunk, and the items done
@@ -336,11 +341,18 @@ void run_chunks(Shared& st, bool* reported) {
 }
 }  // namespace
 
+// Loops handed to the pool's workers (more than one thread) so far: _pool_loops, a test that a
+// call with microseconds of work runs inline, never waking the pool.
+std::atomic<uint64_t> g_pool_loops{0};
+uint64_t pool_loops() { return g_pool_loops.load(std::memory_order_relaxed); }
+
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
+    pycauset::core::gil_audit_point("parallel loop");
     if (num_threads == 1) {
         one_thread(start, end, chunk, ctx);
         return;
     }
+    g_pool_loops.fetch_add(1, std::memory_order_relaxed);
     // Dynamic scheduling: chunks handed out by an atomic counter (a page fault in one chunk
     // does not stall the rest). The calling thread takes chunks too and waits only for chunks
     // in flight, not for every worker: a worker wakes ~25-35 us after the hand-off, and
@@ -360,6 +372,7 @@ void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn c
     shared->started = SteadyClock::now();
     shared->chunk = chunk;
     shared->ctx = ctx;
+    shared->plan = pycauset::core::Plan::governing_state();
     bool reported = false;
     ThreadPool& pool = ThreadPool::instance();
     for (size_t i = 0; i + 1 < num_threads; ++i) pool.post([shared] { run_chunks(*shared, nullptr); });

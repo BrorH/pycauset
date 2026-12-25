@@ -10,8 +10,6 @@ from pycauset.spacetime import MinkowskiDiamond
 import numpy as np
 import pytest
 
-from tests.conftest import pinned_room
-
 native = pc._native
 
 
@@ -98,10 +96,39 @@ def test_tiny_sets():
 def test_a_sprinkle_counts_from_the_bits_it_builds_as_planned():
     c = MinkowskiDiamond(4).sprinkle(1200, seed=9)
     r = pc.causet(MinkowskiDiamond(4).sprinkle(1200, seed=9).C.copy())  # its order as stored bits
-    with pinned_room(1 << 30):  # the bits fit (the planner's rule), whatever the machine holds
-        a = c.interval_abundances(4)
+    a = c.interval_abundances(4)  # (the bits fit the room: tests/engine/conftest.py's _order_room)
     assert not c.C._pending  # rows and columns on demand: the bits were built first (planned)
     np.testing.assert_array_equal(a, r.interval_abundances(4))
     hits = native._derived_cache_stats()[0]
     np.testing.assert_array_equal(c.interval_abundances(4), a)
     assert native._derived_cache_stats()[0] > hits
+
+
+@pytest.mark.parametrize("d", [2, 3])
+@pytest.mark.parametrize("n", [65, 129, 700])
+def test_a_small_bound_on_a_dense_order_walks_the_futures_with_the_same_counts(d, n):
+    """Catalog 640: a small kmax on a dense order takes the futures walk (kmax + 1 bit planes;
+    every related pair was read whatever kmax: 2D n = 150,000 46 s for the link count). Every
+    bound up to 15, with its layers, is the reference."""
+    bits = MinkowskiDiamond(d).sprinkle(n, seed=n * d).C.copy()
+    C = np.asarray(bits)
+    ref, S = _reference(C)
+    for kmax in range(16):
+        layers = min(kmax + 1, 4)
+        counts, lists = native._order_family(bits, "intervals", x=(kmax, layers))
+        np.testing.assert_array_equal(counts, ref[: kmax + 1], err_msg=f"kmax={kmax}")
+        for k, (ptr, cols) in enumerate(lists):
+            want = _lists((C == 1) & (S == k))
+            np.testing.assert_array_equal(ptr, want[0], err_msg=f"kmax={kmax} layer {k}")
+            np.testing.assert_array_equal(cols, want[1], err_msg=f"kmax={kmax} layer {k}")
+
+
+def test_a_small_bound_on_a_relation_that_is_not_transitive_raises():
+    """The futures walk counts only on a transitive relation (the counted elements' futures lie
+    in i's); a relation with i -> k -> j and no i -> j raises, as the links walk does."""
+    bits = MinkowskiDiamond(2).sprinkle(300, seed=7).C.copy()
+    C = np.asarray(bits)
+    i, j = next((i, j) for i, j in zip(*np.nonzero(C)) if j - i > 2 and (C[i, i + 1:j] & C[i + 1:j, j]).any())
+    bits[int(i), int(j)] = False
+    with pytest.raises(ValueError, match="not transitive"):
+        native._order_family(bits, "intervals", x=(0, 1))

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import pinned_room, requires_lazy, to_np
+from tests.engine._own_memory import own_memory_env
 from tests.engine._regress import native
 
 _d2 = pc.spacetime.MinkowskiDiamond(2)  # the region of the sprinkles here
@@ -310,7 +311,6 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
         pc.IdentityMatrix(2, 3),
         pc.vector([1.0, 2.0]),
         pc.vector([1, 2]).T,
-        pc.UnitVector(4, 2, dtype="float64") * 3.0,
         pc.matrix(np.eye(2)).T,
     ]
     for o in objs:
@@ -333,8 +333,7 @@ def test_3_7_C10_one_underpromotion_warning_for_every_operand_kind():
     import itertools
     import operator as o
 
-    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64,
-              "complex_float16": 16, "complex_float32": 32, "complex_float64": 64}
+    widths = {"float16": 16, "float32": 32, "float64": 64, "complex64": 32, "complex128": 64}
     dts = ["float16", "float32", "float64", "complex64", "complex128"]
     for da, db in itertools.product(dts, dts):
         if da == db:
@@ -420,12 +419,38 @@ def test_3_9_C3_saved_derived_values_are_checked_against_the_payload(tmp_path):
     del mm
     with pytest.raises(ValueError, match="does not match its checksum"):  # verified when asked
         pc.load(p, verify=True)
-    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):  # the default: unverified,
-        B = pc.load(p)  # but its saved derived values are checked all the same (dropped here)
+    with warnings.catch_warnings():  # the default: unverified, and load reads none of the payload
+        warnings.simplefilter("error")
+        B = pc.load(p)
     a[0, 0] = 1000.0
+    hits = pc._native._derived_cache_stats()[0]
+    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):  # but its saved derived
+        assert pc.det(B) == pytest.approx(np.linalg.det(a))  # values are checked at first use (dropped)
+    assert pc._native._derived_cache_stats()[0] == hits
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert pc.det(B) == pytest.approx(np.linalg.det(a))
+        assert pc.det(B) == pytest.approx(np.linalg.det(a))  # (the recomputed value, once)
+
+
+def test_E6e_a_loaded_file_saved_again_keeps_only_checked_values(tmp_path):
+    """Load no longer checks saved derived values (their first use does): a save before that use
+    must not carry them over unchecked, under the new file's checksum."""
+    a = np.random.default_rng(1).random((6, 6))
+    A = pc.matrix(a)
+    pc.det(A)
+    p, q = tmp_path / "x.pycauset", tmp_path / "y.pycauset"
+    pc.save(A, p)
+    mm = np.memmap(p, dtype=np.float64, mode="r+", offset=4096, shape=(6, 6))
+    mm[0, 0] = 1000.0
+    mm.flush()
+    del mm
+    B = pc.load(p)
+    with pytest.warns(pc.PyCausetStorageWarning, match="payload changed"):
+        pc.save(B, q)
+    a[0, 0] = 1000.0
+    hits = pc._native._derived_cache_stats()[0]
+    assert pc.det(pc.load(q)) == pytest.approx(np.linalg.det(a))
+    assert pc._native._derived_cache_stats()[0] == hits  # recomputed: nothing stale was saved
 
 
 def test_3_4_C5_kernels_release_the_gil_and_threads_agree():
@@ -494,7 +519,7 @@ def test_3_7_C6_export_guard_is_memory_error_and_complex_none_is_nan_nan():
                 export()
     finally:
         pc.set_export_max_bytes(None)  # the default
-    z = pc.matrix(np.ones((2, 2)), dtype="complex_float64")
+    z = pc.matrix(np.ones((2, 2)), dtype="complex128")
     z[0, 0] = None
     a = np.ones((2, 2), dtype=np.complex128)
     a[0, 0] = None
@@ -584,8 +609,10 @@ def test_opened_file_pages_are_released_and_values_kept(tmp_path):
             assert native._resident_bytes() > 0 or native._get_ram_safety_margin() > 2**40
         else:
             assert native._resident_bytes() == 0
-        native._set_io_hints(True, True, False)  # no resident part: the pass releases every page
         before = psutil.Process().memory_info().rss
+        # No resident part: switched off, it is let go at once (catalog 855), and the pass releases
+        # every other page.
+        native._set_io_hints(True, True, False)
         # (Windows: the first write maps the copy-on-write view in the read-only one's place and
         # trims the pages read through that one then: one registration per file, catalog 616.)
         m[3, 4] = 7.5
@@ -619,6 +646,77 @@ def test_tile_buffers_come_from_the_memory_pool():
         pc.set_memory_pool(before)
 
 
+def test_memory_pool_keeps_at_most_the_room():
+    # Bug 690: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
+    # of a 300 MB set_memory_limit (every new object then went to a file); in a 500 MB cgroup it
+    # kept 129-171 MB and the next product was killed by the kernel. Above a 128 MiB floor (the
+    # I/O stripes and tile buffers of passes past the memory) it keeps at most the room, which
+    # already counts what it holds; the floor only out of what the machine can still give.
+    # 20 freed 8 MiB results: under a limit with no room, with no room on the machine, with room.
+    import gc
+
+    def free_twenty():
+        request = native._set_thread_placement(-2)  # in RAM whatever the room
+        try:
+            a = pc.zeros((1024, 1024))
+            rs = [pc.materialize(a + float(k)) for k in range(20)]
+        finally:
+            native._set_thread_placement(request)
+        del rs
+        gc.collect()
+        held = pc.get_memory_pool()["held"]
+        pc.set_memory_pool(0)  # emptied for the next case
+        pc.set_memory_pool(256 * 2**20)
+        return held
+
+    before = pc.set_memory_pool(0)
+    limit = pc.get_memory_limit()
+    try:
+        pc.set_memory_pool(256 * 2**20)
+        pc.set_memory_limit(1)  # the user's cap: no room, the machine's memory free
+        try:
+            held = free_twenty()
+        finally:
+            pc.set_memory_limit(limit)
+        assert 0 < held <= 128 * 2**20
+        with pinned_room(1):  # the machine (a cgroup) has none: nothing kept
+            assert free_twenty() == 0
+        assert free_twenty() >= 20 * 8 * 2**20  # room: every one kept
+    finally:
+        pc.set_memory_limit(limit)
+        pc.set_memory_pool(before)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
+def test_freed_ram_storage_goes_back_to_the_system():
+    # Bug 690: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
+    # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
+    # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
+    # In a child whose resident memory is PyCauset's own (_own_memory.py: under ASan the
+    # sanitizer's quarantine and fake stacks grew it 5-23 MB here).
+    import subprocess
+
+    pytest.importorskip("psutil")
+    code = r"""
+import gc
+import psutil, pycauset as pc
+pc.set_memory_pool(0)  # nothing kept by the pool
+big = pc.materialize(pc.zeros((2000, 2000)) + 1.0)  # 32 MB: raised glibc's threshold
+a = pc.zeros((1600, 1600))
+del big
+gc.collect()
+rss = psutil.Process().memory_info().rss
+for k in range(3):  # 20 MB results, under the raised threshold
+    r = pc.materialize(a + float(k))
+    del r
+    gc.collect()
+print(psutil.Process().memory_info().rss - rss)
+"""
+    out = subprocess.run([sys.executable, "-c", code], env=own_memory_env(), check=True, capture_output=True,
+                         text=True, timeout=300)
+    assert int(out.stdout.split()[-1]) < 4 * 2**20
+
+
 @pytest.mark.parametrize("threads", [9, 12, 20])
 def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
     # The threaded memcpy cut `bytes` into one slice a worker, each bytes / workers rounded up
@@ -644,18 +742,6 @@ def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
             assert np.array_equal(to_np(m.copy()), a.reshape(1, n))
     finally:
         pc.set_num_threads(before)
-
-
-def test_pickled_complex_float16_identity_and_unit_vector_keep_their_dtype():
-    # The unpickler read the dtype off the exported array, complex64 for complex_float16 (NumPy has
-    # no complex32): an identity or a unit vector came back complex_float32.
-    import pickle
-
-    for obj in (pc.identity(3, dtype="complex_float16"), pc.identity(3, dtype="complex_float16") * (2 + 1j),
-                pc.UnitVector(4, 1, dtype="complex_float16")):
-        back = pickle.loads(pickle.dumps(obj))
-        assert type(back) is type(obj) and str(back.dtype) == "complex_float16"
-        assert to_np(back).tolist() == to_np(obj).tolist()
 
 
 def test_a_sprinkle_too_large_for_memory_says_how_large(monkeypatch):
@@ -804,7 +890,7 @@ def test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads():
         M = pc.matrix(a.astype(dt))
         for ax in (0, 1):
             got = M.sum(axis=ax)
-            assert got.dtype == ("complex_float64" if dt == np.complex128 else "complex_float32")
+            assert got.dtype == ("complex128" if dt == np.complex128 else "complex64")
             assert np.array_equal(np.asarray(got), a.astype(dt).sum(axis=ax))
     rng = np.random.default_rng(67)
     b = rng.standard_normal((300, 257)) + 1j * rng.standard_normal((300, 257))
@@ -1010,9 +1096,10 @@ def test_dir_of_the_package_lists_no_imported_helpers():
 
 def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     # A killed run left its *.pycauset-tmp files (40-60 GB) in the backing directory.
-    # A temporary file's name is removed once it is mapped (POSIX unlink; Windows a POSIX-semantics
-    # delete), so the space is freed with the process however it ends (SIGKILL, TerminateProcess);
-    # the data stays readable through the mapping.
+    # A temporary file is deleted at once (POSIX: unlinked once mapped; Windows: marked delete
+    # pending at creation, the name listed until the last handle closes), so the space is freed
+    # with the process however it ends (SIGKILL, TerminateProcess); the data stays readable
+    # through the mapping.
     import subprocess
 
     code = (
@@ -1032,7 +1119,8 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     try:
         line = p.stdout.readline()
         assert line.strip() == "ready", p.stderr.read()
-        assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
+        if sys.platform != "win32":
+            assert not [f for f in os.listdir(tmp_path) if f.endswith(".pycauset-tmp")]
         p.kill()  # SIGKILL; TerminateProcess on Windows
         p.wait(timeout=60)
     finally:
@@ -1132,14 +1220,15 @@ def test_float_axis_sums_are_the_same_for_any_thread_count():
 
 
 def test_save_keeps_a_plain_view_and_saves_a_closure_view_or_slice_as_its_values(tmp_path):
-    # The save / load pages said the view is saved; a closure view ((C - C.T).T) and
-    # a slice of a transposed view are saved as their values (class kept, factor 1, not
-    # transposed). The pages say so now; a plain view (factor, transpose) is kept.
+    # The save / load pages said the view is saved; a slice of a transposed view is saved as
+    # its values (class kept, factor 1, not transposed). The pages say so now; a plain view
+    # (factor, transpose) is kept, and so is a closure view over a causal matrix's bits
+    # ((C - C.T).T: its bits and the view, catalog 651; under PYCAUSET_LAZY=0 a plain view).
     C = pc.causal_matrix(6, seed=1)
     A = pc.matrix(np.arange(16.0).reshape(4, 4))
     p = tmp_path / "x.pycauset"
-    closure = (C - C.T).T  # computed at once under PYCAUSET_LAZY=0: then a plain view, kept
-    for M, kept in ((closure, not pc._native._debug_is_closure(closure)), (A.T[0:2, 0:2], False), (2 * A.T, True)):
+    closure = (C - C.T).T
+    for M, kept in ((closure, True), (A.T[0:2, 0:2], False), (2 * A.T, True)):
         pc.save(M, p)
         L = pc.load(p)
         assert type(L) is type(M) and np.array_equal(pc.to_numpy(L), pc.to_numpy(M))
@@ -1171,11 +1260,6 @@ def test_a_closed_matrix_or_vector_refuses_element_reads_at_its_structural_zeros
         for read in (lambda: m[1, 0], lambda: m[0, 0]):
             with pytest.raises(ValueError, match="closed"):
                 read()
-    u = pc.UnitVector(3, 1)
-    u.close()
-    for read in (lambda: u[0], lambda: u[1]):
-        with pytest.raises(ValueError, match="closed"):
-            read()
 
 
 def test_a_bool_matrix_pickles_as_bits():
@@ -1346,16 +1430,6 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
     assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
 
 
-def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
-    # Documented (NumPy has no complex32); the values survive.
-    a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
-    pc.save_npy(a, tmp_path / "a.npy")
-    assert np.load(tmp_path / "a.npy").dtype == np.complex64
-    b = pc.load_npy(tmp_path / "a.npy")
-    assert b.dtype == "complex_float32"
-    np.testing.assert_array_equal(to_np(b), to_np(a).astype(np.complex64))
-
-
 def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory_error():
     # N = 2**60 said "vector::_M_default_append", n = 2**64 named the internal binding
     # (TypeError), density 1e20 NumPy's "lam value too large".
@@ -1369,8 +1443,7 @@ def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory
 def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vector(tmp_path):
     """Load compared the payload with the storage size in 64-bit arithmetic, so a
     1 x 6 float64 file with cols = 2**61 + 6 (metadata CRC recomputed) loaded and read past its
-    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError. catalog 402:
-    ndarray @ v.T dropped the transpose (the inner product, or a matrix-vector product)."""
+    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError."""
     import struct
     import zlib
 
@@ -1388,13 +1461,6 @@ def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vecto
         bad.write_bytes(bytes(b))
         with pytest.raises(ValueError, match="invalid file"):
             pc.load(str(bad))
-    v = pc.vector([1.0, 2.0, 3.0, 4.0])
-    w = np.array([1.0, 0, 0, 0])
-    assert np.asarray(w @ v.T).tolist() == np.asarray(pc.vector(w) @ v.T).tolist()
-    assert np.asarray(w @ v.T).shape == (4, 4)
-    with pytest.raises(ValueError):
-        np.arange(16.0).reshape(4, 4) @ v.T
-    assert np.asarray(np.ones((4, 1)) @ v.T).tolist() == [[1.0, 2.0, 3.0, 4.0]] * 4
 
 
 def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
@@ -1415,11 +1481,11 @@ def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
         copy.deepcopy(c).C[0, 49] = True  # copies are sets too: read-only
 
 
-def test_a_loaded_identity_or_unit_vector_saves_again(tmp_path):
-    """Saving an identity or unit vector that was loaded from a file copied the
+def test_a_loaded_identity_saves_again(tmp_path):
+    """Saving an identity that was loaded from a file copied the
     source file's bytes past its header (its metadata block) in as a payload; since load refuses
     a payload under these classes (435), the second file did not load."""
-    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"), pc.UnitVector(5, 2))):
+    for k, o in enumerate((pc.identity(3), pc.identity(3) * 3, pc.identity((3, 5), dtype="int8"))):
         a, b = tmp_path / f"a{k}.pycauset", tmp_path / f"b{k}.pycauset"
         pc.save(o, a)
         pc.save(pc.load(a), b)
@@ -1503,6 +1569,46 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
     finally:
         native._set_progress_after(5.0)
         native._set_watch_from_elements(262144.0)
+
+
+def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(monkeypatch):
+    """catalog 634: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
+    progress line was written was raised inside the write, and PySys_WriteStderr dropped it: the
+    call ran on to its end ("DID NOT RAISE" in the two tests above, under load). Here the write
+    itself presses Ctrl-C, which lands inside it every time."""
+    import _thread
+
+    class Stderr:
+        def __init__(self):
+            self.lines, self.pressed = [], False
+
+        def write(self, text):
+            if not self.pressed:
+                self.pressed = True
+                _thread.interrupt_main()
+                for _ in range(100):  # bytecode: the pending Ctrl-C is raised here, inside the write
+                    pass
+            self.lines.append(text)
+            return len(text)
+
+        def flush(self):
+            pass
+
+    native = pc._native
+    a = pc.matrix(np.random.default_rng(9).standard_normal((3000, 3000)))
+    err = Stderr()
+    monkeypatch.setattr(sys, "stderr", err)
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            for _ in range(5):
+                pc.det(a)
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+    # (The KeyboardInterrupt comes from the call's next check, or from the loop if it had ended.)
+    assert err.pressed
 
 
 @requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)

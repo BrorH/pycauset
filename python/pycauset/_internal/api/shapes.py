@@ -18,7 +18,7 @@ from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
 from ..context import native as _native
-from .construct import _allocate_like, _placement, asarray, ones, vector
+from .construct import _allocate_like, _placement, asarray, identity, ones, vector, zeros
 from .ufuncs import floor as _floor
 
 IdentityMatrix = _native.IdentityMatrix
@@ -31,8 +31,8 @@ def _is_pc(x: Any) -> bool:
 
 
 def _ndim(x: Any) -> int:
-    """NumPy's ndim of a PyCauset object: a vector 1, a transposed vector (1, n) and a matrix 2."""
-    return 1 if isinstance(x, _native.VectorBase) and not x.is_transposed() else 2
+    """NumPy's ndim of a PyCauset object: a vector 1, a matrix 2."""
+    return 1 if isinstance(x, _native.VectorBase) else 2
 
 
 def _operand(x: Any) -> Any:
@@ -183,7 +183,7 @@ def ravel(a: Any, order: str = "C") -> Any:
     _order(order, "ravel")
     a = _operand(a)
     if isinstance(a, _native.VectorBase):
-        return a.T if a.is_transposed() else a
+        return a
     return _native._ravel(a)
 
 
@@ -263,7 +263,7 @@ def triu(m: Any, k: int = 0) -> Any:
 
     A square matrix with `k = 0` (or `k = 1`) gives a `TriangularMatrix` (with its diagonal, or
     strictly upper): half the storage. Other `k` and rectangular matrices give a `DenseMatrix`.
-    Every class, dtype and view; a transposed vector is its 1 x n matrix.
+    Every class, dtype and view.
 
     Parameters
     ----------
@@ -770,6 +770,36 @@ def fliplr(m: Any) -> Any:
 
 # ---------------------------------------------------------------- joins
 
+def zero_blocks(rows: list[list[Any]], is_zero: Any) -> list[list[Any]]:
+    """A grid's zero blocks (each place where `is_zero(x)`) made matrices: the zero matrix of the
+    height its block row and the width its block column give, held as an identity scaled by 0 (no
+    storage; every operation reads it as that class). Its dtype is a neighbour's in its row, else
+    in its column. A bool one is stored bits (m * n / 8 bytes): an identity's factor would make it
+    int8 (bool * 0), and a bool identity holds no factor. A block row or column of zero blocks only
+    has no size: ValueError."""
+    if not any(is_zero(x) for row in rows for x in row):
+        return rows
+    def known(xs: list[Any]) -> Any:
+        return next((x for x in xs if not is_zero(x)), None)
+    width = max(len(r) for r in rows)
+    cols = [[row[j] for row in rows if j < len(row)] for j in range(width)]
+    out = []
+    for i, row in enumerate(rows):
+        h = known(row)
+        new = []
+        for j, x in enumerate(row):
+            if is_zero(x):
+                w = known(cols[j])
+                if h is None or w is None:
+                    raise ValueError(f"block ({i}, {j}): a zero block takes its size from the other blocks of its "
+                                     f"{'row' if h is None else 'column'}, and they are all zero blocks")
+                shape, dt = (h.shape[0], w.shape[1]), h.dtype
+                x = zeros(shape, dtype=dt) if dt == "bool" else identity(shape, dtype=dt) * 0
+            new.append(x)
+        out.append(new)
+    return out
+
+
 def _grid(rows: list[list[Any]], dtype: Any) -> Any:
     """A BlockMatrix of the given leaves (a grid of one leaf is still a grid: O(1), no copy)."""
     dt = None if dtype is None else _matrix_api.dtype_or_raise(dtype)
@@ -967,12 +997,16 @@ def block(arrays: Any) -> Any:
     A list of lists is a grid: each inner list one block row, joined along the columns; the rows
     joined along the rows. Block rows whose column boundaries all agree make one flat grid; others
     a grid of the rows, each its own grid. A single list joins along the last axis (vectors end to
-    end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block.
+    end into a new vector). A vector inside a list of lists is one row; a scalar a 1 x 1 block;
+    `None` a zero block of the height its block row and the width its block column give, which holds
+    no storage (an identity scaled by 0; a bool one is stored bits): `block([ [D1, None], [None, D2] ])`
+    joins two matrices. A zero block is a structural zero: products with it are 0 there, `inf` and
+    `nan` included (Differences from NumPy).
 
     Parameters
     ----------
-    arrays : nested list of matrices, vectors, scalars or array-likes
-        One or two levels.
+    arrays : nested list of matrices, vectors, scalars, array-likes or None
+        One or two levels; None (two levels only) is a zero block.
 
     Returns
     -------
@@ -1008,7 +1042,8 @@ def block(arrays: Any) -> Any:
         return hstack([_as_matrix(x) for x in leaves])
     if depth != 2:
         raise ValueError(f"block: PyCauset has matrices only, not {depth} levels of lists")
-    rows = [[_as_matrix(_leaf(x)) for x in row] for row in arrays]
+    rows = [[None if x is None else _as_matrix(_leaf(x)) for x in row] for row in arrays]
+    rows = zero_blocks(rows, lambda x: x is None)
     for row in rows:
         _check_joinable(row, 1)
     widths = [[x.cols() for x in row] for row in rows]

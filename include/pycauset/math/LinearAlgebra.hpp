@@ -6,10 +6,16 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
+
+namespace pycauset::io {
+struct MadeRows;
+struct HeldBytes;
+}
 
 namespace pycauset {
 
@@ -22,6 +28,8 @@ struct TriangularLayout;
 // the operands do not change the product).
 struct ProductRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a, b;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 
 // m = factor * (left @ right) for a pending product m read through a factor and / or a
@@ -41,6 +49,8 @@ struct ElementwiseRecipe : LazyRecipe {
     enum class Op { Add, Sub, Mul, Abs, Cast };
     std::shared_ptr<const MatrixBase> a, b;
     Op op = Op::Add;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 
 // m = factor * (left +- right) for a pending sum m read through a factor and / or a transpose
@@ -51,6 +61,23 @@ struct SumView {
     std::complex<double> factor{1.0, 0.0};
 };
 std::optional<SumView> pending_sum_view(const MatrixBase& m);
+
+// Parts of a pending product (A @ B, its factor and transpose included) from its operands alone,
+// the product left pending (catalog 492: each part computed the whole product). Null when this
+// does not apply (then the whole product is computed, as any read does).
+// - pending_product_window: rows `rows`, columns [c0, c0 + width), bit for bit the values the
+//   whole product holds. Integers from those rows of A and columns of B (exact sums in any order).
+//   Floats (consecutive rows) from the blocks of the eager product's grid the window touches
+//   (ooc::gemm_grid), each the same BLAS call the whole product makes (a float sum's order is the
+//   call's), so a product of more than one block only.
+// - pending_product_element: m[i, j] as such a 1 x 1 window, for the first reads of a pending
+//   product (64 for integers, a quarter of the blocks for floats); then the product is computed.
+// - pending_product_diagonal: diagonal(m, offset) of a float product, row i of A times column i of
+//   B (O(n k)), as sum(A[rows] * B.T[cols], axis=1) by bands; tier A (LAZY.md §3), as trace.
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& m, const std::vector<uint64_t>& rows, uint64_t c0,
+                                                   uint64_t width);
+std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& m, uint64_t i, uint64_t j);
+std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& m, int64_t offset);
 
 // The stored rows of a pending element-wise result made from its operands' stored rows (LAZY.md
 // L5; the panel producer of MEMORY_PLAN.md §3.3), where they share its storage: each operand
@@ -80,10 +107,13 @@ std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
 // float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
 // of a BLAS dtype, dense or packed rows; null otherwise.
 std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
-// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
-// files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
-// as the eager result's, bit for bit (one operation of the result's dtype an element).
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
+// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (where
+// io::held_at says: a made walk's pieces of them in hand, else their mapping). Values as the eager
+// result's, bit for bit (one operation of the result's dtype an element).
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, const std::vector<io::HeldBytes>& held);
+// s's rows for a walk of the stored-rows source (core/StoredRows.hpp): its pieces made by make_rows,
+// its operands' files walked beside them (asked for ahead, let go). s must outlive the walk.
+io::MadeRows made_rows(const ElementwiseRows& s);
 
 // A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
 // transpose and window) for slices with a step other than 1 on some axis: the gather_dense
@@ -98,6 +128,8 @@ std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, S
 struct SelectionRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> source;
     StepAxis rows, cols;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 struct SelectionView {
     std::shared_ptr<const MatrixBase> source;
@@ -109,10 +141,6 @@ std::optional<SelectionView> pending_selection_view(const MatrixBase& m);
 // vector operand; null when that view would not have v's dtype (a complex factor on a real
 // vector, a conjugated complex vector, an integer vector with a non-integer factor).
 std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s);
-
-// NumPy's LAPACK dtype for operands of dtypes a and b: integers and bit in float64, float16 /
-// float32 in float32, complex stays complex (complex64 when nothing needs double precision).
-DataType lapack_dtype(DataType a, DataType b);
 
 // --- Matrix Operations ---
 
@@ -149,6 +177,10 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
 // U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).
 std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a);
+// lu_factor's U (on and above the diagonal) and piv, for det and slogdet: past one slab without
+// putting L's rows in LAPACK's order (a pass over L read and written back), so its L is not
+// lu_factor's and it is not kept as lu_factor's derived value; below, lu_factor's (cached) factor.
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(const MatrixBase& a);
 // SciPy's lu_solve((lu, piv), b, trans): op(A) X = B, trans 0 A, 1 A^T, 2 A^H.
 std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans = 0);
 // SciPy's cho_solve((c, lower), b): A X = B for A = L L^H (lower: c's lower triangle) or U^H U
@@ -161,9 +193,10 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a);
 
 std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol);
-// The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k; Decompositions.cpp).
+// The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k, eigvals_skew /
+// eig_skew; Decompositions.cpp). `name`: the entry its messages name (null: eigh ... eigvals).
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
-    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian);
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const char* name = nullptr);
 std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in);
@@ -188,6 +221,9 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 
 // --- Matrix-Vector Operations ---
 
+// NumPy's kron of two matrices (Kron.cpp: dtype, value bounds); outer(a, b) is kron of a as a
+// column and b as a row.
+std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b);
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
@@ -214,6 +250,11 @@ uint64_t set_block_width(uint64_t w);
 // Process-wide; returns the previous setting.
 double set_eigen_check_offset(double offset);
 double eigen_check_offset();
+// The route of general (not symmetric or antisymmetric) top-k input (tests, A/B measurements):
+// 0 the default (the block solver where the plan reads the operand past the memory, else
+// Arnoldi: CpuIterative.cpp), 1 Arnoldi, 2 the block solver. Process-wide; returns the previous setting.
+int set_eigen_general_route(int route);
+int eigen_general_route();
 
 }
 

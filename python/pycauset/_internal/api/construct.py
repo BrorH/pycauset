@@ -12,20 +12,13 @@ from ...causet import CausalSet
 from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
+from .. import ops as _ops
 from ..context import native as _native
 from ..warnings import PyCausetDTypeWarning, PyCausetWarning
 from ..warnings import warn as _warn
 
 TriangularMatrix = _native.TriangularMatrix
 IdentityMatrix = _native.IdentityMatrix
-
-
-def _is_scalar_0d(value: Any) -> bool:
-    # Scalar/0D inputs are explicitly unsupported for matrix/vector factories.
-    # (Use zeros/ones/empty for allocation.)
-    if isinstance(value, (bool, int, float, complex)):
-        return True
-    return isinstance(value, _np.generic) or (isinstance(value, _np.ndarray) and value.ndim == 0)
 
 
 def _is_sequence_like(value: Any) -> bool:
@@ -97,7 +90,7 @@ def vector(
     import pycauset as pc
 
     v = pc.vector([1, 2, 3])                     # int32
-    w = pc.vector([1 + 2j, 3 - 4j], dtype="complex_float32")
+    w = pc.vector([1 + 2j, 3 - 4j], dtype="complex64")
     assert v.dtype == "int32" and w.shape == (2,)
 
     See Also
@@ -112,7 +105,7 @@ def vector(
     if source is None:  # the wording of matrix(None), not "'NoneType' object is not iterable"
         raise TypeError("vector() expects 1-D input, got None")
     source = _typed_buffer(source)
-    if _is_scalar_0d(source):
+    if _ops._is_scalar(source):
         raise TypeError(
             "vector(...) constructs from data; shape allocation uses zeros/ones/empty. "
             "Scalars/0D are not supported."
@@ -141,8 +134,7 @@ def vector(
     if not isinstance(source, _np.ndarray):
         values = list(source)
         target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
-        # (complex_float16 through complex128: rounded once to half by from_array.)
-        wire = "complex128" if target == "complex_float16" else _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        wire = target if target in _dtypes.ALL_DTYPES else "complex64"
         source = _np.array(values, dtype=wire)
         if source.ndim != 1:
             raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
@@ -153,8 +145,11 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     """A matrix from 2-D data, or a block matrix from a grid of matrices.
 
     2-D data gives a `DenseMatrix`; bool data is stored as bits. A 2-D grid whose elements are
-    all matrices gives a `BlockMatrix` (block rows share a height, block columns a width); a
-    grid mixing matrices and numbers raises. 1-D data raises `TypeError`: a matrix has two
+    all matrices gives a `BlockMatrix` (block rows share a height, block columns a width); in it
+    `None` or `0` is a zero block of the size its block row and column give, which holds no storage
+    (an identity scaled by 0, of a neighbouring block's dtype; a bool one is stored bits), a
+    structural zero as in `block`. Any other grid mixing matrices and
+    numbers raises. 1-D data raises `TypeError`: a matrix has two
     dimensions (`vector` makes a vector, `array` follows the data's dimension as `np.array`
     does, and `[ [1, 2, 3] ]` is a 1 x 3 matrix).
 
@@ -282,7 +277,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     kwargs = _placement(storage, max_in_ram_bytes)
     # NumPy arrays first: the common case (2.9 us per call when checked last).
     if not isinstance(source, _np.ndarray):
-        if _is_scalar_0d(source):
+        if _ops._is_scalar(source):
             raise TypeError(_SCALAR_INPUT)
         _refuse_sparse(source)
         source = _typed_buffer(source)
@@ -332,11 +327,11 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if kinds and kinds <= _PY_NUMBERS and all(type(r) in (list, tuple) for r in source) and \
                     len({len(r) for r in source}) == 1:
                 name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
-                    "bool" if kinds == {bool} else "complex_float64" if complex in kinds
+                    "bool" if kinds == {bool} else "complex128" if complex in kinds
                     else _dtypes.python_int_dtype(min(map(min, source)), max(map(max, source)))
                     if kinds <= {int, bool} else "float64")
-                if name in _matrix_api._NUMPY_DTYPE:
-                    return _matrix_api.Matrix(_np.array(source, dtype=_matrix_api._NUMPY_DTYPE[name]), dtype=name,
+                if name in _dtypes.ALL_DTYPES:
+                    return _matrix_api.Matrix(_np.array(source, dtype=name), dtype=name,
                                               **kwargs)
 
             # Block-grid construction:
@@ -345,6 +340,15 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             # - Mixed matrices and scalars -> error
             def _is_matrix_obj(x: Any) -> bool:
                 return isinstance(x, _native.MatrixBase)
+
+            # A zero block among matrices: None, or the number 0 (not False), sized by its block row
+            # and column (shapes.zero_blocks: the zero matrix, no storage).
+            def _is_zero_block(x: Any) -> bool:
+                if x is None:
+                    return True
+                if isinstance(x, (bool, _np.bool_)) or not isinstance(x, (int, float, complex, _np.number)):
+                    return False
+                return bool(x == 0)
 
             any_matrix = False
             all_matrix = True
@@ -364,7 +368,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                         raise TypeError("array(...) expects 1-D or 2-D input")
                     is_m = _is_matrix_obj(item)
                     any_matrix = any_matrix or is_m
-                    all_matrix = all_matrix and is_m
+                    all_matrix = all_matrix and (is_m or _is_zero_block(item))
 
             if any_matrix and not all_matrix:
                 raise TypeError(
@@ -375,7 +379,9 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if all_matrix and any_matrix:  # (vacuously all for [ [] ], which is a 1 x 0 matrix)
                 if dtype is not None or kwargs:
                     raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
-                return _native.BlockMatrix([list(row) for row in source])
+                from .shapes import zero_blocks
+
+                return _native.BlockMatrix(zero_blocks([list(row) for row in source], _is_zero_block))
 
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)
@@ -417,7 +423,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -471,7 +477,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -523,7 +529,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         as `2.0` is taken as one, other values raise).
     dtype : str or type
         The element type, float64 as in NumPy: every PyCauset dtype (`"bool"`, `"int8"` ...
-        `"uint64"`, `"float16"` ... `"float64"`, `"complex_float16"` ... `"complex_float64"`), and
+        `"uint64"`, `"float16"` ... `"float64"`, `"complex64"`, `"complex128"`), and
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
@@ -609,7 +615,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     matmul : C @ C counts the chains of length 2
     bitwise_and : element-wise AND
     sum : the sum of all elements, or along an axis
@@ -673,8 +679,10 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     d : int, optional
         The spacetime dimension, 2 or 4. Default: the set's spacetime's (2 for a bare matrix).
     density : float, optional
-        ρ for d = 4 (unused for d = 2), positive and finite. Default: a sprinkled set's `density`; required for a
-        bare matrix and for a set built from a matrix (it has no density of its own).
+        ρ for d = 4, positive and finite; given with d = 2 it raises ValueError (the 2D formula
+        has no density). Default: a sprinkled set's `density`; required for a
+        bare matrix and for a set built from a matrix (its `c.density` is only n over its
+        region's volume, not a sprinkling density).
 
     Returns
     -------
@@ -689,7 +697,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
         diagonal triangle, a NumPy array), or `density` is not a real number.
     ValueError
         For another dimension (the massless propagator is known in 2 and 4), d = 4 without a
-        density, or a density that is not positive and finite.
+        density, a density given with d = 2, or a density that is not positive and finite.
 
     Examples
     --------
@@ -704,7 +712,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
     See Also
     --------
-    causet : a causal set, sprinkled or from a causal matrix
+    causet : a causal set from a causal matrix or a poset string
     eigh : eigenpairs of a symmetric or Hermitian matrix
     eigvalsh : eigenvalues of a symmetric or Hermitian matrix
     eigvals_skew : the k largest eigenvalues of a skew-symmetric matrix
@@ -724,6 +732,10 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
 
 
 def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
+    # One check of d for the method and the function (the method took int(d): d = 2.9 of a 4D set
+    # gave the 2D matrix without a word, d = "4" the 4D one).
+    if isinstance(d, bool) or not isinstance(d, (int, float, _np.integer, _np.floating)):
+        raise TypeError(f"pauli_jordan: d must be a number (2 or 4), not {type(d).__name__} {d!r}")
     if d == 2:
         if density is not None:  # the 2D form has no density
             raise ValueError("pauli_jordan: density applies to d = 4; the 2D iD = (i/2)(C - C^T) has none")
@@ -738,7 +750,7 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
         a = float(_np.sqrt(density) / (2 * _np.pi * _np.sqrt(6)))
         L = links()
         return 1j * a * (L - L.T)
-    raise ValueError(f"pauli_jordan: the massless retarded propagator is known in 2 and 4 dimensions, not {d}; "
+    raise ValueError(f"pauli_jordan: the massless retarded propagator is known in 2 and 4 dimensions, not {d!r}; "
                      "build iΔ = i (K_R - K_R.T) from your own K_R")
 
 
@@ -965,11 +977,11 @@ def asarray(a: Any, dtype: Any = None) -> Any:
         return a
     target = _matrix_api.dtype_or_raise(dtype)
     _refuse_sparse(a)
-    if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
+    if isinstance(a, (list, tuple)) and target in _dtypes.ALL_DTYPES:
         # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
         # complex into a float raise, not wrapped or cast silently. An array's
         # values convert as its astype does.
-        arr = _np.asarray(a, dtype=_matrix_api._NUMPY_DTYPE[target])
+        arr = _np.asarray(a, dtype=target)
     else:
         arr = _np.asarray(a)
     if arr.ndim not in (1, 2):
@@ -1047,7 +1059,7 @@ def _input_array(data: Any) -> Any:
 
         walk(data)
         inferred = _dtypes.infer_sequence_dtype(flat, np_module=_np)
-        return _np.asarray(data, dtype=_matrix_api._NUMPY_DTYPE.get(inferred, "complex64"))
+        return _np.asarray(data, dtype=inferred if inferred in _dtypes.ALL_DTYPES else "complex64")
     return _np.asarray(data)
 
 
@@ -1185,7 +1197,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     """A `HermitianMatrix` (A = A.conj().T; the upper triangle stored) of a complex dtype.
 
     Complex input keeps its dtype; real input becomes the complex dtype of its precision
-    (float16 / float32: complex_float32, others complex_float64). Checked in the engine within
+    (float16 / float32: complex64, others complex128). Checked in the engine within
     tolerance (the diagonal must be real). For a real packed type use `symmetric`.
 
     Parameters
@@ -1212,7 +1224,7 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     import pycauset as pc
 
     H = pc.hermitian([ [2, 1j], [-1j, 3] ])
-    print(type(H).__name__, H.dtype)  # HermitianMatrix complex_float64
+    print(type(H).__name__, H.dtype)  # HermitianMatrix complex128
     # real eigenvalues
     print(pc.eigvalsh(H))  # [1.38196601 3.61803399]
 
@@ -1225,9 +1237,9 @@ def hermitian(data: Any, *, rtol: float | None = None, atol: float | None = None
     [[guides/Matrix Guide.md|Matrix Guide]]
     """
     m = _square_source(data, name="hermitian")
-    dt = str(m.dtype)
-    if not dt.startswith("complex"):
-        m = _native._cast(m, "complex_float32" if dt in ("float16", "float32") else "complex_float64")
+    dt = _native._resolve_dtype("complex", str(m.dtype))
+    if dt != str(m.dtype):
+        m = _native._cast(m, dt)
     r, a = (1e-5 if rtol is None else rtol), (1e-8 if atol is None else atol)
     if not _native._has_structure(m, "hermitian", r, a):
         raise ValueError("hermitian() input is not Hermitian: A != A.conj().T (within tolerance)")
@@ -1351,9 +1363,7 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
         raise ValueError("axis1 and axis2 cannot be the same")  # NumPy's message
     if not isinstance(a, _native.MatrixBase):  # (a matrix skips these: ~0.7 us of a 2 us call)
         if isinstance(a, _native.VectorBase):
-            if getattr(a, "ndim", 1) != 2:
-                raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
-            a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
+            raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
         arr = _input_array(a)
         if arr.ndim < 2:
             raise ValueError("diag requires an array of at least two dimensions")

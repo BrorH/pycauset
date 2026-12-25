@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -18,9 +20,11 @@ namespace pycauset {
 template <typename T>
 class DiagonalMatrix : public DiagonalMatrixBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool = false) { return n * sizeof(T); }
     DiagonalMatrix(uint64_t n, const std::string& backing_file = "")
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n, n);
         initialize_storage(size_in_bytes, backing_file, 
                          std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
@@ -38,7 +42,7 @@ public:
                 bool is_transposed)
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
         
-        uint64_t size_in_bytes = n * sizeof(T);
+        uint64_t size_in_bytes = storage_bytes(n, n);
         initialize_storage(size_in_bytes, backing_file, 
                          "", 
                          sizeof(T),
@@ -63,13 +67,13 @@ public:
             if (value != T(0)) throw std::invalid_argument("Cannot set off-diagonal element to non-zero");
             return;
         }
-        data()[i] = value;
+        data(PYCAUSET_RAW)[i] = value;
     }
 
     void set_diagonal(uint64_t i, T value) {
         ensure_unique();
         if (i >= rows()) throw std::out_of_range("Index out of bounds");
-        data()[i] = value;
+        data(PYCAUSET_RAW)[i] = value;
     }
 
     T get_diagonal(uint64_t i) const {
@@ -101,7 +105,7 @@ public:
         set(i, j, static_cast<T>(value));
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {

@@ -3,7 +3,7 @@
 // "Relations and representations"): the storage of a DenseMatrix<bool> or TriangularMatrix<bool>,
 // in storage orientation (views are the caller's: a transpose picks the other direction of a
 // family). Its row blocks point into the storage, so the stored route copies nothing: in RAM
-// and mapped storage directly, a file on the explicit read route through core::RangeReader,
+// and mapped storage directly, a file on the explicit read route through the stored-rows cursor (core/StoredRows.hpp),
 // pieces of whole rows (about 4 MB, at least the family's block) with the next piece read ahead.
 #include <optional>
 
@@ -26,6 +26,7 @@ public:
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
     const BitRows* resident() const override { return &all_; }
+    const MemoryMapper* storage() const override { return mapper_; }
 
 private:
     StoredBits() = default;

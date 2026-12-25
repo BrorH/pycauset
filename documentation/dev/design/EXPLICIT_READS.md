@@ -14,8 +14,9 @@ changed it further:
    reads of pages already in the file cache cost ~1.5 CPU-seconds per GB (13 cores busy at
    6.3 GB/s), taken from the kernels' compute; the Pauli-Jordan pass was 21.6 s cached against
    19.7 s direct (and 27.3 mapped). Direct reads cost 0.02 CPU-s/GB. So direct reads, 4 KiB-aligned,
-   with the shared mapping flushed once per call (checked, retried on ERROR_LOCK_VIOLATION, under
-   the write-behind's lock).
+   with the shared mapping flushed once per call (checked, outside the write-behind's lock; pages
+   being written hold it off for at most a second in all, ERROR_LOCK_VIOLATION, and the call then
+   reads through the mapping: `mapped: being written (flush held off)`).
 3. **Pieces of at least the kernel's 128-row block** (4 MB pieces held ~32 top rows at n = 10^6:
    blocks shrank and the scatter buffer's tiles were reloaded 4x: CPU-bound, 23.7 s).
 4. **Double buffering** (read-then-compute left ~7 of 20 workers reading: 2.3 GB/s): 21.6 -> 19.7 s.
@@ -70,7 +71,7 @@ Expected: every out-of-core pass ~1.7x faster (top-10 Pauli-Jordan at n = 10^6: 
 
 ## Design
 
-### Storage layer: `core::RangeReader` (include/pycauset/core/RangeReader.hpp, src/core/RangeReader.cpp)
+### Storage layer: `core::RangeReader` (as designed; since E1c it is `io::StoredRows::Cursor`, core/StoredRows.hpp and src/core/ReadRoute.cpp)
 
 ```cpp
 // Bytes [pos, pos + len) of a storage's data, front to back, for a kernel scanning large
@@ -122,6 +123,15 @@ In the explicit route, `get(pos, len)`:
 
 Everything else stays on the mapping (dense / packed float kernels, BLAS, exports, LAPACK copies,
 small-n kernels).
+
+Since the R2 week the dense readers of a file past the memory walk it too, their values taken from
+the walk's piece (`values::Reader::from_stored` where the bytes are not the values as they are):
+the reductions' flat span (ReduceFamily.hpp `flat_parts`), their general loop and the axis
+reductions (`FileRows`, a cursor per part: each_row's tiles of every dtype, each_column's parts of
+whole rows), `ooc::panel_gemm` (A @ v, A @ X), the solver matvec's stored
+panels and its blocked row reader (another dtype than the result's: pieces of whole ?gemv blocks),
+and half precision's row tiles and transposed panels (CpuMatvecHalf.cpp). Pieces never move a value:
+they are groups of the kernel's own blocks or parts.
 
 ### Observability and switches
 

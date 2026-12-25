@@ -1,5 +1,7 @@
 # PyCauset Container Format
 
+Box in the engine map: persistence ([[internals/Architecture|Architecture]], section 5.6; [[internals/engine-map/Python package|Python package]]).
+
 This page specifies the on-disk container format for `.pycauset` files.
 
 If you want a conceptual and user-oriented explanation (how to save/load safely, copying rules, mental model), start here:
@@ -44,7 +46,7 @@ The file begins with a fixed header region:
 | Field | Type | Notes |
 |---|---:|---|
 | `magic` | 8 bytes | ASCII `PYCAUSET` |
-| `format_version` | u32 | current = 2 (R2: block matrices as one grid of sections, the writer record, `attrs`); 1 = 0.8, read except block matrices |
+| `format_version` | u32 | 4 (`_FORMAT_VERSION`, `container.py`); any other revision is refused (below) |
 | `endian` | u8 | 1 = little-endian |
 | `header_bytes` | u16 | current = 4096 |
 | `reserved0` | u8[1] | must be 0 |
@@ -60,12 +62,12 @@ Each slot is 128 bytes and stores the authoritative pointers.
 | `payload_length` | u64 | bytes |
 | `metadata_offset` | u64 | aligned to 16 |
 | `metadata_length` | u64 | bytes |
-| `hot_offset` | u64 | 0 in v1 |
-| `hot_length` | u64 | 0 in v1 |
+| `hot_offset` | u64 | 0 |
+| `hot_length` | u64 | 0 |
 | `slot_crc32` | u32 | CRC32 of the first 7 fields (56 bytes) |
 | `slot_reserved` | u8[68] | must be 0 |
 
-Slot validity (v1):
+Slot validity:
 
 - `slot_crc32` matches
 - offsets/lengths are in-range for file size
@@ -104,19 +106,23 @@ Metadata is one block after the payload. The active header slot points to it.
 
 If framing or CRC fails, loading fails deterministically.
 
-### Typed metadata map (v1)
+### Typed metadata map
 
 The encoded metadata payload is a single top-level map with string keys.
 
 Reserved namespaces:
 
-- identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`,
+- identity: `rows`, `cols`, `structure` (`dense`, `triangular`, `symmetric`, ...), `dtype`
+  (NumPy's name: `float64`, `complex64`, `bool`, ...; revision 4 since the complex names changed),
   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
   on load)
 - `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
-- `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
+- the saved view state, at the top level as in a section's description: `scalar` (`{real, imag}`),
+  `is_transposed`, `is_conjugated`; `has_diagonal` for a triangle; `bit_view` for a lazy view
+  over a causal matrix's bits (the payload is the bits: the view's class, dtype, sign, cells,
+  factor and flags). One record writes and reads all of them (`_internal/stored.py`)
 - provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
   checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the shared sampler version,
   `_SAMPLER_VERSION` in `spacetime.py`; one record with the benchmark database's, `_internal/provenance.py`),
@@ -174,7 +180,9 @@ Every save writes a whole new file: a uniquely named hidden sibling
 file's mode and group) with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
-sections after it), then Python writes the metadata block and the 4096-byte header, one write
+sections after it), each through the shared writer (`io::Stored` on that section of the staging
+file, opened as plain bytes: explicit write-through stripes once it is at least the explicit
+routes' minimum, never dirty mapped pages; Out of Core.md, "Explicit writes"), then Python writes the metadata block and the 4096-byte header, one write
 each; the file system reads the gaps as zeros. A save through a symbolic link replaces the
 file it points to. The path is not resolved otherwise (a relative one is taken against the
 current directory, as `open` takes it), except one with `..`, which is resolved first so the
@@ -198,7 +206,7 @@ Load: pick the valid slot with the highest generation, check its pointers and CR
 metadata, map the payload at `payload_offset` copy-on-write, then (with `verify=True`; the
 default is `verify=False`) read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
 without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
-silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
+silently, when only the header and metadata had CRCs). Identity matrices have
 no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file
 larger than RAM (a causal matrix of 10^6 elements is 62.5 GB) of which only a part will be
 read. Under `verify=False` a file that carries derived values (a saved determinant, norms,
@@ -223,12 +231,16 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 
 `load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
+`<path>: this file has format revision N, written by an older PyCauset; ...`, with what to do); the message is the diagnosis.
 
 Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
 introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
-the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
-still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
-reading code's tests, not by files a revision-1 build wrote.
+the format bumps `_FORMAT_VERSION` (container.py), replaces the old revision's folder with the new
+one, and deletes the reading code of the old revision: one revision is read (pre-alpha, no user
+data to carry over). The causal set
+builder (`python/pycauset/_web/builder.html`, opened by `pc.build` and served by the docs site)
+has its own JavaScript reader and writer of the format and changes with it:
+`tests/engine/test_build.py` sends files both ways between the page and the engine in a headless
+browser (CI's Linux job installs Playwright for it).
 

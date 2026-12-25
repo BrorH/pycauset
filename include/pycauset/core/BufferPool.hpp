@@ -7,31 +7,40 @@
 // the system from time to time, and the next result then pays the faults again: the same call
 // varied 2-5x, and blocks of 32 MiB and more were a fresh mapping every time (glibc's ceiling):
 // n = 2048 float64 A + B 4-5 ms with every page faulted, 1.4-1.9 ms reused. The pool keeps freed
-// blocks of at least 128 KiB and at most half its limit, grouped by size (rounded up to
-// 64 KiB), and hands the most recent one of the size to the next result. It holds at most a
+// blocks of at least 128 KiB and at most half its limit, their sizes rounded up to 64 KiB, and
+// hands the next result the most recent one of its size, else one that covers it at most twice
+// over, else one that can grow to it from at least half (a block of 4 MiB and more reserves twice its size). It holds at most a
 // configurable number of bytes (`set_pool_limit`, Python `pycauset.set_memory_pool`; 0 turns it
-// off), dropping the oldest blocks first. Blocks are not cleared on reuse unless the caller asks
-// for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,
+// off) and, above a 128 MiB floor, at most the memory budget's room (so at most half of what
+// PyCauset may still take, MemoryBudget.hpp), dropping the oldest blocks first. Blocks of the pooled sizes are the
+// system's pages (mmap, VirtualAlloc), given back whole when the pool lets them go: never the C
+// library's heap, which kept them (BufferPool.cpp). Blocks are not cleared on reuse unless the
+// caller asks for zeroed storage. Thread-safe; the state lives in BufferPool.cpp (one copy per process,
 // CLAUDE.md's Windows rule).
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <new>
 #include <type_traits>
+
+#include "pycauset/core/Keys.hpp"
 
 namespace pycauset::core {
 
 // A block of at least `bytes` (its capacity is pool_capacity(bytes)), zeroed when `zero` is true.
-// nullptr when the allocation fails.
-void* pool_acquire(size_t bytes, bool zero);
-// Return a block from pool_acquire(bytes, ...): kept for reuse within the limit, else freed.
+// nullptr when the allocation fails. Core's alone (key::Scratch: a block charged to no plan); a
+// kernel's working memory is a PoolScratch below.
+void* pool_acquire(key::Scratch, size_t bytes, bool zero);
+// Return a block from pool_acquire(bytes, ...): kept for reuse within the limit and the room, else
+// freed.
 void pool_release(void* block, size_t bytes);
 // The same for buffers of direct (unbuffered) I/O: blocks aligned to kIoAlign, kept apart from
 // the others. The write sink's stripes and the explicit reader's pieces (RangeWriter.cpp,
-// RangeReader.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
+// ReadRoute.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
 // its pages in again each time on Windows, whose heap gives a freed large block's pages back.
 constexpr size_t kIoAlign = 4096;
-void* pool_acquire_aligned(size_t bytes, bool zero);
+void* pool_acquire_aligned(key::Scratch, size_t bytes, bool zero);
 void pool_release_aligned(void* block, size_t bytes);
 // The capacity pool_acquire gives for a request of `bytes`.
 size_t pool_capacity(size_t bytes);
@@ -41,6 +50,16 @@ void set_pool_limit(size_t bytes);
 size_t pool_limit();
 // Bytes currently held.
 size_t pool_held();
+// Bytes handed out and not returned: PyCauset's RAM storage and its kernels' scratch (a refusal
+// says how much of what the process holds is PyCauset's: budget::refuse).
+uint64_t pool_in_use();
+
+// Scratch charged to the call it serves (MemoryPlan.cpp; LAYER_ENFORCEMENT.md §2.3): the governing
+// plan's tally of the scratch in use, held against its claim; outside any call, the process's
+// tally of scratch no plan covers. Charged and discharged by PoolScratch.
+struct ScratchTally;
+ScratchTally* scratch_charge(size_t bytes);
+void scratch_discharge(ScratchTally* tally, size_t bytes);
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
 // from the pool and back to it: not initialized, T a plain value type. The C library's heap is
@@ -53,11 +72,15 @@ template <typename T>
 class PoolScratch {
 public:
     explicit PoolScratch(size_t count)
-        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(bytes_, false))) {
+        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, false))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
         if (!p_) throw std::bad_alloc();
+        tally_ = scratch_charge(bytes_);
     }
-    ~PoolScratch() { pool_release(p_, bytes_); }
+    ~PoolScratch() {
+        scratch_discharge(tally_, bytes_);
+        pool_release(p_, bytes_);
+    }
     PoolScratch(const PoolScratch&) = delete;
     PoolScratch& operator=(const PoolScratch&) = delete;
     T* get() const { return p_; }
@@ -65,6 +88,7 @@ public:
 private:
     size_t bytes_;
     T* p_;
+    ScratchTally* tally_ = nullptr;
 };
 
 }  // namespace pycauset::core

@@ -26,10 +26,9 @@ def _save_cases():
         "diagonal int*3": pc.diag(pc.diagonal(pc.matrix(B, dtype="int32"))) * 3,
         "identity*2.5": 2.5 * i, "dense window": pc.matrix(B)[1:4, 2:6],
         "dense.T.conj": pc.matrix(B + 1j).T.conj(), "vector.T": pc.vector(np.arange(5.0)).T,
-        "unit vector*3": pc.UnitVector(5, 2) * 3,
     }
     for dt in ("bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
-               "float16", "float32", "float64", "complex_float16", "complex_float32", "complex_float64"):
+               "float16", "float32", "float64", "complex64", "complex128"):
         z = B + (1j if dt.startswith("complex") else 0)
         cases[f"dense {dt}"] = pc.matrix(z if dt != "bool" else B > 2, dtype=dt)
     return cases

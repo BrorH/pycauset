@@ -25,6 +25,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -36,6 +37,7 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 namespace pycauset {
 using detail::run_exact;
@@ -61,7 +63,10 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             auto c = a.clone();  // the storage shared copy-on-write: a write to either copies it
             return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
         }
-        // The values as dense bit words (the reader's bit write-out, RawRows.hpp).
+        // The values as dense bit words (the reader's bit write-out, RawRows.hpp), under the
+        // call's plan (the result's place and disk room, decided before it is made).
+        const MatrixBase* in[] = {&a};
+        const core::Plan plan = entry_plan("convert", in, result_bytes_of(rows, cols, DataType::BIT, Structure::DENSE));
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());  // zeroed
         values::bit_words(a, *out);
         return out;
@@ -87,8 +92,8 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     auto holds = [&v](DataType t) {
         if (!is_complex_dtype(t) && v.imag() != 0.0) return false;
         auto exact = [](double x, DataType u) {
-            if (u == DataType::FLOAT32 || u == DataType::COMPLEX_FLOAT32) return static_cast<double>(static_cast<float>(x)) == x;
-            if (u == DataType::FLOAT16 || u == DataType::COMPLEX_FLOAT16)
+            if (u == DataType::FLOAT32 || u == DataType::COMPLEX64) return static_cast<double>(static_cast<float>(x)) == x;
+            if (u == DataType::FLOAT16)
                 return static_cast<double>(static_cast<float>(float16_t(x))) == x;
             return true;
         };
@@ -115,8 +120,7 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
 static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
     const DataType d = a.get_data_type();
     const Structure st = a.get_structure();
-    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT ||
-        d == DataType::COMPLEX_FLOAT16 || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
+    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
         cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 || a.rows() * a.cols() < (uint64_t{1} << 16) ||
         (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
         return nullptr;
@@ -132,6 +136,11 @@ static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
                               [dt](const ElementwiseRecipe& r) { return convert_body(*r.a, dt, Keep::Structure); });
     debug_trace::set_last("lazy.cast");
     return out;
+}
+
+std::unique_ptr<MatrixBase> convert_operand(const MatrixBase& a, DataType dt, Keep keep) {
+    const core::Destination::Aside not_the_result;
+    return convert(a, dt, keep);
 }
 
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
@@ -174,6 +183,8 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
 namespace {
 struct WriteOutRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 }  // namespace
 
@@ -190,6 +201,8 @@ std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
 // each stored row copied: a triangle's bits a word at a time (row_window, the one copy between bit
 // rows), the bytes of a symmetric or a diagonal matrix unpacked.
 static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, bool has_diagonal) {
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("pack_as", in, result_bytes_of(a.rows(), a.cols(), DataType::BIT, s));
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = static_cast<const DenseMatrix<bool>&>(copy ? *copy : a);
@@ -204,7 +217,7 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
         const auto c = pattern::stored_columns(s, has_diagonal, i, n);
         if (c.j0 >= c.j1) return;
         if (!t) return unpack_bits(w + i * stride, c.j0, c.j1 - c.j0, map::out_row<bool>(*out, i));
-        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i)));
+        row_window(w + i * stride, nw, 0, c.j0, c.j1 - c.j0, reinterpret_cast<uint64_t*>(L.writable_row(i, PYCAUSET_RAW)));
     });
     return out;
 }
@@ -231,18 +244,26 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     // The same class, plain (A.copy() of a dense matrix, a triangle or a symmetric matrix): its
     // storage copied. (Element by element, copy() of a 1900 x 2950 window took 80-90 ms in every
     // dtype, NumPy 1-13.) Not a view over bits: another storage behind the same class.
-    if (a.get_structure() == s && is_plain(a) && !values::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
+    if (a.get_structure() == s && is_plain(a) && !cls::bit_view(a) && pattern::has_diagonal(a) == has_diagonal) {
+        const MatrixBase* in[] = {&a};
+        const core::Plan plan = entry_plan("copy", in, result_bytes_of(n, cols, dt, s));
         MatrixOptions opts;
         opts.has_diagonal = has_diagonal;
         auto out = make_matrix(s, dt, n, cols, "", opts);
         const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
-            if (bytes) ParallelCopy(out->require_mapper()->get_data(), a.require_mapper()->get_data(), bytes);
+            core::copy_into(*out->require_mapper(), a.require_mapper()->get_data(), bytes);
             return out;
         }
     }
-    if (s == Structure::DENSE) return write_out(a);
+    // The dense class: a's values in its own dtype, one pass (write_out's conversion). The copy is
+    // the operation, not an operand written out before it, so it is traced as pack_as (under the
+    // write_out trace the atlas marked every dense cell "input written out first": catalog 487).
+    if (s == Structure::DENSE) {
+        debug_trace::set_last("pack_as.dense");
+        return convert(a, dt, Keep::Dense);
+    }
     if (s == Structure::ANTISYMMETRIC) {
         std::vector<std::complex<double>> d(n);
         read_diagonal(a, d.data());
@@ -275,7 +296,7 @@ std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
         return row;
     }
     auto row = std::make_unique<DenseMatrix<int64_t>>(1, n, std::string());
-    if (n) std::copy(v.begin(), v.end(), row->data());
+    if (n) std::copy(v.begin(), v.end(), row->data(PYCAUSET_RAW));
     return dt == DataType::INT64 ? std::unique_ptr<MatrixBase>(std::move(row)) : convert(*row, dt, Keep::Dense);
 }
 

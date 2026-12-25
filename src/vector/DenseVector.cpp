@@ -21,8 +21,7 @@ DenseVector<bool>::DenseVector(uint64_t n,
                                const std::string& backing_file,
                                size_t offset,
                                uint64_t seed,
-                               std::complex<double> scalar,
-                               bool is_transposed)
+                               std::complex<double> scalar)
     : DenseVectorBase(n) {
     // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
     // over the same storage (math/VectorOps.hpp).
@@ -36,7 +35,6 @@ DenseVector<bool>::DenseVector(uint64_t n,
                       
     set_seed(seed);
     set_scalar(scalar);
-    set_transposed(is_transposed);
 }
 
 DenseVector<bool>::DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
@@ -49,7 +47,7 @@ void DenseVector<bool>::set(uint64_t i, bool value) {
     uint64_t word_index = i / 64;
     uint64_t bit_index = i % 64;
 
-    uint64_t* ptr = data();
+    uint64_t* ptr = data(PYCAUSET_RAW);
     if (value) {
         ptr[word_index] |= (1ULL << bit_index);
     } else {
@@ -71,14 +69,6 @@ double DenseVector<bool>::element_as_double(uint64_t i) const {
     return get(i) ? scalar_.real() : 0.0;
 }
 
-std::unique_ptr<VectorBase> DenseVector<bool>::transpose() const {
-    auto out = std::make_unique<DenseVector<bool>>(this->size(), this->mapper_);
-    out->set_scalar(this->scalar_);
-    out->set_seed(this->seed_);
-    out->set_transposed(!this->is_transposed());
-    out->set_conjugated(this->is_conjugated());
-    return out;
-}
 
 
 

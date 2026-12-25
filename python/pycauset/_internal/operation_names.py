@@ -105,16 +105,25 @@ def named(fn: Any, name: str, native: Any) -> Any:
     return wrapper
 
 
-def install(namespace: dict, names: list[str], native: Any, causal_set: Any, method_classes: tuple) -> None:
+def install(namespace: dict, names: list[str], native: Any, method_owners: tuple, method_classes: tuple,
+            modules: tuple = ()) -> None:
+    """Names every public function of `namespace` (`names`) and of each module in `modules`
+    (pc.synthetic), every public method of the classes in `method_owners` (CausalSet, the spaces'
+    classes: sprinkle), and the heavy matrix methods of `method_classes`."""
     for name in names:
         fn = namespace.get(name)
         if not inspect.isfunction(fn) or name.startswith(_SKIP_PREFIXES) or name in _SKIP:
             continue
         namespace[name] = named(fn, label(name), native)
-    for name, fn in list(vars(causal_set).items()):
-        if name.startswith("_") or not inspect.isfunction(fn):
-            continue
-        setattr(causal_set, name, named(fn, label(name), native))
+    for module in modules:
+        for name, fn in list(vars(module).items()):
+            if not name.startswith("_") and inspect.isfunction(fn) and fn.__module__ == module.__name__:
+                setattr(module, name, named(fn, label(name), native))
+    for owner in method_owners:
+        for name, fn in list(vars(owner).items()):
+            if name.startswith("_") or not inspect.isfunction(fn):
+                continue
+            setattr(owner, name, named(fn, label(name), native))
     for cls in method_classes:
         for name in ("sum", "prod", "cumsum", "cumprod", "mean", "std", "var", "argmax", "argmin", "ptp", "max", "min",
                      "any", "all", "astype", "copy", "dot", "tolist", "nonzero"):

@@ -28,8 +28,8 @@ anything NumPy can turn into an array. Code written for NumPy can use
 [`pc.array`](../docs/functions/pycauset.array.md) and
 [`pc.asarray`](../docs/functions/pycauset.asarray.md), which take either shape.
 
-The array's dtype is kept (`complex64` and `complex128` are named `complex_float32` and
-`complex_float64` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
+The array's dtype is kept (`complex64` and `complex128` are named `complex64` and
+`complex128` in PyCauset). Python integers in [`pc.matrix`](../docs/functions/pycauset.matrix.md) become int32 (wider if a value needs it), where NumPy would
 use int64, to keep large matrices small. [`pc.asarray`](../docs/functions/pycauset.asarray.md) keeps NumPy's int64, and `dtype=` picks
 any other. The [[guides/howto/Choose a dtype.md|Choose a dtype]] page covers the rest.
 
@@ -119,7 +119,7 @@ limit of your own. Here it is 1,000 bytes, and a 3,200-byte export is refused un
 >>> np.asarray(Z)
 Traceback (most recent call last):
   ...
-MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling; ...
+MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceiling (1000 bytes). Pass allow_huge=True to pycauset.to_numpy(...) to export anyway
 >>> pc.to_numpy(Z, allow_huge=True).shape
 (20, 20)
 >>> pc.set_export_max_bytes(None)
@@ -148,12 +148,16 @@ DenseMatrix([[11., 22.],
 DenseVector([3., 7.], dtype=float64)
 ```
 
+An in-place operator on the NumPy array (`a += M`), and `out=` given a NumPy array, raise
+`TypeError`: PyCauset writes only into PyCauset objects. Write `a += np.asarray(M)` to stay in
+NumPy, or `a = a + M` for a PyCauset result.
+
 NumPy's element-wise functions, such as `np.sin` and `np.exp`, are called ufuncs (universal
 functions). The math ones work on a PyCauset matrix or vector and compute in PyCauset, with
 NumPy's values and result dtypes: no copy goes through RAM, and a triangle or diagonal keeps its
 class when the function keeps 0 at 0 (`np.sin`, `np.sqrt`, `abs`). The same functions are
 `pc.sin`, `pc.exp`, ... (the list: [[guides/Element-wise Math.md|Element-wise Math]]). Other
-ufuncs (`np.hypot`, `np.spacing`, ...) are refused with a `TypeError` instead of exporting the
+ufuncs (`np.spacing`, ...) are refused with a `TypeError` instead of exporting the
 matrix silently:
 
 ```pycon

@@ -13,7 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import LAZY, requires_lazy, to_np
+from tests.conftest import requires_lazy, to_np
 
 
 def _top_k(vals, k):
@@ -100,31 +100,22 @@ def test_arnoldi_is_deterministic(rng):
 
 @pytest.mark.filterwarnings("ignore:pycauset subtract")  # documented: C - C.T counts its bits
 def test_arnoldi_default_subspace_on_the_pauli_jordan_closure():
-    # The default subspace, max(2k + 1, 30) (measured by product counts, benchmarks/arnoldi_subspace.py),
-    # on the closure 0.5 (C - C^T) of a 4D sprinkle, a view over C's bits: the dense solver's
-    # top 10 to the tolerance, as with m = 2k + 1. The eigenvalues are +-i mu pairs, compared as
-    # sorted imaginary parts (the order within a pair rests on real parts that are rounding noise).
+    # The default subspace, max(16 w, 2k + 4w) with blocks of w = 4 on every operator, on the
+    # closure 0.5 (C - C^T) of a 4D sprinkle (lazy: a view over C's bits; eager: a stored
+    # antisymmetric matrix): the dense solver's top 10 to the tolerance, also with the smallest
+    # subspace 2k + 2w. The eigenvalues are +-i mu pairs, compared as sorted imaginary parts (the
+    # order within a pair rests on real parts that are rounding noise).
     cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(1500, seed=5)
     D = 0.5 * (cs.C - cs.C.T)
     c = to_np(cs.C).astype(np.float64)
     mu = np.linalg.eigvalsh(0.5j * (c - c.T))  # iD is Hermitian; D's eigenvalues are -i mu
     ref = np.sort(_top_k(mu, 10))
     scale = np.abs(ref).max()
-    # Single products (block width 1): eager, D is a stored antisymmetric matrix, whose default
-    # width is 4 (the panel product) and its default subspace max(64, 2k + 4w).
-    previous = pc._native._set_eigen_block_width(1)
-    try:
-        default = to_np(pc.eigvals_arnoldi(D, 10))
-        np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 30)))
-        for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 21))):
-            assert np.abs(w.real).max() <= 1e-6 * scale
-            np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
-        # Small k: the default is 30, not 2k + 1.
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 4)), to_np(pc.eigvals_arnoldi(D, 4, 30)))
-    finally:
-        pc._native._set_eigen_block_width(previous)
-    if not LAZY:  # the stored matrix's blocks of 4: the default subspace max(64, 2k + 4w)
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 10)), to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    default = to_np(pc.eigvals_arnoldi(D, 10))
+    np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 28))):
+        assert np.abs(w.real).max() <= 1e-6 * scale
+        np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
 
 
 def test_arnoldi_small_problem_uses_exact_fallback(rng):
@@ -239,7 +230,7 @@ def test_pauli_jordan_top_k_with_block_products(big_causet):
             passes8 = native._debug_kernel_log_stop().count("cpu.matvec.bit_closure_block")
     finally:
         native._set_eigen_block_width(previous)
-    assert passes8 <= 16, passes8
+    assert passes8 <= 17, passes8  # (17 at eigvals_arnoldi's default tol 1e-10, 16 at 1e-6)
     np.testing.assert_allclose(w8, w, rtol=0, atol=1e-9 * abs(w[0]))
     assert w.dtype == np.complex128 and np.all(w.real == 0.0)
     np.testing.assert_array_equal(w.imag[0::2], -w.imag[1::2])
@@ -471,3 +462,141 @@ def test_block_solver_accuracy_does_not_depend_on_the_matrix_scale(scale):
             ev = np.linalg.eigvalsh(a) if ref is None else np.linalg.eigvalsh(-1j * a)
             want = np.sort(np.abs(ev))[::-1][:4]
             np.testing.assert_allclose(w, want, rtol=1e-5)
+
+
+# ------------------------------------------------------------------ float32 block product
+@pytest.mark.parametrize("cls", ["dense", "symmetric"])
+def test_float32_top_k_takes_the_float32_block_product(cls, rng):
+    # A block of 4 vectors on float32 storage is one ?sgemm a panel (packed: one pass of the
+    # float32 kernel), in single precision as float32's matrix-vector product: past the memory 40
+    # passes became 10 (EIGEN_PAST_RAM.md). Values as NumPy's in float64 to float32 rounding.
+    n = 600
+    x = rng.standard_normal((n, n))
+    x = (x + x.T) / np.sqrt(2 * n)
+    x[:4, :4] += np.diag([30.0, 25.0, 20.0, 15.0])
+    a = pc.matrix(x.astype(np.float32))
+    if cls == "symmetric":
+        a = pc.symmetric(a)
+    pc._native._debug_clear_kernel_trace()
+    w = np.sort(to_np(pc.eigvalsh(a, k=4)))
+    assert pc._native._debug_last_kernel_trace() in ("cpu.block.sgemm", "cpu.block.packed")
+    want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-4:]
+    np.testing.assert_allclose(w, want, rtol=2e-6)
+
+
+def test_float32_top_k_residual_floor_is_float32s(rng):
+    # The solver's block products (?sgemm) and the check's fresh ones round apart by about
+    # eps32 sqrt(n) of the largest value, the size of the default tol 1e-6: with float64's floor
+    # eigh(float32, k=7) at n = 900 raised "failed its residual check" on 15 of 20 seeds (PR 590's
+    # review). The floor is 4 eps32 sqrt(n) |w_1| for float32 storage.
+    n, k = 900, 7
+    for _ in range(6):
+        x = rng.standard_normal((n, n))
+        x = (x + x.T) / np.sqrt(2 * n)
+        x[:k, :k] += np.diag(rng.uniform(5, 30, size=k))
+        w, v = pc.eigh(pc.matrix(x.astype(np.float32)), k=k)
+        want = np.sort(np.linalg.eigvalsh(x.astype(np.float32).astype(np.float64)))[-k:]
+        np.testing.assert_allclose(np.sort(to_np(w)), want, rtol=1e-5)
+
+
+# ------------------------------------------------------------------ general input on the block solver
+# A general (not exactly symmetric or antisymmetric) matrix takes the block Krylov-Schur solver
+# too (EIGEN_PAST_RAM.md §3a): blocks of vectors a pass, real Ritz values and conjugate pairs from
+# the projection's real Schur form, every returned pair checked by a fresh product. It does so
+# where the plan reads the matrix past the memory (below, Arnoldi is faster in memory); these
+# tests ask for it by name to reach it at small n.
+@pytest.fixture
+def general_block():
+    old = pc._native._set_eigen_general_route(2)
+    yield
+    pc._native._set_eigen_general_route(old)
+
+
+@pytest.mark.parametrize("n,k", [(400, 20), (400, 50), (900, 30)])
+def test_general_topk_finds_the_largest_set_of_a_random_matrix(n, k, rng, general_block):
+    # The values of a random matrix fill a disc: the k largest are barely apart from the rest. A
+    # basis of about 2k returned a wrong set at k = 20-50 (the default is at least 4k + 20).
+    a = rng.standard_normal((n, n))
+    w = to_np(pc.eigvals(pc.matrix(a), k=k))
+    ref = np.linalg.eigvals(a)
+    cut = np.sort(np.abs(ref))[::-1]
+    if cut[k - 1] - cut[k] <= 1e-6 * cut[0]:
+        pytest.skip("the k-th and (k+1)-th magnitudes tie")
+    _assert_same_spectrum(w, _top_k(ref, k), rtol=1e-6)
+
+
+def test_general_topk_conjugate_pairs_and_real_values(rng, general_block):
+    # Planted: 3 +- 4i (|5|), a real 4.5, 2 +- 2i (|2.83|) over a spectrum within |z| < 1.
+    n = 300
+    blocks = np.zeros((n, n))
+    blocks[0:2, 0:2] = [[3.0, 4.0], [-4.0, 3.0]]
+    blocks[2, 2] = 4.5
+    blocks[3:5, 3:5] = [[2.0, 2.0], [-2.0, 2.0]]
+    blocks[5:, 5:] = np.diag(rng.uniform(-0.9, 0.9, n - 5))
+    q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    a = q @ blocks @ q.T
+    for k in (1, 2, 3, 5):
+        w = to_np(pc.eigvals(pc.matrix(a), k=k))
+        want = _top_k(np.linalg.eigvals(a), k)
+        assert len(w) == k
+        np.testing.assert_allclose(np.sort(np.abs(w)), np.sort(np.abs(want)), rtol=1e-8)
+    w, v = pc.eig(pc.matrix(a), k=5)
+    w, v = to_np(w), to_np(v)
+    for j in range(5):
+        x = v[:, j]
+        assert abs(np.linalg.norm(x) - 1.0) < 1e-10
+        assert np.linalg.norm(a @ x - w[j] * x) <= 1e-8 * abs(w[j])
+    # Both members of each pair, the positive imaginary part first (topk_order).
+    np.testing.assert_allclose(w[:2], [3 + 4j, 3 - 4j], rtol=1e-8)
+
+
+def test_general_topk_file_backed_and_deterministic(force_disk, rng, general_block):
+    a = rng.standard_normal((250, 250)) + np.diag(np.linspace(30, 40, 250))
+    m = pc.matrix(a)
+    assert m.backing_file != ":memory:"
+    # (tol 1e-10: the default 1e-6 for values alone bounds the residual, and this non-normal
+    # matrix's values move by about 4e-7 of the largest at that residual.)
+    first = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    np.testing.assert_array_equal(first, to_np(pc.eigvals(m, k=6, tol=1e-10)))
+    _assert_same_spectrum(first, _top_k(np.linalg.eigvals(a), 6), rtol=1e-8)
+
+
+def test_general_input_gives_the_same_values_on_arnoldi_and_the_block_solver(force_disk, rng):
+    # The route is the plan's: Arnoldi while the file stays in memory, the block solver past it;
+    # both return the same top-k. A window of the file is planned by its own bytes.
+    a = rng.standard_normal((300, 300)) + np.diag(np.linspace(20, 30, 300))
+    m = pc.matrix(a)
+    assert m.backing_file != ":memory:"
+    arnoldi = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
+    try:
+        block = to_np(pc.eigvals(m, k=6, tol=1e-10))
+    finally:
+        pc.set_memory_limit(old)
+    # (Moduli: the 6th value may be either member of a conjugate pair.)
+    want = np.sort(np.abs(_top_k(np.linalg.eigvals(a), 6)))
+    np.testing.assert_allclose(np.sort(np.abs(arnoldi)), want, rtol=1e-8)
+    np.testing.assert_allclose(np.sort(np.abs(block)), want, rtol=1e-8)
+
+
+@pytest.mark.parametrize("route", [1, 2])
+@pytest.mark.parametrize("k", [1, 2, 3, 4])
+def test_a_conjugate_pair_cut_by_k_returns_its_positive_member_on_both_routes(k, route):
+    # The order's tie rule: the larger real part, then the larger imaginary part. Arnoldi returned
+    # 1.55 - 20.58i for k = 1 of this matrix (catalog 721); the block solver +20.58i.
+    a = np.random.default_rng(3).standard_normal((400, 400))
+    ref = np.linalg.eigvals(a)
+    top = ref[np.argsort(-np.abs(ref), kind="stable")]
+    want = []
+    for z in top:  # each pair +i first, as the documented order
+        p = complex(z.real, abs(z.imag))
+        if p not in want:
+            want += [p] if z.imag == 0 else [p, p.conjugate()]
+    want = np.asarray(want[:k])
+    old = pc._native._set_eigen_general_route(route)  # 1 Arnoldi, 2 the block solver
+    try:
+        got = to_np(pc.eigvals(pc.matrix(a), k=k))
+    finally:
+        pc._native._set_eigen_general_route(old)
+    np.testing.assert_allclose(got, want, rtol=1e-6, atol=1e-6 * abs(want[0]))

@@ -9,20 +9,24 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 |---|---|---|
 | `build.ps1` | thin wrapper around the pip build | by hand (Windows) |
 | `build.sh` | build every changed source, copy `_pycauset*.so` into `python/pycauset` | by hand; CLAUDE.md |
+| `catalog.py` | the bug catalog: `new` (next free number's file), `render` (BUG_CATALOG.md from `documentation/dev/catalog/`), `check`, `adopt` (a branch from before the split) | by hand; `pr-rules.yml` (`check --base`), `catalog.yml` (`render` on r2) |
 | `release.ps1` | creates and pushes the next version tag | by hand (`documentation/project/protocols/Release Process.md`) |
 | `check_pypi_release.py` | PyPI storage and tag guards before and after a release | `publish.yml` |
 | `repair_windows_wheel.py` | Windows wheel repair (copies the BLAS in) | `wheels.yml` |
 | `test_wheel.py` | smoke test and suites for an installed wheel | `wheels.yml` |
 | `check_dead_code.py` | fails on dead Python code (Skylos) | `ci.yml` lint job |
 | `check_dispatch.py` (+ `dispatch_baseline.json`) | fails on a new dtype switch, class question or type branch outside the shared operator layer, or a new kernel family (Adding Operations.md) | `ci.yml` lint job; `pr-rules.yml` |
-| `check_memory.py` | fails when code outside core/ reads the machine's memory figures instead of asking the budget (MEMORY_PLAN.md §3.1) | `pr-rules.yml` |
+| `check_memory.py` | fails when code outside core/ reads the machine's memory figures, or adds a memory question (`budget::`, `is_file_backed()`), a private read loop (read hints, `RangeReader`), a private writer (write-behind reports) or raw file I/O; per-file ratchet `memory_ratchet.json`, only goes down (`--update` in the PR that lowers it) | `ci.yml`, `pr-rules.yml` |
 | `check_pr_rules.py` | per-PR rules a diff shows: the benchmark database append-only and fed, a migration's net engine line delta | `pr-rules.yml` |
 | `check_docs_style.py` | the documentation's style rules | by hand |
+| `check_engine_map.py` | fails when the engine map (`documentation/internals/Architecture.md` and its chapters in `engine-map/`) does not name a source file, names one that does not exist, misses a chapter, or when a file starts or stops using a shared layer; `--update` regenerates the map's wiring section | `ci.yml` lint job |
+| `check_isa.py` | instruction-set lint of the built module: no software popcount, every run-time-dispatched kernel copy present and using its instructions (`--calls-only` for a stripped module) | `ci.yml` after the Linux build; the engine tests |
 | `speed_gate.py` | the speed gate: instructions per call under callgrind, base against new build (Adding Operations.md §6) | by hand; `batch-bench.yml` |
 | `gen_stub.py` | regenerates the class section of `__init__.pyi` | `tests/engine/test_typing.py`; CLAUDE.md |
 | `gen_api_docs.py` | regenerates the function pages from docstrings | `tests/engine/test_api_docs.py`; CLAUDE.md |
 | `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
 | `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
+| `select_tests.py` | the tests a PR's changed paths can affect (the per-PR tier) | `ci.yml` (scope); CLAUDE.md |
 | `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
 | `build_profile.py` | per-unit compile time and peak memory (a compiler launcher), and their ranking | by hand (`documentation/internals/Build System.md`) |
 | `int_sweep.py`, `extreme_sweep.py` | integer and extreme-value sweeps against exact references | by hand |

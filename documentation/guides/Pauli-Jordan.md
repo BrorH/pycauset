@@ -81,7 +81,7 @@ the bits of the causal matrix, so it works for a set larger than RAM whose matri
 file ([[guides/Storage and Memory|Storage and Memory]]). A 2D sprinkle of 300,000 events gives
 its 10 largest eigenvalues in about a minute on a desktop PC.
 
-The option `tol` (1e-6 by default) sets the accuracy: each returned pair has
+The option `tol` (1e-6 by default for `eigvalsh`, whose values are then good to about 1e-12, and 1e-10 for `eigh`) sets the accuracy: each returned pair has
 $\|i\Delta v - \lambda v\| \le \mathrm{tol}\,|\lambda|$.
 
 !!! warning "Repeated eigenvalues: use the full solve for regular orders"
@@ -102,8 +102,8 @@ In 4D the link matrix takes the place of $C$, and the same calls give the spectr
 DenseVector([ 246.83964342, -246.83964342], dtype=float64)
 ```
 
-A set built from a causal matrix has no spacetime to read the dimension from: give it, and in
-4D the density, yourself, as in [`pc.pauli_jordan(C, d=4, density=rho)`](../docs/functions/pycauset.pauli_jordan.md). Only 2 and 4
+A set built from a causal matrix was not sprinkled: give `d` (or a `spacetime=` when you build
+it) and, in 4D, the density yourself, as in [`pc.pauli_jordan(C, d=4, density=rho)`](../docs/functions/pycauset.pauli_jordan.md). Only 2 and 4
 dimensions are implemented; other values raise `ValueError`.
 
 ## Memory and precision
@@ -111,10 +111,11 @@ dimensions are implemented; other values raise `ValueError`.
 | what | memory |
 |---|---|
 | $i\Delta$ itself | none beyond the causal matrix ($n^2/16$ bytes: one bit for each pair above the diagonal) |
-| the whole spectrum | the dense matrix, $16 n^2$ bytes (1.6 GB at n = 10,000) |
-| the `k` largest | the causal matrix and a few dozen vectors of length n, more for a large `k` |
+| the whole spectrum | the dense matrix, $16 n^2$ bytes (1.6 GB at n = 10,000); the call peaks at about 2 times that for the values, 3 to 4 times with the vectors |
+| the `k` largest | the causal matrix and the solver's working set, about 300 vectors of length n (2.4 GB at n = 10^6, k = 10; 470 MB measured at n = 200,000; [`pc.eigh`](../docs/functions/pycauset.eigh.md) gives the rule) |
 
-A complex64 $i\Delta$ halves the memory of the full solve, at single precision: eigenvalues
+A complex64 $i\Delta$ halves the dense matrix of the full solve (the call's peak falls to about
+two thirds), at single precision: eigenvalues
 correct to about 1e-6 of the largest.
 
 ```pycon

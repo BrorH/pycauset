@@ -148,6 +148,41 @@ def test_a_grids_symmetry_is_read_from_its_tiles_for_the_top_k_solvers():
         pc.eigvalsh(S2, k=3)
 
 
+def test_a_complex_grid_reaches_the_top_k_solvers_leaf_by_leaf():
+    """Two causal sets joined with pc.zeros blocks (workflow hunt, part 2): the top-k solvers made
+    one dense real copy of the whole complex grid (7.2 GB at 30,000) and iterated on it, 20x the
+    parts' time. Each leaf now becomes real in its class: the Pauli-Jordan leaves stay closures
+    over their bits, and the grid's values equal the joined matrix's."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    D1 = MinkowskiDiamond(2).sprinkle(60, seed=1).pauli_jordan()
+    D2 = MinkowskiDiamond(2).sprinkle(40, seed=2).pauli_jordan()
+    U = pc.block([[D1, pc.zeros((60, 40), dtype="complex128")], [pc.zeros((40, 60), dtype="complex128"), D2]])
+    full = np.block([[pc.to_numpy(D1), np.zeros((60, 40))], [np.zeros((40, 60)), pc.to_numpy(D2)]])
+    pc._native._debug_kernel_log_start()
+    try:
+        w = np.asarray(pc.eigvalsh(U, k=4))
+    finally:
+        log = pc._native._debug_kernel_log_stop()
+    assert any(e.startswith("cpu.matvec.bit_closure") for e in log), log
+    ref = np.sort(np.linalg.eigvalsh(full))[[0, 1, -2, -1]]
+    np.testing.assert_allclose(np.sort(w), ref, rtol=1e-8, atol=1e-10)
+    # One factor for the whole grid: real values (a complex grid of real leaves) work as real ones;
+    # a real leaf beside an imaginary one is both, refused as for one matrix.
+    rng = np.random.default_rng(3)
+    a = rng.standard_normal((30, 30))
+    R = pc.block([[pc.matrix((a + a.T).astype(complex)), pc.zeros((30, 20), dtype="complex128")],
+                  [pc.zeros((20, 30), dtype="complex128"), pc.identity(20, dtype="complex128")]])
+    r = np.block([[a + a.T, np.zeros((30, 20))], [np.zeros((20, 30)), np.eye(20)]])
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvalsh(R, k=3))),
+                               np.sort(np.linalg.eigvalsh(r)[np.argsort(-np.abs(np.linalg.eigvalsh(r)))[:3]]),
+                               rtol=1e-8)
+    M = pc.block([[D1, pc.zeros((60, 30), dtype="complex128")],
+                  [pc.zeros((30, 60), dtype="complex128"), pc.matrix((a + a.T).astype(complex))]])
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvalsh(M, k=2)
+
+
 @pytest.mark.parametrize("dtype", [np.float64, np.float32, np.complex128])
 def test_a_grid_product_adds_its_terms_into_one_tile(dtype):
     """G @ G: each block's dense terms add into one tile (?gemm with beta 1), the leaves (windows
@@ -247,3 +282,131 @@ def test_an_empty_window_of_a_grid_takes_every_operation():
         for r1 in range(r0, 7):
             np.testing.assert_array_equal(np.asarray(v[r0:r1, :] * 2 - v[r0:r1, :]), x[r0:r1])
             np.testing.assert_array_equal(np.asarray(v[:, r0 % 5:r1 % 5] + 1), x[:, r0 % 5:r1 % 5] + 1)
+
+
+@pytest.mark.parametrize("make", [lambda B: B + B.T, lambda B: B * B.T, lambda B: B & B.T,
+                                  lambda B: pc.maximum(B, B.T)])
+def test_a_write_into_a_grid_changes_one_element_whatever_its_leaf_class(make):
+    """A leaf's class is the grid's storage: B + B.T has symmetric diagonal leaves, and a write
+    into one makes it dense first rather than writing its mirror too (bug hunt 13)."""
+    a = np.arange(1, 37, dtype=np.int64).reshape(6, 6)
+    B = BlockMatrix([[pc.matrix(a[:3, :3]), pc.matrix(a[:3, 3:])], [pc.matrix(a[3:, :3]), pc.matrix(a[3:, 3:])]])
+    S = make(B)
+    ref = np.asarray(S).copy()
+    S[2, 0] = -4
+    ref[2, 0] = -4
+    np.testing.assert_array_equal(np.asarray(S), ref)
+
+
+def test_a_write_below_a_causal_leaf_or_into_an_identity_leaf():
+    C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))
+    G = BlockMatrix([[C, pc.identity(4, dtype="bool")]])
+    ref = np.asarray(G).copy()
+    G[1, 0] = True
+    G[0, 5] = True
+    ref[1, 0] = ref[0, 5] = True
+    np.testing.assert_array_equal(np.asarray(G), ref)
+
+
+def test_a_write_into_a_grid_takes_the_grids_dtype_not_its_leafs():
+    """The int8 leaf of a float64 grid holds 0.5 and 300 once written (NumPy's cast is the grid's)."""
+    G = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)), pc.matrix(np.ones((2, 2)))]])
+    ref = np.asarray(G).copy()
+    for v in (0.5, 2.5, 300):
+        G[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(G), ref)
+    H = BlockMatrix([[pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.ones((2, 2), dtype=complex))]])
+    ref = np.asarray(H).copy()
+    for v in (1j, 7):
+        H[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(H), ref)
+
+
+@pytest.mark.parametrize("dtype", ["bool", "float64"])
+def test_a_grid_with_a_1x1_triangle_leaf_multiplies(dtype):
+    """The disjoint union of causal sets, one of a single element: G @ G raised "a result other
+    than the call's was written into the destination" (a 1 x 1 sum of leaf products, catalog 626)."""
+    C1 = pc.causal_matrix(1, seed=1) if dtype == "bool" else pc.TriangularMatrix(1, dtype=dtype, has_diagonal=True)
+    if dtype != "bool":
+        C1[0, 0] = 2.0
+    C2 = pc.causal_matrix(2, seed=3) if dtype == "bool" else pc.TriangularMatrix(2, dtype=dtype, has_diagonal=True)
+    for rows in (((C1, pc.zeros((1, 1), dtype=dtype)), (pc.zeros((1, 1), dtype=dtype), C1)),
+                 ((C2, pc.zeros((2, 1), dtype=dtype)), (pc.zeros((1, 2), dtype=dtype), C1))):
+        G = pc.block([list(r) for r in rows])
+        g = np.asarray(G)
+        np.testing.assert_array_equal(np.asarray(G @ G), g @ g)
+
+
+def test_none_and_zero_are_zero_blocks_that_hold_no_storage():
+    """A joined set's off-diagonal blocks as pc.zeros cost their full size (3.2 GB at 20,000 x
+    10,000). None in pc.block / pc.matrix (and 0 in pc.matrix) is the zero block its row and column
+    size: a 0-scaled identity, no storage, read as that class by every operation."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    D1 = MinkowskiDiamond(2).sprinkle(60, seed=1).pauli_jordan()
+    D2 = MinkowskiDiamond(2).sprinkle(40, seed=2).pauli_jordan()
+    U = pc.block([[D1, None], [None, D2]])
+    full = np.block([[pc.to_numpy(D1), np.zeros((60, 40))], [np.zeros((40, 60)), pc.to_numpy(D2)]])
+    np.testing.assert_array_equal(pc.to_numpy(U), full)
+    x = np.arange(100.0) + 1j
+    np.testing.assert_allclose(pc.to_numpy(U @ pc.vector(x)), full @ x, rtol=1e-12)
+    ref = np.sort(np.linalg.eigvalsh(full))[[0, 1, -2, -1]]
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvalsh(U, k=4))), ref, rtol=1e-8, atol=1e-10)
+    # pc.matrix takes 0 as well; a zero block is writable (its leaf becomes stored).
+    A, B = np.arange(6.0).reshape(2, 3), np.ones((4, 4))
+    M = pc.matrix([[pc.matrix(A), 0], [None, pc.matrix(B)]])
+    np.testing.assert_array_equal(pc.to_numpy(M), np.block([[A, np.zeros((2, 4))], [np.zeros((4, 3)), B]]))
+    M[0, 4] = 7.0
+    assert pc.to_numpy(M)[0, 4] == 7.0 and pc.to_numpy(M).sum() == A.sum() + B.sum() + 7.0
+    # A zero block takes its size from its row and its column.
+    with pytest.raises(ValueError, match="zero block"):
+        pc.block([[None, None], [pc.matrix(A), pc.matrix(np.ones((2, 4)))]])
+    # In pc.block a scalar 0 stays NumPy's 1 x 1 block.
+    assert pc.block([[pc.matrix([[1.0]]), 0]]).shape == (1, 2)
+
+
+def test_a_zero_block_keeps_its_dtype_class_and_structural_zeros():
+    """Review of the zero blocks (PR 565): a None block beside bool blocks (two causal matrices)
+    was int8 (identity * 0 promotes bool); 2 * U, U / 2, U.copy(), U.real and U.imag wrote every
+    zero block out dense (4.7 GB at 20,000 + 10,000); and against inf / nan the zero block read its
+    hidden identity diagonal (U @ x gave nan on some rows, not others). A zero block is a
+    structural zero: 0 times anything is 0 there, as for a triangle's empty part."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    C1 = MinkowskiDiamond(2).sprinkle(50, seed=1).causal_matrix
+    C2 = MinkowskiDiamond(2).sprinkle(30, seed=2).causal_matrix
+    J = pc.block([[C1, None], [None, C2]])
+    assert J.dtype == "bool"
+    np.testing.assert_array_equal(pc.to_numpy(J), np.block([[pc.to_numpy(C1), np.zeros((50, 30), bool)],
+                                                           [np.zeros((30, 50), bool), pc.to_numpy(C2)]]))
+    assert pc.matrix([[C1, np.float64(0)], [None, C2]]).dtype == "bool"
+
+    A = pc.identity((40, 40), dtype="complex128") * (1 + 2j)
+    B = pc.identity((20, 20), dtype="complex128") * 3
+    U = pc.block([[A, None], [None, B]])
+    full = pc.to_numpy(U)
+    for name, f, ref in [("2*U", lambda: 2 * U, 2 * full), ("U/2", lambda: U / 2, full / 2), ("copy", U.copy, full),
+                         ("real", lambda: U.real, full.real), ("imag", lambda: U.imag, full.imag)]:
+        R = f()
+        assert type(R.get_block(0, 1)).__name__ == "IdentityMatrix", name
+        np.testing.assert_array_equal(pc.to_numpy(R), ref)
+
+    # 0 against inf / nan in a zero block, wherever its (hidden) diagonal falls.
+    a, b = np.random.default_rng(1).random((4, 4)), np.random.default_rng(2).random((3, 3))
+    V = pc.block([[pc.matrix(a), None], [None, pc.matrix(b)]])
+    x = np.ones(7)
+    x[5] = np.inf
+    np.testing.assert_array_equal(pc.to_numpy(V @ pc.vector(x)), np.r_[a @ x[:4], b @ x[4:]])
+    np.testing.assert_array_equal(pc.to_numpy(pc.vector(x) @ V), np.r_[x[:4] @ a, x[4:] @ b])
+    M = np.ones((7, 2))
+    M[5, 0] = np.nan
+    np.testing.assert_array_equal(pc.to_numpy(V @ pc.matrix(M)), np.r_[a @ M[:4], b @ M[4:]])
+    W = pc.to_numpy(V * np.inf)
+    assert np.all(W[:4, 4:] == 0) and np.all(W[4:, :4] == 0)
+    for sh in [(3, 3), (4, 3), (3, 4)]:
+        Z = pc.identity(sh) * 0
+        E = np.full(sh, np.inf)
+        assert np.all(pc.to_numpy(Z @ pc.matrix(E.T)) == 0) and np.all(pc.to_numpy(pc.vector(E[:, 0]) @ Z) == 0)
+        assert np.all(pc.to_numpy(Z * pc.matrix(E)) == 0) and np.all(pc.to_numpy(Z * np.nan) == 0)

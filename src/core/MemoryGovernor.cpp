@@ -33,6 +33,9 @@ namespace pycauset {
 namespace core {
 
 namespace {
+// When refresh_system_stats last read the system (0: read on the next call).
+std::atomic<int64_t> g_stats_ns{0};
+
 std::optional<uint64_t> read_u64(const std::string& path) {
     std::ifstream f(path);
     std::string word;
@@ -71,32 +74,37 @@ std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_fi
     std::ifstream self(self_cgroup_file);
     std::string line;
     std::optional<CgroupMemory> best;
-    auto consider = [&](const std::string& dir, const char* limit_name, const char* usage_name, const char* inactive_key) {
+    auto consider = [&](const std::string& dir, const char* limit_name, const char* usage_name, const char* prefix) {
         const auto limit = read_u64(dir + "/" + limit_name);
         // v1 reports "no limit" as a huge number (PAGE_COUNTER_MAX pages).
         if (!limit || *limit >= (uint64_t{1} << 62)) return;
         uint64_t usage = read_u64(dir + "/" + usage_name).value_or(0);
-        // Usage counts the page cache; its inactive part is reclaimed before an OOM kill (the
-        // working-set figure docker and the kubelet use). Without this, a job that wrote big
-        // files would see no room and put everything in files.
+        // Usage counts the page cache. Its clean part, active or inactive, is reclaimed before an
+        // OOM kill, as MemAvailable counts it on the host; dirty and under-writeback pages are
+        // not (yet). Counting only the inactive part as room (the working-set figure docker and
+        // the kubelet use) made a file just written or read count as used: the next call saw
+        // no room and was refused, or claimed half, by order alone (bug catalog 688).
+        // v2's keys are active_file / inactive_file / file_dirty / file_writeback; v1's are the
+        // hierarchical total_active_file / total_inactive_file / total_dirty / total_writeback.
+        const std::string p = prefix;
+        const bool v1 = !p.empty();
         std::ifstream stat(dir + "/memory.stat");
         std::string key;
-        uint64_t value = 0, inactive = 0;
+        uint64_t value = 0, file = 0, unclean = 0;
         while (stat >> key >> value) {
-            if (key == inactive_key) {
-                inactive = std::min(usage, value);
-                usage -= inactive;
-                break;
-            }
+            if (key == p + "active_file" || key == p + "inactive_file") file += value;
+            else if (key == (v1 ? p + "dirty" : "file_dirty") || key == (v1 ? p + "writeback" : "file_writeback")) unclean += value;
         }
+        const uint64_t reclaimable = std::min(usage, file > unclean ? file - unclean : 0);
+        usage -= reclaimable;
         if (!best || (*limit > usage ? *limit - usage : 0) < (best->limit > best->usage ? best->limit - best->usage : 0)) {
-            best = CgroupMemory{*limit, usage, inactive};
+            best = CgroupMemory{*limit, usage, reclaimable, std::min(file, unclean)};
         }
     };
     // Each level from the process's cgroup up to the root: a parent's limit binds too.
-    auto walk = [&](std::string base, std::string rel, const char* limit_name, const char* usage_name, const char* inactive_key) {
+    auto walk = [&](std::string base, std::string rel, const char* limit_name, const char* usage_name, const char* prefix) {
         while (true) {
-            consider(base + rel, limit_name, usage_name, inactive_key);
+            consider(base + rel, limit_name, usage_name, prefix);
             if (rel.empty() || rel == "/") break;
             rel = rel.substr(0, rel.find_last_of('/'));
         }
@@ -107,9 +115,9 @@ std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_fi
         if (a == std::string::npos || b == std::string::npos) continue;
         const std::string controllers = line.substr(a + 1, b - a - 1), path = line.substr(b + 1);
         if (controllers.empty()) {
-            walk(cgroup_root, path == "/" ? "" : path, "memory.max", "memory.current", "inactive_file");
+            walk(cgroup_root, path == "/" ? "" : path, "memory.max", "memory.current", "");
         } else if (("," + controllers + ",").find(",memory,") != std::string::npos) {
-            walk(cgroup_root + "/memory", path == "/" ? "" : path, "memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file");
+            walk(cgroup_root + "/memory", path == "/" ? "" : path, "memory.limit_in_bytes", "memory.usage_in_bytes", "total_");
         }
     }
     return best;
@@ -139,11 +147,10 @@ void MemoryGovernor::refresh_system_stats() const {
     // Storage placement is a heuristic, never a result.
     {
         using clock = std::chrono::steady_clock;
-        static std::atomic<int64_t> last_ns{0};
         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now().time_since_epoch()).count();
-        const int64_t prev = last_ns.load(std::memory_order_relaxed);
+        const int64_t prev = g_stats_ns.load(std::memory_order_relaxed);
         if (prev != 0 && now - prev < 20'000'000 && cached_total_ram_ != 0) return;
-        last_ns.store(now, std::memory_order_relaxed);
+        g_stats_ns.store(now, std::memory_order_relaxed);
     }
 #ifdef _WIN32
     MEMORYSTATUSEX statex;
@@ -225,8 +232,8 @@ void MemoryGovernor::refresh_system_stats() const {
     }
     // PyCauset's own resident file pages (statm's shared pages) are outside the figure, as on
     // Windows (get_available_system_ram): MemAvailable counts the whole file cache as available,
-    // and a cgroup's room its inactive part, so they are taken off (from the cgroup's at most
-    // its inactive part: the active part is in its usage already).
+    // and a cgroup's room its clean part, so they are taken off (from the cgroup's at most
+    // that clean part: dirty pages are in its usage already).
     uint64_t own_files = 0;
     {
         std::ifstream statm("/proc/self/statm");
@@ -237,7 +244,14 @@ void MemoryGovernor::refresh_system_stats() const {
     if (const auto cg = read_cgroup_memory()) {
         // The cgroup's room (limit minus working set).
         mem_total = mem_total ? std::min(mem_total, cg->limit) : cg->limit;
-        const uint64_t used = cg->usage + std::min(cg->inactive, own_files);
+        // Its own pages are in the usage once: the dirty ones stay there (not reclaimable), the
+        // clean ones go back in (the cgroup's dirty pages taken as its own: they are written by
+        // PyCauset; counted again, a file just written showed no room, bug catalog 688). Dirty
+        // pages that are not ours (a pwrite result, another process's writes) shrink own_clean,
+        // so the room can be overstated by up to them while our clean mapped pages are resident;
+        // those are clean and file-backed, so the cost is refaults, not an OOM kill.
+        const uint64_t own_clean = own_files - std::min(own_files, cg->unclean);
+        const uint64_t used = cg->usage + std::min(cg->reclaimable, own_clean);
         mem_available = std::min(mem_available, cg->limit > used ? cg->limit - used : uint64_t{0});
     }
     if (mem_total != 0) cached_total_ram_ = mem_total;
@@ -289,6 +303,16 @@ std::string find_psi_path() {
 #endif
 }  // namespace
 
+void MemoryGovernor::forget_reading() const {
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    st.have = false;
+    // The system's figures too: read within 20 ms of a call that had the operand's pages resident,
+    // they still counted them after give_back had released them (cholesky after slogdet in a
+    // 1.5 GB cgroup refused with 679 MB "free", 1.3 GB free 2 s later: catalog 723).
+    g_stats_ns.store(0, std::memory_order_relaxed);
+}
+
 void MemoryGovernor::set_pressure_override(int level) {
     // The cached reading goes too: within its 50 ms the old level was still reported, so a
     // test's placement right after setting "high" went by the machine's level (CI, a fast runner).
@@ -304,6 +328,13 @@ void MemoryGovernor::set_available_override(uint64_t bytes) {
     std::lock_guard<std::mutex> lk(st.m);
     available_override_.store(bytes);
     st.have = false;  // (as set_pressure_override: the cached reading goes)
+}
+
+void MemoryGovernor::set_file_pages_override(uint64_t bytes) {
+    PressureState& st = pressure_state();
+    std::lock_guard<std::mutex> lk(st.m);
+    file_pages_override_.store(bytes);
+    st.have = false;
 }
 
 PressureReading MemoryGovernor::read_pressure() const {
@@ -417,6 +448,7 @@ PressureReading MemoryGovernor::read_pressure() const {
                         r.system_dirty > dirty_rising;
     r.level = high ? MemoryPressure::high : rising ? MemoryPressure::rising : MemoryPressure::none;
     if (const int o = pressure_override_.load(); o >= 0) r.level = static_cast<MemoryPressure>(std::min(o, 2));
+    if (const uint64_t o = file_pages_override_.load(std::memory_order_relaxed)) r.process_file_resident = o;
     last_level_.store(static_cast<int>(r.level), std::memory_order_relaxed);
     st.reading = r;
     st.have = true;

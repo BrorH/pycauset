@@ -1,6 +1,6 @@
 """The atlas's correctness check at large sizes.
 
-    python -m tests.atlas.large [op ...] [--n2 N] [--n3 N] [--storage ram|file|disk]
+    python -m tests.atlas.large [op ...] [--n2 N] [--n3 N] [--storage ram|file|disk] [--views a,b]
 
 The atlas (tests/atlas/test_atlas.py) checks every operation x dtype x structure x view
 against NumPy on 16 x 16 operands, and the timing pass (tests/atlas/timing.py) runs the same
@@ -69,7 +69,7 @@ def _second_look(c, op, n, seed, outer):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = op.run(x, y)
-    single = c.dtype in ("float16", "float32", "complex_float16", "complex_float32")
+    single = c.dtype in ("float16", "float32", "complex64")
     ac = np.asarray(a).astype(np.complex128)
     if c.op == "eigvals":
         g = np.sort_complex(np.asarray(pc.to_numpy(got)).astype(np.complex128).ravel())
@@ -103,7 +103,7 @@ def _second_look(c, op, n, seed, outer):
             if np.isinf(abs(gv)) or (single and np.isfinite(gv)):
                 return "beyond the dtype's range: inf (or finite where NumPy's single-precision det overflows)"
         return None
-    if c.op == "dot" and c.dtype in ("float16", "complex_float16"):
+    if c.op == "dot" and c.dtype == "float16":
         exact = np.dot(np.asarray(a).astype(np.complex128), np.asarray(b).astype(np.complex128))
         scale = float(np.sum(np.abs(np.asarray(a).astype(np.complex128)) * np.abs(np.asarray(b).astype(np.complex128))))
         if abs(complex(got) - exact) <= 1e-3 * max(1.0, scale):
@@ -125,9 +125,12 @@ def main(argv=None) -> int:
 
     n2, n3 = int(take("--n2", 1030)), int(take("--n3", 386))
     storage = take("--storage", "ram")
+    # The timing pass's views and a window starting past row / column 4 (a packed file's
+    # window is read by panels rebased to it only at these sizes).
+    views = take("--views", ",".join(T.VIEWS + ("window_deep",))).split(",")
     only = set(argv)
     cells = [c for c in A.enumerate_cells(storages=(storage,))
-             if c.view in T.VIEWS and not c.dtype2 and not c.structure2
+             if c.view in views and not c.dtype2 and not c.structure2
              and (not only or c.op in only)
              and not (c.view == "conj" and A.kind(c.dtype) != "c")]
     pc._native._set_derived_cache(False)

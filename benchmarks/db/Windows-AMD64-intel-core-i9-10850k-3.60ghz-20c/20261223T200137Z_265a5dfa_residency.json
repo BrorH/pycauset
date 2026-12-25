@@ -1,0 +1,116 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "265a5dfa5a30567dc958482e25596b864d846300",
+  "time": "2026-12-23T18:10:10Z",
+  "author_time": "2026-12-23T18:10:10Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Band floor: bounded by the pages the step reads and the write-behind's held pages, not every file page of the process"
+ },
+ "benchmarks": [
+  {
+   "group": "transposed_copy",
+   "name": "pack_as(I8[:,:N-3].T*2)[80k]",
+   "fullname": "residency::transposed_copy::pack_as(I8[:,:N-3].T*2)[80k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 25607233536,
+    "peak_bytes": 25652547584,
+    "written_bytes": 102347735403,
+    "read_bytes": 839892,
+    "device_written_bytes": 102522802176,
+    "device_read_bytes": 70523404288,
+    "temp_files_peak": 2,
+    "write_behind_passes": 348,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 2
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 131.4481638999987,
+    "max": 131.4481638999987,
+    "mean": 131.4481638999987,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 131.4481638999987,
+    "iqr": 0.0,
+    "q1": 131.4481638999987,
+    "q3": 131.4481638999987,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 131.4481638999987,
+    "hd15iqr": 131.4481638999987,
+    "ops": 0.007607561568990543,
+    "total": 131.4481638999987,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T20:01:37.872248+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "transposed_copy",
+  "--only",
+  "pack_as(I8[:,:N-3].T*2)[80k]",
+  "--n",
+  "80000",
+  "--python",
+  "C:\\Users\\ireal\\pyc_pastram\\builds\\stk_265a5df",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\i8_160k",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "3600"
+ ],
+ "profile": {
+  "name": "pc-592-160k-stk_265a5df",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\pyc_pastram\\builds\\stk_265a5df",
+  "measured_commit": "unknown",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 28855242752,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [],
+  "env": {
+   "PYCAUSET_BENCH_PROFILE": "pc-592-160k-stk_265a5df",
+   "PYCAUSET_GUARD_PID": "1448"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 134.993
+}

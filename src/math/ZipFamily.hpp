@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <atomic>
 #include <complex>
@@ -195,7 +196,7 @@ void zip_bits(const C* __restrict x, C kx, double sx, const C* __restrict y, C k
 }
 
 template <typename Out>
-inline constexpr bool is_half_v = std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>;
+inline constexpr bool is_half_v = std::is_same_v<Out, float16_t>;
 
 // Whether a dense integer result keeps its measured extremes (an operation whose results are
 // rarely bounded again, & | ^, opts out with `static constexpr bool kNoBounds = true`).
@@ -325,8 +326,9 @@ struct Side {
     const MatrixBase& m;
     values::Reader<C> r;
     bool row_bc, col_bc, bits;
-    Side(const MatrixBase& a, uint64_t rows, uint64_t cols)
-        : m(a), r(a), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols) : Side(a, rows, cols, values::Reader<C>(a)) {}
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols, values::Reader<C> reader)
+        : m(a), r(std::move(reader)), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
           bits(r.two_valued() && !row_bc && !col_bc) {
         if (row_bc && col_bc) {  // a 1 x 1 operand: its value, read once
             C buf[1];
@@ -345,13 +347,15 @@ public:
     explicit Lazy(uint64_t n) : n_(n) {}
     void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
-        if (!buf_) buf_.emplace(n_);
+        if (!buf_) buf_ = std::make_unique<core::PoolScratch<T>>(n_);
         return buf_->get();
     }
 
 private:
     uint64_t n_ = 0;
-    std::optional<core::PoolScratch<T>> buf_;
+    // (not a std::optional: GCC 15 takes its payload for maybe uninitialized where the reader's
+    // stored rows are inlined beside it, ReductionsAxisOrder.cpp, and -Werror stops the build)
+    std::unique_ptr<core::PoolScratch<T>> buf_;
 };
 
 enum class Mode { Bits, Const, Values };
@@ -380,7 +384,7 @@ Piece<C> piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>
     C d;
     const bool diag_const = !s.row_bc && s.r.diagonal_constant(d);
     if (diag_const && j == i) return {Mode::Const, j + 1, d};
-    if (!s.row_bc && s.r.patterned()) {  // a triangle's or a diagonal's empty part: its structural zero
+    if (!s.row_bc && s.r.zeros_known()) {  // a triangle's (or its transpose's) or a diagonal's empty part: its structural zero
         const auto c = s.r.columns(i);
         if (j < c.j0) return {Mode::Const, std::min(j1, c.j0), s.r.zero()};
         if (j >= c.j1) return {Mode::Const, j1, s.r.zero()};
@@ -456,7 +460,7 @@ Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span) {
 
 // The square route's pieces (an operand read by mirror tiles: a transposed dense one, the symmetric
 // family under a dense result; math/Access.hpp): bands of rows whose stored pages are read about
-// once a band (access::band_rows; `out_bytes` a result value's bytes), each band's region (its rows
+// once a band (h rows: access::bands, whose claim the caller holds while they are read), each band's region (its rows
 // x the result's stored columns from its first row's) in the planner's pieces of the first such
 // operand's layout L, every band's pieces in one list in stored order. 512-square tiles read runs
 // of 512 values of each stored row: the next band's tiles read their pages again (eq(K, K) of an
@@ -467,8 +471,7 @@ struct PieceTask {
     size_t band;       // the band's index
 };
 template <typename Cols>
-std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint64_t n, uint64_t out_bytes, const Cols& row_cols) {
-    const uint64_t h = access::band_rows(L, out_bytes);
+std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint64_t n, uint64_t h, const Cols& row_cols) {
     std::vector<PieceTask> out;
     for (uint64_t i0 = 0, b = 0; i0 < rows; i0 += h, ++b) {
         const access::Region g{i0, std::min(rows, i0 + h), row_cols(i0).j0, n};
@@ -495,7 +498,7 @@ inline pattern::Columns piece_cols(const access::Layout& L, const PieceTask& k, 
 // bool result stored as bits (`bits`) computed as bytes into its band's rows (`bytes`, n a row:
 // pieces share the words at their edges), packed into the result's words once the band is read.
 template <typename Cols, typename Task>
-void by_pieces(const std::vector<PieceTask>& tasks, MatrixBase& out, uint64_t n, bool bits, const Cols& row_cols, const Task& task) {
+void by_pieces(const std::vector<PieceTask>& tasks, io::Bits& out, uint64_t n, bool bits, const Cols& row_cols, const Task& task) {
     if (!bits) {
         std::atomic<size_t> next{0};
         ParallelFor(0, tasks.size(), [&](size_t) {
@@ -515,12 +518,10 @@ void by_pieces(const std::vector<PieceTask>& tasks, MatrixBase& out, uint64_t n,
             const auto c = row_cols(i);
             if (c.j0 >= c.j1) return;
             const bool* x = band.get() + r * n + c.j0;
-            uint64_t* w = map::out_bits(out, i);
-            const uint64_t len = c.j1 - c.j0;
-            uint64_t q = 0;
-            for (; 64 * q < len; ++q) w[q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
-            if (out.get_structure() == Structure::DENSE)
-                std::fill(w + q, w + static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8, uint64_t{0});
+            const uint64_t len = c.j1 - c.j0, words = out.words(i);
+            uint64_t* w = out.get(i, 0, words);
+            for (uint64_t q = 0; q < words; ++q) w[q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
+            out.put(w, i, 0, words);  // (with the row's padding)
         });
         b0 = b1;
     }
@@ -528,25 +529,20 @@ void by_pieces(const std::vector<PieceTask>& tasks, MatrixBase& out, uint64_t n,
 
 // A bool result's row: column j is bit j - c0 of `words`.
 struct BitSink {
-    uint64_t* words;
+    uint64_t* words;  // words[w] is word w of the row (only the piece's words [w0, w1) are its)
     uint64_t c0;
+    uint64_t i, w0, w1;
 };
 
 // Row i's bits in a bool result stored as bits (dense, or an upper triangle; its stored columns c),
-// for a task writing its columns up to je: the row's last word and its padding zeroed first where
-// the task owns them (the storage is not zeroed; a triangle's rows are whole words, and it has no
-// column spans: it is square).
-inline BitSink bit_sink(MatrixBase& out, uint64_t i, pattern::Columns c, uint64_t je) {
-    const BitSink sink{map::out_bits(out, i), c.j0};
-    const uint64_t n = out.cols();
-    if (out.get_structure() == Structure::DENSE) {
-        const uint64_t stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
-        if (je == n) std::fill(sink.words + (n - 1) / 64, sink.words + stride, uint64_t{0});
-    } else {
-        sink.words[(c.j1 - c.j0 - 1) / 64] = 0;
-    }
-    return sink;
+// for a task writing its columns [jb, je) (jb - c.j0 a multiple of 64: tasks own whole words; a
+// triangle's task the whole row, it has no column spans: it is square): the piece of the row's
+// words from the result's sink, its last word cleared (io::Bits), given back by put_bits.
+inline BitSink bit_sink(io::Bits& out, uint64_t i, pattern::Columns c, uint64_t jb, uint64_t je) {
+    const uint64_t w0 = (std::max(jb, c.j0) - c.j0) / 64, w1 = (std::min(je, c.j1) - c.j0 + 63) / 64;
+    return {out.get(i, w0, w1), c.j0, i, w0, w1};
 }
+inline void put_bits(io::Bits& out, const BitSink& s) { out.put(s.words, s.i, s.w0, s.w1); }
 
 // f over row i's columns [j0, j1), written to o[j] (o is the result row, indexed by column), or for
 // a bool result with a sink to its bits (o then a byte buffer for the computed pieces).
@@ -660,6 +656,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     const uint64_t rows = out.rows(), n = out.cols();
     const Structure st = out.get_structure();
     if (rows == 0 || n == 0) return;
+    pattern::count_loop(out);
     Side<C> A(a, rows, n), B(b, rows, n);
     // A closure under a dense result: its lower half from C^T's bits (one bit transpose; read a
     // bit per element down a column it was 20x slower).
@@ -681,8 +678,11 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         return;
     }
     const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
-    // The values through one sink (map::OutRows); a bool result's words through the mapping.
-    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);
+    // The values through one sink (io::Stored::rows; a bool result's words: io::Bits), each byte
+    // once but for a mirrored result's lower half (written as zeros, then mirrored in place).
+    io::Stored result_io(out, !mirror);
+    auto dst = result_io.rows<Out>();
+    io::Bits words = result_io.bits();
 
     if (st == Structure::DIAGONAL) {
         // n values: each operand's diagonal as a span (a diagonal's storage), or element by element.
@@ -704,7 +704,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             bounds.add(t, o, i1 - i0);
             dst.put_span(o, i0, i1 - i0);
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -728,14 +728,15 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             if (!f(xa[0], xb[0])) {
                 const uint64_t t01 = f(xa[0], xb[1]) ? ~uint64_t{0} : 0, t10 = f(xa[1], xb[0]) ? ~uint64_t{0} : 0,
                                t11 = f(xa[1], xb[1]) ? ~uint64_t{0} : 0;
-                uint64_t* o = static_cast<uint64_t*>(out.require_mapper()->get_data());
                 const uint64_t total = tri ? out.require_mapper()->get_data_size() / 8 : rows * stride;
                 constexpr uint64_t kBlock = uint64_t{1} << 13;
                 ParallelFor(0, (total + kBlock - 1) / kBlock, [&](size_t t) {
                     const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-                    whole_words(o + k0, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
+                    uint64_t* o = words.flat(k0, k1 - k0);
+                    whole_words(o, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
+                    words.put_flat(o, k0, k1 - k0);
                 });
-                dst.finish();
+                result_io.finish();
                 return;
             }
         }
@@ -749,15 +750,14 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-        ParallelFor(0, tasks, [&](size_t t) {
-            const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+        map::flat_walk<C, 2>(total, kBlock, {fa, fb}, {&a, &b}, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, 2>& x) {
             Out* o = dst.flat(k0, k1 - k0);
-            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o, k1 - k0, f);
-            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o, k1 - k0, f);
+            if (x[0] && x[1]) zip_span_fast(x[0], x[1], o, k1 - k0, f);
+            else zip_span_or_k(x[0], A.k, x[1], B.k, o, k1 - k0, f);
             bounds.add(t, o, k1 - k0);
             dst.put_flat(o, k0, k1 - k0);
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -781,9 +781,16 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     if (square) {
         const access::Layout& L = (tiled_a ? A : B).r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
-        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
+        const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
-        by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+        by_pieces(tasks, words, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            const pycauset::io::BandAsk ask_a = read_a ? pycauset::io::ask_band(A.r.layout(), k.g, first) : pycauset::io::BandAsk{};
+            const pycauset::io::BandAsk ask_b = read_b ? pycauset::io::ask_band(B.r.layout(), k.g, first) : pycauset::io::BandAsk{};
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0;
             Scratch<C> sc(w, A.r.segments_cheap() ? w : a.cols(), B.r.segments_cheap() ? w : b.cols());
@@ -812,7 +819,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 }
             }
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
@@ -820,7 +827,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
-    ParallelFor(0, row_tiles * spans, [&](size_t t) {
+    const auto one_task = [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
@@ -840,9 +847,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj);
                 dst.put(o, i, j0, j1, c.j0);
             } else if constexpr (rules::Rules<Out>::is_bool) {
-                const BitSink sink = bit_sink(out, i, c, je);
-                if (mirror) std::fill(sink.words, sink.words + i / 64 + 1, uint64_t{0});  // (the lower part: mirrored below)
+                const BitSink sink = bit_sink(words, i, c, jb, je);
+                if (mirror) std::fill(sink.words, sink.words + i / 64 + 1, uint64_t{0});  // (the lower part: mirrored below; one span: the row)
                 zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, bj, &sink);
+                put_bits(words, sink);
             } else {
                 Out* o = dst.get(i, j0, j1, c.j0);  // o[j] is (i, j)
                 if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj)) bounds.add(t, o + j0, j1 - j0);
@@ -850,12 +858,14 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 dst.put(o, i, j0, j1, c.j0);
             }
         }
-    });
-    dst.finish();
+    };
+    // The row tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) { ParallelFor(t0 * spans, t1 * spans, one_task); }, A.r, B.r);
+    result_io.finish();
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
             auto& d = static_cast<DenseMatrix<bool>&>(out);
-            mirror_upper_bits(d.data(), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
+            mirror_upper_bits(d.data(PYCAUSET_RAW), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
         }
     }
     bounds.record(out);
@@ -865,7 +875,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
 // the unsigned dtypes a float operand's result is narrowed to (promotion::compute_dtype_for).
 template <typename C> struct stored_as { using types = std::tuple<C>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 
@@ -1040,6 +1049,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     const uint64_t rows = out.rows(), n = out.cols();
     const Structure st = out.get_structure();
     if (rows == 0 || n == 0) return;
+    pattern::count_loop(out);
     std::array<Side<C>, N> S = [&]<size_t... Q>(std::index_sequence<Q...>) {
         return std::array<Side<C>, N>{Side<C>(*in[Q], rows, n)...};
     }(std::make_index_sequence<N>{});
@@ -1063,7 +1073,9 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         }
         return;
     }
-    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);  // (as run's)
+    io::Stored result_io(out, true);  // (each byte once: no mirror here)
+    auto dst = result_io.rows<Out>();  // (as run's)
+    io::Bits words = result_io.bits();
     if (st == Structure::DIAGONAL) {  // n values: each operand's diagonal as a span, or its constant
         constexpr uint64_t kChunk = uint64_t{1} << 12;
         ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
@@ -1079,7 +1091,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             nary_span(x, kv, o, m, f);
             dst.put_span(o, i0, m);
         });
-        dst.finish();
+        result_io.finish();
         return;
     }
 
@@ -1097,16 +1109,13 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
             const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
             Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
-            ParallelFor(0, tasks, [&](size_t t) {
-                const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-                std::array<const C*, N> x;
-                for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
+            map::flat_walk<C, N>(total, kBlock, flat, in, [&](size_t t, uint64_t k0, uint64_t k1, const std::array<const C*, N>& x) {
                 Out* o = dst.flat(k0, k1 - k0);
                 nary_span(x, kv, o, k1 - k0, f);
                 bounds.add(t, o, k1 - k0);
                 dst.put_flat(o, k0, k1 - k0);
             });
-            dst.finish();
+            result_io.finish();
             bounds.record(out);
             return;
         }
@@ -1130,9 +1139,17 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         while (!(!S[ref].row_bc && !S[ref].col_bc && S[ref].r.tiles(st))) ++ref;
         const access::Layout& L = S[ref].r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
-        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        result_io.hold(bands);
+        const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
-        by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+        by_pieces(tasks, words, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            // The blocks' operands of a file read a piece's columns of each band row: the band's
+            // stored rows asked for by its first task, every task's asks inside them left out.
+            const bool first = t == 0 || tasks[t - 1].band != k.band;
+            std::array<pycauset::io::BandAsk, N> asks;
+            for (size_t q = 0; q < N; ++q)
+                if (read[q]) asks[q] = pycauset::io::ask_band(S[q].r.layout(), k.g, first);
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0, h = x.i1 - x.i0;
             ScratchN<C, N> sc;
@@ -1172,14 +1189,14 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 }
             }
         });
-        dst.finish();
+        result_io.finish();
         bounds.record(out);
         return;
     }
     const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span, row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
-    ParallelFor(0, row_tiles * spans, [&](size_t t) {
+    const auto one_task = [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
@@ -1209,8 +1226,9 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 nary_row(S, i, j0, j1, o, f, sc, blocks, bj, nullptr);
                 dst.put(o, i, j0, j1, c.j0);
             } else if constexpr (rules::Rules<Out>::is_bool) {
-                const BitSink sink = bit_sink(out, i, c, je);
+                const BitSink sink = bit_sink(words, i, c, jb, je);
                 nary_row(S, i, j0, j1, static_cast<bool*>(nullptr), f, sc, blocks, bj, &sink);
+                put_bits(words, sink);
             } else {
                 Out* o = dst.get(i, j0, j1, c.j0);  // o[j] is (i, j)
                 if (nary_row(S, i, j0, j1, o, f, sc, blocks, bj, nullptr)) bounds.add(t, o + j0, j1 - j0);
@@ -1218,8 +1236,12 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 dst.put(o, i, j0, j1, c.j0);
             }
         }
-    });
-    dst.finish();
+    };
+    // The row tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    std::vector<values::BandOperand> band_ops;
+    for (size_t q = 0; q < N; ++q) band_ops.push_back(values::band_operand(S[q].r));
+    values::walk_bands_of(rows, tile, [&](uint64_t t0, uint64_t t1) { ParallelFor(t0 * spans, t1 * spans, one_task); }, band_ops);
+    result_io.finish();
     bounds.record(out);
 }
 

@@ -96,8 +96,14 @@ pace:
 - [`pc.save`](../../docs/functions/pycauset.save.md) and
   [`pc.load`](../../docs/functions/pycauset.load.md);
 - the few largest eigenvalues, with `k=`: [`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md),
-  [`pc.eigh`](../../docs/functions/pycauset.eigh.md) and
-  [`pc.eigvals_arnoldi`](../../docs/functions/pycauset.eigvals_arnoldi.md).
+  [`pc.eigh`](../../docs/functions/pycauset.eigh.md), [`pc.eig`](../../docs/functions/pycauset.eig.md)
+  and [`pc.eigvals_arnoldi`](../../docs/functions/pycauset.eigvals_arnoldi.md);
+- solving, inverting and factoring with an LU or Cholesky factor
+  ([`pc.solve`](../../docs/functions/pycauset.solve.md), [`pc.inv`](../../docs/functions/pycauset.inv.md),
+  [`pc.det`](../../docs/functions/pycauset.det.md), [`pc.lu`](../../docs/functions/pycauset.lu.md),
+  [`pc.cholesky`](../../docs/functions/pycauset.cholesky.md)): past about 256 MiB the factor is
+  built a few column slabs at a time in about 400 MB of RAM and written to a file. The cost
+  still grows as n^3, so at n = 10^6 they are out of reach in any case.
 
 These need the matrix in RAM:
 
@@ -105,10 +111,8 @@ These need the matrix in RAM:
   [`pc.eigvals`](../../docs/functions/pycauset.eigvals.md), [`pc.svd`](../../docs/functions/pycauset.svd.md),
   and `eigh` or `eigvalsh` without `k`): they need a dense copy and working space. One that
   does not fit is refused before it starts, with a `MemoryError` that points to `k`.
-- Solving, inverting and factoring ([`pc.solve`](../../docs/functions/pycauset.solve.md),
-  [`pc.inv`](../../docs/functions/pycauset.inv.md), [`pc.det`](../../docs/functions/pycauset.det.md),
-  [`pc.qr`](../../docs/functions/pycauset.qr.md)): the cost grows as n^3, so they are for matrices
-  that fit in RAM.
+- [`pc.qr`](../../docs/functions/pycauset.qr.md), [`pc.lstsq`](../../docs/functions/pycauset.lstsq.md)
+  and the matrix functions (`expm`, `sqrtm`, `logm`), refused the same way when they do not fit.
 - Exports to NumPy: `np.asarray(C)` of a matrix that does not fit in the free RAM raises
   `MemoryError` instead of swapping the machine to a halt.
 

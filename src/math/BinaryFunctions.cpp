@@ -1,13 +1,14 @@
 // Element-wise functions of two operands (BinaryFunctions.hpp): one entry for every function of the
 // table below (protocol: Adding Operations).
 //
-//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a, s), a 1 x 1 matrix
+//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a's dtype, s), a 1 x 1 matrix
 //   result:     NumPy's promotion (promotion::resolve); an integer result widened by value bounds
 //               where its exact values need it (INT_MIN // -1, 1 << 40, 3 ** 50), never wrapping
 //   class:      the function's algebra (StructureResolver.hpp), which for the divisions depends on
 //               the result's kind (0 // 0 is 0 for integers, nan for floats)
 //   kernels:    the zip family (ZipDivision.cpp, ZipShiftPower.cpp, ZipExtremum.cpp,
 //               ZipFloatFunctions.cpp); the logical functions as & | ^ of x != 0 (Bitwise.hpp)
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
 
 #include <algorithm>
@@ -33,18 +34,7 @@
 namespace pycauset {
 namespace {
 
-// How a function's dtype is decided (NumPy's loops, `np.<name>.types`):
-//   Division   the promoted dtype, no complex (floor_divide, remainder, fmod)
-//   Shift      integers only (left_shift, right_shift)
-//   Power      the promoted dtype (bool counts as int8)
-//   FloatPower float64, complex128 for a complex operand
-//   Extremum   the promoted dtype, bool with bool bool (maximum, minimum, fmax, fmin)
-//   Integer    integers only, bool with an integer (gcd, lcm)
-//   Logical    bool, any operands (logical_and, logical_or, logical_xor)
-//   Float      a real float: an integer as the float holding it, no complex (hypot, arctan2, ...)
-//   Ldexp      x's float, y an integer that int64 holds
-// An integer result is widened by value bounds where int_result_range gives its exact values.
-enum class Rule { Division, Shift, Power, FloatPower, Extremum, Integer, Logical, Float, Ldexp };
+using Rule = promotion::FnRule;
 
 using Kernel = void (*)(BinaryFn, const MatrixBase&, const MatrixBase&, MatrixBase&, DataType);
 
@@ -145,45 +135,11 @@ structure::BinaryAlgebra algebra_of(const FnInfo& fi, DataType result) {
     return {.zero = exact, .absorbs = exact};
 }
 
-// NumPy's dtype of f(a, b) before value bounds (the Rule above); no_loop where it has none.
+// NumPy's dtype of f(a, b) before value bounds (the promotion table's); no_loop where it has none.
 DataType result_dtype(const FnInfo& fi, DataType da, DataType db) {
-    const bool exact = is_integer_or_bit(da) && is_integer_or_bit(db);
-    const bool complex = is_complex_dtype(da) || is_complex_dtype(db);
-    // Signed with uint64: no dtype of NumPy's holds both (its float64 rounds); as for `+`, the
-    // values decide: int64 when both operands' values fit it (DType System.md §5.1).
-    const bool mixed = exact && ((da == DataType::UINT64 && is_signed_int_dtype(db)) ||
-                                 (db == DataType::UINT64 && is_signed_int_dtype(da)));
-    auto promoted = [&](promotion::BinaryOp op) {
-        return mixed ? DataType::INT64 : promotion::resolve(op, da, db).result_dtype;
-    };
-    switch (fi.rule) {
-        case Rule::Division:
-        case Rule::Shift:
-        case Rule::Power: {
-            if ((fi.rule == Rule::Division && complex) || (fi.rule == Rule::Shift && !exact)) no_loop(fi.fn, da, db);
-            // (bool with bool is int8: NumPy has no bool loop for these)
-            const DataType r = promoted(fi.rule == Rule::Power ? promotion::BinaryOp::ElementwiseMultiply
-                                                               : promotion::BinaryOp::Add);
-            return r == DataType::BIT ? DataType::INT8 : r;
-        }
-        case Rule::FloatPower: return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
-        case Rule::Extremum:  // (bool + bool counts in int8; the larger of two bools is a bool)
-            return da == DataType::BIT && db == DataType::BIT ? DataType::BIT : promoted(promotion::BinaryOp::Add);
-        case Rule::Integer:
-            if (!exact || (da == DataType::BIT && db == DataType::BIT)) no_loop(fi.fn, da, db);
-            return promoted(promotion::BinaryOp::Add);
-        case Rule::Logical: return DataType::BIT;
-        case Rule::Float:
-            if (complex) no_loop(fi.fn, da, db);
-            // Two integers: the wider of the floats holding each (int8 with uint8 is float16);
-            // with a float operand, the promoted dtype's float.
-            if (exact) return rules::float_dtype(std::max(rules::float_bits_holding(da), rules::float_bits_holding(db)), false);
-            return promotion::resolve_float(promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype);
-        case Rule::Ldexp:
-            if (complex || !is_integer_or_bit(db) || db == DataType::UINT64) no_loop(fi.fn, da, db);
-            return promotion::resolve_float(da);
-    }
-    throw std::logic_error("binary_function: unknown rule");
+    const DataType r = promotion::resolve_binary_fn(fi.rule, da, db);
+    if (r == DataType::UNKNOWN) no_loop(fi.fn, da, db);
+    return r;
 }
 
 // logical_and / or / xor: & | ^ of the operands' truth values (x != 0; bool operands as they
@@ -194,7 +150,11 @@ std::unique_ptr<MatrixBase> as_bits(const MatrixBase& a, const MatrixBase& b, Bi
         return compare(m, *ObjectFactory::create_matrix(1, 1, m.get_data_type(), Structure::DENSE, std::string()),
                        CompareOp::Ne);
     };
-    const auto ta = truth(a), tb = truth(b);
+    std::unique_ptr<MatrixBase> ta, tb;
+    {
+        const core::Destination::Aside not_the_destination;  // (operands' truth values: not the result)
+        ta = truth(a), tb = truth(b);
+    }
     return bitwise(ta ? *ta : a, tb ? *tb : b, op);
 }
 
@@ -236,7 +196,7 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     if (is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error("binary_function: integer range");
-        const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+        const bool mixed = uint64_with_signed(da, db);
         if (mixed && (ra->hi > static_cast<int128>(std::numeric_limits<int64_t>::max()) ||
                       rb->hi > static_cast<int128>(std::numeric_limits<int64_t>::max())))
             throw std::overflow_error(std::string(fi.name) + ": a uint64 value past int64 with a signed operand (convert one operand first)");
@@ -257,11 +217,16 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     });
 }
 
-std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s) {
-    const DataType ad = a.get_data_type();
+std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::optional<BinaryFn> f) {
+    // (A Python int of ldexp's: an integer whatever the other operand, NumPy's loop for it.)
+    const bool integer = f && info(*f).rule == Rule::Ldexp && (s.kind == ScalarArg::Kind::Int || s.beyond_64_bits) &&
+                         !is_complex_dtype(a);  // (complex: NumPy's TypeError, no loop, first)
+    const DataType ad = integer ? DataType::INT64 : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
-    DataType d = promotion::scalar_dtype(ad, s);
+    // (A float function's result is not widened by the value: a Python int with a bool matrix is
+    // NumPy's int64 there, float64, never int8's float16: np.hypot(B, 2) was float16.)
+    DataType d = promotion::scalar_dtype(ad, s, !(f && info(*f).rule == Rule::Float));
     if (s.kind == ScalarArg::Kind::Int && !s.strong && is_integer_or_bit(d)) {
         const auto r = int_range(s);
         const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;
@@ -278,9 +243,9 @@ std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg&
             T v{};
             if (s.kind == ScalarArg::Kind::Int) v = s.negative ? static_cast<T>(s.i) : static_cast<T>(s.u);
             else v = static_cast<T>(s.as_complex().real());
-            static_cast<DenseMatrix<T>&>(*m).data()[0] = v;
+            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = v;
         } else {
-            static_cast<DenseMatrix<T>&>(*m).data()[0] = R::from_complex(s.as_complex());
+            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = R::from_complex(s.as_complex());
         }
     });
     return m;

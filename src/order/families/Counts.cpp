@@ -5,6 +5,8 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Families.hpp"
 #include "Sweeps.hpp"
@@ -33,6 +35,7 @@ inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64
 }  // namespace
 
 void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64_t nx, int64_t* y) {
+    const core::Plan plan = family_plan("count_product", m, 0);
     const BitRows* all = m.resident();
     if (!all) {
         // Rows made on demand (embedded points): the products family's row pass over x as 0 / 1
@@ -44,6 +47,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         return;
     }
     const BitRows& b = *all;  // every row in place
+    work::add(double(b.stored()), work::Kind::kernels);  // (a stored pair each: core/WorkCount.hpp)
     const uint64_t xwords = (nx + 63) / 64;
     if (!transposed) {
         // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets
@@ -174,10 +178,13 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     }
     if (cuts.back() != sel.size() || cuts.size() == 1) cuts.push_back(sel.size());
     const uint64_t workers = par ? std::min<uint64_t>(blocks, std::max<size_t>(1, ThreadPool::get_num_threads())) : 1;
+    const std::atomic<bool>* stop = core::stop_flag();
     auto worker = [&](size_t t) {
-        for (size_t q = 0; q + 1 < cuts.size(); ++q)
+        for (size_t q = 0; q + 1 < cuts.size(); ++q) {
+            core::throw_if_stopped(stop);  // per band (one worker covers every band: minutes on a file)
             for (uint64_t blk = blocks * t / workers; blk < blocks * (t + 1) / workers; ++blk)
                 one_block(blk, cuts[q], cuts[q + 1], q + 2 == cuts.size());
+        }
     };
     if (workers > 1) ParallelForFew(workers, worker);
     else worker(0);
@@ -192,6 +199,7 @@ uint64_t relation_count(const Relation& m) {
     const uint64_t n = b.rows;
     if (n == 0) return 0;
     if (const SparseRows* s = m.sparse()) return s->edges();  // the lists' length
+    const core::Plan plan = family_plan("relation_count", m, 0);
     if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
         const std::vector<int64_t> ones(n, 1);
         std::vector<int64_t> up(n);
@@ -201,19 +209,9 @@ uint64_t relation_count(const Relation& m) {
             return out;
         }
     }
-    const uint64_t total = b.row_end(n - 1);
-    // Ranges: ~16 per thread for files (a range is ~16 MB-250 MB at n = 10^6); one below ~32K words.
-    const uint64_t parts = total / 8 < (uint64_t{1} << 15) ? 1 : std::min<uint64_t>(n, 256);
-    std::vector<uint64_t> cut{0};
-    for (uint64_t i = 0, k = 1; i < n && k < parts; ++i) {
-        if (b.row_end(i) * parts >= total * k) {
-            cut.push_back(i + 1);
-            while (k < parts && b.row_end(i) * parts >= total * k) ++k;
-        }
-    }
-    if (cut.back() != n) cut.push_back(n);
-    const uint64_t P = cut.size() - 1;
     const std::unique_ptr<RowPass> pass = m.pass();
+    const std::vector<uint64_t> cut = row_ranges(*pass, b, 256);  // (~16 per thread; ~250 MB each at n = 10^6)
+    const uint64_t P = cut.size() - 1;
     std::vector<uint64_t> partial(P, 0);
     auto range = [&](size_t p) {
         const std::unique_ptr<RowSource> src = pass->rows(cut[p], cut[p + 1], 1);

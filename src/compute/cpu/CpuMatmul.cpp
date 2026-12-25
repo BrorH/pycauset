@@ -1,4 +1,5 @@
 // CPU kernels: matmul kernels and gemm.
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Access.hpp"
@@ -32,6 +33,8 @@
 #include <cstring>
 #include <atomic>
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include <limits>
@@ -209,7 +212,7 @@ namespace {
         // One write gate for the whole result, then its buffer: c.set from every pool thread
         // bumped the storage version (two contended atomics) per element.
         c.ensure_unique();
-        int32_t* c_data = c.data();
+        int32_t* c_data = c.data(PYCAUSET_RAW);
         auto dot = [&](const uint64_t* x, const uint64_t* y, uint64_t lo, uint64_t hi) -> int64_t {
             if (lo >= hi) return 0;
             // The row's last word is masked (padding bits are not trusted).
@@ -237,7 +240,7 @@ namespace {
     std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
         const uint64_t k = b.rows(), n = b.cols();
         auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
-        uint64_t* bt_data = bt->data();
+        uint64_t* bt_data = bt->data(PYCAUSET_RAW);
         const uint64_t wpr = bt->stride_bytes() / 8;  // k bits a row
         const uint64_t* b_data = b.data();
         const uint64_t b_words = b.stride_bytes() / 8;
@@ -272,7 +275,7 @@ namespace {
 }  // namespace
 
 namespace {
-    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {a.is_file_backed(), b.is_file_backed()}; }
+    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b, a.is_file_backed(), b.is_file_backed()}; }
 
     // BLAS product of two dense float / double operands on their storage (gemv for a single
     // row or column, else gemm). Returns false for every other element type, which the caller
@@ -287,7 +290,7 @@ namespace {
             {
                 const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
                 const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
-                T* c_data = c_dense->data() + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
+                T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
                 bool t_a = a_dense->is_transposed();
                 bool t_b = b_dense->is_transposed();
@@ -329,7 +332,7 @@ namespace {
 
         const T* a_data = a_dense->data() + (a_dense->row_offset() * a_dense->base_cols() + a_dense->col_offset());
         const T* b_data = b_dense->data() + (b_dense->row_offset() * b_dense->base_cols() + b_dense->col_offset());
-        T* c_data = c_dense->data() + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
+        T* c_data = c_dense->data(PYCAUSET_RAW) + (c_dense->row_offset() * c_dense->base_cols() + c_dense->col_offset());
 
         const bool t_a = a_dense->is_transposed();
         const bool t_b = b_dense->is_transposed();
@@ -353,6 +356,7 @@ namespace {
         // Policy: never silently wrap, never silently widen output storage. A product of two
         // 64-bit values always fits in 128 bits; the sum is checked; the result must fit T.
         if constexpr (rules::Rules<T>::is_int) {
+            work::add(double(m) * double(n) * double(k), work::Kind::kernels);  // (the 128-bit sums: WorkCount.hpp)
             size_t block_size = 64;
             const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
             const int128 hi = static_cast<int128>((std::numeric_limits<T>::max)());
@@ -417,6 +421,7 @@ namespace {
 
         // Scalar loop: only complex operands with a transposed result get here (float / double
         // return from the BLAS path, integers from their own block above).
+        work::add(blas::units<T>(double(m) * double(n) * double(k)), work::Kind::kernels);
         for (uint64_t i = 0; i < m; ++i) {
             for (uint64_t j = 0; j < n; ++j) {
                 c_data[idx_c(i, j)] = static_cast<T>(0);
@@ -455,15 +460,25 @@ namespace {
 // 128 bits. Digits are small where the values are (-1 is one digit), so a partial sum leaves 128
 // bits only where the result is far outside 64 bits: then false (nothing written), and the
 // 128-bit loop decides. Operands are the kernel's (no window, no view factor).
+// The digits of k terms whose operands' magnitudes have at most `bits` bits: width w with
+// k 2^(2w - 2) < 2^53, p of them (one spare: balanced digits reach 2^(wp - 1)); p 0 when no width
+// is exact (w < 2).
+struct SplitDigits {
+    int w = 0, p = 0;
+};
+SplitDigits split_digits(uint64_t k, int bits) {
+    const int w = (55 - std::bit_width(k)) / 2;  // bit_width(k) + 2w - 2 <= 53
+    if (w < 2) return {};
+    return {w, (bits + w - 1) / w + 1};
+}
+
 template <typename R>
 bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b, DenseMatrix<R>& c) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
     if (m == 0 || n == 0 || k == 0) return false;
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
-    const int kb = std::bit_width(k);
-    const int w = (55 - kb) / 2;  // kb + 2w - 2 <= 53
-    if (w < 2) return false;
+    if (split_digits(k, 0).p == 0) return false;
     // The digit count from the largest magnitude, one spare (balanced digits reach 2^(wp - 1)).
     auto magnitude = [](const DenseMatrix<R>& x) {
         const R* d = x.data();
@@ -478,8 +493,8 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         }
         return mx;
     };
-    const int bits = std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b)));
-    const int p = (bits + w - 1) / w + 1;
+    const SplitDigits digits = split_digits(k, std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b))));
+    const int w = digits.w, p = digits.p;
     // (No RAM check: its buffers are storage, on disk past RAM. Declining here ran the 128-bit loop,
     // hours instead of minutes, on the memory state of the moment.)
     // Digit matrices, row-major m x k and k x n; flags: which digits are not all zero.
@@ -491,7 +506,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
             for (int t = 0; t < p; ++t) out[t] = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
         }
         std::vector<double*> dst(p);
-        for (int t = 0; t < p; ++t) dst[t] = out[t]->data();
+        for (int t = 0; t < p; ++t) dst[t] = out[t]->data(PYCAUSET_RAW);
         const R* src = x.data() + x.row_offset() * x.base_cols() + x.col_offset();
         const uint64_t ld = x.base_cols();
         const bool tr = x.is_transposed();
@@ -529,7 +544,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     // a heap vector it took the RAM outside every plan): two int64 words an element, zeroed,
     // in a file past the budget's room (page-aligned there, 64-byte aligned in RAM).
     const auto accbuf = std::make_unique<DenseMatrix<int64_t>>(m, 2 * n, std::string());
-    int128* const acc = reinterpret_cast<int128*>(accbuf->data());
+    int128* const acc = reinterpret_cast<int128*>(accbuf->data(PYCAUSET_RAW));
     const double* cd = cbuf->data();
     std::atomic<bool> wide{false};
     for (int s = 0; s < p; ++s) {
@@ -538,7 +553,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
             if (!bnz[t]) continue;
             gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
                                  static_cast<blas_int>(k), ad[s]->data(), static_cast<blas_int>(k), bd[t]->data(),
-                                 static_cast<blas_int>(n), {cbuf->data(), static_cast<blas_int>(n)});
+                                 static_cast<blas_int>(n), {cbuf->data(PYCAUSET_RAW), static_cast<blas_int>(n)});
             const int sh = w * (s + t);
             if (sh >= 126) {  // any non-zero term leaves 128 bits
                 bool any = false;
@@ -560,7 +575,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     }
     const int128 lo = int128((std::numeric_limits<R>::min)());
     const int128 hi = int128((std::numeric_limits<R>::max)());
-    R* dst = c.data();
+    R* dst = c.data(PYCAUSET_RAW);
     std::atomic<bool> overflow{false};
     ParallelFor(0, m * n, [&](size_t q) {
         if (acc[q] < lo || acc[q] > hi) overflow.store(true, std::memory_order_relaxed);
@@ -572,6 +587,17 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 }
 
 }  // namespace
+
+// The storage int_matmul_via_split_dgemm makes beside its result (the entry plan's temporaries,
+// matmul_cost): the digit copies of A and B (float64), one digit product (float64) and the 128-bit
+// accumulator, for operands of magnitudes at most A and B. Catalog 696: undeclared, the plan's
+// bound refused it under any memory limit ("more than its plan declared ... please report").
+uint64_t cpu::int_split_storage_bytes(uint64_t m, uint64_t k, uint64_t n, int128 A, int128 B) {
+    int bits = 0;
+    for (int128 x = std::max(A, B); x > 0; x >>= 1) ++bits;
+    const SplitDigits d = split_digits(k, bits);
+    return d.p == 0 ? 0 : static_cast<uint64_t>(d.p) * (m * k + k * n) * 8 + m * n * (8 + 16);
+}
 
 namespace {
 // --- Matmul kernels. Each states the inputs it accepts; dispatch_matmul
@@ -599,7 +625,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
             gemm_watched<T>(ta, tb, static_cast<blas_int>(A->rows()), static_cast<blas_int>(B->cols()), static_cast<blas_int>(A->cols()),
                             A->data() + (A->row_offset() * A->base_cols() + A->col_offset()), static_cast<blas_int>(A->base_cols()),
                             B->data() + (B->row_offset() * B->base_cols() + B->col_offset()), static_cast<blas_int>(B->base_cols()),
-                            ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data()), layout.row_offsets.data(),
+                            ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data(PYCAUSET_RAW)), layout.row_offsets.data(),
                                             layout.size_in_bytes, S.kind() == Structure::HERMITIAN),
                             tiled, files_of(*A, *B));
             auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
@@ -677,9 +703,9 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
             cd_m = std::make_unique<DenseMatrix<T>>(std::min(b, n), n, std::string());
         }
-        T* const ad = ad_m->data();
-        T* const bd = bd_m->data();
-        T* const cd = cd_m->data();
+        T* const ad = ad_m->data(PYCAUSET_RAW);
+        T* const bd = bd_m->data(PYCAUSET_RAW);
+        T* const cd = cd_m->data(PYCAUSET_RAW);
         const access::Layout La = access::layout_of(A), Lb = access::layout_of(B), Lc = access::layout_of(C);
         auto unpack = [&](size_t i) {
             // A: from its block's first column, zeros up to its row of the triangle.
@@ -716,7 +742,7 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             }
             for (uint64_t r = 0; r < rows; ++r) {
                 const uint64_t i = i0 + r, f = Lc.first(i);
-                if (f < n) std::memcpy(Lc.writable_row(i), cd + r * w + (f - i0), (n - f) * sizeof(T));
+                if (f < n) std::memcpy(Lc.writable_row(i, PYCAUSET_RAW), cd + r * w + (f - i0), (n - f) * sizeof(T));
             }
         }
         return true;
@@ -744,11 +770,15 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     // The checked add ran for every product (10x NumPy's float32 route on
     // causal powers).
     auto run = [&]<typename Acc, bool Checked>() {
+        // (Row i's terms: a_ik times B's row k past its first column, k >= i: n^3 / 6 in all.)
+        work::add(double(n) * double(n + 1) * double(n + 2) / 6, work::Kind::kernels);
         auto* axpy = pick_row_axpy<Acc, T>();
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t k0 = La.first(i);
-            std::vector<Acc> acc(n - std::min<uint64_t>(n, k0), Acc(0));  // columns k0 .. n-1
-            Acc* acc_k0 = acc.data();
+            const uint64_t width = n - std::min<uint64_t>(n, k0);
+            const core::PoolScratch<Acc> acc(width);  // columns k0 .. n-1 (the pool's: up to 160 KB a row)
+            Acc* acc_k0 = acc.get();
+            std::fill(acc_k0, acc_k0 + width, Acc(0));
             const T* a_row = reinterpret_cast<const T*>(La.stored_row(i).ptr);
             for (uint64_t k = k0; k < n; ++k) {
                 const Acc va = static_cast<Acc>(a_row[k - k0]);
@@ -766,10 +796,10 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                 }
             }
             const uint64_t c0 = Lc.first(i);
-            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i));
+            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i, PYCAUSET_RAW));
             for (uint64_t j = c0; j < n; ++j) {
-                if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc[j - k0]));
-                c_row[j - c0] = static_cast<T>(acc[j - k0]);
+                if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc_k0[j - k0]));
+                c_row[j - c0] = static_cast<T>(acc_k0[j - k0]);
             }
         });
     };
@@ -821,6 +851,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     auto* C = &cls::expect<DenseMatrix<T>>(result);
     if (C->is_transposed()) throw std::invalid_argument("matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
+    work::add(blas::units<T>(double(A->rows()) * double(A->cols()) * double(B->cols())), work::Kind::kernels);
     using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact
     const uint64_t m = A->rows(), k = A->cols(), n = B->cols();
     const bool a_packed = !A->is_transposed();
@@ -829,7 +860,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     const uint64_t* a_data = A->data();
     const T* b_data = B->data();
     const uint64_t ldb = B->base_cols();
-    T* c_data = C->data();
+    T* c_data = C->data(PYCAUSET_RAW);
     const uint64_t ldc = C->base_cols();
     ParallelFor(0, m, [&](size_t i) {
         std::vector<Acc> acc(n, Acc(0));
@@ -874,66 +905,12 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 
-// Bit x bit: DenseMatrix<bool> x DenseMatrix<bool> -> DenseMatrix<int32_t> (path counts).
-// dst[b] += 1 for every set bit b of an nbits-bit row (padding bits masked). The full words
-// are a branchless loop that the AVX2 build vectorises (4-5x the set-bit walk at densities
-// 0.05-0.5); the walk is the baseline and the MSVC path (no per-function target there).
-inline void add_bits_walk(int32_t* dst, const uint64_t* w, uint64_t nbits) {
-    for (uint64_t q = 0; q * 64 < nbits; ++q) {
-        uint64_t bits = w[q];
-        if (nbits - q * 64 < 64) bits &= (uint64_t{1} << (nbits - q * 64)) - 1;
-        int32_t* d = dst + q * 64;
-        while (bits) {
-            ++d[std::countr_zero(bits)];
-            bits &= bits - 1;
-        }
-    }
-}
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-#define PYCAUSET_HAS_AVX2_BIT_ADD 1
-__attribute__((target("avx2"))) void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
-    const uint64_t full = nbits / 64;
-    for (uint64_t q = 0; q < full; ++q) {
-        const uint32_t lo = static_cast<uint32_t>(w[q]), hi = static_cast<uint32_t>(w[q] >> 32);
-        int32_t* __restrict d = dst + q * 64;
-        for (int b = 0; b < 32; ++b) d[b] += static_cast<int32_t>((lo >> b) & 1u);
-        for (int b = 0; b < 32; ++b) d[32 + b] += static_cast<int32_t>((hi >> b) & 1u);
-    }
-    if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
-}
-#elif defined(_MSC_VER) && defined(_M_X64)
-// MSVC has no per-function target, but compiles AVX2 intrinsics in any function (only this one
-// uses AVX2 instructions; it runs only when cpu_has_avx2()). The same loop by hand: each 32-bit
-// half of a word broadcast, shifted by lane (vpsrlvd) and masked to 0 / 1, added to 8 counts at a
-// time. Without it the path-count product ran 6x slower than the clang-cl / GCC build (n = 3000).
-#define PYCAUSET_HAS_AVX2_BIT_ADD 1
-void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
-    const uint64_t full = nbits / 64;
-    const __m256i one = _mm256_set1_epi32(1);
-    const __m256i s0 = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
-    const __m256i s1 = _mm256_add_epi32(s0, _mm256_set1_epi32(8));
-    const __m256i s2 = _mm256_add_epi32(s0, _mm256_set1_epi32(16));
-    const __m256i s3 = _mm256_add_epi32(s0, _mm256_set1_epi32(24));
-    for (uint64_t q = 0; q < full; ++q) {
-        int32_t* d = dst + q * 64;
-        for (int half = 0; half < 2; ++half) {
-            const __m256i v = _mm256_set1_epi32(static_cast<int>(static_cast<uint32_t>(w[q] >> (32 * half))));
-            __m256i* p = reinterpret_cast<__m256i*>(d + 32 * half);
-            _mm256_storeu_si256(p + 0, _mm256_add_epi32(_mm256_loadu_si256(p + 0), _mm256_and_si256(_mm256_srlv_epi32(v, s0), one)));
-            _mm256_storeu_si256(p + 1, _mm256_add_epi32(_mm256_loadu_si256(p + 1), _mm256_and_si256(_mm256_srlv_epi32(v, s1), one)));
-            _mm256_storeu_si256(p + 2, _mm256_add_epi32(_mm256_loadu_si256(p + 2), _mm256_and_si256(_mm256_srlv_epi32(v, s2), one)));
-            _mm256_storeu_si256(p + 3, _mm256_add_epi32(_mm256_loadu_si256(p + 3), _mm256_and_si256(_mm256_srlv_epi32(v, s3), one)));
-        }
-    }
-    if (nbits > full * 64) add_bits_walk(dst + full * 64, w + full, nbits - full * 64);
-}
-#endif
-
 // Path counts: strictly upper TriangularMatrix<bool> x strictly upper TriangularMatrix<bool> ->
 // strictly upper TriangularMatrix<O>, O the value-bounds dtype dispatch_matmul chose (a count is
-// at most n - 2: int8 / int16 / int32). Row i of the product, stored as columns
-// i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
-// (in place in C's row for int32, in a row buffer narrowed on the way out otherwise).
+// at most n - 2: int8 / int16 / int32): the order layer's paths family over both operands'
+// relations (order::relation_of: stored bits, points or lists; a causal set's C @ C read its
+// stored rows directly and built a points-backed set's bits, unplanned). B's rows are asked on
+// demand, so the planner's rows-on-demand rule may build them first, as planned.
 template <typename O>
 void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     auto* A = &cls::expect<TriangularMatrix<bool>>(a);
@@ -943,46 +920,10 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
         B->has_diagonal() || C->has_diagonal()) {
         throw std::invalid_argument("matmul: the path-count kernel takes strictly upper operands");
     }
-    debug_trace::set_last("cpu.matmul.bit_triangular");
-#ifdef PYCAUSET_HAS_AVX2_BIT_ADD
-    auto* add_bits = cpu_has_avx2() ? add_bits_avx2 : add_bits_walk;
-#else
-    auto* add_bits = add_bits_walk;
-#endif
-    const uint64_t n = A->rows();
-    const access::Layout La = access::layout_of(*A), Lb = access::layout_of(*B), Lc = access::layout_of(*C);
-    // Rows shrink with i: chunk c takes rows c, c + chunks, ... so the chunks carry equal work.
-    // A chunk is long (n = 100,000: about 30 s of one thread), so Ctrl-C is checked every row.
-    const uint64_t chunks = std::min<uint64_t>(n, 256);
-    const std::atomic<bool>* stop = core::stop_flag();
-    ParallelFor(0, chunks, [&](size_t c) {
-        std::vector<int32_t> buf;
-        if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
-        for (uint64_t i = c; i + 1 < n; i += chunks) {
-            core::throw_if_stopped(stop);
-            O* out = reinterpret_cast<O*>(Lc.writable_row(i));  // columns i+1 .. n-1
-            int32_t* acc;
-            if constexpr (std::is_same_v<O, int32_t>) acc = out;
-            else acc = buf.data();
-            std::fill(acc, acc + (n - 1 - i), 0);
-            const uint64_t* aw = reinterpret_cast<const uint64_t*>(La.stored_row(i).ptr);
-            const uint64_t na = n - 1 - i;
-            for (uint64_t q = 0; q * 64 < na; ++q) {
-                uint64_t bits = aw[q];
-                if (na - q * 64 < 64) bits &= (uint64_t{1} << (na - q * 64)) - 1;
-                while (bits) {
-                    const uint64_t k = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    if (k + 1 >= n) continue;  // row n-1 of B is empty
-                    // B's row k holds columns k+1..: offset k - i in C's row i.
-                    add_bits(acc + (k - i), reinterpret_cast<const uint64_t*>(Lb.stored_row(k).ptr), n - 1 - k);
-                }
-            }
-            if constexpr (!std::is_same_v<O, int32_t>) {
-                for (uint64_t j = 0; j < na; ++j) out[j] = static_cast<O>(acc[j]);  // <= n - 2: fits (bounds)
-            }
-        }
-    });
+    debug_trace::set_last("order.path_counts");
+    order::build_for_rows_on_demand(*B);
+    const auto ra = order::relation_of(*A), rb = order::relation_of(*B);
+    order::path_counts<O>(*ra, *rb, *C);
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 
@@ -991,6 +932,7 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     auto* B = &cls::expect<DenseMatrix<bool>>(b);
     auto* C = &cls::expect<DenseMatrix<int32_t>>(result);
     debug_trace::set_last("cpu.matmul.bitbit_popcount");
+    work::add(double(A->rows()) * double(A->cols()) * double(B->cols()), work::Kind::kernels);  // (a pair a bit)
     // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal
     // triangle out once for both). The product is symmetric and its rows are dot products of one
     // set of packed rows: M's rows for M M^T (no copy at all), M's columns for M^T M (one bit

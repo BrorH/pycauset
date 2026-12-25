@@ -1,4 +1,5 @@
 #include "pycauset/matrix/DenseBitMatrix.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include <stdexcept>
@@ -12,12 +13,7 @@
 
 namespace pycauset {
 
-void DenseMatrix<bool>::calculate_stride() {
-    // Align rows to 512-bit (64-byte) boundaries for AVX-512 optimization.
-    // Even if AVX-512 is not used, cache line alignment (64 bytes) is beneficial.
-    uint64_t min_bytes = (base_cols() + 7) / 8;
-    stride_bytes_ = (min_bytes + 63) & ~63ULL;
-}
+void DenseMatrix<bool>::calculate_stride() { stride_bytes_ = stride_for(base_cols()); }
 
 DenseMatrix<bool>::DenseMatrix(uint64_t n, const std::string& backing_file)
     : DenseMatrix(n, n, backing_file) {}
@@ -81,30 +77,25 @@ DenseMatrix<bool>::DenseMatrix(uint64_t rows, uint64_t cols, std::shared_ptr<Mem
 }
 
 void DenseMatrix<bool>::fill(bool value) {
-    ensure_unique();
+    if (is_subview()) ensure_unique(); else ensure_unique_whole();
     set_conjugated(false);  // conj of real values is a no-op flag; the fill replaces them
-
-    const uint64_t words_per_row = stride_bytes_ / 8;
-    const uint64_t total_words = base_rows() * words_per_row;
-    uint64_t* dst = data();
-
-    const uint64_t fill_word = value ? ~0ULL : 0ULL;
-    for (uint64_t idx = 0; idx < total_words; ++idx) {
-        dst[idx] = fill_word;
+    // Every stored word through the sink (core/Stored.hpp): a row's words past its last column
+    // stay zero (padding to the end of the 64-byte row: kernels that count whole words rely on it).
+    const uint64_t words_per_row = stride_bytes_ / 8, used = (base_cols() + 63) / 64, tail = base_cols() % 64;
+    const uint64_t last = tail ? (uint64_t{1} << tail) - 1 : ~uint64_t{0};
+    if (is_subview()) {  // (a window's own storage: not written whole)
+        for (uint64_t i = 0; i < rows(); ++i)
+            for (uint64_t j = 0; j < cols(); ++j) set(i, j, value);
+        return;
     }
-
-    // Padding stays zero: past the last column, to the end of the 64-byte row (kernels that count
-    // whole words rely on it).
-    const uint64_t tail_bits = base_cols() % 64;
-    const uint64_t used_words = (base_cols() + 63) / 64;
-    if (value) {
-        for (uint64_t i = 0; i < base_rows(); ++i) {
-            uint64_t* row = dst + i * words_per_row;
-            if (tail_bits != 0) row[used_words - 1] &= (1ULL << tail_bits) - 1ULL;
-            for (uint64_t w = used_words; w < words_per_row; ++w) row[w] = 0;
+    io::write_whole(*this, 8, [&](char* p, uint64_t pos, uint64_t len) {
+        uint64_t k = (pos / 8) % words_per_row;  // (the word's index in its row)
+        for (uint64_t q = 0, e = len / 8; q < e; ++q, p += 8) {
+            const uint64_t w = !value || k >= used ? 0 : k + 1 == used ? last : ~uint64_t{0};
+            std::memcpy(p, &w, 8);
+            if (++k == words_per_row) k = 0;
         }
-    }
-
+    });
 }
 
 void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
@@ -114,12 +105,14 @@ void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
     if (is_transposed()) {
         std::swap(i, j);
     }
+    i += row_offset();  // a window (windowed_clone): the offsets are stored indices
+    j += col_offset();
 
     uint64_t word_index = j / 64;
     uint64_t bit_index = j % 64;
 
     uint64_t byte_offset = i * stride_bytes_ + word_index * 8;
-    auto* base_ptr = static_cast<char*>(require_mapper()->get_data());
+    auto* base_ptr = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
     uint64_t* data_ptr = reinterpret_cast<uint64_t*>(base_ptr + byte_offset);
     
     if (value) {
@@ -136,6 +129,8 @@ bool DenseMatrix<bool>::get(uint64_t i, uint64_t j) const {
     if (is_transposed()) {
         std::swap(i, j);
     }
+    i += row_offset();  // a window (windowed_clone): the offsets are stored indices
+    j += col_offset();
 
     uint64_t word_index = j / 64;
     uint64_t bit_index = j % 64;

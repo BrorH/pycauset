@@ -138,7 +138,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     if (rule == Rule::Norm && b.t) p = norm_of_transpose(params);
     if (rule == Rule::Rank && (params.empty() || params[0] != '-')) return std::nullopt;  // an explicit tolerance
     const DataType cls = b.exact ? b.dt
-                                 : (b.dt == DataType::COMPLEX_FLOAT64 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
+                                 : (b.dt == DataType::COMPLEX128 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
             std::to_string(static_cast<int>(b.structure)) + "|" + (cls::stored_diagonal(m) ? "1" : "0") + pattern;
     return b;
@@ -154,7 +154,7 @@ inline bool factors_in_range(const MatrixBase& m, const Basis& b0, const Basis& 
         return k == std::complex<double>(1.0, 0.0) || k == std::complex<double>(-1.0, 0.0);
     };
     const auto wide = [&](const Basis& x) {
-        return (x.dt == DataType::FLOAT64 || x.dt == DataType::COMPLEX_FLOAT64) && !sign(x.k);
+        return (x.dt == DataType::FLOAT64 || x.dt == DataType::COMPLEX128) && !sign(x.k);
     };
     if (!wide(b) && !wide(b0)) return true;
     if (b.key.size() >= 2 && b.key.compare(b.key.size() - 2, 2, "|P") == 0) return true;
@@ -193,8 +193,8 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
     // answer would make det(2.5 * D) of a float16 D depend on what had been computed before.
     if (rel.r != std::complex<double>(1.0, 0.0) && rel.r != std::complex<double>(-1.0, 0.0)) {
         const DataType d = b.dt;
-        if (d == DataType::FLOAT16 || d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT16 ||
-            d == DataType::COMPLEX_FLOAT32)
+        if (d == DataType::FLOAT16 || d == DataType::FLOAT32 ||
+            d == DataType::COMPLEX64)
             return std::nullopt;
     }
     // A transposition keeps the eigenvalues but not LAPACK's order of them (nor their last bits),
@@ -346,7 +346,7 @@ inline std::optional<int64_t> derive_scalar(int64_t v0, const Relation&, Rule, c
 template <typename V>
 inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>& z) {
     auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
-    const bool ok = with_blas_data(*out, [&](auto* p) {
+    const bool ok = with_blas_data(*out, PYCAUSET_RAW, [&](auto* p) {
         using T = std::remove_pointer_t<decltype(p)>;
         for (size_t i = 0; i < z.size(); ++i) p[i] = rules::Rules<T>::from_complex(std::complex<double>(z[i]));
     });

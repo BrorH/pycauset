@@ -1,4 +1,14 @@
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <thread>
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <gtest/gtest.h>
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
@@ -48,6 +58,7 @@ TEST_F(MemoryGovernorTest, TheLimitCapsTheRoom) {
 
 #ifdef __linux__
 #include <unistd.h>
+#include "pycauset/core/BufferPool.hpp"
 #include <filesystem>
 #include <fstream>
 
@@ -125,6 +136,34 @@ TEST(CgroupMemory, V1DiscountsTheHierarchicalInactiveCache) {
     std::filesystem::remove_all(root);
 }
 
+// A file just written or read sits on the active list: its clean pages are room too, its dirty
+// and under-writeback pages are not (bug catalog 688: counted as used, the call after making A
+// was refused with "about 0 bytes is free", and its rerun went through).
+TEST(CgroupMemory, CleanActiveCacheIsRoomDirtyIsNot) {
+    const auto root = std::filesystem::temp_directory_path() / ("pc_cg_act_" + std::to_string(::getpid()));
+    write_file(root / "self", "0::/job\n9:memory:/a\n");
+    write_file(root / "fs/job/memory.max", "10000000\n");
+    write_file(root / "fs/job/memory.current", "9000000\n");
+    write_file(root / "fs/job/memory.stat",
+               "anon 1000000\nfile 8000000\nactive_anon 1\nactive_file 5000000\ninactive_file 3000000\n"
+               "file_dirty 1500000\nfile_writeback 500000\n");
+    auto cg = pycauset::core::read_cgroup_memory((root / "self").string(), (root / "fs").string());
+    ASSERT_TRUE(cg.has_value());
+    EXPECT_EQ(cg->usage, 3000000u);        // 9 MB less the 6 MB of clean file pages
+    EXPECT_EQ(cg->reclaimable, 6000000u);
+    // v1: the hierarchical totals, not the cgroup's own lines.
+    write_file(root / "self", "9:memory:/a\n");
+    write_file(root / "fs/memory/a/memory.limit_in_bytes", "10000000\n");
+    write_file(root / "fs/memory/a/memory.usage_in_bytes", "9000000\n");
+    write_file(root / "fs/memory/a/memory.stat",
+               "active_file 1\ninactive_file 1\ndirty 1\ntotal_active_file 4000000\ntotal_inactive_file 2000000\n"
+               "total_dirty 1000000\ntotal_writeback 0\n");
+    cg = pycauset::core::read_cgroup_memory((root / "self").string(), (root / "fs").string());
+    ASSERT_TRUE(cg.has_value());
+    EXPECT_EQ(cg->usage, 4000000u);
+    std::filesystem::remove_all(root);
+}
+
 // The OS's pressure signal (MEMORY_SAFETY.md 3.1): the PSI file's totals, and no PSI.
 TEST(MemoryPressure, PsiTotalsParsed) {
     const auto root = std::filesystem::temp_directory_path() / ("pc_psi_" + std::to_string(::getpid()));
@@ -167,10 +206,113 @@ TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
 
 TEST(MemoryBudget, PlacementSeesTheClaims) {
     namespace b = pycauset::core::budget;
+    // The claims are the question, not the machine's pressure: under "high" (a CI runner after
+    // the build) a placement past 64 MB is refused whatever the claims.
+    MemoryGovernor& g = MemoryGovernor::instance();
+    g.set_pressure_override(0);
+    struct Restore { MemoryGovernor& g; ~Restore() { g.set_pressure_override(-1); } } restore{g};
     const uint64_t room = b::room();
     if (room < (uint64_t{64} << 20)) GTEST_SKIP() << "too little free memory";
     const uint64_t probe = room / 4;
     ASSERT_TRUE(b::place_in_ram(probe));
     const b::Claim c(room - probe / 2, room - probe / 2, "test");  // leaves less than probe
     EXPECT_FALSE(b::place_in_ram(probe));
+}
+
+// A running call's buffers are counted once under a limit: as the claim until the call takes
+// them from the pool, then as the process's private memory (counted twice, an LU under an
+// 800 MB limit left its files no room, and the write-behind dropped its operand's pages at
+// every pass: 106k page faults a call against 25k).
+TEST(MemoryBudget, AClaimsTakenBuffersAreCountedOnce) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    g.set_pressure_override(0);
+    const uint64_t mb = uint64_t{1} << 20, bytes = 64 * mb;
+    if (b::room() < 4 * bytes) {
+        g.set_pressure_override(-1);
+        GTEST_SKIP() << "too little free memory";
+    }
+    const uint64_t before = b::limit();
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));  // a fresh reading of the process
+    b::set_limit(g.read_pressure().process_private + 512 * mb);
+    {
+        const b::Claim c(bytes, bytes, "test");
+        const uint64_t claimed_room = b::room();
+        const pycauset::core::PoolScratch<char> block(bytes);  // (a kernel's buffer from the pool)
+        std::memset(block.get(), 1, bytes);  // resident: in the private memory now
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        EXPECT_GT(b::room() + bytes / 2, claimed_room);  // not 64 MB less again
+    }
+    b::set_limit(before);
+    g.set_pressure_override(-1);
+}
+
+// keep_resident leaves out a claim made for the range's own pages (a plan's RAM route over a
+// file: matvec_cost), and counts any other claim against them (a 128 MB file in a 346 MB
+// container was let go at every pass while its own route's claim was counted).
+TEST(MemoryBudget, AClaimForTheRangeIsNotCountedAgainstKeepingIt) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, want = 64 * mb, bytes = 128 * mb;
+    if (b::room() < 4 * want) GTEST_SKIP() << "too little free memory";
+    const std::unique_ptr<char[]> range(new char[bytes]);  // (untouched: none of it resident)
+    g.set_available_override(g.get_safety_margin() + want + 32 * mb);  // room for part of the range
+    uint64_t other = 0, own = 0;
+    {
+        const b::Claim c(want, want, "test");
+        other = b::keep_resident(range.get(), bytes, 0);
+    }
+    {
+        const b::Claim c(want, want, "test", b::Pages{range.get(), bytes});
+        own = b::keep_resident(range.get(), bytes, 0);
+    }
+    g.set_available_override(0);
+    EXPECT_LT(own, bytes);
+    EXPECT_GE(own, other + want - mb);
+}
+
+#ifndef _WIN32
+// Another file's held pages already in memory (the write-behind's resident part, Windows) are
+// outside the available figure: they are not counted against keeping a range again. Counted
+// twice, a range read after a large file was written was kept in a part smaller by that file's
+// hold, as room() refused every call past the memory after it (bug catalog 638).
+TEST(MemoryBudget, AnotherFilesHeldPagesInMemoryAreNotCountedAgainstKeepingARange) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, bytes = 128 * mb, held = 64 * mb;
+    if (b::room() < 4 * bytes) GTEST_SKIP() << "too little free memory";
+    FILE* f = std::tmpfile();
+    ASSERT_NE(f, nullptr);
+    ASSERT_EQ(ftruncate(fileno(f), static_cast<off_t>(held)), 0);
+    void* x = mmap(nullptr, held, PROT_READ | PROT_WRITE, MAP_SHARED, fileno(f), 0);
+    ASSERT_NE(x, MAP_FAILED);
+    std::memset(x, 1, held);  // the held file's pages, in memory
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // (past the kept reading's 50 ms)
+    const std::unique_ptr<char[]> range(new char[bytes]);  // (untouched: none of it resident)
+    g.set_available_override(g.get_safety_margin() + b::claimed() + 96 * mb);  // room for part of it
+    const uint64_t before = b::held(b::Held::resident);
+    b::hold(b::Held::resident, 0);
+    const uint64_t without = b::keep_resident(range.get(), bytes, 0);
+    b::hold(b::Held::resident, held);
+    const uint64_t with = b::keep_resident(range.get(), bytes, 0);
+    b::hold(b::Held::resident, before);
+    g.set_available_override(0);
+    munmap(x, held);
+    std::fclose(f);
+    EXPECT_LT(without, bytes);
+    EXPECT_GE(with + 8 * mb, without);  // (the old rule: 64 MB less)
+}
+#endif
+
+// A range that fits whole is kept whole: the pages in flight are its own.
+TEST(MemoryBudget, ARangeThatFitsIsKeptWhole) {
+    namespace b = pycauset::core::budget;
+    MemoryGovernor& g = MemoryGovernor::instance();
+    const uint64_t mb = uint64_t{1} << 20, bytes = 64 * mb;
+    if (b::room() < 4 * bytes) GTEST_SKIP() << "too little free memory";
+    const std::unique_ptr<char[]> range(new char[bytes]);
+    g.set_available_override(g.get_safety_margin() + b::claimed() + bytes + 16 * mb);
+    const uint64_t keep = b::keep_resident(range.get(), bytes, 128 * mb);
+    g.set_available_override(0);
+    EXPECT_EQ(keep, bytes);
 }

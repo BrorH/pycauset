@@ -32,10 +32,6 @@
 namespace pycauset {
 namespace {
 
-DataType real_part_dtype(DataType d) {
-    return d == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16 : d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
-}
-
 // v as a value of a half result (each step of NumPy's half loops is rounded to half).
 template <bool Half, typename P>
 PYCAUSET_SCALAR_INLINE P held(P v) {
@@ -153,7 +149,7 @@ struct AngleFn {
 template <template <bool> class F, typename... Args>
 std::unique_ptr<MatrixBase> half_or_not(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                         const char* trace, Args... args) {
-    if (result == DataType::FLOAT16 || result == DataType::COMPLEX_FLOAT16)
+    if (result == DataType::FLOAT16)
         return map::unary(a, alg, compute, result, F<true>{args...}, trace);
     return map::unary(a, alg, compute, result, F<false>{args...}, trace);
 }
@@ -203,8 +199,8 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<Scalar
         }
     if (r == DataType::BIT) {  // bools: | and & of the bound (the larger of two bools is a bool)
         std::unique_ptr<MatrixBase> x = convert(a, d, Keep::Structure);
-        if (lo) x = binary_function(*x, *scalar_operand(*x, *lo), BinaryFn::Maximum);
-        if (hi) x = binary_function(*x, *scalar_operand(*x, *hi), BinaryFn::Minimum);
+        if (lo) x = binary_function(*x, *scalar_operand(x->get_data_type(), *lo), BinaryFn::Maximum);
+        if (hi) x = binary_function(*x, *scalar_operand(x->get_data_type(), *hi), BinaryFn::Minimum);
         return x;
     }
     const Bound bl = bound_of(lo), bh = bound_of(hi);
@@ -233,7 +229,7 @@ std::unique_ptr<MatrixBase> nan_to_num(const MatrixBase& a, double nan, std::opt
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return nan_to_num(x, nan, posinf, neginf); })) return g;
     const DataType d = a.get_data_type();
     if (!is_real_float_dtype(d) && !is_complex_dtype(d)) return convert(a, d, Keep::Structure);  // integers and bools have none
-    const DataType p = is_complex_dtype(d) ? real_part_dtype(d) : d;
+    const DataType p = is_complex_dtype(d) ? promotion::resolve_real(d) : d;
     const double big = p == DataType::FLOAT16 ? 65504.0 : p == DataType::FLOAT32 ? double(std::numeric_limits<float>::max())
                                                                                    : std::numeric_limits<double>::max();
     const NanToNumFn fn{nan, posinf.value_or(big), neginf.value_or(-big)};
@@ -244,7 +240,7 @@ std::unique_ptr<MatrixBase> angle(const MatrixBase& a, bool deg) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return angle(x, deg); })) return g;
     const DataType d = a.get_data_type();
     // NumPy's arctan2(0, x) for real x (a Python 0: bool's is int64, so float64), arctan2(im, re).
-    const DataType r = is_complex_dtype(d) ? real_part_dtype(d) : d == DataType::BIT ? DataType::FLOAT64 : promotion::resolve_float(d);
+    const DataType r = is_complex_dtype(d) ? promotion::resolve_real(d) : d == DataType::BIT ? DataType::FLOAT64 : promotion::resolve_float(d);
     const DataType compute = promotion::compute_dtype_for(is_complex_dtype(d) ? d : r, d, promotion::Compute::Math);
     return half_or_not<AngleFn>(a, {.zero = true}, compute, r, "map.angle", deg);
 }

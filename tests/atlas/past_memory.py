@@ -1,6 +1,6 @@
 """The atlas's past-memory column (storage "disk"; tests/atlas/test_past_memory.py is the gate).
 
-    python -m tests.atlas.past_memory [op ...] [--subset]
+    python -m tests.atlas.past_memory [op ...] [--subset] [--bits]
 
 Runs every atlas cell (op x dtype x structure x view, the dtype-pair and structure-pair cells
 included) once more past the memory, at side N = 64: operands and result in files, the budget's
@@ -10,6 +10,10 @@ same size, and it is a failure when the RAM cell is correct (at these sizes ever
 is under the engine's 1 MiB floor, so nothing may be refused), a note when RAM gets it wrong too.
 Prints every problem and note, writes documentation/dev/atlas/past_memory.json (scratch), exit
 status 1 on any problem.
+
+--bits: every disk cell that is correct also runs in RAM at the same size, and its result must be
+the RAM result bit for bit (dtype, shape and bytes): the routes past the memory change where bytes
+go, never which values are computed. A difference is a problem.
 """
 from __future__ import annotations
 
@@ -31,12 +35,15 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev"
 # a float64 result is 8 units with a partial first and last one (the header's offset), a window
 # starts mid-unit, and the block grid's blocks are files of their own: the routes' unit loops run.
 N = 64
+# kron's result is n^4: at 64 it is 16.7 million elements, a file each cell (over 10 minutes for the
+# CI subset). At 8 it is 4,096, the 64 x 64 of the other operations.
+SIDE = {"kron": 8}
 
 # The CI subset: every operation and structure, the views that read storage differently (stored
 # order, a transposed one, a window with a stride and an offset, a vector window) on a dtype of each
 # kind and width class. The rest of the column runs locally (PYCAUSET_ATLAS_FULL=1).
 SUBSET_VIEWS = ("plain", "T", "window_shift", "vwindow")
-SUBSET_DTYPES = ("bool", "int32", "float64", "complex_float64")
+SUBSET_DTYPES = ("bool", "int32", "float64", "complex128")
 
 
 def cells(full: bool = True) -> list[Cell]:
@@ -65,14 +72,28 @@ def sized(n: int = N):
 NOTES: list[str] = []  # cells that are not correct in RAM at the column's size either
 
 
+BITS = [False]  # --bits
+
+
 def check(cell: Cell) -> str | None:
     """Runs one disk cell; returns its problem, or None.
 
     A disk cell that is not correct is run again in RAM at the same size: the column judges the
     disk routes, so a cell the RAM routes get wrong (or refuse) at this size too is reported as
     such, apart (`same in RAM`), not as a disk failure."""
-    with sized():
+    unfilled = A.pc._native._explicit_write_unfilled_stripes()
+    with sized(SIDE.get(cell.op, N)):
         run_cell(cell)
+        # An explicit write that left part of a stripe unwritten (bytes never put: the file
+        # keeps whatever it held there) is a disk failure even when the values happen to agree.
+        if A.pc._native._explicit_write_unfilled_stripes() != unfilled:
+            return f"{cell.key()}: an explicit write left a stripe unfilled ({cell.outcome})"
+        if cell.outcome == "ok" and cell.path != "numpy" and BITS[0]:
+            ram = run_cell(dataclasses.replace(cell, storage="ram", outcome="", error="", path="", digest=""))
+            if ram.outcome == "ok" and ram.digest != cell.digest:
+                return (f"{cell.key()}: BITS differ from RAM ({cell.result_dtype} {cell.result_class} vs "
+                        f"{ram.result_dtype} {ram.result_class})")
+            return None
         if cell.outcome in ("ok", "unavailable") and not (cell.outcome == "ok" and cell.path == "numpy"):
             return None
         if cell.outcome == "raises":  # NumPy raises too
@@ -80,7 +101,9 @@ def check(cell: Cell) -> str | None:
         ram = run_cell(dataclasses.replace(cell, storage="ram", outcome="", error="", path=""))
     key = cell.key()
     if ram.outcome == cell.outcome:  # the RAM routes too: the RAM atlas's business, kept as a note
-        NOTES.append(f"{key}: {cell.outcome} in RAM too at n = {N}: {cell.error}")
+        known = A.known_tolerance(cell)
+        NOTES.append(f"{key}: known tolerance in RAM too ({known})" if known else
+                     f"{key}: {cell.outcome} in RAM too at n = {SIDE.get(cell.op, N)}: {cell.error}")
         return None
     if cell.outcome == "harness":
         return f"{key}: atlas harness error {cell.error}"
@@ -96,6 +119,7 @@ def check(cell: Cell) -> str | None:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     subset = "--subset" in argv
+    BITS[0] = "--bits" in argv
     only = {a for a in argv if not a.startswith("--")}
     todo = [c for c in cells(full=not subset) if not only or c.op in only]
     problems, counts, t0 = [], collections.Counter(), time.time()

@@ -163,6 +163,10 @@ public:
     T zero() const { return zero_; }
     Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
+    std::shared_ptr<MemoryMapper> shared_mapper() const override {
+        return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
+    }
 
     // Element without the view factor (the eager packed result's stored value or its mirror).
     T base_get(uint64_t i, uint64_t j) const {
@@ -300,7 +304,7 @@ private:
         // chunk). Parallel, as a serial pass over n^2 / 2 cells is slow.
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // row[j - i] is (i, j)
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
@@ -354,6 +358,10 @@ public:
     const TriangularMatrix<bool>& bits() const override { return *bits_; }
     const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
+    std::shared_ptr<MemoryMapper> shared_mapper() const override {
+        return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
+    }
     std::string cell_key() const override {
         return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
     }
@@ -468,7 +476,7 @@ private:
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk).
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // from column has_diagonal_ ? i : i + 1
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);

@@ -15,6 +15,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (ElementwiseRows)
 #include "pycauset/math/Reductions.hpp"
@@ -38,6 +39,40 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace ooc {
+// OpenBLAS's row-major no-transpose gemv (interface/gemv.c, driver/level2/gemv_thread.c) runs
+// single-threaded below 115200 x GEMM_MULTITHREAD_THRESHOLD (4) elements, else splits the rows
+// into one range a BLAS thread, each ceil(rows left / threads left) (at least 4), and its kernel
+// takes a range's rows in groups of 4 from the range's start, the last few singly, each group's
+// sums in another order. So blocks start at those ranges and at multiples of 4 rows from a
+// range's start; each block (at most block_rows rows, a multiple of 4: a range is never narrower)
+// runs single-threaded itself, and its kernel's own column blocks are the whole call's. So any
+// such split of a range's rows gives the same sums. tests/engine/test_products_promotion.py
+// checks the bits (a BLAS update that changes these rules fails there).
+std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads_split, uint64_t block_rows) {
+    std::vector<uint64_t> ranges{0};
+    const uint64_t threads = !threads_split || rows * cols < 115200 * 4
+                                 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
+    for (uint64_t left = rows, t = 0; left > 0; ++t) {
+        const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
+        ranges.push_back(ranges.back() + w);
+        left -= w;
+    }
+    const uint64_t k = 4 * std::max<uint64_t>(block_rows / 4, 1);
+    std::vector<uint64_t> starts{0};
+    for (size_t r = 0; r + 1 < ranges.size(); ++r)
+        for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
+    return starts;
+}
+
+GemvPieces gemv_pieces(const std::vector<uint64_t>& blocks, uint64_t row_bytes, uint64_t cap) {
+    GemvPieces g{{0}, {0}};
+    for (size_t b = 1; b + 1 < blocks.size(); ++b)
+        if ((blocks[b + 1] - g.rows.back()) * row_bytes > cap) g.rows.push_back(blocks[b]), g.first.push_back(b);
+    g.rows.push_back(blocks.back());
+    g.first.push_back(blocks.size() - 1);
+    return g;
+}
+
 namespace {
 // One panel of stored rows [i0, i0 + k) at ap (leading dimension ld, sc columns): its outputs
 // (untransposed) or its sum into y (transposed; the first panel writes, the others add).
@@ -62,6 +97,24 @@ void panel_call(bool tr, bool conj, uint64_t i0, blas_int k, uint64_t sc, const 
     }
 }
 
+// Blocks [b0, b1) of gemv_row_blocks' starts, row r0's stored values at p (leading dimension ld):
+// y's rows, each block one single-threaded ?gemv, the blocks in parallel; every block (the whole
+// matrix in one piece): the one ?gemv they emulate.
+template <typename T>
+void gemv_blocks(const std::vector<uint64_t>& starts, size_t b0, size_t b1, uint64_t r0, const T* p, blas_int ld,
+                 uint64_t sc, T f, const T* x, T* y) {
+    if (b0 == 0 && b1 + 1 == starts.size()) {
+        blas::gemv(CblasRowMajor, CblasNoTrans, static_cast<blas_int>(starts.back()), static_cast<blas_int>(sc), f, p, ld, x, 1,
+                   T(0), y, 1);
+        return;
+    }
+    ParallelForFew(b1 - b0, [&](size_t q) {  // (a few heavy blocks too: one a BLAS thread's range)
+        const uint64_t i0 = starts[b0 + q], i1 = starts[b0 + q + 1];
+        blas::gemv(CblasRowMajor, CblasNoTrans, static_cast<blas_int>(i1 - i0), static_cast<blas_int>(sc), f,
+                   p + (i0 - r0) * static_cast<uint64_t>(ld), ld, x, 1, T(0), y + i0, 1);
+    });
+}
+
 // The panels of sr stored rows of row_bytes each: a function of the shape and dtype only.
 std::vector<uint64_t> row_panels(uint64_t sr, uint64_t row_bytes) {
     const uint64_t pr = panel_rows(row_bytes);
@@ -74,7 +127,7 @@ std::vector<uint64_t> row_panels(uint64_t sr, uint64_t row_bytes) {
 
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
-                bool file_backed, StoredMagnitudes* seen) {
+                const MatrixBase* storage, StoredMagnitudes* seen) {
     if (seen && static_cast<uint64_t>(ld) != sc) throw std::logic_error("panel_gemm: magnitudes of a window");
     // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
     // "On entry to DGEMV parameter number 6 had an illegal value".
@@ -84,22 +137,35 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         if (tr) std::fill(y, y + sc * w, T(0));
         return;
     }
-    for_each_panel(row_panels(sr, row_bytes), reinterpret_cast<const char*>(a), file_backed,
-                   [&](uint64_t i) { return i * row_bytes; }, [&](size_t, uint64_t i0, uint64_t i1) {
-                       const T* p = a + i0 * static_cast<uint64_t>(ld);
-                       panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, p, ld, f, x, w, y);
-                       if (!seen) return;
-                       std::mutex lock;
-                       ParallelForRange(0, (i1 - i0) * sc, [&](size_t q0, size_t q1) {
-                           StoredMagnitudes part;
-                           span_magnitudes(part, p + q0, q1 - q0);
-                           const std::lock_guard<std::mutex> hold(lock);
-                           merge_magnitudes(*seen, part);
-                       });
-                   }, sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0);  // a window: its runs of each row
+    const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
+    const bool file = storage && storage->is_file_backed();
+    // The route asked once (walk_of: explicit, or a file read by pieces; else none).
+    const std::optional<io::Walk> walk = file ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
+    // Untransposed y = S x: NumPy's one ?gemv's row blocks (gemv_row_blocks), in pieces of whole
+    // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
+    // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
+    const bool blocks = w == 1 && !tr && !conj;
+    const uint64_t cap = gemv_piece_cap(blocks && walk, sr * row_bytes);
+    const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
+    const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
+    io::StoredRows(io::pitched_rows(a, sr, row_bytes, file), {blocks ? g.rows : row_panels(sr, row_bytes), run},
+                   io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
+        .for_each([&](const io::RowPiece& q) {
+            const T* p = reinterpret_cast<const T*>(q.data);
+            if (blocks) gemv_blocks(starts, g.first[q.index], g.first[q.index + 1], q.r0, p, ld, sc, f, x, y);
+            else panel_call(tr, conj, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, ld, f, x, w, y);
+            if (!seen) return;
+            std::mutex lock;
+            ParallelForRange(0, (q.r1 - q.r0) * sc, [&](size_t q0, size_t q1) {
+                StoredMagnitudes part;
+                span_magnitudes(part, p + q0, q1 - q0);
+                const std::lock_guard<std::mutex> hold(lock);
+                merge_magnitudes(*seen, part);
+            });
+        });
 }
 #define PYCAUSET_PANEL_GEMM(T) \
-    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool, \
+    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, const MatrixBase*, \
                                  StoredMagnitudes*);
 PYCAUSET_PANEL_GEMM(float)
 PYCAUSET_PANEL_GEMM(double)
@@ -117,7 +183,7 @@ void dense_panels(const MatrixBase& m, T f, const T* x, uint64_t w, T* y, Stored
     const blas_int ld = static_cast<blas_int>(m.base_cols());
     const T* a = cls::expect<DenseMatrix<T>>(m).data() + m.row_offset() * static_cast<uint64_t>(ld) + m.col_offset();
     ooc::panel_gemm<T>(tr, rules::Rules<T>::is_complex && m.is_conjugated(), tr ? m.cols() : m.rows(),
-                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, m.is_file_backed(), seen);
+                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, &m, seen);
 }
 
 // The factor of a dense view as T (the one view rule, ViewValue.hpp: value = conj?(raw * s),
@@ -132,17 +198,29 @@ T dense_alpha(const MatrixBase& m, std::complex<double> vs) {
 }
 
 // Which route the float64 block product takes for m (block_product_ok / block_product).
-enum class BlockKind { None, Dense, Packed, DenseRows };
+enum class BlockKind { None, Dense, Packed, DenseRows, Pending };
 BlockKind block_kind(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType d = m.get_data_type();
+    const bool f64 = d == DataType::FLOAT64;
     const std::complex<double> s = m.get_scalar();
     if (m.rows() != m.cols() || m.rows() == 0 || s.imag() != 0.0 || !std::isfinite(s.real()) || cls::bit_view(m) ||
-        cls::closure(m) || !m.shared_mapper() || m.shared_mapper()->is_pending())
+        cls::closure(m) || !m.shared_mapper())
         return BlockKind::None;
-    if (st == Structure::DENSE && d == DataType::FLOAT64) return BlockKind::Dense;
+    // A pending dense float64 element-wise result (astype's cast, a solver's dtype=): computed
+    // once, its storage's own plan placing it (block_product), then read as stored.
+    if (m.shared_mapper()->is_pending()) {
+        const auto r = elementwise_rows(m);
+        return r && f64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
+                   ? BlockKind::Pending
+                   : BlockKind::None;
+    }
+    // float32 storage multiplies in single precision, as its matrix-vector product does (the
+    // block in float32: block_product).
+    const bool real = is_blas_dtype(d) && !is_complex_dtype(d);  // float32 or float64
+    if (st == Structure::DENSE && real) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
-    if (d == DataType::FLOAT64 && !m.is_subview() &&
+    if (real && !m.is_subview() &&
         (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC))
         return BlockKind::Packed;
     return BlockKind::None;
@@ -167,7 +245,7 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out, 
             if ((rules::Rules<T>::is_complex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
                 throw std::logic_error("dense_gemv: contract violated (conjugated vector or sizes)");
             if (seen && m.is_subview()) throw std::logic_error("dense_gemv: magnitudes of a window");
-            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(), seen);
+            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(PYCAUSET_RAW), seen);
             Y->set_scalar(1.0);
             done = true;
         }
@@ -205,34 +283,43 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const int64_t pitch = sr.step * static_cast<int64_t>(bc);                   // its stored rows apart
     const T* first = base + sr.first * bc;
     auto row_at = [first, pitch](uint64_t i) { return first + static_cast<int64_t>(i) * pitch; };
-    const std::vector<uint64_t> starts = ooc::row_panels(sr.count, n * sizeof(T));
-    const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr.count) * n);
-    const bool file = src.is_file_backed();
-    const int64_t pitch_bytes = pitch * static_cast<int64_t>(sizeof(T));
-    const uint64_t run = span * sizeof(T);
-    auto ask = [&](uint64_t i0, uint64_t i1) {
-        if (file && i1 > i0) core::read_soon_runs(row_at(i0) + c_lo, pitch_bytes, run, i1 - i0);
-    };
-    // A file that does not stay in memory whole keeps its first keep_resident bytes of the
-    // selected rows there; a used panel's rows past them are let go (ooc::for_each_panel's rule).
-    const char* lo = reinterpret_cast<const char*>(row_at(sr.step > 0 ? 0 : sr.count - 1));
-    const uint64_t all = (static_cast<uint64_t>(std::abs(pitch)) * (sr.count - 1) + bc) * sizeof(T);
-    const uint64_t keep = file ? core::budget::keep_resident(lo, all, 2 * ooc::kPanelBytes) : all;
-    ask(starts[0], starts[1]);
+    // Untransposed: the copy's ?gemv row blocks (ooc::gemv_row_blocks, NumPy's bits), in pieces of
+    // whole blocks; transposed: the copy's panels.
+    const bool blocks = !op_t && !conj;
+    const uint64_t cap = ooc::kPanelBytes;  // (a gathered panel's scratch: at most a panel)
+    const std::vector<uint64_t> bl =
+        blocks ? ooc::gemv_row_blocks(sr.count, n, true, ooc::gemv_block_rows(n, n * sizeof(T), cap)) : std::vector<uint64_t>{};
+    const ooc::GemvPieces g = blocks ? ooc::gemv_pieces(bl, n * sizeof(T), cap) : ooc::GemvPieces{};
+    const std::vector<uint64_t> starts = blocks ? g.rows : ooc::row_panels(sr.count, n * sizeof(T));
+    uint64_t widest = 0;
+    for (size_t q = 0; q + 1 < starts.size(); ++q) widest = std::max(widest, starts[q + 1] - starts[q]);
+    const core::PoolScratch<T> panel(widest * n);
     T* out = panel.get();
-    for (size_t p = 0; p + 1 < starts.size(); ++p) {
-        const uint64_t i0 = starts[p], i1 = starts[p + 1];
-        if (p + 2 < starts.size()) ask(i1, starts[p + 2]);
+    auto compute = [&](uint64_t i0, uint64_t i1) {
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) gather_run(row_at(i) + sc.first, sc.step, n, out + (i - i0) * n);
         }, std::max<size_t>(1, (size_t{1} << 14) / n));
-        ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
-        if (file && keep < all)
-            for (uint64_t i = i0; i < i1; ++i) {
-                const char* r = reinterpret_cast<const char*>(row_at(i) + c_lo);
-                if (static_cast<uint64_t>(r - lo) >= keep) core::read_done(r, run);
-            }
-    }
+        if (blocks) {
+            const size_t p = static_cast<size_t>(std::lower_bound(g.rows.begin(), g.rows.end(), i0) - g.rows.begin());
+            ooc::gemv_blocks(bl, g.first[p], g.first[p + 1], i0, static_cast<const T*>(out), static_cast<blas_int>(n), n, T(1), x, y);
+        } else {
+            ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
+        }
+    };
+    // The selected rows read by the stored-rows source (each row's selected run, the first piece
+    // asked for too: a backward walk's faults get no read-around, x @ A[::-2] of a file 3x the
+    // time) in storage order: a negative row step's panels are those of the rows counted from the
+    // last, walked backward, so they are the same panels in the same order (the sums' order)
+    // whatever the step's sign.
+    const uint64_t m = sr.count;
+    const bool up = pitch > 0;
+    const char* lo = reinterpret_cast<const char*>(row_at(up ? 0 : m - 1) + c_lo);
+    const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
+    std::vector<uint64_t> stored(starts.size());
+    for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
+    io::StoredRows(io::pitched_rows(lo, m, pb, src.is_file_backed()), {std::move(stored), span * sizeof(T), !up},
+                   io::Passes::again)
+        .for_each([&](const io::RowPiece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
 }
 }  // namespace
 
@@ -273,7 +360,7 @@ bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bo
             if (X.size() != (op_t ? sr.count : sc.count) || Y.size() != (op_t ? sc.count : sr.count))
                 throw std::logic_error("selection_gemv: contract violated (sizes)");
             selection_panels<T>(cls::expect<DenseMatrix<T>>(src), sr, sc, op_t,
-                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data());
+                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data(PYCAUSET_RAW));
             Y.set_scalar(1.0);
             done = true;
         }
@@ -304,19 +391,23 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
             auto* Y = &cls::expect<DenseVector<T>>(y);
             if (Y->size() != (tr ? sc : sr) || cls::expect<DenseVector<T>>(x).size() != (tr ? sr : sc))
                 throw std::logic_error("rows_gemv: contract violated (sizes)");
-            T* yp = Y->data();
+            T* yp = Y->data(PYCAUSET_RAW);
             if (sr == 0) {
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
                 const uint64_t row_bytes = sc * sizeof(T);
-                const std::vector<uint64_t> starts = ooc::row_panels(sr, row_bytes);
-                const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr) * sc);
-                for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                    const uint64_t i0 = starts[p], i1 = starts[p + 1];
-                    make_rows(s, i0 * row_bytes, i1 * row_bytes, panel.get(), p + 2 < starts.size() ? starts[p + 2] * row_bytes : 0);
-                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, panel.get(), static_cast<blas_int>(sc), T(1),
-                                    xp, 1, yp);
-                }
+                // Untransposed: the eager result's ?gemv row blocks (NumPy's bits) in pieces of whole blocks.
+                const uint64_t cap = ooc::kPanelBytes;  // (a gathered panel's scratch: at most a panel)
+                const std::vector<uint64_t> bl =
+                    tr ? std::vector<uint64_t>{} : ooc::gemv_row_blocks(sr, sc, true, ooc::gemv_block_rows(sc, row_bytes, cap));
+                const ooc::GemvPieces g = tr ? ooc::GemvPieces{} : ooc::gemv_pieces(bl, row_bytes, cap);
+                io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {tr ? ooc::row_panels(sr, row_bytes) : g.rows},
+                               io::Passes::once, made_rows(s))
+                    .for_each([&](const io::RowPiece& q) {
+                        const T* p = reinterpret_cast<const T*>(q.data);
+                        if (tr) ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, p, static_cast<blas_int>(sc), T(1), xp, 1, yp);
+                        else ooc::gemv_blocks(bl, g.first[q.index], g.first[q.index + 1], q.r0, p, static_cast<blas_int>(sc), sc, T(1), xp, yp);
+                    });
             }
             Y->set_scalar(1.0);
             done = true;
@@ -328,17 +419,46 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
 
 // Kernel contract (the eigensolver's block product, matrix_block_multiply): M square, a real
 // finite factor, not a view over bits or a closure, with storage of its own, and one of: dense
-// float64 (any transpose and window), dense integer storage (read in float64), a float64
-// triangle or symmetric / antisymmetric class (no window). X and Y n x w row-major float64, w
+// float64 or float32 (any transpose and window), dense integer storage (read in float64), a
+// float64 or float32 triangle or symmetric / antisymmetric class (no window); float32 storage
+// is multiplied in float32. X and Y n x w row-major float64, w
 // >= 1. Y = M X, each column M x_c to rounding (not bit for bit M's matrix-vector product: one
 // ?gemm or one packed pass for all w columns), from one read of M's storage.
 bool cpu::block_product_ok(const MatrixBase& m) { return block_kind(m) != BlockKind::None; }
 
 bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double* y) {
-    const BlockKind kind = block_kind(m);
+    BlockKind kind = block_kind(m);
     const uint64_t n = m.rows();
     if (kind == BlockKind::None || w < 1) return false;
+    // A pending cast is computed once (its first pass) and read as stored: converting every pass
+    // cost 1.5x the time (eigvalsh, n = 6,000, k = 5: 5.35 s against 3.51 s). Past the room its
+    // storage is a file, by the storage's own plan; reading it a panel at a time unwritten is the
+    // streaming read's (#420).
+    if (kind == BlockKind::Pending) {
+        (void)m.require_mapper()->get_data();  // (computes the pending storage)
+        kind = block_kind(m);
+        if (kind == BlockKind::None || kind == BlockKind::Pending) return false;
+    }
     require_blas_dims({n, m.base_cols(), n * w}, "block product");
+    bool single = false;  // float32 storage
+    visit_dtype(m.get_data_type(), [&](auto tag) { single = std::is_same_v<typename decltype(tag)::type, float>; });
+    if (single) {
+        // Single precision, as M's matrix-vector product: X rounded to float32, one ?sgemm a panel
+        // (or the packed kernel in float32), Y widened. The block of 4 had been 4 single products
+        // (sgemv each, one read of M's storage each): eigvalsh n = 5,000, 1.55 s against 0.98 s
+        // in float64 (PR 425).
+        const core::PoolScratch<float> xf(n * w), yf(n * w);
+        for (uint64_t i = 0; i < n * w; ++i) xf.get()[i] = static_cast<float>(x[i]);
+        if (kind == BlockKind::Dense) {
+            dense_panels<float>(m, dense_alpha<float>(m, 1.0), xf.get(), w, yf.get());
+            debug_trace::set_last("cpu.block.sgemm");
+        } else {
+            if (!packed_product<float>(m, xf.get(), w, yf.get())) return false;
+            debug_trace::set_last("cpu.block.packed");
+        }
+        for (uint64_t i = 0; i < n * w; ++i) y[i] = static_cast<double>(yf.get()[i]);
+        return true;
+    }
     if (kind == BlockKind::Dense) {
         dense_panels<double>(m, dense_alpha<double>(m, 1.0), x, w, y);
         debug_trace::set_last("cpu.block.gemm");

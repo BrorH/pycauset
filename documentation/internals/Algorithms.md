@@ -1,6 +1,8 @@
 # Algorithms
 
-The algorithms behind the operations, as they run in R1 (CPU only; see
+Box in the engine map: [[internals/engine-map/Linear algebra|Linear algebra]] ([[internals/Architecture|Architecture]], section 5.3).
+
+The algorithms behind the operations, as they run (CPU only; see
 [[internals/Compute Architecture|Compute Architecture]] for the dispatch and the file map).
 
 ## Matrix multiplication
@@ -11,7 +13,8 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   every partial sum is an integer below 2^53 (F-055); past that, each operand split into
   balanced base-2^w digits (|digit| <= 2^(w-1), k 2^(2w-2) < 2^53), one exact `dgemm` per
   digit pair, summed in 128 bits (`int_matmul_via_split_dgemm`: int64 n = 1537 52 s -> 0.27 s);
-  the 128-bit loop when a partial sum leaves 128 bits or the buffers do not fit in RAM.
+  the 128-bit loop when a partial sum leaves 128 bits (the split makes no RAM check: its buffers
+  are storage).
   Overflow of the result dtype raises.
 - **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
   of row i of the left operand, the right operand's bit row into row i of the result
@@ -80,12 +83,24 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   column's largest value at n = 10^5, 11 at 10^7; as fast as double sums, where exact sums made
   eigenvalue calls 1.5-1.7x slower; the top Pauli-Jordan eigenvalues agree with today's and with
   dense LAPACK to ~14 digits: PR 15). `pc._native._matrix_block_multiply(a, x, exact=True)` gives
-  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) and max(2k + 1, 30),
-  raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
+  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) (blocks of 4 on every
+  operator: one vector finds one copy of a repeated eigenvalue), raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
-  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(2k + 1, 60) by default (a
-  random n = 6000 matrix did not converge with 30), its vectors checked with fresh products too.
+  Everything else takes Spectra's implicitly restarted Arnoldi, m = max(4k + 20, 60) by default (a
+  random n = 6000 matrix did not converge with 30 at k = 10; with 2k + 1 at k = 20-50 its restart
+  count was a lottery in tol, 37-813 restarts, and its top-k set was wrong more often: 9 of 18
+  cells against 2 of 18, benchmarks/eig_tolerance.py --general-m), every value checked with a fresh
+  product of its Ritz vector too, the values-only calls included (a non-normal tridiagonal Toeplitz
+  gave spurious values of modulus 28-30, norm 3.7, where only the vectors were checked).
+  A general matrix the plan reads past the memory (`core::Plan::of` of the bytes its products
+  read: a view's window, not its parent's file) takes the block solver instead, with a general projection
+  (H's real Schur form gives real values and conjugate pairs a +- ib, a pair keeps the plane
+  (Re y, Im y); m at least 4k + 20; the residual floor's scale also counts ||A q|| of the basis
+  vectors): past the memory a pass is a read of the file, and it needs 7x fewer (k = 4 of a 7.2 GB
+  file: 10 passes against 69). In memory Arnoldi stays, 3-12x faster on crowded spectra
+  (EIGEN_PAST_RAM.md §3a); both return the top k to tol. Arnoldi returns one member of a
+  conjugate pair cut by k, so its missing member is added before the order picks (+i first).
   Non-convergence raises (no partial answers); float32 input with `tol` below float32's epsilon
   raises up front.
   **The dense route** (LAPACK on the whole matrix, then the k largest) is taken where the Krylov
@@ -94,9 +109,10 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   for a stored matrix and k >= n^2 / 12,500 for a causal closure (an iterative solve pays per
   expansion for its projected problem and residuals). There `eigvalsh(a, k)` and `eigh(a, k)` agree
   to rounding (LAPACK's values-only mode), on the iterative routes bit for bit.
-- **Skew matrices:** `eigvals_skew` / `eig_skew` are dense: one Hermitian solve of -iA in
-  complex128 (`skew_hermitian_solve`, O(n^3) time and 16 n^2 bytes, whatever k), giving exact
-  +- pairs of purely imaginary values.
+- **Skew matrices:** `eigvals_skew` / `eig_skew` go through `eig_topk` and the block solver
+  (`Decompositions.cpp`); a dense Hermitian solve of -iA in complex128 (`skew_hermitian_solve`,
+  O(n^3) time and 16 n^2 bytes) where that route is dense, giving exact +- pairs of purely
+  imaginary values.
 - **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
   order; an inf or nan element still raises, as NumPy).
 
@@ -115,7 +131,7 @@ inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
 Hermitian or skew-Hermitian `A` (complex symmetric too) is inverted by LAPACK's Bunch-Kaufman
 `?sytrf` / `?sytri` (`?hetrf` / `?hetri`; skew-Hermitian through the Hermitian iA), symmetric by
 construction with a residual small on both sides (`symmetric_inverse` in CpuLinalg.cpp; keeping
-one half of the LU inverse was kappa eps: bug catalog 622). An antisymmetric `A` takes the LU
+one half of the LU inverse was kappa eps). An antisymmetric `A` takes the LU
 inverse's antisymmetric part (no LAPACK routine), and an odd one raises "Singular matrix" (singular
 by its class). An inf or nan element takes the LU solve in every class (NumPy's values).
 `solve` with a triangular or diagonal `A` is one
@@ -167,7 +183,7 @@ bound as `_sprinkle_points`):
 4. The set stores the sorted points, coordinate-major, as embedded points
    (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
    points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
-   2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
+   2^18 points the call runs without the GIL as a watched call (`without_gil`:
    Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
 `coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.
@@ -181,7 +197,8 @@ drawn by another version keeps its points but not its seed (`c.seed` is `None`),
 
 ## Chain ranks, layers and a longest chain
 
-`CausalSet.layers()` and `longest_chain()` (`src/math/CausalMatrix.cpp`) need, for each element
+`CausalSet.layers()` and `longest_chain()` (`src/math/CausalMatrix.cpp`, which hands a causal
+matrix to `order::chain_ranks` in `src/order/families/Ranks.cpp`) need, for each element
 j, the length of the longest chain ending at j. On a causal matrix (time-labelled, packed
 triangle) the elements push in index order: blocks of 256 rows push within the block, then to
 every later column, the columns split into ranges on the pool (each range's ranks written by

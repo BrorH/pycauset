@@ -10,7 +10,7 @@ c = synthetic.chain(5)                       # the total order
 print(repr(c), c.relation_fraction())        # <CausalSet n=5> 1.0
 print(synthetic.antichain(5).relation_fraction())   # 0.0: the empty order
 t = synthetic.transitive_percolation(0.3, 200, seed=1)
-print(repr(t), len(t.longest_chain()))       # <CausalSet n=200 seed=1> 81
+print(repr(t), len(t.longest_chain()))       # <CausalSet n=200 seed=1> 82
 g = synthetic.product_order((2, 3))          # a 2 x 3 grid poset
 print(g.C)
 # [ [0 1 1 1 1 1]
@@ -33,12 +33,12 @@ print(p.C[0, 2])                             # True
 | `product_order(dims)` | The grid poset (product of chains): an element per grid point, labelled in row-major order, `a < b` when every coordinate of `a` is at most that of `b`. `product_order(())` is the one-element set. Its spectra have exactly repeated eigenvalues: the top-k eigen functions (`k=`) can return them fewer times than they occur; use the full `eigh` / `eigvalsh`. |
 | `poset(relations, n=None)` | An explicit user order from `(i, j)` pairs ("i precedes j"), transitively closed. Every pair needs `i < j` (label the elements in an order compatible with the relations); a pair with `i >= j` or an index outside `0 .. n - 1` raises `ValueError`, an index that is not an integer (a bool included) `TypeError`. |
 
-Each generator applies the transitive closure internally and returns a validated `CausalSet`.
+Each generator applies the transitive closure internally and returns a `CausalSet` that is an order by construction.
 
 ## Arguments
 
-- Sizes (`n`, the entries of `dims`) are non-negative integers: a negative one raises
-  `ValueError`, a float or a bool `TypeError`.
+- Sizes (`n`, the entries of `dims`) are non-negative integers (a float that holds one, such as
+  `1e3`, counts as one): a negative one raises `ValueError`, another float or a bool `TypeError`.
 - `p` is a probability: outside `[0, 1]` or nan raises `ValueError`, a non-number `TypeError`.
 - `seed` is taken as by [[docs/functions/pycauset.causet.md|pycauset.causet]]: an integer
   (`0 .. 2**64 - 1`, Python's or NumPy's), a string (hashed) or `None` (a fresh one, drawn from
@@ -58,7 +58,7 @@ same set on every machine. `p` is used rounded down to a multiple of `2⁻⁶⁴
 ## See also
 
 - [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: what a generator returns
-- [[docs/functions/pycauset.causet.md|pycauset.causet]]: causal sets sprinkled into a spacetime
+- [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set from a causal matrix or a poset string
 - [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]]: the regions to sprinkle into
 - [[docs/functions/pycauset.pauli_jordan.md|pycauset.pauli_jordan]]: the Pauli-Jordan matrix of any order
 - [[guides/Causal Sets.md|Causal Sets guide]]

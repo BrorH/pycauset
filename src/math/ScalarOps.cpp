@@ -109,7 +109,7 @@ struct RealTimesComplex {
 // unsigned ones too): one cast a value. Half precision: computed in single / double (`compute`),
 // then narrowed.
 static DataType conversion_compute(DataType out, DataType compute) {
-    return out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
+    return out == DataType::FLOAT16 ? compute : out;
 }
 
 std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out) {
@@ -167,7 +167,7 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
             if (view_only) return map::two_valued(a, alg, k, out, f, "scalar.view");
             return dense ? map::dense(a, k, out, f, "scalar.map") : map::unary(a, alg, k, out, f, "scalar.map");
         };
-        if (compute == DataType::COMPLEX_FLOAT32) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
+        if (compute == DataType::COMPLEX64) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
         return go(DataType::FLOAT64, RealTimesComplex<double>{scalar_as<std::complex<double>>(s)});
     }
     if (conversion && view_only) return nullptr;  // (a cast is written out)
@@ -206,7 +206,7 @@ using detail::scalar_as;
 
 bool view_rounds_values(const MatrixBase& a) {
     const DataType d = a.get_data_type();
-    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX_FLOAT16 && d != DataType::COMPLEX_FLOAT32)
+    if (d != DataType::FLOAT16 && d != DataType::FLOAT32 && d != DataType::COMPLEX64)
         return false;
     const std::complex<double> s = a.get_scalar();
     return s != std::complex<double>(1.0, 0.0) && s != std::complex<double>(-1.0, 0.0) && std::isfinite(s.real()) &&
@@ -299,7 +299,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
 // Value bounds, recorded: A + k, A - k, k - A and A * k map every element by the
 // same monotone function, so the result's extremes are that function of A's (exact; the values
 // never wrap). Recorded when A's are kept, so the next integer operation needs no scan.
-// A weak (Python) scalar against a float32 / float16 / complex64 / complex_float16 operand whose
+// A weak (Python) scalar against a float32 / float16 / complex64 operand whose
 // precision the result keeps: NumPy 2 first rounds it to that precision (NEP 50). The engine
 // applies it in double (Lazy Evaluation: the last digit), except where the rounding leaves the
 // range: a finite value past the dtype's largest is inf, a nonzero one below half its smallest
@@ -310,8 +310,8 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
     const DataType in = a.get_data_type();
     if (!is_real_float_dtype(in) && !is_complex_dtype(in)) return std::nullopt;
     const DataType out = promotion::resolve_scalar(op, in, s);
-    const bool half = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16;
-    const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX_FLOAT32;
+    const bool half = out == DataType::FLOAT16;
+    const bool single = out == DataType::FLOAT32 || out == DataType::COMPLEX64;
     if (!half && !single) return std::nullopt;
     // Half precision under any operation but `*` (a factor, applied in double): the scalar is
     // NumPy's float16 value. Applied in float32 it would not be
@@ -340,13 +340,16 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return scalar_op(x, op, s); })) return g;  // a grid: per leaf (BlockOps.hpp)
     if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
+    // A zero block times inf or nan: its zero in the product's dtype (pattern::zero_result).
+    if (const auto c = s.as_complex(); op == ScalarOpKind::Mul && !(std::isfinite(c.real()) && std::isfinite(c.imag())))
+        if (auto z = pattern::zero_result(a, promotion::resolve_scalar(op, a.get_data_type(), s))) return z;
     // A bool diagonal or identity times a scalar (a product keeps the diagonal): its n values as a
     // 1 x n row, the product there, a diagonal again. The generic route wrote n x n bits and
     // packed them (D * True at n = 10^5: 12.5 s and 3.7 GB).
     if (a.get_data_type() == DataType::BIT && op == ScalarOpKind::Mul)
         if (const auto row = diagonal_row(a)) {
             auto r = scalar_op(*row, op, s);
-            if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r), false));
+            if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r)));
         }
     // A real rectangular identity with a non-finite factor: its values first (convert writes the
     // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part would read
@@ -354,7 +357,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     if (a.get_structure() == Structure::IDENTITY && a.rows() != a.cols() && !a.is_subview() &&
         !is_complex_dtype(a.get_data_type())) {
         const std::complex<double> f = a.get_scalar();
-        if (f.imag() == 0.0 && !std::isfinite(f.real())) return scalar_op(*convert(a, a.get_data_type(), Keep::Structure), op, s);
+        if (f.imag() == 0.0 && !std::isfinite(f.real())) return scalar_op(*convert_operand(a, a.get_data_type(), Keep::Structure), op, s);
     }
     auto out = scalar_op_compute(a, op, s);
     if (out && is_int_dtype(out->get_data_type()) && s.kind == ScalarArg::Kind::Int && !s.beyond_64_bits &&
@@ -374,7 +377,6 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return out;
 }
 
-static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
 // ------------------------------------------------------------- the storage tier
 // Unsigned integers are storage-tier dtypes (documentation/dev/design/TIERS.md): an operation widens the
@@ -410,11 +412,11 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
     const std::complex<double> f = a.get_scalar();
     if (a.get_data_type() == DataType::FLOAT16 && f.imag() == 0.0 && std::signbit(f.real()) && std::isfinite(f.real()) &&
         a.get_structure() != Structure::DENSE && a.get_structure() != Structure::IDENTITY && !a.is_subview()) {
-        auto w = convert(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
+        auto w = convert_operand(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
         w->set_scalar(-1.0);
         return w;
     }
-    return convert(a, rules::compute_dtype(a.get_data_type()), Keep::Structure);
+    return convert_operand(a, rules::compute_dtype(a.get_data_type()), Keep::Structure);
 }
 
 static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
@@ -422,9 +424,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     const bool int_arith = s.kind == ScalarArg::Kind::Int && op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv;
     // uint64 with a signed NumPy integer (or a signed matrix with np.uint64): NumPy has no integer
     // dtype for both; PyCauset computes exactly in int64.
-    const bool mixed64 = int_arith && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
-                         ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
-                          (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)));
+    const bool mixed64 = int_arith && s.strong && uint64_with_signed(in, s.strong_dtype);
     DataType target = mixed64 ? DataType::INT64 : promotion::resolve_scalar(op, in, s);
     bool bounded = false;  // target holds every value of the exact result
     std::unique_ptr<MatrixBase> kept;  // (NumPy's dtype first, measured: bounded_scalar's rule)
@@ -491,27 +491,7 @@ static bool factor_folds(const MatrixBase& a, std::complex<double> k) {
     return finite(f) && f != zero && std::abs(f) >= std::numeric_limits<double>::min();
 }
 
-// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural-zero rule):
-// A * s with s infinite or nan, A triangular / diagonal / an identity / antisymmetric and the
-// result dense, has 0 where A has a structural zero (pattern::StructuralRule, the element-wise
-// product's rule too), not NumPy's 0 * inf = nan. The kernels apply the op to the empty part's
-// zero; this rare case is patched after them, in the logical orientation. Stored zeros still give
-// nan. T * (inf + 1j) and int32 T * inf were nan there.
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
-    auto out = scalar_op_compute_raw(a, op, s);
-    if (out && op == ScalarOpKind::Mul && !a.is_subview() && out->get_structure() == Structure::DENSE &&
-        out->rows() == a.rows() && out->cols() == a.cols() && !is_integer_or_bit(out->get_data_type())) {
-        const std::complex<double> c = s.as_complex();
-        const pattern::StructuralRule zeros(a);
-        if (zeros.kind != pattern::StructuralRule::None && (!std::isfinite(c.real()) || !std::isfinite(c.imag())))
-            for (uint64_t i = 0; i < out->rows(); ++i)
-                for (uint64_t j = 0; j < out->cols(); ++j)
-                    if (zeros.at(i, j)) out->set_element_as_double(i, j, 0.0);
-    }
-    return out;
-}
-
-static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         // True division converts the integers to float64 first (NumPy: int8 / 2**64 is 1.6e-19;
@@ -520,7 +500,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (op == ScalarOpKind::TrueDiv || op == ScalarOpKind::RTrueDiv) {
             ScalarArg f = s;
             f.beyond_64_bits = false;
-            return scalar_op_compute_raw(a, op, f);
+            return scalar_op_compute(a, op, f);
         }
         throw std::overflow_error("Python integer out of bounds for int64 and uint64 (PyCauset does not wrap)");
     }
@@ -552,12 +532,31 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         const bool finite_nonzero = std::isfinite(k.real()) && std::isfinite(k.imag()) && k != std::complex<double>(0.0, 0.0);
         if (op == ScalarOpKind::Mul || finite_nonzero) {
             const std::complex<double> v = view_value(1.0, a.get_scalar(), a.is_conjugated());
-            // (Real values in real arithmetic: (1 + 0j) * (inf + 0j) has a nan imaginary part.)
-            const bool real = v.imag() == 0.0 && k.imag() == 0.0;
-            const std::complex<double> r = real ? std::complex<double>(op == ScalarOpKind::Mul ? v.real() * k.real()
-                                                                                                : v.real() / k.real(), 0.0)
-                                           : op == ScalarOpKind::Mul ? v * k : v / k;
-            if (is_complex_dtype(out) || r.imag() == 0.0) {
+            // The identity made reads its value as (1 + 0j) * factor, NumPy's product of a real 1
+            // with it: a real v scales k's parts (its product in NumPy's terms read back, inf + 1j
+            // giving inf + nan j). A complex v times a factor that is not finite would not read
+            // back (v * k is multiplied by 1 again: nan + nan j); it goes the kernels' way below
+            // (catalog 635).
+            // A complex quotient in the result's precision, as NumPy divides (complex64 1 / (2 - 3j)
+            // rounded from double was an ulp off).
+            const auto quotient = [&] {
+                std::complex<double> q = scalar::true_divide(v, k);
+                visit_dtype(out, [&](auto tag) {
+                    using T = typename decltype(tag)::type;
+                    using R = rules::Rules<T>;
+                    if constexpr (R::is_complex) {  // (complex64's quotient in single precision; half's too)
+                        using C = std::complex<std::conditional_t<R::is_half, float, typename R::Real>>;
+                        q = std::complex<double>(scalar::true_divide(C(v), C(k)));
+                    }
+                });
+                return q;
+            };
+            const bool real = v.imag() == 0.0;
+            const std::complex<double> r =
+                real ? (op == ScalarOpKind::Mul ? std::complex<double>(v.real() * k.real(), k.imag() == 0.0 ? 0.0 : v.real() * k.imag())
+                                                : (k.imag() == 0.0 ? std::complex<double>(v.real() / k.real(), 0.0) : quotient()))
+                     : op == ScalarOpKind::Mul ? scalar::multiply(v, k) : quotient();
+            if ((is_complex_dtype(out) || r.imag() == 0.0) && (real || (std::isfinite(r.real()) && std::isfinite(r.imag())))) {
                 auto res = ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::IDENTITY, "");
                 res->set_scalar(r);
                 return res;
@@ -600,12 +599,12 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // identity's factor), then the dtype-kept rules below (an identity stays one: a factor view).
     if (is_complex_dtype(in) && is_complex_dtype(out) && out != in && a.get_structure() != Structure::DENSE &&
         !a.is_subview())
-        return scalar_op(*convert(a, out, Keep::Structure), op, s);
+        return scalar_op(*convert_operand(a, out, Keep::Structure), op, s);
 
     if (factor) {
         // Not folded into the view's factor where the fold is not exact: its values are written out
         // first, and the factor is the new view's (NumPy's two steps).
-        if (!factor_folds(a, *factor)) return scalar_op(*convert(a, in, Keep::Structure), op, s);
+        if (!factor_folds(a, *factor)) return scalar_op(*convert_operand(a, in, Keep::Structure), op, s);
         return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(*factor) : a.multiply_scalar(factor->real());
     }
     return run_exact(a, out, op, s);

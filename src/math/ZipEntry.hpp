@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -58,9 +59,10 @@ inline std::pair<uint64_t, uint64_t> broadcast_shape(const MatrixBase& a, const 
 // rule knows) and no operand loses by the flip: an upper triangle (its structure) or another
 // untransposed matrix (read across its rows). Diagonals, identities and dense rows, columns and
 // 1 x 1 operands read the same either way. `absorbs` (f(0, y) = f(x, 0) = 0): a lower triangle
-// keeps the result lower whatever the other operand is. No windows.
-inline bool runs_transposed(const MatrixBase& a, const MatrixBase& b, bool absorbs) {
-    if (a.is_subview() || b.is_subview()) return false;
+// keeps the result lower whatever the other operand is. No windows. Any number of operands (where,
+// clip: a condition y != 0 of a transposed y is a transposed bool matrix, read across its bits).
+template <size_t N>
+bool runs_transposed(const std::array<const MatrixBase*, N>& in, bool absorbs) {
     auto tri = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR; };
     auto neutral = [](const MatrixBase& m) {
         const Structure s = m.get_structure();
@@ -70,10 +72,18 @@ inline bool runs_transposed(const MatrixBase& a, const MatrixBase& b, bool absor
     auto flips = [&](const MatrixBase& m) {
         return !neutral(m) && m.is_transposed() && (m.get_structure() == Structure::DENSE || tri(m));
     };
-    if (!flips(a) && !flips(b)) return false;
-    const bool lower = (flips(a) && tri(a)) || (flips(b) && tri(b));
-    auto ok = [&](const MatrixBase& m) { return neutral(m) || m.is_transposed() || (!tri(m) && absorbs && lower); };
-    return ok(a) && ok(b);
+    bool any = false, lower = false;
+    for (const MatrixBase* m : in) {
+        if (m->is_subview()) return false;
+        any = any || flips(*m), lower = lower || (flips(*m) && tri(*m));
+    }
+    if (!any) return false;
+    for (const MatrixBase* m : in)
+        if (!(neutral(*m) || m->is_transposed() || (!tri(*m) && absorbs && lower))) return false;
+    return true;
+}
+inline bool runs_transposed(const MatrixBase& a, const MatrixBase& b, bool absorbs) {
+    return runs_transposed(std::array<const MatrixBase*, 2>{&a, &b}, absorbs);
 }
 
 // The class of f(a, b) as `result`. Operands of one square shape: by f's algebra. A 1 x 1 operand k
@@ -101,6 +111,10 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
         g = {.zero = true};  // f(0, k) = 0 for every k
     } else if (zero_pattern) {
         const auto zero = ObjectFactory::create_matrix(1, 1, x.get_data_type(), Structure::DENSE, std::string());
+        // (A question, not the call's result: a 1 x 1 destination (D += T of 1 x 1 operands, a
+        // grid product's 1 x 1 sum) is not written by it. It took D and the call's own result
+        // was another object: catalog 626.)
+        const core::Destination::Aside not_the_result;
         g = {.zero = (sa ? at(a, *zero) : at(*zero, b))->get_element_as_complex(0, 0) == z0};
     }
     const Structure st = pattern::unary_result(x, g, result);
@@ -155,6 +169,7 @@ template <size_t N, typename Kernel>
 std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixBase*, N>& in, DataType result,
                                 structure::ResultStructure rs, Kernel&& kernel) {
     const auto [rows, cols] = broadcast_shape(in, name);
+    const core::Plan plan = entry_plan(name, in, result_bytes_of(rows, cols, result, rs.structure));
     std::unique_ptr<MatrixBase> out;
     {
         const Structure st = rs.structure;

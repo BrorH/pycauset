@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/core/Targets.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
@@ -33,11 +35,16 @@ struct TriangularLayout {
 // producers' bit rows (order/Edges.cpp, EmbeddedPoints.cpp), which are then a causal matrix's.
 std::shared_ptr<const TriangularLayout> triangular_layout(uint64_t n, bool has_diagonal, uint64_t element_bits,
                                                          uint64_t alignment_bits);
+// The same layout's size in bytes (its size_in_bytes), in O(alignment) and no table: the size of a
+// storage before it is made (a plan's result, ObjectFactory::storage_bytes).
+uint64_t triangular_bytes(uint64_t n, bool has_diagonal, uint64_t element_bits, uint64_t alignment_bits);
 
 // Non-template base class for shared logic (offsets)
 class TriangularMatrixBase : public MatrixBase {
 public:
     using MatrixBase::MatrixBase;
+    // Every packed class pads its rows to 64 bits (the triangles, bit ones too, and the symmetric family).
+    static constexpr uint64_t kRowAlignmentBits = 64;
 
     // 0 for a class without packed rows of its own (the bit views of BitClosureMatrix.hpp).
     uint64_t get_row_offset(uint64_t i) const {
@@ -65,11 +72,15 @@ protected:
 template <typename T>
 class TriangularMatrix : public TriangularMatrixBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool has_diagonal) {
+        return triangular_bytes(n, has_diagonal, sizeof(T) * 8, kRowAlignmentBits);
+    }
     TriangularMatrix(uint64_t n, const std::string& backing_file = "", bool has_diagonal = false)
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
         // Calculate offsets for T (sizeof(T)*8 bits per element), aligned to 64 bits
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
         initialize_storage(size_in_bytes, backing_file, 
                          std::string("triangular_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          8,
@@ -88,7 +99,7 @@ public:
                      bool has_diagonal = false)
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, kRowAlignmentBits);
         initialize_storage(size_in_bytes, backing_file, 
                          "", 
                          8,
@@ -122,7 +133,7 @@ public:
                      std::shared_ptr<const TriangularLayout> layout = nullptr)
         : TriangularMatrixBase(n, std::move(mapper), pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        init_layout(sizeof(T) * 8, 64, std::move(layout));
+        init_layout(sizeof(T) * 8, kRowAlignmentBits, std::move(layout));
     }
 
     // A zero outside the triangle is what is there already: accepted, as the bit triangle and
@@ -145,7 +156,7 @@ public:
         });
         if (inside == 0) return;
         ensure_unique();
-        char* base = static_cast<char*>(require_mapper()->get_data());
+        char* base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (outside(i, j)) return;
             if (t) std::swap(i, j);
@@ -205,7 +216,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {

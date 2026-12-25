@@ -1,4 +1,6 @@
 #pragma once
+#include <complex>
+#include <optional>
 // The one place that answers "which class is this operand?" (the operator layer,
 // documentation/dev/design/OPERATOR_LAYER.md; Dtype Exceptions.md, "Class questions").
 //
@@ -13,13 +15,14 @@
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
 // `bit_view`, `closure`, `lazy_closure`, `causal`, `bit_triangle`, `dense_bits`, `unit`, `view_bits`,
-// `plain_bits`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
+// `plain_bits`, `typed_window`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
 // The tags are checked against RTTI: in a debug build on every call, and by
 // tests/engine/test_class_questions.py on every class the catalogue offers (`_class_tags_agree`).
 
 #include <cassert>
+#include <cmath>
 #include <complex>
 #include <cstdint>
 #include <stdexcept>
@@ -38,7 +41,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset::cls {
 
@@ -142,10 +144,6 @@ template <typename T>
 struct Tag<DenseVector<T>> {
     static bool of(const VectorBase& v) { return v.get_structure() == Structure::VECTOR && dtype_is<T>(v); }
 };
-template <>
-struct Tag<UnitVector> {
-    static bool of(const VectorBase& v) { return v.get_structure() == Structure::UNIT_VECTOR; }
-};
 
 template <typename C, typename B>
 using like_t = std::conditional_t<std::is_const_v<B>, const C, C>;
@@ -232,9 +230,6 @@ inline const TriangularMatrix<bool>* bit_triangle(const MatrixBase& m) { return 
 // Bit storage as dense rows of words (fixed stride), or nullptr.
 inline const DenseMatrix<bool>* dense_bits(const MatrixBase& m) { return as<DenseMatrix<bool>>(m); }
 
-// A standard basis vector e_k, or nullptr.
-inline const UnitVector* unit(const VectorBase& v) { return as<UnitVector>(v); }
-
 // A causal matrix as the order layer reads it: a strictly upper bool triangle (no diagonal) with
 // no view (not transposed, no window, the factor 1); nullptr for anything else.
 inline const TriangularMatrix<bool>* causal(const MatrixBase& m) {
@@ -288,11 +283,61 @@ bool with_view(const MatrixBase& m, F&& f) {
     return false;
 }
 
+// Whether the typed readers read a window of `m` (windowed_clone) as a typed operand: dense storage
+// of a byte-addressed dtype. Every other class's window, bits included, reads through the virtual
+// accessor (or is copied: block::cut).
+inline bool typed_window(const MatrixBase& m) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() != DataType::BIT;
+}
+
 // Bit storage the bit kernels read whole: a causal (triangular) or dense bool matrix.
 inline bool plain_bits(const MatrixBase& m) {
     return m.get_data_type() == DataType::BIT &&
            (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DENSE);
 }
+
+// Whether m's class holds structure s by construction, exactly, with no value read: a real
+// symmetric, identity or diagonal matrix (any view) is symmetric; a real antisymmetric matrix (no
+// window) is antisymmetric. False means only "not by its class". The top-k solvers' first question,
+// and a grid's diagonal tiles' in has_exact_structure.
+// `finite`: and every value is known finite without a read, so a value test (nan fails it) holds
+// too: a closure C +- C^T whose two cells are finite under its view (a stored class may hold nan).
+// The structure checks ask so (has_exact_structure, has_structure): eigvals_skew(P, 10) at
+// n = 1,000,000 read P's C - C^T element by element for 3 h 45 min of its 4 h 13 min to learn it
+// was antisymmetric.
+inline bool holds_structure(const MatrixBase& m, Structure s, bool finite = false) {
+    if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return false;
+    const Structure st = m.get_structure();
+    const bool held = s == Structure::SYMMETRIC
+                          ? st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL
+                          : s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
+    if (!held || !finite) return held;
+    const BitClosureMatrix* c = as<BitClosureMatrix>(m);
+    if (!c) return false;
+    const BitView::Cells cells = c->cells();
+    auto known = [&](std::complex<double> v) {
+        const std::complex<double> x = view_value(v, m.get_scalar(), m.is_conjugated());
+        return std::isfinite(x.real()) && std::isfinite(x.imag());
+    };
+    return known(cells.one) && known(cells.zero);
+}
+
+// An identity matrix, square or rectangular, under any view (no window): its one value, on its
+// diagonal (m(0, 0) as the view gives it; 1 for an empty one); nullopt for every other class.
+inline std::optional<std::complex<double>> identity_value(const MatrixBase& m) {
+    if (m.get_structure() != Structure::IDENTITY || m.is_subview()) return std::nullopt;
+    return m.rows() > 0 && m.cols() > 0 ? m.get_element_as_complex(0, 0) : std::complex<double>(1.0, 0.0);
+}
+
+// The zero matrix held as an identity scaled by 0 (a zero block: ObjectFactory::create_zero): every
+// element of it is a structural zero, so 0 times anything (inf and nan too) is 0 there.
+inline bool zero_identity(const MatrixBase& m) {
+    const auto v = identity_value(m);
+    return v && *v == std::complex<double>(0.0, 0.0);
+}
+// Whether either operand of a product is one (its result is then 0: dispatch_matmul, the
+// element-wise product).
+inline bool zero_identity(const MatrixBase& a, const MatrixBase& b) { return zero_identity(a) || zero_identity(b); }
 
 }  // namespace pycauset::cls
 

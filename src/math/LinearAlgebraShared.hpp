@@ -27,7 +27,6 @@
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -132,8 +131,8 @@ inline bool factor_not_finite(const MatrixBase& m) {
 inline std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result) {
     const DataType d = m.get_data_type();
     if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, DataType::FLOAT32, Keep::Structure);
-    if (result == DataType::COMPLEX_FLOAT32 && (d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64))
-        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX_FLOAT32, Keep::Structure);
+    if (result == DataType::COMPLEX64 && (d == DataType::FLOAT64 || d == DataType::COMPLEX128))
+        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX64, Keep::Structure);
     return nullptr;
 }
 
@@ -159,12 +158,6 @@ inline DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64
     return past64_signed(sum, r) ? DataType::INT64 : DataType::UINT64;
 }
 
-// uint64 with a signed integer: no integer dtype holds both ranges, so the dtype rule raises;
-// the matrix product picks int64 or uint64 from the operands' value bounds (exact, raising past
-// them; NumPy computes in float64). The vector routes take it (matvec and dot do not raise).
-inline bool uint64_with_signed(DataType a, DataType b) {
-    return (a == DataType::UINT64 && is_signed_int_dtype(b)) || (b == DataType::UINT64 && is_signed_int_dtype(a));
-}
 
 // Value bounds for integer outer and cross products: the result interval chooses the
 // dtype (NumPy's when it holds it, else the smallest wider one; uint64 with a signed integer:
@@ -179,9 +172,9 @@ struct IntPlan {
 inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b, DataType numpy_r,
                                        IntRange (*interval)(IntRange, IntRange)) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool ia = is_int_dtype(da) || da == DataType::BIT, ib = is_int_dtype(db) || db == DataType::BIT;
+    const bool ia = is_integer_or_bit(da), ib = is_integer_or_bit(db);
     if (!ia || !ib || (da == DataType::BIT && db == DataType::BIT)) return std::nullopt;
-    const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
+    const bool mixed = uint64_with_signed(da, db);
     if (!mixed && !is_int_dtype(numpy_r)) return std::nullopt;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return std::nullopt;
@@ -211,7 +204,7 @@ inline void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
         if constexpr (rules::Rules<T>::is_int) {
             if (bounded_int_dtype(IntRange{v, v}, out.get_data_type()) != out.get_data_type())
                 throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-            static_cast<DenseMatrix<T>&>(out).data()[idx] = static_cast<T>(v);
+            static_cast<DenseMatrix<T>&>(out).data(PYCAUSET_RAW)[idx] = static_cast<T>(v);
         }
     });
 }
@@ -333,10 +326,10 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // gives), then the factor, exact and checked; each element is one term k x. Through the
     // dtype rule int16 k I with a uint64 vector would raise "no integer dtype holds both" though
     // the values fit.
-    if (int_factor && (is_int_dtype(vd) || vd == DataType::BIT)) {
+    if (int_factor && is_integer_or_bit(vd)) {
         auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), md, Structure::IDENTITY, "");
         const auto y = left ? vector_matrix_multiply(v, *plain) : matrix_vector_multiply(*plain, v);
-        return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg), y->is_transposed());
+        return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg));
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     // The plain identity in the pair's result dtype (its values are exact there): in its own
@@ -344,7 +337,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // k I where NumPy gives float64.
     const DataType pd = (is_real_float_dtype(r) || is_complex_dtype(r)) ? r : md;
     auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), pd, Structure::IDENTITY, "");
-    const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r), v.is_transposed());
+    const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r));
     return left ? vector_matrix_multiply(*sv, *plain) : matrix_vector_multiply(*plain, *sv);
 }
 }  // namespace

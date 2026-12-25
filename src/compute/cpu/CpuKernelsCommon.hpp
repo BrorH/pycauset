@@ -3,7 +3,9 @@
 #pragma once
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
+#include <array>
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 #include <complex>
@@ -29,27 +31,47 @@
 #include <immintrin.h>  // the target("avx2,f16c") span conversions
 #endif
 
+namespace pycauset::cpu {
+enum class TopkKind;  // CpuSolver.hpp
+}
+
 namespace pycauset::cpu_detail {
 
-    // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
-    // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
-    // cpu::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
-    // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
-    // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
-    // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are
-    // the vectors the fresh residual check multiplied: no product of their own.
+    // The top-k eigenvalues of a real operator (symmetric, antisymmetric or general: `kind`) by
+    // block Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
+    // cpu::eig_topk's path for every iterative top-k). A conjugate pair cut by k gives both: k + 1
+    // values. The eigenvectors of its values, when asked for: X (n x c, column-major) holds real
+    // columns; value t's unit eigenvector is X[:, col[t]] (sign 0: a real value), X[:, col[t]] + i
+    // X[:, col[t] + 1] (sign +1: A x = z x, z = i mu or a + ib) or its conjugate (sign -1, the value
+    // conj(z)). They are the vectors the fresh residual check multiplied: no product of their own.
     struct BlockVectors {
         std::vector<double> X;
         uint64_t n = 0;
         std::vector<int64_t> col;
         std::vector<int> sign;
     };
-    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
+    // The tie of the top-k order: magnitudes within kTopkTie of the largest are equal to rounding.
+    constexpr double kTopkTie = 1e-12;
+    // The one order of top-k values (eigh / eig with k, eigvals_skew, eig_skew): |value|
+    // descending, ties (kTopkTie) by the larger real part, then the larger imaginary part.
+    std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals);
+    std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
-    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
+    uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind kind);
+    // The plan of a Krylov solver over A (core/MemoryPlan.hpp): `bases` n x mcap bases of doubles
+    // (the block solver's V and W, Spectra's Arnoldi basis), the projected problem and a restart's
+    // block; A's storage (`a`, null: none stored) declared, read `passes` times at least. The
+    // block solver's V and W are storages of their own (`bases`: krylov_bases, two DenseMatrix of
+    // n x mcap doubles, made in that order), declared as the call's temporaries: the plan keeps
+    // each of them and A in memory or puts it in a file by the device bytes it saves. Without
+    // them (Spectra's basis, in its own vectors) the bases are claimed in memory.
+    core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
+                           int bases = 2, const core::Temp* temps = nullptr, uint64_t ritz_cols = 0);
+    // The block solver's V and W as those temporaries.
+    std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
@@ -62,7 +84,7 @@ namespace pycauset::cpu_detail {
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
     // contract does not hold (the caller goes on to the next route): a square triangular,
     // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
-    // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
+    // not a window or a view over bits (CpuMatvecPacked.cpp); float16 storage times a
     // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
     // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the logical values'
     // range, measured on the same read (the integer product rule's optimistic pass, catalog 587).
@@ -157,7 +179,7 @@ namespace pycauset::cpu_detail {
     // Spans of IEEE halves (raw bits) to floats and back, round-to-nearest-even: F16C (eight per
     // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
     // which agree bit for bit except that the hardware quiets a signalling NaN (an arithmetic
-    // result never is one). The scalar ones cost ~1.5 ns per float -> half: complex32 X + Y ran
+    // result never is one). The scalar ones cost ~1.5 ns per float -> half: float16 X + Y ran
     // at 8 ns an element on one thread.
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
     __attribute__((target("avx2,f16c"))) inline void halves_to_floats_f16c(const uint16_t* h, float* f, size_t n) {
@@ -190,98 +212,6 @@ namespace pycauset::cpu_detail {
         return (in_dim == out_dim) || (in_dim == 1);
     }
 
-    // Reads element (i, j) of a dense real operand as the result type T, a real float, honouring
-    // the view (transpose, offsets, broadcasting, scale factor). Built once per operation. (Its
-    // one user reads into double: int_matmul_via_dgemm, CpuMatmul.cpp.)
-    template <typename T>
-    struct StridedReader {
-        static_assert(std::is_floating_point_v<T>, "StridedReader: a real float result only");
-        using RowFn = void (*)(const StridedReader&, uint64_t, uint64_t, uint64_t, T*);
-        const void* data = nullptr;
-        int64_t base = 0, si = 0, sj = 0;
-        std::complex<double> scalar = 1.0;
-        int64_t kf = 1;  // integer factor of an integer view (applied with wrapping in U)
-        bool scaled = false;
-        RowFn row_fn = nullptr;
-        // Fills out[0 .. j1-j0) with elements (i, j0) .. (i, j1-1).
-        void row(uint64_t i, uint64_t j0, uint64_t j1, T* out) const { row_fn(*this, i, j0, j1, out); }
-    };
-
-    template <typename T, typename U>
-    void strided_row(const StridedReader<T>& r, uint64_t i, uint64_t j0, uint64_t j1, T* out) {
-        const U* src = static_cast<const U*>(r.data) + r.base + static_cast<int64_t>(i) * r.si;
-        const int64_t sj = r.sj;
-        const uint64_t n = j1 - j0;
-        src += static_cast<int64_t>(j0) * sj;
-        if constexpr (rules::Rules<U>::is_int) {
-            // Integer operand: the view's value is wrap(x * k) in U, then converted to T.
-            if (r.scaled) {
-                const int64_t k = r.kf;
-                for (uint64_t q = 0; q < n; ++q) {
-                    const U v = pycauset::scalar::wrap_scale(src[static_cast<int64_t>(q) * sj], k);
-                    out[q] = static_cast<T>(static_cast<double>(v));
-                }
-                return;
-            }
-        }
-        if (r.scaled) {
-            const double s = r.scalar.real();
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
-        } else if constexpr (std::is_same_v<T, U>) {
-            if (sj == 1) {
-                std::memcpy(out, src, n * sizeof(T));
-            } else {
-                for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
-            }
-        } else {
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
-        }
-    }
-
-    // Which operands U the strided path handles: real ones (the result is a real float).
-    template <typename T, typename U>
-    constexpr bool strided_supported_v = !pycauset::is_complex_storage_v<U>;
-
-    template <typename T, typename U>
-    bool try_strided(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
-        if constexpr (!strided_supported_v<T, U>) {
-            return false;
-        } else {
-            const auto* data = cls::data<U>(m);
-            if (data == nullptr) return false;
-            if constexpr (rules::Rules<U>::is_int) {
-                // Integer operands carry only exact integer factors (integer views).
-                if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
-                r.kf = static_cast<int64_t>(m.get_scalar().real());
-            }
-            if (m.get_scalar().imag() != 0.0) return false;
-            const int64_t bc = static_cast<int64_t>(m.base_cols());
-            const bool tr = m.is_transposed();
-            int64_t si = tr ? 1 : bc, sj = tr ? bc : 1;
-            if (m.rows() == 1 && rows != 1) si = 0;  // broadcasting
-            if (m.cols() == 1 && cols != 1) sj = 0;
-            r.data = data;
-            r.base = static_cast<int64_t>(m.row_offset()) * bc + static_cast<int64_t>(m.col_offset());
-            r.si = si;
-            r.sj = sj;
-            r.scalar = m.get_scalar();
-            r.scaled = r.scalar != std::complex<double>(1.0, 0.0);
-            r.row_fn = &strided_row<T, U>;
-            return true;
-        }
-    }
-
-    template <typename T>
-    bool make_strided_reader(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
-        if (m.get_structure() != Structure::DENSE) return false;
-        bool ok = false;  // bits: the row readers
-        visit_dtype(m.get_data_type(), [&](auto tag) {
-            using U = typename decltype(tag)::type;
-            if constexpr (!rules::Rules<U>::is_bool) ok = try_strided<T, U>(m, rows, cols, r);
-        });
-        return ok;
-    }
-
     // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A
     // vector is one long row (Adding Operations §7): a few row tiles split their columns into
     // spans of 16K elements, so the pool gets work (ParallelFor runs fewer than 32 items inline,
@@ -292,7 +222,7 @@ namespace pycauset::cpu_detail {
         if (row_tiles >= 32) return 1;
         uint64_t spans = std::clamp<uint64_t>(cols / (uint64_t{1} << 14), 1, 64);
         // Large work in few row tiles (a 1024 x 1024 matrix in 64-row tiles is 16): enough spans
-        // for 32 tasks, ParallelFor's floor below which it runs inline (16 tasks ran complex32
+        // for 32 tasks, ParallelFor's floor below which it runs inline (16 tasks ran half-precision
         // views on one thread, 15 ms). Spans of at least 256 columns.
         if (rows * cols >= (uint64_t{1} << 18))
             spans = std::max(spans, std::min((32 + row_tiles - 1) / row_tiles, std::max<uint64_t>(cols / 256, 1)));

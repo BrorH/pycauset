@@ -1,0 +1,256 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "238b9781fa60ada8e3fd1af7337bd358718b262e",
+  "time": "2026-12-23T20:54:46+00:00",
+  "author_time": "2026-12-23T21:54:46+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "E2: the stored-rows source reads on the explicit route; reductions of files and of pending results walk through it (#515)"
+ },
+ "benchmarks": [
+  {
+   "group": "maps in memory",
+   "name": "B.T.astype(float64)[n=20000]",
+   "fullname": "bool_transposed::maps in memory::B.T.astype(float64)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7334124879998853,
+    "max": 0.8076495780005644,
+    "mean": 0.7725161174001187,
+    "stddev": 0.03195344449119247,
+    "rounds": 5,
+    "median": 0.7633869829996911,
+    "iqr": 0.04798957399907522,
+    "q1": 0.7550709820006887,
+    "q3": 0.8030605559997639,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.7334124879998853,
+    "hd15iqr": 0.8076495780005644,
+    "ops": 1.2944713740931022,
+    "total": 3.8625805870005934,
+    "iterations": 1,
+    "data": [
+     0.8076495780005644,
+     0.8030605559997639,
+     0.7334124879998853,
+     0.7633869829996911,
+     0.7550709820006887
+    ]
+   }
+  },
+  {
+   "group": "maps in memory",
+   "name": "B.T.astype(int32)[n=20000]",
+   "fullname": "bool_transposed::maps in memory::B.T.astype(int32)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.49438500099950033,
+    "max": 0.5257119329999114,
+    "mean": 0.5089749032002147,
+    "stddev": 0.011670958270111945,
+    "rounds": 5,
+    "median": 0.5060029920005036,
+    "iqr": 0.009238968000317982,
+    "q1": 0.5047678110004199,
+    "q3": 0.5140067790007379,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.49438500099950033,
+    "hd15iqr": 0.5257119329999114,
+    "ops": 1.9647334155622043,
+    "total": 2.544874516001073,
+    "iterations": 1,
+    "data": [
+     0.5047678110004199,
+     0.49438500099950033,
+     0.5140067790007379,
+     0.5257119329999114,
+     0.5060029920005036
+    ]
+   }
+  },
+  {
+   "group": "maps in memory",
+   "name": "B.T.astype(int8)[n=20000]",
+   "fullname": "bool_transposed::maps in memory::B.T.astype(int8)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22669647200018517,
+    "max": 0.25739025600069,
+    "mean": 0.24104965220012672,
+    "stddev": 0.011547164989576024,
+    "rounds": 5,
+    "median": 0.23851943899990147,
+    "iqr": 0.010370117998718342,
+    "q1": 0.23613598800056934,
+    "q3": 0.24650610599928768,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.22669647200018517,
+    "hd15iqr": 0.25739025600069,
+    "ops": 4.1485228909178,
+    "total": 1.2052482610006336,
+    "iterations": 1,
+    "data": [
+     0.22669647200018517,
+     0.23613598800056934,
+     0.23851943899990147,
+     0.25739025600069,
+     0.24650610599928768
+    ]
+   }
+  },
+  {
+   "group": "maps in memory",
+   "name": "square(B.T)[n=20000]",
+   "fullname": "bool_transposed::maps in memory::square(B.T)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22291111600043223,
+    "max": 0.2500073919991337,
+    "mean": 0.23729838580002252,
+    "stddev": 0.01155162407363989,
+    "rounds": 5,
+    "median": 0.24247869000009814,
+    "iqr": 0.01626530100020318,
+    "q1": 0.22741471500012267,
+    "q3": 0.24368001600032585,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.22291111600043223,
+    "hd15iqr": 0.2500073919991337,
+    "ops": 4.214103676384575,
+    "total": 1.1864919290001126,
+    "iterations": 1,
+    "data": [
+     0.22741471500012267,
+     0.22291111600043223,
+     0.2500073919991337,
+     0.24368001600032585,
+     0.24247869000009814
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-23T23:06:44.872747+00:00",
+ "version": "5.1.0",
+ "suite": "bool_transposed",
+ "argv": [
+  "--ram",
+  "--n",
+  "20000",
+  "--dir",
+  "/home/user/work",
+  "--label",
+  "old"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "label": "old",
+  "n": 20000,
+  "bits_bytes": 51204845,
+  "ram": true,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "29565"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "238b9781fa60-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 9.134
+}

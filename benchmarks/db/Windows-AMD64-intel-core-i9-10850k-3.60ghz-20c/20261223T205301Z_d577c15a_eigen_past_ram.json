@@ -1,0 +1,165 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d577c15a885d584c56b1055f62a30af454e72ba1",
+  "time": "2026-12-23T20:14:04Z",
+  "author_time": "2026-12-23T20:14:03Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Benchmark database: batch run at 502d3565 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "eigvals_k4[n=80000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eigvals_k4[n=80000,operand=A]",
+   "params": {
+    "n": 80000,
+    "operand": "A"
+   },
+   "param": "80000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1045008384,
+    "files_bytes": 0,
+    "read_bytes": 409796367360,
+    "written_bytes": 32960512,
+    "passes": 8.004,
+    "result": "max |w - c| / c = 1.12e-04 (checked in 0.0 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 200.2117055000017,
+    "max": 200.2117055000017,
+    "mean": 200.2117055000017,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 200.2117055000017,
+    "iqr": 0.0,
+    "q1": 200.2117055000017,
+    "q3": 200.2117055000017,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 200.2117055000017,
+    "hd15iqr": 200.2117055000017,
+    "ops": 0.004994712958978273,
+    "total": 200.2117055000017,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eig_k4[n=80000,operand=A]",
+   "fullname": "eigen_past_ram::past_ram::eig_k4[n=80000,operand=A]",
+   "params": {
+    "n": 80000,
+    "operand": "A"
+   },
+   "param": "80000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 407388160,
+    "files_bytes": 0,
+    "read_bytes": 512179706880,
+    "written_bytes": 16138240,
+    "passes": 10.004,
+    "result": "max ||M x - w x|| / |w| = 3.08e-10; max |w - c| / c = 1.12e-04 (checked in 169.1 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 226.41862259999834,
+    "max": 226.41862259999834,
+    "mean": 226.41862259999834,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 226.41862259999834,
+    "iqr": 0.0,
+    "q1": 226.41862259999834,
+    "q3": 226.41862259999834,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 226.41862259999834,
+    "hd15iqr": 226.41862259999834,
+    "ops": 0.004416597842160035,
+    "total": 226.41862259999834,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T20:53:01.905414+00:00",
+ "version": "5.1.0",
+ "suite": "eigen_past_ram",
+ "argv": [
+  "--n",
+  "80000",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\eig",
+  "--ops",
+  "eigvals_k4",
+  "eig_k4"
+ ],
+ "profile": {
+  "name": "pc-627-eig_d577c15a",
+  "timer": "time.perf_counter",
+  "n": 80000,
+  "dtype": "float64",
+  "ram_sizes": [],
+  "balloon_gib": 0.0,
+  "ram_bytes": 34202464256,
+  "available_bytes": 28820090880,
+  "backing_dir_free_bytes": 216543170560,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_PROFILE": "pc-627-eig_d577c15a",
+   "PYCAUSET_GUARD_PID": "14240"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 832.696
+}

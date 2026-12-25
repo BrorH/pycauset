@@ -17,7 +17,7 @@ def inv(a: Any) -> Any:
     NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
     triangular solves on A X = I).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
     Structure is kept: a triangular matrix (upper, or a lower view) inverts to a `TriangularMatrix`,
     a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`, a symmetric, antisymmetric,
@@ -78,13 +78,13 @@ def expm(a: Any) -> Any:
     SciPy's algorithm: Pade approximation with scaling and squaring (Al-Mohy & Higham 2009), its
     degree and the number of squarings chosen from norms of powers of A as SciPy chooses them.
     Every dtype, structure and view, in NumPy's LAPACK dtype (as SciPy): integers and bool in
-    float64, float16 / float32 in float32, complex_float16 / complex_float32 in complex64,
-    complex128 as is.
+    float64, float16 / float32 in float32, complex64 and
+    complex128 as they are.
     Structure is kept: a diagonal matrix gives the diagonal of `exp` of its diagonal, an identity
     `s I` gives `e^s I`; a real symmetric or a Hermitian matrix gives `V diag(e^w) V^H` by `eigh`,
     of its own class; a triangular matrix gives a `TriangularMatrix` (a lower view a lower one),
-    and a strictly triangular one, such as a causal matrix, the finite series `I + C + C^2 / 2! +
-    ...` up to the first power that is zero (exact arithmetic would end it at the longest chain).
+    a strictly triangular one, such as a causal matrix, included (a unit triangle: the same
+    scaling and squaring, its diagonal exact).
 
     Parameters
     ----------
@@ -303,7 +303,7 @@ def slogdet(a: Any) -> tuple[float, float]:
 
     It does not overflow where `determinant` would. Every dtype, structure and view, in NumPy's
     LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
 
     Parameters
@@ -437,7 +437,7 @@ def pinv(a: Any) -> Any:
     singular values of single-precision input (a rank-2 float32 6 x 6 matrix: entries up to 6e8
     in NumPy's default pseudoinverse, up to 0.4 here and with `rtol=None`).
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as
     is. Through `svd` and the engine's matmul; a `DiagonalMatrix` or `IdentityMatrix` from its
     diagonal (1 / d above the cutoff, else 0), in O(n).
@@ -482,7 +482,7 @@ def cholesky(a: Any) -> Any:
     As NumPy's `linalg.cholesky`: only the lower triangle is read; L is a lower `TriangularMatrix`
     (a transposed view of an upper triangle), in the LAPACK dtype.
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK `?potrf`.
 
     Parameters
@@ -533,7 +533,7 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     for real pivots), Q and R in its class.
     Every dtype, structure and view, in NumPy's LAPACK dtype:
     integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
 
     Parameters
@@ -580,7 +580,7 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
     """The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
 
     Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is. LAPACK runs on NumPy's layout (a column-major copy): in double
     precision U and Vh are NumPy's, signs included (bit for bit with the same LAPACK build); in
     single precision they follow the engine's LAPACK build, which can differ from NumPy's in the
@@ -635,7 +635,7 @@ def lu(a: Any) -> Any:
 
     A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
     The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
@@ -697,7 +697,7 @@ def lu_factor(a: Any) -> Any:
     `lu` of the same matrix factor it only once (while it is in RAM and at most 64 MB).
     A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
     view, in NumPy's LAPACK dtype: integers and bool in float64, float16 / float32 in float32,
-    complex_float16 / complex_float32 in complex64, complex128 as is.
+    complex64 and complex128 as they are.
 
     Parameters
     ----------
@@ -864,7 +864,7 @@ def solve(a: Any, b: Any) -> Any:
     (in RAM, up to 64 MB), so a second solve with the same matrix costs O(n²); for larger
     matrices keep `lu_factor(a)` and call `lu_solve`. A triangular or diagonal `a` is one
     triangular solve. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
 
     Parameters
@@ -923,7 +923,7 @@ def determinant(a: Any) -> Any:
 
     LU in the LAPACK dtype; structured classes use their structure (a triangular matrix multiplies
     its diagonal). Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
-    float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
+    float16 (which NumPy's linalg refuses) / float32 in float32, complex64
     in complex64, complex128 as is.
 
     Parameters

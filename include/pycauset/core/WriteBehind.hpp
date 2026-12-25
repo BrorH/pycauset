@@ -86,17 +86,25 @@ void set_write_budget_override(uint64_t bytes);
 // memory now, in large requests, so a kernel scanning rows in order finds them resident
 // instead of faulting them in a page at a time (out of core, page faults kept the disk "100%
 // busy" at a third of its bandwidth). A hint that never changes a value; on Windows it blocks
-// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/RangeReader.hpp).
+// its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/ReadRoute.hpp).
 void read_ahead(const void* p, size_t bytes);
+// The random-access hint on a range of a file mapping (on), or back to the default (off): its
+// page faults read no pages beside their own (RangeWriter's scattered route). Linux and macOS;
+// Windows has no per-view hint (its faults read a small cluster).
+void random_access(const void* p, size_t bytes, bool on);
 // The bytes from `base` (a registered view's start) the write-behind keeps resident: its `keep`,
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.
 uint64_t write_behind_keep(const void* base);
+// Tests: the view holding `p` keeps `bytes` resident (its part as if given when mapped), whatever
+// the room: a runner's room or pressure can leave a new view none.
+void write_behind_set_keep(const void* p, uint64_t bytes);
 // Writes every dirty page of the registered writable view at `base` to its file, for readers that
-// bypass the file cache (direct explicit reads, core/RangeReader.hpp): under the write-behind's
-// lock (no pass flushes it at the same time), FlushViewOfFile retried while another write of
-// those pages holds them (ERROR_LOCK_VIOLATION); any other failure throws pycauset::io_error (OSError).
-// A view that is not registered as writable (a copy-on-write file) has nothing to write.
-void flush_view_for_reads(const void* base);
+// bypass the file cache (Windows' direct explicit reads, core/ReadRoute.hpp), outside the
+// write-behind's lock. False when pages being written hold the flush off for longer than a second
+// (FlushViewOfFile's ERROR_LOCK_VIOLATION): the reader must then read through the mapping. Any
+// other failure throws pycauset::io_error (OSError). A view that is not registered as writable (a
+// copy-on-write file) has nothing to write; POSIX has nothing to do (true).
+bool flush_view_for_reads(const void* base);
 
 // Diagnostics: switch the write-behind passes, the read-ahead hints and the resident parts
 // off or on (all on by default; measurements of their effect).
@@ -107,9 +115,23 @@ uint64_t resident_bytes();
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);
 
+// The resident parts given back (budget::give_back, before a call refuses): every view's kept
+// part released from the process, its ledger entry (Held::resident) 0; regrown a slice at a time
+// when memory is not short. True when any view kept one (Windows only: elsewhere none does).
+bool write_behind_release_resident();
+
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
+// Bytes the passes wrote and did not release because a running call's plan holds them resident
+// (Plan::held; diagnostics and tests).
+uint64_t write_behind_spared();
 // One pass now, whatever the available memory (tests).
 void write_behind_flush_now();
+// PyCauset's own file pages back to the system now (budget::give_back, before a call refuses):
+// every registered view written and released, resident parts included, its clean pages out of
+// the page cache too. They count as used while mapped (the room is honest: in a cgroup the
+// kernel reclaims them only under pressure, possibly by an OOM kill), so a call that needs the
+// room gets it here. True when there was any view.
+bool write_behind_give_back();
 
 }  // namespace pycauset::core

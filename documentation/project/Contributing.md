@@ -7,6 +7,8 @@ Before you start, read the project protocols:
 - [[project/protocols/index|project/protocols/]]
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
 
+Then read the [[internals/Architecture|engine map]]: every component of the engine, how they fit together, and where to read more.
+
 ## Getting Started
 
 ### Prerequisites
@@ -17,7 +19,7 @@ To build PyCauset from source, you will need:
 *   **C++ Compiler**:
     *   **Windows**: Visual Studio 2022 (Desktop development with C++)
     *   **Linux**: GCC or Clang
-    *   **macOS**: not supported in Release 1 (it built with the Xcode Command Line Tools and had failing tests when its CI job was removed)
+    *   **macOS**: not supported yet (it built with the Xcode Command Line Tools and had failing tests when its CI job was removed); support may come later, with no date set
 *   **CMake 3.24+**
 *   `pip install scipy-openblas64==0.3.34.481.3` (the engine's BLAS / LAPACK, pinned in `pyproject.toml`; no system OpenBLAS)
 
@@ -40,8 +42,11 @@ To build PyCauset from source, you will need:
 
 3.  **Install from source** (this builds the native extension via `scikit-build-core`):
     ```bash
-    pip install -e .
+    pip install -e ".[dev]"
     ```
+    The `dev` extra brings the test tools the gates below need (pytest, psutil, mypy,
+    pybind11-stubgen at the stub's pinned version, ruff); plain `pip install -e .` builds
+    the package alone.
 
 ## Building the Project
 
@@ -108,8 +113,11 @@ mkdocs serve
 
 Release 2's changes go to the `r2` branch by pull request (`main` holds the released code). CI
 runs on every pull request and every push to `main`:
-ruff and the dead-code check, the documentation build, the suites on Linux and Windows and the
-C++ tests; the sanitizers run for every change that is not prose only. Without push access,
+ruff and the dead-code check, the documentation build, and the tests the change can affect on
+Linux and Windows (`tools/select_tests.py` chooses them from the changed paths). The whole suite
+on both systems and the slower gates (the read gate, the lazy-disabled suites, the C++ tests, the
+sanitizers) run on r2 every 5 merged PRs, and on a pull request labelled `full-ci`
+([[internals/Testing & Benchmarks|Testing & Benchmarks]] has the two tiers). Without push access,
 send a pull request from a fork:
 
 1.  Fork the repository and create a branch.

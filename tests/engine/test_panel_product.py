@@ -13,6 +13,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 native = pc._native
 
 # Past one 64 MB panel: a dense float64 3000 x 3000 is 72 MB (two panels), a packed symmetric
@@ -84,12 +86,13 @@ def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, 
 
     y_ram = np.asarray(product(ram))
     assert np.array_equal(y_ram, np.asarray(product(file)))  # the file stays in memory: one panel
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)  # no room: the file is read by panels, each let go after use
+    # No room on the machine (the available figure's override: a memory limit does not cap the
+    # file's clean pages): the file is read by panels, each let go after use.
+    native._set_available_override(1)
     try:
         y_panels = product(file)
     finally:
-        pc.set_memory_limit(old)
+        native._set_available_override(0)
     assert np.array_equal(y_ram, np.asarray(y_panels))
 
 
@@ -180,9 +183,15 @@ def test_the_matvec_plan_names_the_out_of_core_route(operands):
         pc.set_io_trace(before)
 
 
+def _where(line, name):
+    """Where a plan's trace line put the storage `name`: "kept" or "streamed"."""
+    return line.split(name, 1)[1].split(";", 1)[0].split()[-1] if name in line else None
+
+
 def test_the_block_krylov_basis_is_planned():
-    # 472: the basis (2 n m doubles) is held in RAM while it fits, a file past the room; a
-    # projected problem past every route's minimum is refused with the numbers, nothing allocated.
+    # 472: V and W (n m doubles each), the call's declared temporaries, are kept while they fit
+    # and planned for files past the room; a projected problem past the route's minimum is refused
+    # with the numbers, nothing allocated.
     # (A basis below 1 MiB stays in RAM whatever the room, as a small object: n = 1100, 64
     # columns, 1.1 MB.)
     rng = np.random.default_rng(2)
@@ -192,22 +201,57 @@ def test_the_block_krylov_basis_is_planned():
     want = np.linalg.eigvalsh(a + a.T)
     want = want[np.argsort(-np.abs(want))][:3]
     old = pc.get_memory_limit()
-    native._debug_kernel_log_start()
-    try:
-        got = pc.eigvalsh(s, k=3)
-    finally:
-        log = list(native._debug_kernel_log_stop())
-    assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
+    with pinned_room(256 << 20):  # (the basis fits whatever the machine holds: ASan's shards)
+        native._debug_kernel_log_start()
+        try:
+            got = pc.eigvalsh(s, k=3)
+        finally:
+            log = list(native._debug_kernel_log_stop())
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and _where(k, "krylov V") == "kept" and
+               _where(k, "krylov W") == "kept" for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
-    pc.set_memory_limit(1)  # no room: the basis is a file
+    pc.set_memory_limit(1)  # no room: W planned for a file (made in RAM all the same: below 1 MiB, a small object)
+    s = pc.matrix(a + a.T)  # (a new storage: the first answer is kept in the old one's derived-value cache)
     native._debug_kernel_log_start()
     try:
         got = pc.eigvalsh(s, k=3)
     finally:
         log = list(native._debug_kernel_log_stop())
         pc.set_memory_limit(old)
-    assert any(k.startswith("plan: eigenvalues; route ooc.krylov_basis_file") for k in log), log[:5]
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and _where(k, "krylov W") == "streamed"
+               for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
+
+
+def _skew_topk_route(k):
+    # (a new operator each time: a top-k answer is kept in its storage's derived-value cache)
+    P = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).pauli_jordan()
+    native._debug_kernel_log_start()
+    try:
+        got = np.asarray(pc.eigvals_skew(P, k))
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return got, next(e for e in log if e.startswith("plan: eigenvalues (skew); route"))
+
+
+def test_the_block_krylov_basis_keeps_v_in_ram_past_the_room_for_both():
+    # V and W are 10 MB each here (n = 20,000, 64 columns), the plan's temporaries: with room for
+    # V alone, W is the file (V is read every pass, W written a block an expansion and read back
+    # once), with none both are; the same values.
+    want, route = _skew_topk_route(6)
+    assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "kept", route
+    with pinned_room(15 << 20):
+        got, route = _skew_topk_route(6)
+    assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "streamed", route
+    np.testing.assert_allclose(got, want, rtol=1e-12)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
+    try:
+        got, route = _skew_topk_route(6)
+    finally:
+        pc.set_memory_limit(old)
+    assert _where(route, "krylov V") == "streamed" and _where(route, "krylov W") == "streamed", route
+    np.testing.assert_allclose(got, want, rtol=1e-12)
 
 
 def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
@@ -226,7 +270,7 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
 
 
 @pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
-@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+@pytest.mark.parametrize("dt", ["float64", "complex128"])
 def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
     # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
     # 501). The magnitudes are measured on the product's own read; a factor that takes a value
@@ -267,7 +311,7 @@ def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
 @pytest.mark.parametrize("vt", [np.float16, np.float32, np.float64])
 @pytest.mark.parametrize("n", [1, 5, 130, 1001])
 def test_half_packed_matvec_reads_the_stored_rows(vt, n):
-    # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
+    # Catalog 588: a float16 packed matrix times a vector went through the half rows'
     # reader, a stored row and its column at a time (a 4.2 GB float16 symmetric file at 1.2x the
     # memory read 298 GB in 300 s); now the packed kernel, its rows converted as they are read.
     rng = np.random.default_rng(n)
@@ -281,18 +325,6 @@ def test_half_packed_matvec_reads_the_stored_rows(vt, n):
         for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
             np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
         assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
-    c = rng.random((n, n)) + 1j * rng.random((n, n))
-    H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
-    ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
-    if vt == np.float32:  # a complex64 vector: a complex64 result (catalog 591)
-        z = z.astype(np.complex64)
-    tol = 1e-5 if vt == np.float32 else 1e-12
-    Z = pc.vector(z)
-    for got, want in [(H @ Z, ref @ z), (H.T @ Z, ref.T @ z), (H.conj() @ Z, ref.conj() @ z), (Z @ H, z @ ref),
-                      ((H * 1j).T @ Z, (1j * ref).T @ z)]:
-        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
-    for product in (lambda: H @ Z, lambda: H.T @ Z, lambda: Z @ H):
-        assert _route(product) == "cpu.matvec.packed_half"
 
 
 @pytest.mark.parametrize("vt", [np.float32, np.float64])
@@ -320,7 +352,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
     # the rounded view out whole first; now read by its values, each rounded once, the same bits.
     rng = np.random.default_rng(shape[0])
     a = ((rng.random(shape) - 0.5) * 300).astype(np.float16)
-    z = (a + 1j * a[::-1]).astype(np.complex64)
     pc.save(pc.matrix(a), str(tmp_path / "h.pycauset"))
     for H in (pc.matrix(a), pc.load(str(tmp_path / "h.pycauset"))):
         u, v = (pc.vector(((rng.random(k) - 0.5) * 3).astype(np.float16)) for k in shape)
@@ -340,11 +371,6 @@ def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(sha
             inside = np.abs(want) < 6e4  # (a float16 result past 65504 is inf)
             scale = np.abs(want[inside]).max(initial=1)
             np.testing.assert_allclose(got[inside], want[inside], rtol=2e-3, atol=2e-3 * scale)
-    Z = pc.matrix(z).astype(pc.complex_float16)
-    w = pc.vector(((rng.random(shape[1]) - 0.5) * 3).astype(np.float16)).astype(pc.complex_float16)
-    for M in (Z * 2.7182818, Z.conj() * 0.1, Z * (0.5 + 2j)):
-        assert "write_out" not in _log(lambda: M @ w)
-        assert np.array_equal(np.asarray(M @ w), np.asarray(M.copy() @ w), equal_nan=True)
 
 
 def _log(product) -> list:
@@ -398,3 +424,68 @@ def _route_any(product) -> str:
     finally:
         log = list(native._debug_kernel_log_stop())
     return next(k for k in log if k.startswith("cpu.matmul."))
+
+
+@pytest.mark.parametrize("dt", ["int8", "int32", "int64"])
+@pytest.mark.parametrize("shape", [(0, 5), (0, 1)])
+def test_a_transposed_matrix_of_no_columns_times_an_empty_vector(dt, shape):
+    # The stored panels of A.T @ x with no stored row: no panel at all (PR 401 read past an empty
+    # list of panel starts and crashed; NumPy gives zeros).
+    A = pc.matrix(np.zeros(shape, dtype=dt))
+    y = np.asarray(A.T @ pc.vector(np.zeros(0)))
+    np.testing.assert_array_equal(y, np.zeros(shape[1]))
+
+
+def test_an_integer_product_with_no_room_holds_its_least_band():
+    # Review of #476: the band of result rows the product adds into is asked of the writer
+    # (io::Stored::held_rows); asked as a minimum, it was refused with no room left (the sink's
+    # own claims taking it: int8 12,000^2 @ itself under set_memory_limit(768 MB) raised
+    # MemoryError "io.stored: held rows"). Its least band is held whatever the grant.
+    rng = np.random.default_rng(4)
+    n = 2000
+    a = rng.integers(-100, 100, (n, n)).astype(np.int8)
+    b = rng.integers(-100, 100, (n, n)).astype(np.int8)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room
+    try:
+        got = pc.matrix(a) @ pc.matrix(b)
+    finally:
+        pc.set_memory_limit(old)
+    assert np.array_equal(pc.to_numpy(got).astype(np.int64), a.astype(np.int64) @ b.astype(np.int64))
+
+
+def test_a_thin_product_with_no_room_gives_the_same_bits():
+    # Catalog 695: the panel products' buffers are their plan's working memory, shorter with less
+    # room. A float product's k-panels are its sums' order and never depend on the room (only its
+    # row blocks do): the same bits with no room as with the default limit.
+    rng = np.random.default_rng(7)
+    a = pc.matrix(rng.integers(-1000, 1000, (3000, 2500)).astype(np.int32))
+    x = pc.matrix(rng.standard_normal((2500, 3)))
+    want = pc.to_numpy(a @ x)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room
+    try:
+        got = pc.to_numpy(a @ x)
+    finally:
+        pc.set_memory_limit(old)
+    assert np.array_equal(got, want)
+
+
+def test_an_int64_product_past_the_exact_panels_runs_under_a_memory_limit():
+    # Catalog 696: values past the exact float64 panels take the dense kernel's digit split
+    # (float64 digits of A and B, a 128-bit accumulator), storage undeclared in matmul_cost's plan:
+    # refused under any limit ("more than its plan declared ... please report the call").
+    rng = np.random.default_rng(696)
+    n = 1500
+    a = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    b = rng.integers(-10**8, 10**8, (n, n)).astype(np.int64)
+    A, B = pc.matrix(a), pc.matrix(b)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(300 << 20)
+    try:
+        C = pc.materialize(A @ B)
+    finally:
+        pc.set_memory_limit(old)
+    assert pc._native._debug_last_kernel_trace() == "cpu.matmul.int_split_dgemm"
+    got = np.asarray(pc.to_numpy(C[:4, :]), dtype=object)
+    assert np.array_equal(got, a[:4].astype(object) @ b.astype(object))

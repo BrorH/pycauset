@@ -1,5 +1,8 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/IoLedger.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/TimeLeft.hpp"
 
 #include <cstring>
 
@@ -10,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
@@ -47,6 +51,9 @@ struct OpState {
     std::atomic<bool> step_checks{false};     // the blocking step checks for Ctrl-C itself
     std::atomic<bool> stop{false};            // Ctrl-C seen: loops throw at their next check
     std::atomic<bool> owned{false};           // an OwnProgress reports the fraction, not the loops
+    std::atomic<bool> owned_reports{false};   // ... and will report it (expect_progress)
+    std::atomic<double> work_done{-1.0};      // an OwnProgress's units done and forecast in all
+    std::atomic<double> work_total{-1.0};     // (report_work), < 0: none
     std::atomic<const char*> phase{nullptr};  // OperationPhase: shown after the name
     int64_t polled_ns = 0;                    // the last Ctrl-C check
     bool shown = false;                       // the line is drawn
@@ -57,6 +64,11 @@ struct OpState {
     double shown_max = -1.0;
     bool several_loops = false;
     const char* drawn_phase = nullptr;
+    // The time left of the running loop or owned progress (TimeLeft.hpp): its history restarts
+    // with each loop or step (step_start_ns), phase, or a fraction that goes back.
+    TimeLeft time_left;
+    int64_t time_left_source = -1;
+    double time_left_done = -1.0;
 };
 
 thread_local OpState* t_op = nullptr;       // set on the threads doing an operation's work
@@ -70,7 +82,89 @@ void say(const char* text) {
 void watch(OpState& st, Clock::time_point now);  // below
 }  // namespace
 
+void TimeLeft::reset() {
+    samples_.clear();
+    shown_ = -1.0;
+    shown_t_ = 0.0;
+}
+
+double TimeLeft::at(double t) const {
+    if (t <= samples_.front().first) return samples_.front().second;
+    for (size_t k = 1; k < samples_.size(); ++k) {
+        const auto& [b, db] = samples_[k];
+        if (b < t) continue;
+        const auto& [a, da] = samples_[k - 1];
+        return b > a ? da + (db - da) * (t - a) / (b - a) : db;
+    }
+    return samples_.back().second;
+}
+
+double TimeLeft::raw(double total) const {
+    constexpr double kMinWindow = 10.0;
+    const auto [t, d] = samples_.back();
+    const double rest = std::max(0.0, total - d);
+    const double average = t * rest / d;
+    const double window = std::max(kMinWindow, 0.5 * t);
+    if (t < 2.0 * kMinWindow) return average;
+    const double t0 = t - window, d0 = at(t0);
+    if (d <= d0) {  // nothing done in the window: the rate since the last gain
+        for (size_t k = samples_.size(); k-- > 0;)
+            if (samples_[k].second < d) {
+                const auto [tk, dk] = samples_[k];
+                return rest * (t - tk) / (d - dk);
+            }
+        return average;
+    }
+    const double recent = rest * window / (d - d0);
+    const double half = at(t - 0.5 * window), older = half - d0, newer = d - half;
+    if (d0 > 0.0 && newer > 0.0 && newer < older) {  // slowing: d ~ t^p over the window
+        const double p = std::log(d / d0) / std::log(t / t0);
+        if (p > 0.0 && p < 1.0) {
+            const double model = std::clamp(t * std::pow(total / d, 1.0 / p) - t, recent, 4.0 * recent);
+            return std::sqrt(recent * model);
+        }
+    }
+    return recent;
+}
+
+double TimeLeft::update(double t, double done, double total) {
+    if (!(done > 0.0) || !(t > 0.0) || !(total > 0.0)) return -1.0;
+    if (!samples_.empty() && t <= samples_.back().first) samples_.back() = {t, done};
+    else samples_.emplace_back(t, done);
+    if (samples_.size() > kMaxSamples) {  // thinned to every other sample, the last kept
+        size_t out = 0;
+        for (size_t k = 0; k < samples_.size(); k += 2) samples_[out++] = samples_[k];
+        if (samples_[out - 1] != samples_.back()) samples_[out++] = samples_.back();
+        samples_.resize(out);
+    }
+    const double r = std::max(0.0, raw(total));
+    if (shown_ < 0.0) {
+        shown_ = r;
+    } else {
+        // Counted down by the time passed; a higher figure approached over tau, a lower one over a
+        // quarter of it (the end came closer: a lag there said "14 s left" at 99%).
+        const double dt = std::max(0.0, t - shown_t_);
+        const double predicted = std::max(0.0, shown_ - dt);
+        const double tau = std::max(5.0, 0.1 * t) * (r < predicted ? 0.25 : 1.0);
+        const double a = std::min(1.0, dt / tau);
+        shown_ = predicted + a * (r - predicted);
+    }
+    shown_t_ = t;
+    return shown_;
+}
+
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
+
+namespace {
+std::atomic<GilProbe> g_gil_probe{nullptr};
+std::atomic<bool> g_gil_audit{false};
+}  // namespace
+void set_gil_probe(GilProbe probe) { g_gil_probe.store(probe); }
+void set_gil_audit(bool on) { g_gil_audit.store(on, std::memory_order_relaxed); }
+void gil_audit_point(const char* where) {
+    if (!g_gil_audit.load(std::memory_order_relaxed)) return;
+    if (const GilProbe probe = g_gil_probe.load()) probe(where);
+}
 void set_progress_report(ProgressReport report) { g_report.store(report); }
 void set_notice_report(NoticeReport report) { g_notice.store(report); }
 void set_progress_after(double seconds) { g_report_after.store(seconds); }
@@ -78,7 +172,16 @@ void set_watch_from_elements(double elements) { g_watch_from.store(elements); }
 double watch_from_elements() { return g_watch_from.load(); }
 
 OperationName::OperationName(const char* name) noexcept : previous_(t_name) {
-    if (!t_name) t_name = name;
+    if (!t_name) {
+        t_name = name;
+        io_ledger::call_begin(name);  // (the call boundary's I/O check: core/IoLedger.hpp)
+        if (io_ledger::g_on.load(std::memory_order_relaxed)) {
+            try {
+                io_ledger::seen(name);
+            } catch (...) {  // (noexcept: a name not recorded only narrows the coverage report)
+            }
+        }
+    }
 }
 namespace {
 std::atomic<OperationEndHook> g_operation_end{nullptr};
@@ -86,6 +189,7 @@ std::atomic<OperationEndHook> g_operation_end{nullptr};
 void set_operation_end_hook(OperationEndHook hook) { g_operation_end.store(hook, std::memory_order_release); }
 OperationName::~OperationName() {
     t_name = previous_;
+    if (!previous_) io_ledger::call_end();
     if (!previous_)
         if (const OperationEndHook hook = g_operation_end.load(std::memory_order_acquire)) hook();
 }
@@ -130,6 +234,9 @@ OwnProgress::OwnProgress() noexcept {
         op->fraction.store(-1.0, std::memory_order_relaxed);
         op->step_estimate.store(-1.0, std::memory_order_relaxed);
         op->step_start_ns.store(ns_of(Clock::now()), std::memory_order_relaxed);
+        op->work_done.store(-1.0, std::memory_order_relaxed);
+        op->work_total.store(-1.0, std::memory_order_relaxed);
+        op->owned_reports.store(false, std::memory_order_relaxed);
         op->owned.store(true, std::memory_order_relaxed);
         active_ = true;
     }
@@ -138,9 +245,20 @@ OwnProgress::~OwnProgress() {
     if (active_)
         if (OpState* op = t_op) op->owned.store(false, std::memory_order_relaxed);
 }
-void report_progress(double fraction) {
+void report_progress(double fraction) { report_work(fraction, 1.0); }
+void report_work(double done, double total) {
+    if (OpState* op = t_op; op && op->owned.load(std::memory_order_relaxed) && done >= 0.0 && total > 0.0) {
+        op->work_done.store(done, std::memory_order_relaxed);
+        op->work_total.store(total, std::memory_order_relaxed);
+        // The bar never goes back (a forecast that grows holds it).
+        op->fraction.store(std::max(op->fraction.load(std::memory_order_relaxed), std::min(done / total, 0.99)),
+                           std::memory_order_relaxed);
+        op->owned_reports.store(true, std::memory_order_relaxed);
+    }
+}
+void expect_progress() {
     if (OpState* op = t_op; op && op->owned.load(std::memory_order_relaxed))
-        op->fraction.store(std::min(fraction, 0.99), std::memory_order_relaxed);
+        op->owned_reports.store(true, std::memory_order_relaxed);
 }
 
 void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
@@ -229,12 +347,23 @@ void watch(OpState& st, Clock::time_point now) {
         st.drawn_phase = phase;
         st.shown_max = -1.0;
         st.several_loops = false;
+        st.time_left_source = -1;
     }
     const bool owned = st.owned.load();
-    double fraction = -1.0, left = owned ? -2.0 : -1.0;
+    double fraction = -1.0, left = owned && !st.owned_reports.load() ? -2.0 : -1.0;
     if (f > 0.0) {
         fraction = f;
-        left = step_elapsed * (1.0 - f) / f;
+        // Owned progress in units of work (report_work: a solver's block products done and
+        // forecast); a loop's items as their fraction.
+        const double total = owned ? st.work_total.load() : -1.0;
+        const double done = total > 0.0 ? st.work_done.load() : f;
+        const int64_t source = st.step_start_ns.load();
+        if (source != st.time_left_source || done < st.time_left_done) {
+            st.time_left.reset();
+            st.time_left_source = source;
+        }
+        st.time_left_done = done;
+        left = st.time_left.update(step_elapsed, done, total > 0.0 ? total : 1.0);
     } else if (est > 0.0) {
         // Past the estimate: a tenth of the time so far still to go (it is rough).
         const double total = std::max(est, 1.1 * step_elapsed);
@@ -292,6 +421,7 @@ void run_watched(const std::function<void()>& work) {
 void run_step_watched(const std::function<void()>& step) {
     OpState* op = t_op;
     if (!op || !t_watching) {
+        gil_audit_point("blocking step");
         step();
         return;
     }
@@ -300,15 +430,17 @@ void run_step_watched(const std::function<void()>& step) {
     bool finished = false;
     std::exception_ptr error;
     // The calling thread's per-thread settings and records the step must see: its kernel / IO
-    // traces (written for the caller to read) and its placement request (MemoryBudget.hpp).
+    // traces (written for the caller to read), its placement request (MemoryBudget.hpp) and its plan.
     void* trace_state = debug_trace::current_state();
     const int64_t request = core::budget::thread_request();
     const char* name = t_name;
+    core::Plan::State* const plan = core::Plan::governing_state();
     std::thread worker([&] {
         t_op = op;
         t_name = name;
         debug_trace::use_state(trace_state);
         core::budget::set_thread_request(request);
+        const core::Plan::OnWorker carried(plan);
         try {
             step();
         } catch (...) {

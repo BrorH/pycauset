@@ -9,6 +9,9 @@
 Deviation from the design below, deliberately: entries are keyed on the exact view instead of
 derived through the view rules, so a hit is bit-identical to recomputation. D.4 (matrix-valued
 results) is built (session 10, below: "Large results"); D.5 (closures as expression nodes) is open.
+Also kept (the shared-layer audit, 2026-12-24): the top-k solvers' answers (`eig_topk`: eigvals /
+eigvalsh / eig / eigh with k, eigvals_skew / eig_skew; `eigvals_arnoldi`), keyed by k, m, the
+tolerance and values-or-vectors; a causal triangle's chain ranks ("ranks"); pinv (with inv's algebra).
 
 **L4, derived-value algebra (session 12, maintainer decision 3: allowed, within a few roundings,
 whenever deriving is cheaper):** the view rules of the table below are back, as a second
@@ -18,7 +21,7 @@ parameters as seen by the storage (ord 1 / inf swapped for a transposed view), t
 and the structure; any view of the storage, m = r * op(m0), then derives its answer from the
 record: sum / trace, det, slogdet, norms, matrix_rank (default tolerance), eigvals, eigvalsh
 (real r; a transposition only for symmetric / Hermitian / diagonal / identity classes),
-svdvals and inv (an O(1) view of the cached inverse). The derived answer is stored under the
+svdvals, inv and pinv (an O(1) view of the cached inverse). The derived answer is stored under the
 view's own key, so the view answers the same bits from then on; a transposition alone is exact.
 float64 and complex128 share records; float16 / float32 / their complex dtypes only by a factor
 of +-1 (a multiple's values are rounded to the storage's precision; catalog 121); integer and
@@ -91,8 +94,11 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
 
 ## Known limits
 - A process that modifies the payload file without PyCauset (another program mapping it)
-  is detected at load: the file carries a 64-bit checksum of the payload beside its derived
-  values, and load drops them on a mismatch (review 3.9 C-3). An edit to the file *after* it
+  is detected: the file carries a 64-bit checksum of the payload beside its derived values,
+  and the first lookup (or save) of a loaded value reads the payload once against it and drops
+  them on a mismatch, with a warning (review 3.9 C-3). Load itself reads none of the payload
+  (E6e: a 2 GB file loaded in 1.2 s for that read alone): the entries wait on a
+  `MemoryMapper::CacheCheck`, run once, outside the cache's lock. Sections wait on their own. An edit to the file *after* it
   was loaded (the mapping is copy-on-write) is not seen; that is an edit to a file under a
   running reader, outside PyCauset's contract.
 - Derived view answers are one multiply away from recomputation (floating rounding);

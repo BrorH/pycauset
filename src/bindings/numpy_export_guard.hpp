@@ -3,12 +3,15 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <stdexcept>
 
 #include "bindings_common.hpp"
 #include "numpy_dtypes.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -49,25 +52,32 @@ inline bool mul_overflow_u64(uint64_t a, uint64_t b, uint64_t* out) {
     throw py::error_already_set();
 }
 
-inline void ensure_numpy_export_allowed_impl(uint64_t elem_count, pycauset::DataType dt, bool elem_overflow) {
-    const char* hint = "; pass allow_huge=True via pycauset.to_numpy(...) to override.";
-    uint64_t bytes = 0;
-    if (elem_overflow || mul_overflow_u64(elem_count, numpy_output_itemsize_bytes(dt), &bytes)) {
-        refuse_export(std::string("Export to NumPy is too large") + hint);
-    }
+// The one export check (bind_core.cpp's _export_check is the Python side's): `bytes` of a new
+// NumPy array, or none to say (an element count past 64 bits).
+inline void ensure_numpy_export_bytes_allowed(std::optional<uint64_t> bytes) {
+    const char* hint = "Pass allow_huge=True to pycauset.to_numpy(...) to export anyway";
+    if (!bytes) refuse_export(std::string("Export to NumPy is too large. ") + hint);
     const int64_t limit = g_numpy_export_max_bytes.load();
     if (limit >= 0) {
-        if (bytes > static_cast<uint64_t>(limit)) {
-            refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) exceeds the set_export_max_bytes ceiling" + hint);
-        }
+        if (*bytes > static_cast<uint64_t>(limit))
+            refuse_export("Export to NumPy (" + std::to_string(*bytes) + " bytes) exceeds the set_export_max_bytes ceiling (" +
+                          std::to_string(limit) + " bytes). " + hint);
         return;
     }
     // The free memory less half the reserve: an export is NumPy's allocation and may use
     // PyCauset's half of the reserve (with all of it, a 32-byte export was refused on a machine
-    // with less free RAM than the reserve), never the machine's half.
-    if (!pycauset::core::budget::fits(bytes, pycauset::core::budget::Margin::half)) {
-        refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) would not fit in free RAM" + hint);
+    // with less free RAM than the reserve), never the machine's half. The refusal is the plan's.
+    try {
+        pycauset::core::Plan::require_export("Export to NumPy", *bytes, hint);
+    } catch (const pycauset::storage_error& e) {
+        refuse_export(e.what());
     }
+}
+
+inline void ensure_numpy_export_allowed_impl(uint64_t elem_count, pycauset::DataType dt, bool elem_overflow) {
+    uint64_t bytes = 0;
+    const bool over = elem_overflow || mul_overflow_u64(elem_count, numpy_output_itemsize_bytes(dt), &bytes);
+    ensure_numpy_export_bytes_allowed(over ? std::nullopt : std::optional<uint64_t>(bytes));
 }
 
 inline void ensure_numpy_export_allowed(const pycauset::MatrixBase& mat) {

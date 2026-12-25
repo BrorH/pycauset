@@ -20,6 +20,19 @@ namespace pycauset {
 namespace core {
 
 namespace {
+// The ranges asked whole on this thread (AskedScope), innermost last.
+struct Asked {
+    const char* lo[4];
+    const char* hi[4];
+    int n = 0;
+};
+thread_local Asked t_asked;
+bool inside_asked(const char* a, size_t len) {
+    for (int k = 0; k < t_asked.n; ++k)
+        if (a >= t_asked.lo[k] && a + len <= t_asked.hi[k]) return true;
+    return false;
+}
+
 // Runs at(k), len(k) bytes long, k < count, one by one (`each(address, bytes)`), a run merged
 // into the range before it when they are less than a page apart.
 template <typename At, typename Len, typename Each>
@@ -29,7 +42,7 @@ void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
     for (size_t k = 0; k < count; ++k) {
         const char* a = at(k);
         const size_t b = len(k);
-        if (!b) continue;
+        if (!b || inside_asked(a, b)) continue;
         if (lo && a + b + page > lo && a < hi + page) {
             lo = std::min(lo, a);
             hi = std::max(hi, a + b);
@@ -41,7 +54,19 @@ void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
     }
     if (lo) each(lo, static_cast<size_t>(hi - lo));
 }
+
 }  // namespace
+
+AskedScope::AskedScope(const void* p, size_t bytes) {
+    if (!p || !bytes || t_asked.n == 4) return;
+    t_asked.lo[t_asked.n] = static_cast<const char*>(p);
+    t_asked.hi[t_asked.n] = static_cast<const char*>(p) + bytes;
+    ++t_asked.n;
+    pushed_ = true;
+}
+AskedScope::~AskedScope() {
+    if (pushed_) --t_asked.n;
+}
 
 IOAccelerator::IOAccelerator(MemoryMapper* mapper) : mapper_(mapper) {}
 
@@ -51,7 +76,7 @@ void IOAccelerator::prefetch(size_t offset, size_t size) {
     pycauset::debug_trace::set_last_io("io.prefetch");
     if (!mapper_) return;
     
-    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data());
+    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data(PYCAUSET_RAW));
     if (!base) return;
 
     // Clamp to valid range
@@ -72,7 +97,7 @@ void IOAccelerator::discard(size_t offset, size_t size) {
     // dropping them would throw the writes away.
     if (mapper_->is_private()) return;
 
-    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data());
+    uint8_t* base = static_cast<uint8_t*>(mapper_->get_data(PYCAUSET_RAW));
     if (!base) return;
 
     size_t max_size = mapper_->get_data_size();
@@ -93,7 +118,7 @@ void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len)
 
 void read_soon(const void* p, size_t bytes) {
     static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
-    if (pPrefetch && bytes) {
+    if (pPrefetch && bytes && !inside_asked(static_cast<const char*>(p), bytes)) {
         WIN32_MEMORY_RANGE_ENTRY entry;
         entry.VirtualAddress = const_cast<void*>(p);
         entry.NumberOfBytes = bytes;
@@ -150,6 +175,22 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
     return std::min<uint64_t>(valid * step * kPage, bytes);
 }
 
+bool any_resident(const void* p, size_t bytes) {
+    if (!bytes) return false;
+    constexpr uint64_t kPage = 4096, kAsk = 65536;
+    const auto r = pages_inside(p, bytes);
+    const uint64_t a0 = reinterpret_cast<uintptr_t>(r.addr), pages = r.len / kPage;
+    thread_local std::vector<PSAPI_WORKING_SET_EX_INFORMATION> q;
+    for (uint64_t k0 = 0; k0 < pages; k0 += kAsk) {
+        q.resize(std::min(kAsk, pages - k0));
+        for (size_t i = 0; i < q.size(); ++i) q[i].VirtualAddress = reinterpret_cast<void*>(a0 + (k0 + i) * kPage);
+        if (!QueryWorkingSetEx(GetCurrentProcess(), q.data(), static_cast<DWORD>(q.size() * sizeof q[0]))) return true;
+        for (const auto& e : q)
+            if (e.VirtualAttributes.Valid) return true;
+    }
+    return false;
+}
+
 void IOAccelerator::discard_impl(void* addr, size_t len) {
     // Shared file pages only (discard() checks), whole pages inside the range only, as on
     // Linux: written to the file, then taken out of the working set (to the file cache), so a
@@ -166,7 +207,7 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
 
 void read_soon(const void* p, size_t bytes) {
-    if (!bytes) return;
+    if (!bytes || inside_asked(static_cast<const char*>(p), bytes)) return;
     const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
 }
@@ -222,6 +263,25 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
     uint64_t pages = 0;
     for (const unsigned char c : in) pages += c & 1;
     return std::min<uint64_t>(pages * page, bytes);
+}
+
+bool any_resident(const void* p, size_t bytes) {
+    if (!bytes) return false;
+    const auto r = pages_inside(p, bytes);
+    const size_t page = page_size(), kAsk = size_t{1} << 16;
+    std::vector<unsigned char> in;
+    for (size_t off = 0; off < r.len; off += kAsk * page) {
+        const size_t len = std::min(r.len - off, kAsk * page);
+        in.resize((len + page - 1) / page);
+#ifdef __APPLE__
+        if (mincore(static_cast<char*>(r.addr) + off, len, reinterpret_cast<char*>(in.data())) != 0) return true;
+#else
+        if (mincore(static_cast<char*>(r.addr) + off, len, in.data()) != 0) return true;
+#endif
+        for (const unsigned char c : in)
+            if (c & 1) return true;
+    }
+    return false;
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {

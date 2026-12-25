@@ -15,7 +15,7 @@ import numpy as np
 
 from .. import ops as _ops
 from ..context import native as _ctx_native
-from . import binary as _binary
+from . import inplace as _inplace
 
 
 def _on_rows(x: Any, run: Any) -> Any:
@@ -23,7 +23,7 @@ def _on_rows(x: Any, run: Any) -> Any:
     native = _ctx_native
     x = _ops._import_operand(x)
     if isinstance(x, native.VectorBase):
-        return native._vector_of_row(run(native._row_matrix(x)), bool(x.is_transposed()))
+        return native._vector_of_row(run(native._row_matrix(x)))
     return run(x)
 
 
@@ -47,8 +47,8 @@ def round(a: Any, decimals: int = 0, out: Any = None) -> Any:  # noqa: A001 (Num
         The input; its view is applied.
     decimals : int
         The number of decimal places (negative: places left of the point).
-    out : None
-        Not supported (only None).
+    out : matrix or vector, optional
+        The output: the result written into it (its class, dtype and shape exactly; no casting).
 
     Returns
     -------
@@ -58,19 +58,19 @@ def round(a: Any, decimals: int = 0, out: Any = None) -> Any:  # noqa: A001 (Num
     Raises
     ------
     TypeError
-        For a bool input with `decimals` other than 0 (NumPy has no loop), or an `out`.
+        For a bool input with `decimals` other than 0 (NumPy has no loop), or an `out` of another
+        class or dtype than the result.
     """
-    if out is not None:
-        raise TypeError("round: out= is not supported")
     d = int(decimals)
-    return _on_rows(a, lambda m: _ctx_native._elementwise_params("round", m, (d,)))
+    return _inplace.maybe_into(
+        out, lambda: _on_rows(a, lambda m: _ctx_native._elementwise_params("round", m, (d,))), "round")
 
 
 around = round
 
 
 def _is_bound(v: Any) -> bool:
-    return v is None or _binary._is_scalar(v)
+    return v is None or _ops._is_scalar(v)
 
 
 def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: Any = None, max: Any = None) -> Any:  # noqa: A002
@@ -92,8 +92,8 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
         The lower bound.
     a_max : scalar, matrix, vector, array-like or None
         The upper bound.
-    out : None
-        Not supported (only None).
+    out : matrix or vector, optional
+        The output: the result written into it (its class, dtype and shape exactly; no casting).
     min : scalar, matrix, vector, array-like or None
         NumPy 2's name for `a_min`.
     max : scalar, matrix, vector, array-like or None
@@ -107,15 +107,16 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
     Raises
     ------
     TypeError
-        An `out`.
+        An `out` of another class or dtype than the result.
     """
-    if out is not None:
-        raise TypeError("clip: out= is not supported")
-    lo = a_min if min is None else min
-    hi = a_max if max is None else max
+    lo, hi = a_min if min is None else min, a_max if max is None else max
+    return _inplace.maybe_into(out, lambda: _clip(a, lo, hi), "clip")
+
+
+def _clip(a: Any, lo: Any, hi: Any) -> Any:
     if _is_bound(lo) and _is_bound(hi):
-        lo = None if lo is None else _binary._scalar(lo)
-        hi = None if hi is None else _binary._scalar(hi)
+        lo = None if lo is None else _ops._scalar(lo)
+        hi = None if hi is None else _ops._scalar(hi)
         return _on_rows(a, lambda m: _ctx_native._elementwise_params("clip", m, (lo, hi)))
     return _ternary("clip", a, lo, hi)
 
@@ -124,34 +125,34 @@ def _ternary(name: str, *operands: Any) -> Any:
     """The engine's `name` of three operands (scalars, None for an open clip bound, matrices,
     vectors as their rows: a vector result where every matrix operand is a vector)."""
     native = _ctx_native
-    rows, vector, row_vector = [], True, False
+    rows, vector = [], True
     for v in operands:
-        if v is None or _binary._is_scalar(v):
-            rows.append(None if v is None else _binary._scalar(v))
+        if v is None or _ops._is_scalar(v):
+            rows.append(None if v is None else _ops._scalar(v))
             continue
         v = _ops._import_operand(v)
         if isinstance(v, native.VectorBase):
-            row_vector = row_vector or bool(v.is_transposed())
             rows.append(native._row_matrix(v))
         else:
             vector = False
             rows.append(v)
     out = native._ternary(name, *rows)
     if vector and out.rows() == 1:
-        return native._vector_of_row(out, row_vector)
+        return native._vector_of_row(out)
     return out
 
 
 def where3(condition: Any, x: Any, y: Any) -> Any:
     """`where(condition, x, y)`, NumPy's three-argument form (indexing.where documents it): one
     pass of the zip family's N operands (math/Select.cpp)."""
-    if _binary._is_scalar(x) and _binary._is_scalar(y):
+    if _ops._is_scalar(x) and _ops._is_scalar(y):
         # Two scalars: NumPy's dtype of the strong one (a NumPy scalar's own, else x's default
-        # array dtype), the other one weak against it.
-        if isinstance(_binary._scalar(y), np.generic) and not isinstance(_binary._scalar(x), np.generic):
-            y = _ops._import_operand(np.asarray(y).reshape(1, 1))
+        # array dtype), the other one weak against it. A one-element vector, so a vector condition
+        # still gives a vector (a 1 x 1 matrix made `where(v, 2.5, 0.0)` a 1 x n matrix).
+        if isinstance(_ops._scalar(y), np.generic) and not isinstance(_ops._scalar(x), np.generic):
+            y = _ops._import_operand(np.asarray(y).reshape(1))
         else:
-            x = _ops._import_operand(np.asarray(x).reshape(1, 1))
+            x = _ops._import_operand(np.asarray(x).reshape(1))
     return _ternary("where", condition, x, y)
 
 
@@ -271,9 +272,8 @@ def conjugate(x: Any) -> Any:
         The conjugate.
     """
     x = _ops._import_operand(x)
-    if str(x.dtype) == "bool":
-        return x.astype("int8")
-    return x.conj()
+    dt = _ctx_native._resolve_dtype("int_loop", str(x.dtype))
+    return x.astype(dt) if dt != str(x.dtype) else x.conj()
 
 
 conj = conjugate

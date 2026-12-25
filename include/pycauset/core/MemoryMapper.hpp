@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include <any>
 #include <atomic>
 #include <functional>
@@ -46,6 +48,16 @@ struct SectionStorage {
 // 10 GiB: a full system disk stops the whole machine). pycauset::storage_error otherwise
 // (MemoryError in Python), naming `what`; nothing when the free space cannot be read.
 void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
+// The same for `bytes` of new temporary files in the backing directory (get_storage_root), before
+// any of them exists: a call's plan asks it for the files it will write past the memory (E6d), so a
+// call that writes several refuses before the first, not at its second file, halfway through.
+void require_storage_room(uint64_t bytes, const std::string& what);
+// Tests only: new backing files sparse (sized, no blocks reserved) and neither room check made
+// (require_storage_room, the new file's own), for operands of a previewed call
+// (Plan::Previewing), which unwinds before it reads or writes them: a preview at n = 54,000 in CI,
+// whose operand of 23 GB is never touched. A file of it that is written can find the disk full
+// (SIGBUS on a mapping). Process-wide; returns the previous setting.
+bool set_sparse_files(bool on);
 }  // namespace pycauset
 
 // Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
@@ -68,7 +80,7 @@ public:
                  bool private_writes = false, bool section = false);
     ~MemoryMapper();
 
-    void* get_data();
+    void* get_data(pycauset::key::Raw);
     const void* get_data() const;
     
     size_t get_data_size() const;
@@ -85,16 +97,25 @@ public:
     bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
-    // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
-    // core::explicit_read_min_bytes() on a volume of sectors up to 4 KiB gets a second handle at
-    // map time, opened for overlapped direct (unbuffered) reads (ReOpenFile on the mapping's own
-    // handle: never by name, since a save may later rename another file over this one, and the
-    // mapping goes on reading the old file). Null where there is none (RAM storage, small
-    // files, POSIX).
-    void* read_handle() const { ensure(); return hRead_; }
-    // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
-    // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
-    const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    // Explicit reads (core/ReadRoute.hpp). A file of at least core::explicit_read_min_bytes()
+    // has a second handle, the same on both systems whatever fitted when it was mapped. Windows:
+    // on a volume of sectors up to 4 KiB, ReOpenFile on the mapping's own handle at map time, for
+    // overlapped direct (unbuffered) reads. POSIX: a duplicate of the mapping's descriptor for a
+    // file that does not fit when mapped (or mode Always); for one that fits, opened on the first
+    // ask (one open descriptor per object hit the 1,024 limit; only a file read explicitly holds
+    // one), by name, and kept only if it is still the mapped file (a save may rename another file
+    // over this one, and the mapping goes on reading the old file): fd + 1 here, for pread.
+    // Null where there is none (RAM storage, small files).
+    void* read_handle() const {
+        ensure();
+#ifndef _WIN32
+        if (read_lazy_.load(std::memory_order_acquire)) open_read_handle();
+#endif
+        return hRead_;
+    }
+    // Why there is no read handle: "small" (below the minimum when mapped, or RAM), "sector size"
+    // (Windows: a volume with sectors above 4 KiB), "reopen failed", "renamed since mapped" (POSIX).
+    const char* no_read_handle_reason() const { read_handle(); return read_why_; }
     // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
     // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
     // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
@@ -102,16 +123,32 @@ public:
     // write has gone through the write gate yet; null after that and for every other storage.
     // The sink gives it back with release_write_handle when done.
     void* take_write_handle();
+    // A handle that writes the file through the file cache, coherent with the mapping (Windows: the
+    // file's own; POSIX: none, the write handle's writes are cached already): a spilled stripe's
+    // writes (RangeWriter::spill), whose later pieces go into the mapping.
+    void* cached_write_handle() const;
     void release_write_handle(void* handle);
     // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
     void end_fresh() { fresh_.store(false, std::memory_order_release); }
+    // The write gate of a call that writes every stored byte through the sink (PersistentObject::
+    // ensure_unique_whole): the version is bumped, and a fresh storage stays fresh only if no page
+    // of its mapping is in memory, so none was written through it (the sink chooses the route).
+    // One rule for every writer that fills a new storage through its mapping (a copy, NumPy's
+    // import, unpickling): an explicit write over its dirty pages (Windows: write-through) would be
+    // overwritten when they are written back (PR 542's review).
+    void bump_version_whole();
+    // A fresh file (created here, or a section being written) that its call's plan writes through
+    // the mapping (core::Plan::writes, asked once when it was mapped): RangeWriter's route.
+    bool written_mapped() const { return written_mapped_; }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
-    // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
-    // 62.5 GB view: each of the eigensolver's 31 passes paid it), and every write to existing
-    // storage bumps the version (the write gate); a fresh result is written before anything
-    // reads it, and its first read flushes.
-    void flush_for_reads() const;
+    // At every route choice, not once per version: the version is bumped by the write gate
+    // *before* a write's bytes change, so a route chosen between the gate and the write's end
+    // recorded a version whose later reads skipped the flush and read the disk without those
+    // bytes. A flush of a clean view costs ~3 ms per GiB (Windows runner, 8 GiB: 25 ms; the PC
+    // once measured seconds for 62.5 GB, to re-measure). False when pages being written held the
+    // flush off (WriteBehind.hpp): the caller reads through the mapping instead.
+    bool flush_for_reads() const;
     // Whether a copy-on-write (loaded) file has been written since it was mapped: its written
     // pages are private memory, not in the file, so it must be read through the mapping. Set by
     // bump_version, the write gate every write goes through.
@@ -129,6 +166,13 @@ public:
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
     bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    // A file mapped shared across a fork: a forked child's view of its parent's file-backed
+    // storage, or the parent's own storage mapped before a fork since. A write there would
+    // reach the other process (a matrix in RAM, or a loaded file's copy-on-write mapping, is
+    // each process's own after a fork), so the write gate copies it first, as for a storage
+    // another object shares (PersistentObject::ensure_unique, Destination::take): one copy per
+    // storage per fork, at its first write.
+    bool shared_with_fork() const;
     // Counts a read answered from the recipe instead of the storage (an element of a lazy
     // product: a row times a column); false from read number `limit` + 1 on, when computing the
     // storage once is the cheaper answer. The count belongs to this storage. (It was kept per
@@ -162,8 +206,10 @@ public:
     // that exits destroys its copies of the parent's objects, and deleted the parent's live files.
     // POSIX: the file's name is removed here, at once (nothing reopens it by name: the mapping
     // keeps the data), so the system frees its space when the process ends, however it ends
-    // (a killed run left 40-60 GB files). Windows deletes it in the destructor, and
-    // the import's sweep deletes a dead process's.
+    // (a killed run left 40-60 GB files). Windows marks a temporary delete pending as it is
+    // created (open_file: Windows refuses once the file is mapped): the system deletes it with
+    // its last handle, however the process ends, and drops its written pages unwritten. Where
+    // that fails, the destructor deletes it and the import's sweep a dead process's.
     void set_temporary(bool temporary);
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
@@ -193,30 +239,60 @@ public:
             has_cache_.store(false, std::memory_order_release);
         }
     }
+    // A check an entry waits on before it is served: a value saved with a file holds only for
+    // the bytes it was computed from, and reading them all at load (2 GB: 1.2 s) was paid by
+    // every load, used or not (E6e). It runs once, at the first lookup (or save) of an entry
+    // that names it, outside the cache's lock; an entry whose check fails is dropped (recomputed).
+    struct CacheCheck {
+        std::function<bool()> run;
+        std::once_flag once;
+        bool ok = false;
+        bool passed() {
+            std::call_once(once, [this] { ok = run(); run = nullptr; });
+            return ok;
+        }
+    };
+    using CacheChecks = std::vector<std::shared_ptr<CacheCheck>>;
     bool cache_get(const std::string& key, std::any& out) const {
         if (!has_cache_.load(std::memory_order_acquire)) return false;
-        std::lock_guard<std::mutex> lock(cache_mutex_);
-        const auto it = cache_->find(key);
-        if (it == cache_->end() || it->second.computed_at != version()) return false;
-        out = it->second.value;
-        return true;
+        CacheChecks checks;
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            const auto it = cache_->find(key);
+            if (it == cache_->end() || it->second.computed_at != version()) return false;
+            if (it->second.checks.empty()) {
+                out = it->second.value;
+                return true;
+            }
+            checks = it->second.checks;
+        }
+        if (!cache_checked(key, checks)) return false;
+        return cache_get(key, out);
     }
-    // Every current entry (for saving them with the file).
+    // Every current entry (for saving them with the file), its checks passed first.
     std::map<std::string, std::any> cache_snapshot() const {
+        std::vector<std::pair<std::string, CacheChecks>> waiting;
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex_);
+            if (!cache_) return {};
+            for (const auto& [key, entry] : *cache_) {
+                if (!entry.checks.empty()) waiting.emplace_back(key, entry.checks);
+            }
+        }
+        for (const auto& [key, checks] : waiting) cache_checked(key, checks);
         std::lock_guard<std::mutex> lock(cache_mutex_);
         std::map<std::string, std::any> out;
-        if (!cache_) return out;
         const uint64_t now = version();
         for (const auto& [key, entry] : *cache_) {
             if (entry.computed_at == now) out.emplace(key, entry.value);
         }
         return out;
     }
-    void cache_put(const std::string& key, uint64_t computed_at, std::any value) {
+    void cache_put(const std::string& key, uint64_t computed_at, std::any value, CacheChecks checks = {}) {
         if (version() != computed_at) return;  // changed meanwhile
         std::lock_guard<std::mutex> lock(cache_mutex_);
         if (!cache_) cache_.emplace();
-        (*cache_)[key] = CacheEntry{computed_at, std::move(value)};
+        (*cache_)[key] = CacheEntry{computed_at, std::move(value), std::move(checks)};
         has_cache_.store(true, std::memory_order_release);
     }
 
@@ -235,11 +311,24 @@ private:
     struct CacheEntry {
         uint64_t computed_at;
         std::any value;
+        CacheChecks checks;  // none once passed
     };
+    // Runs `checks` (outside the lock); then the entry `key` is served (its checks cleared) or
+    // dropped. Whether it passed.
+    bool cache_checked(const std::string& key, const CacheChecks& checks) const {
+        bool ok = true;
+        for (const auto& c : checks) ok = c->passed() && ok;
+        std::lock_guard<std::mutex> lock(cache_mutex_);
+        const auto it = cache_->find(key);
+        if (it == cache_->end() || it->second.checks != checks) return ok;
+        if (ok) it->second.checks.clear();
+        else cache_->erase(it);
+        return ok;
+    }
     // Made by the first cache_put (has_cache_ is set only after it, so a reader that saw
     // has_cache_ finds a map): most storages never hold a derived value, and an empty std::map
     // allocates in its constructor with MSVC's library.
-    std::optional<std::map<std::string, CacheEntry>> cache_;
+    mutable std::optional<std::map<std::string, CacheEntry>> cache_;  // (mutable: a failed check drops its entry)
 
     struct FileHeader {
         char magic[8];      // "PYCAUSET"
@@ -258,17 +347,25 @@ private:
     void* hFile_;
     void* hMapping_;
 #endif
-    void* hRead_ = nullptr;  // explicit-read handle (Windows; read_handle())
-    const char* read_why_ = "small";  // no_read_handle_reason()
-    mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
+    mutable void* hRead_ = nullptr;  // explicit-read handle (read_handle(); POSIX: fd + 1)
+    mutable const char* read_why_ = "small";  // no_read_handle_reason()
+#ifndef _WIN32
+    // read_handle()'s first ask opens it: the mapped file's identity, and whether it is still to open.
+    void open_read_handle() const;
+    mutable std::mutex read_open_m_;
+    mutable std::atomic<bool> read_lazy_{false};
+    uint64_t file_dev_ = 0, file_ino_ = 0;
+#endif
     std::atomic<bool> written_{false};  // written_since_mapped()
     // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
     mutable std::mutex written_pages_mutex_;
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    bool written_mapped_ = false;     // written_mapped()
+    std::shared_ptr<void> mapped_share_;  // its bytes drawn from its call's plan while Mapped (Plan::writes)
     int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
-    // POSIX keeps no file descriptor: the mapping keeps the file alive (one
-    // open fd per object hit the 1,024 limit).
+    // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
+    // hit the 1,024 limit): only write_fd_ (fresh files past the memory) and the read handle once asked.
     bool private_ = false;
     bool section_ = false;  // a section of an existing file being written (SectionStorage)
     // A private mapping's writes: open once the write gate has passed (make_writable). Windows
@@ -280,7 +377,9 @@ private:
     void make_writable();
     bool unlink_on_close_ = false;
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
-    bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
+    long owner_pid_ = 0;   // POSIX: the process that mapped a file shared (0: RAM, private, Windows)
+    uint64_t fork_generation_ = 0;  // POSIX: the forks this process had made when it mapped it
+    bool unlinked_ = false;  // deleted already: POSIX unlinked, Windows delete pending
     bool heap_ = false;  // :memory: storage from the C heap (no mapping)
     size_t heap_bytes_ = 0;  // its size, for the buffer pool (BufferPool.hpp)
 

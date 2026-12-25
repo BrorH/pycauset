@@ -1,0 +1,319 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "03b9f5fc3e91c67b7efa368817d456f87ff9e669",
+  "time": "2026-12-23T09:05:04Z",
+  "author_time": "2026-12-23T09:05:03Z",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-wcr1le",
+  "subject": "Benchmark database: batch run at da97d971 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_writes",
+   "name": "A+1",
+   "fullname": "residency::past_ram_writes::A+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 22502690816,
+    "peak_bytes": 22549291008,
+    "written_bytes": 51199996145,
+    "read_bytes": 839892,
+    "device_written_bytes": 51287891968,
+    "device_read_bytes": 40415844352,
+    "temp_files_peak": 1,
+    "write_behind_passes": 212,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 84.11488400000007,
+    "max": 84.11488400000007,
+    "mean": 84.11488400000007,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 84.11488400000007,
+    "iqr": 0.0,
+    "q1": 84.11488400000007,
+    "q3": 84.11488400000007,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 84.11488400000007,
+    "hd15iqr": 84.11488400000007,
+    "ops": 0.011888502396317863,
+    "total": 84.11488400000007,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+1[mapped]",
+   "fullname": "residency::past_ram_writes::A+1[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 22879727616,
+    "peak_bytes": 22925692928,
+    "written_bytes": 247,
+    "read_bytes": 839892,
+    "device_written_bytes": 51195364352,
+    "device_read_bytes": 41358831104,
+    "temp_files_peak": 1,
+    "write_behind_passes": 49,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.mapped: explicit writes off": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 112.2040136999999,
+    "max": 112.2040136999999,
+    "mean": 112.2040136999999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 112.2040136999999,
+    "iqr": 0.0,
+    "q1": 112.2040136999999,
+    "q3": 112.2040136999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 112.2040136999999,
+    "hd15iqr": 112.2040136999999,
+    "ops": 0.008912337152873175,
+    "total": 112.2040136999999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()",
+   "fullname": "residency::past_ram_writes::A.T.copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 24953081856,
+    "peak_bytes": 24998748160,
+    "written_bytes": 47559340235,
+    "read_bytes": 839892,
+    "device_written_bytes": 51263250432,
+    "device_read_bytes": 44552730112,
+    "temp_files_peak": 1,
+    "write_behind_passes": 35,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1,
+     "io.write.explicit: a stripe spilled into the mapping (the bound)": 14
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 101.04107890000023,
+    "max": 101.04107890000023,
+    "mean": 101.04107890000023,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 101.04107890000023,
+    "iqr": 0.0,
+    "q1": 101.04107890000023,
+    "q3": 101.04107890000023,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 101.04107890000023,
+    "hd15iqr": 101.04107890000023,
+    "ops": 0.009896964787853207,
+    "total": 101.04107890000023,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()[mapped]",
+   "fullname": "residency::past_ram_writes::A.T.copy()[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "MemoryError: Could not size the backing file C:\\Users\\ireal\\pyc_pastram\\rev3\\.pycauset\\dense_float64_4072_0.pycauset-tmp to 51200000064 bytes (the disk has 55178911744 bytes free, of which 10737418240 are kept free for the system (5% of the disk, at most 10 GiB)); set_backing_dir can put the files on a disk with more room"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+A.T",
+   "fullname": "residency::past_ram_writes::A+A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 26121109504,
+    "peak_bytes": 26167533568,
+    "written_bytes": 25080221845,
+    "read_bytes": 839892,
+    "device_written_bytes": 25647771648,
+    "device_read_bytes": 39338601472,
+    "temp_files_peak": 1,
+    "write_behind_passes": 64,
+    "pressure": 0,
+    "io_routes": {
+     "io.write.explicit": 1
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 59.0105951999999,
+    "max": 59.0105951999999,
+    "mean": 59.0105951999999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 59.0105951999999,
+    "iqr": 0.0,
+    "q1": 59.0105951999999,
+    "q3": 59.0105951999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 59.0105951999999,
+    "hd15iqr": 59.0105951999999,
+    "ops": 0.016946109365797445,
+    "total": 59.0105951999999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+A.T[mapped]",
+   "fullname": "residency::past_ram_writes::A+A.T[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "MemoryError: Could not size the backing file C:\\Users\\ireal\\pyc_pastram\\rev3\\.pycauset\\symmetric_float64_3008_0.pycauset-tmp to 25600320064 bytes (the disk has 29581770752 bytes free, of which 10737418240 are kept free for the system (5% of the disk, at most 10 GiB)); set_backing_dir can put the files on a disk with more room"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-23T10:21:54.958528+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "past_ram_writes",
+  "--n",
+  "80000",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_r2now\\python",
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram\\rev3",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1800"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2now\\python",
+  "measured_commit": "3467452cf808734a909c924b0d9a889a4ac7ad70",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 28756123648,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 80000,
+  "past_ram_file_bytes": 51200004799,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [],
+  "env": {
+   "PYCAUSET_GUARD_PID": "12120"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 369.819
+}

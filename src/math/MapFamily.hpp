@@ -9,10 +9,11 @@
 // A functor is a struct with
 //     template <typename C> static constexpr bool accepts;   // the compute types it has a loop for
 //     template <typename C> R operator()(C x) const;          // R is C, or C's real type
-// The result is stored as R, or narrowed to half precision when the result dtype asks (float16 /
-// complex32 results are computed in float32 / complex64, as NumPy computes float16).
+// The result is stored as R, or narrowed to half precision when the result dtype asks (float16
+// results are computed in float32, as NumPy computes them).
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <complex>
 #include <cstdint>
@@ -23,7 +24,9 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <vector>
 
+#include "pycauset/math/EntryPlan.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
@@ -32,19 +35,77 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/Access.hpp"
+#include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/ViewRead.hpp"
 
 namespace pycauset::map {
 
+// The pieces of a flat span of `total` values cut in parts of `part` values (fixed by the size
+// alone): whole parts, at most a panel (ooc::kPanelBytes) of `elem`-byte values and a 32nd of
+// the span each (the explicit route's two buffers stay a 16th of it), when `split`; else one piece
+// (a mapped span: its threads fault their own parts in; by pieces, the 18.4 GB file's sum took
+// 13 s, not 11).
+inline io::Pieces flat_pieces(uint64_t total, uint64_t part, uint64_t elem, bool split) {
+    io::Pieces pieces{{0}};
+    const uint64_t step = std::max<uint64_t>(1, std::min(uint64_t{64} << 20, total * elem / 32) / (part * elem)) * part;
+    if (split)
+        for (uint64_t k = step; k < total; k += step) pieces.starts.push_back(k);
+    pieces.starts.push_back(total);
+    return pieces;
+}
+
+// An element-wise routine's flat span (map's, zip's): `total` values in tasks of `block` (fixed by the size
+// alone: the bounds' parts), the stored operands (flat[q], m[q]'s storage; null: a constant)
+// walked together by the stored-rows source, in flat_pieces: read on the explicit route where it
+// is an operand's (a file past the memory: C + 1 of the 18.4 GB file faulted its pages in through
+// the mapping), else in the mapping. body(t, k0, k1, x): task t's values [k0, k1), x[q] operand
+// q's values from k0 (null for a constant).
+template <typename C, size_t N, typename Body>
+void flat_walk(uint64_t total, uint64_t block, const std::array<const C*, N>& flat,
+               const std::array<const MatrixBase*, N>& m, const Body& body) {
+    std::array<std::optional<core::ReadRoute>, N> route;
+    std::vector<io::StoredRows> walk;
+    std::array<size_t, N> slot{};
+    bool split = false;
+    for (size_t q = 0; q < N; ++q) split = split || (route[q] = io::explicit_route(m[q], flat[q])).has_value();
+    const io::Pieces pieces = flat_pieces(total, block, sizeof(C), split);
+    walk.reserve(N);
+    for (size_t q = 0; q < N; ++q) {
+        if (!flat[q]) continue;
+        // An operand given twice (C * C) is walked once: two walks read its bytes twice.
+        const size_t same = static_cast<size_t>(std::find(flat.begin(), flat.begin() + q, flat[q]) - flat.begin());
+        if (same < q) {
+            slot[q] = slot[same];
+            continue;
+        }
+        slot[q] = walk.size();
+        walk.emplace_back(io::pitched_rows(flat[q], total, sizeof(C), route[q].has_value()), pieces, io::Passes::once,
+                          io::MadeRows{}, route[q] ? &*route[q] : nullptr);
+    }
+    std::vector<const io::StoredRows*> walks;
+    for (const io::StoredRows& w : walk) walks.push_back(&w);
+    io::StoredRows::together(pieces.starts.size() - 1, walks, [&](size_t p, const std::vector<const char*>& at) {
+        const uint64_t v0 = pieces.starts[p], v1 = pieces.starts[p + 1], t0 = v0 / block;
+        ParallelFor(0, (v1 - v0 + block - 1) / block, [&](size_t i) {
+            const uint64_t t = t0 + i, k0 = t * block, k1 = std::min(v1, k0 + block);
+            std::array<const C*, N> x;
+            for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? reinterpret_cast<const C*>(at[slot[q]]) + (k0 - v0) : nullptr;
+            body(t, k0, k1, x);
+        });
+        return true;
+    });
+}
+
+
 // Row i of a packed result the family writes: its offset from the planner (Access.hpp), asked
 // per row without a whole layout (layout_of reads the backing file's name).
 inline char* packed_row(MatrixBase& m, uint64_t i) {
-    return static_cast<char*>(m.require_mapper()->get_data()) +
+    return static_cast<char*>(m.require_mapper()->get_data(PYCAUSET_RAW)) +
            access::packed_layout(static_cast<const TriangularMatrixBase&>(m), 0, nullptr, 0, false).offset(i);
 }
 
@@ -52,7 +113,7 @@ inline char* packed_row(MatrixBase& m, uint64_t i) {
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
     if constexpr (rules::Rules<Out>::is_bool) {  // bit storage but for a diagonal's or a symmetric matrix's bytes
-        if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
+        if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data(PYCAUSET_RAW) + i;
         if (m.get_structure() != Structure::SYMMETRIC) throw std::logic_error("out_row: a bool result is bits");
         return reinterpret_cast<bool*>(packed_row(m, i));
     } else {
@@ -63,86 +124,6 @@ Out* out_row(MatrixBase& m, uint64_t i) {
         }
     }
 }
-
-// Row i's words in a bool result stored as bits (dense, or an upper triangle): column j is bit
-// j - the row's first stored column.
-inline uint64_t* out_bits(MatrixBase& m, uint64_t i) {
-    if (m.get_structure() == Structure::DENSE) {
-        auto& d = static_cast<DenseMatrix<bool>&>(m);
-        return d.data() + i * (d.stride_bytes() / 8);
-    }
-    return reinterpret_cast<uint64_t*>(packed_row(m, i));
-}
-
-// A result's stored values written through the call's sink (core/RangeWriter.hpp): every family
-// writes its result's values this way, whatever the route. `whole`: the family created the result
-// in this call and writes each stored value once, all through this object (the explicit route
-// is then allowed for a result past the memory); else the mapping's bytes, reported to the
-// write-behind. get() says where to write, put() that the piece is written; finish() after the
-// loop, on the calling thread.
-template <typename Out>
-class OutRows {
-public:
-    OutRows(MatrixBase& out, bool whole)
-        : out_(out), base_(static_cast<char*>(out.require_mapper()->get_data())), sink_(*out.require_mapper(), whole),
-          packed_(out.get_structure() == Structure::DENSE || out.get_structure() == Structure::DIAGONAL
-                      ? nullptr : static_cast<const TriangularMatrixBase&>(out).layout().get()),
-          st_(out.get_structure()) {}
-    // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
-    // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
-    Out* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        const uint64_t a = at(i, j0, c0);
-        return reinterpret_cast<Out*>(sink_.get(a, end(i, j1, c0) - a)) - j0;
-    }
-    void put(Out* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        if (j0 <= i && i < j1) structural_diagonal(p[i]);
-        const uint64_t a = at(i, j0, c0), e = at(i, j1, c0), pe = end(i, j1, c0);
-        if (pe > e) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(pe - e));  // the padding's zeros
-        sink_.put(reinterpret_cast<char*>(p + j0), a, pe - a);
-    }
-    // `len` values from row i's first stored one, the storage being contiguous from there (whole
-    // rows of a dense or packed result, a diagonal's values).
-    Out* span(uint64_t i, uint64_t len) { return reinterpret_cast<Out*>(sink_.get(at(i, 0, 0), len * sizeof(Out))); }
-    void put_span(Out* p, uint64_t i, uint64_t len) { sink_.put(reinterpret_cast<char*>(p), at(i, 0, 0), len * sizeof(Out)); }
-    // `len` values from value q of a contiguous storage (dense rows, a vector).
-    Out* flat(uint64_t q, uint64_t len) { return reinterpret_cast<Out*>(sink_.get(q * sizeof(Out), len * sizeof(Out))); }
-    void put_flat(Out* p, uint64_t q, uint64_t len) { sink_.put(reinterpret_cast<char*>(p), q * sizeof(Out), len * sizeof(Out)); }
-    void finish() { sink_.finish(); }
-
-private:
-    // The result class's structural part of its diagonal, set as the piece holding it is put: an
-    // antisymmetric diagonal is 0, a Hermitian one real, a skew-Hermitian one imaginary, whatever
-    // the operation gives there (x / 2 of -inf + 0i is -inf + nan i in complex arithmetic; x * inf
-    // of a stored 0 is nan). Set in a pass of its own after the loop, it touched a page of every
-    // row of a result the write-behind had paged out: `A + A.H` of a 2 GB complex64 file read
-    // 5.9 GB, not 2.0 (catalog 578).
-    void structural_diagonal(Out& d) const {
-        if (st_ == Structure::ANTISYMMETRIC) d = Out(0);
-        else if (st_ == Structure::HERMITIAN || st_ == Structure::SKEW_HERMITIAN)
-            d = rules::Rules<Out>::hermitian_diagonal(d, st_ == Structure::SKEW_HERMITIAN);
-    }
-    uint64_t at(uint64_t i, uint64_t j, uint64_t c0) const {
-        return static_cast<uint64_t>(reinterpret_cast<char*>(out_row<Out>(out_, i) + (j - c0)) - base_);
-    }
-    // The byte after a piece of row i ending at column j1, the row's padding included where the
-    // piece ends the row's values: packed rows are padded to 8 bytes (TriangularMatrix.cpp's
-    // layout), and a stripe of the explicit sink is written once every byte of it is put. Left
-    // out, the padding kept every stripe open: `T + T` of a 4.2 GB float32 triangle held the whole
-    // result in memory until finish() (an OOM kill past the memory; catalog 595).
-    uint64_t end(uint64_t i, uint64_t j1, uint64_t c0) const {
-        const uint64_t e = at(i, j1, c0);
-        if (!packed_) return e;
-        const auto& offsets = packed_->row_offsets;
-        const uint64_t values = offsets[i] + (packed_->first > i ? packed_->first - i : 0) * sizeof(Out);
-        if (e != values) return e;
-        return i + 1 < offsets.size() ? offsets[i + 1] : packed_->size_in_bytes;
-    }
-    MatrixBase& out_;
-    char* base_;
-    core::RangeWriter sink_;
-    const TriangularLayout* packed_;  // a packed result's row layout (null: dense, diagonal)
-    Structure st_;
-};
 
 // The identity: a conversion is the map of x -> x into the result dtype. Where the result is
 // stored in the compute type, the reader writes a dense result's rows itself (one pass, no buffer).
@@ -159,8 +140,11 @@ struct Identity {
 template <typename C, typename Out, typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const F& f) {
     const uint64_t rows = a.rows(), n = a.cols();
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("map", in, result_bytes_of(rows, n, out_dt, st));
     MatrixOptions opts;
     opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
+    work::add(double(pattern::stored_count(st, opts.has_diagonal, rows, n)), work::Kind::kernels);  // (the loop's values)
     values::Reader<C> reader(a);
     constexpr bool kHalf = rules::Rules<Out>::is_half;
     constexpr bool kCopy = std::is_same_v<F, Identity>;
@@ -218,7 +202,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     // The destination's storage where there is one (A += x, out=), else new storage.
     const MatrixBase* operand = &a;
     std::unique_ptr<MatrixBase> out = core::Destination::take(rows, n, out_dt, st, opts.has_diagonal, !zeroed, {&operand, 1});
-    const bool created = !out;
     if (!out && zeroed) {
         out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
     } else if (!out) {
@@ -307,20 +290,9 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
                 return;
             }
         }
+        if constexpr (kDirect)
+            if (read && read + (j0 - r0) == o) return;  // (the piece put them in place)
         store(g, read ? read + (j0 - r0) : reader.segment(i, j0, j1, buf), j1 - j0, o);
-    };
-    // Row i's bytes x (columns [c, c + len) of its stored part, c a multiple of 64 past its first
-    // column) packed into its words; `last`: the row ends there (its padding words zeroed).
-    auto pack = [&](uint64_t i, uint64_t c, const Out* x, uint64_t len, bool last) {
-        if constexpr (rules::Rules<Out>::is_bool) {
-            uint64_t* w = out_bits(*out, i) + c / 64;
-            uint64_t q = 0;
-            for (; 64 * q < len; ++q) w[q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
-            if (last && st == Structure::DENSE) {
-                uint64_t* end = out_bits(*out, i) + static_cast<DenseMatrix<bool>&>(*out).stride_bytes() / 8;
-                std::fill(w + q, end, uint64_t{0});
-            }
-        }
     };
     // A diagonal result of a diagonal or an identity (Pattern.hpp: no other class gives one): its
     // n values as one span, in chunks, or the identity's one value (its rows read whole: n^2).
@@ -329,9 +301,24 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     const bool constant = a.get_structure() == Structure::IDENTITY && reader.diagonal_constant(dv);
     const bool diagonal = st == Structure::DIAGONAL || (st == Structure::DENSE && reader.diagonal_pattern());
     const bool scattered = !packed && diagonal && (constant || reader.reads_diagonal());
-    // The result's values go through one sink (a bool result's words, written word by word, and a
-    // dense diagonal pattern, filled then written on its diagonal, through the mapping).
-    OutRows<Out> dst(*out, created && !zeroed && !packed && !scattered);
+    // The result's values go through one sink (a bool result's words too: io::Bits; a dense
+    // diagonal pattern, filled then written on its diagonal, through the mapping). A destination
+    // is written whole too (Destination::take: written_whole); one an operand reads is no longer
+    // fresh there, so the sink writes it through the mapping.
+    io::Stored result_io(*out, !zeroed && !scattered);
+    auto dst = result_io.rows<Out>();
+    io::Bits words = result_io.bits();
+    // Row i's bytes x (columns [c, c + len) of its stored part, c a multiple of 64 past its first
+    // column) packed into its words, through the result's sink (io::Bits: a piece ending the row
+    // takes its padding words with it).
+    auto pack = [&](uint64_t i, uint64_t c, const Out* x, uint64_t len) {
+        if constexpr (rules::Rules<Out>::is_bool) {
+            const uint64_t w0 = c / 64, w1 = w0 + (len + 63) / 64;
+            uint64_t* w = words.get(i, w0, w1);
+            for (uint64_t q = 0; 64 * q < len; ++q) w[w0 + q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
+            words.put(w, i, w0, w1);
+        }
+    };
     // Row i's stored columns within [j0, j1), written by body(o) (o[j] is (i, j)) into the sink.
     const auto through = [&](uint64_t i, uint64_t j0, uint64_t j1, const auto& body) {
         const auto c = pattern::stored_columns(st, opts.has_diagonal, i, n);
@@ -367,6 +354,16 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         Out* o = dst.span(0, k);
         store(f, buf.get(), k, o);
         dst.put_span(o, 0, k);
+    } else if (const C* flat = st == Structure::DENSE && !packed && !serial ? reader.contiguous() : nullptr) {
+        // A dense operand stored in C as one span into a dense result: the flat walk (read on the
+        // explicit route past the memory: C + 1 of the 18.4 GB file faulted its pages in through
+        // the mapping, tile by tile).
+        constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
+        flat_walk<C, 1>(rows * n, kBlock, {flat}, {&a}, [&](size_t, uint64_t k0, uint64_t k1, const std::array<const C*, 1>& x) {
+            Out* o = dst.flat(k0, k1 - k0);
+            store(f, x[0], k1 - k0, o);
+            dst.put_flat(o, k0, k1 - k0);
+        });
     } else if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
         uint64_t spans = std::clamp<uint64_t>(n >> 14, 1, 64), span = (n + spans - 1) / spans;
         if (packed) span = (span + 63) / 64 * 64, spans = (n + span - 1) / span;  // (tasks own whole words)
@@ -376,7 +373,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             if (!packed) return through(i, j0, j1, [&](Out* o) { row(i, j0, j1, buf.get(), nullptr, o); });
             const core::PoolScratch<Out> bytes(span);
             row(i, j0, j1, buf.get(), nullptr, bytes.get(), j0);
-            pack(i, j0, bytes.get(), j1 - j0, j1 == n);
+            pack(i, j0, bytes.get(), j1 - j0);
         });
     } else if (reader.tiles(st)) {
         // A transposed dense operand, or the symmetric family into a dense result: a band of rows
@@ -384,7 +381,18 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // stored page is read about once per band (A.T.copy() past the memory: 494; the
         // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
-        const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
+        const access::Bands bands = access::bands(reader.layout(), sizeof(Out));  // (held for the loops)
+        result_io.hold(bands);
+        // A dense result in memory (io::Stored::direct) of a bit storage in memory (Reader::resident)
+        // by its mirror pieces (a piece gathers 64 rows' words at a time: its scratch is a word per
+        // stored row, whatever its width) takes whole rows: bands of 64-row blocks, about 32 of
+        // them, each one piece as wide as the result, on the pool however few (ParallelForFew).
+        // Pieces kWide columns wide had the workers write parts of the same fresh rows:
+        // B.T.astype(float64) in memory at n = 20,000 670 -> 310 ms, astype(int8) 210 -> 78. Past
+        // the memory each band reads a part of every stored page, so the planner's bands stay (a
+        // band's height is a pass over B: 16+ passes through the read gate in bands of 64 rows).
+        const bool whole = !packed && st == Structure::DENSE && result_io.direct() && reader.layout().elem == 0 && reader.resident();
+        const uint64_t h = whole ? std::clamp<uint64_t>(rows / 32 / 64 * 64, 64, std::max<uint64_t>(bands.rows, 64)) : bands.rows;
         const auto region = [&](uint64_t i0) {
             return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
         };
@@ -394,16 +402,27 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             // stripes all open): the workers go on into the next band while the sink writes the
             // last one's stripes. A loop per band waited for its last piece, then for its stripes
             // all at once: A.T.copy() of a 51 GB file 19% slower on Windows.
+            // A copy into a dense result in memory (its sink's bytes are the storage's: io::Stored::direct)
+            // gives the pieces its band as their block, so they put the values in place (row() then
+            // has nothing to copy): B.T.astype(float64) in memory wrote each value twice.
+            Out* in_place = nullptr;
+            if constexpr (kDirect)
+                if (st == Structure::DENSE && !fz && result_io.direct()) in_place = dst.span(0, rows * n);
             std::vector<std::pair<uint64_t, access::Piece>> all;
             for (uint64_t i0 = 0; i0 < rows; i0 += h)
-                for (const access::Piece& p : access::plan(reader.layout(), region(i0))) all.emplace_back(i0, p);
+                for (const access::Piece& p : access::plan(reader.layout(), region(i0), whole ? n : access::kStrip)) all.emplace_back(i0, p);
             std::atomic<size_t> next{0};
-            loop(all.size(), [&](size_t) {
+            const auto one_piece = [&](size_t) {
                 const size_t t = next.fetch_add(1, std::memory_order_relaxed);
-                reader.piece(region(all[t].first), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                const uint64_t i0 = all[t].first;
+                C* tile = nullptr;
+                if constexpr (kDirect) tile = in_place ? in_place + i0 * n : nullptr;
+                reader.piece(region(i0), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
                     through(i, j0, j1, [&](Out* o) { row(i, j0, j1, nullptr, x, o, 0, j0); });
-                });
-            });
+                }, tile);
+            };
+            if (whole && !serial) ParallelForFew(all.size(), one_piece);
+            else loop(all.size(), one_piece);
         }
         const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
         for (uint64_t i0 = 0; packed && i0 < rows; i0 += h) {
@@ -416,7 +435,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             });
             loop(g.i1 - i0, [&](size_t k) {
                 const auto cols = pattern::stored_columns(st, opts.has_diagonal, i0 + k, n);
-                if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0, true);
+                if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0);
             });
         }
     } else {
@@ -434,13 +453,13 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // 10, a 384 x 384 float32 symmetric write-out ran at 1.15x the packed copy's time).
         const bool whole = !bits && reader.reads_rows(st);
         if (whole) tile = std::max<uint64_t>(tile, std::min<uint64_t>(32, rows));
-        loop((rows + tile - 1) / tile, [&](size_t t) {
+        const auto one_tile = [&](size_t t) {
             const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
             // A bool result's row as bytes (bytes[j] is column j), then packed.
             const core::PoolScratch<Out> bytes(packed ? n : 0);
             const auto done = [&](uint64_t i) {
                 const auto cols = pattern::stored_columns(st, opts.has_diagonal, i, n);
-                if (cols.j0 < cols.j1) pack(i, 0, bytes.get() + cols.j0, cols.j1 - cols.j0, true);
+                if (cols.j0 < cols.j1) pack(i, 0, bytes.get() + cols.j0, cols.j1 - cols.j0);
             };
             if (whole) {
                 if constexpr (kDirect) {
@@ -485,9 +504,12 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
                 row(i, 0, n, buf.get(), nullptr, bytes.get(), 0);
                 done(i);
             }
-        });
+        };
+        // The tiles in bands the stored-rows source holds (past the memory: read on the explicit
+        // route, not faulted in through the mapping; ONE_READ_PATH.md).
+        values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) { loop(t1 - t0, [&](size_t k) { one_tile(t0 + k); }); }, reader);
     }
-    dst.finish();
+    result_io.finish();
     return out;
 }
 
@@ -501,8 +523,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
-template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
 template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
@@ -559,6 +579,11 @@ std::unique_ptr<MatrixBase> unary_as_read(const MatrixBase& a, pattern::Algebra 
 template <typename F>
 std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                   const F& f, const char* trace) {
+    if (alg.zero)  // the zero matrix (a zero block) stays one: pattern::zero_result
+        if (auto r = pattern::zero_result(a, result)) {
+            debug_trace::set_last(trace);
+            return r;
+        }
     if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
         return unary_as_read(*a.transpose(), alg, compute, result, f, trace)->transpose();
     return unary_as_read(a, alg, compute, result, f, trace);

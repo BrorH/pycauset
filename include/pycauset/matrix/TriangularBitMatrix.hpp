@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/core/Targets.hpp"
 #include <cstdint>
 #include <string>
@@ -15,6 +17,10 @@ namespace pycauset {
 template <>
 class TriangularMatrix<bool> : public TriangularMatrixBase {
 public:
+    // The bytes of a new storage of this class (ObjectFactory::storage_bytes; the constructors' size).
+    static uint64_t storage_bytes(uint64_t n, uint64_t, bool has_diagonal) {
+        return triangular_bytes(n, has_diagonal, 1, kRowAlignmentBits);
+    }
     // Bit-packed upper triangle: strictly upper (a causal matrix) or, with has_diagonal, upper
     // including the diagonal (e.g. the reflexive closure C + I). Row i holds the bits of
     // columns first_col(i) .. n-1, padded to 64-bit words.
@@ -74,7 +80,7 @@ public:
 
     // Get the raw data pointer (useful for bulk operations)
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
-    uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
+    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Factory method for random matrices
     static std::unique_ptr<TriangularMatrix<bool>> random(uint64_t n, double density,

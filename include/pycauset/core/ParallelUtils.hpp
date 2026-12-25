@@ -75,6 +75,24 @@ private:
 void set_num_threads(size_t n);
 // Called once when the extension loads: OpenBLAS gets blas_threads() (one count for every call).
 void init_thread_budget();
+// Factorizations and products from several Python threads take turns (bindings_common.hpp's
+// Work::Cubic calls, with the GIL released): each runs on the whole budget, one at a time, so four
+// threads each calling det take the cores once, not four times over (bug catalog 680: 4 x det of
+// 600 x 600 at once 4.5x slower than in a row), and a call's bits never depend on what else is
+// running (OpenBLAS splits its sums by its count, which therefore never changes: catalog 698).
+// On a budget of one thread (pycauset.set_num_threads(1)) there are no turns: the calls run at once,
+// each on one thread; nor for a call of little work (about a 256 x 256 factorization), nor for a
+// call nested in its thread's turn. Defined in BlasGuard.cpp.
+class BlasTurn {
+public:
+    explicit BlasTurn(double work);
+    ~BlasTurn();
+    BlasTurn(const BlasTurn&) = delete;
+    BlasTurn& operator=(const BlasTurn&) = delete;
+
+private:
+    bool held_;
+};
 // Physical cores among the CPUs this process may run on (hyperthread siblings counted once);
 // the logical count where the topology cannot be read.
 size_t physical_cores();
@@ -177,6 +195,7 @@ void ParallelForFew(size_t count, const Func& func) {
 inline void ParallelCopySegment(void* dst, const void* src, size_t bytes);
 inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
     constexpr size_t kCopySegment = size_t{64} << 20;
+    if (bytes >= (size_t{4} << 20)) core::gil_audit_point("copy");
     if (bytes <= kCopySegment || ThreadPool::on_worker_thread()) {
         ParallelCopySegment(dst, src, bytes);
         return;

@@ -3,7 +3,7 @@
 // prefix kept, in NumPy's order. One loop per axis for every scan; the scan is the step `F`, a
 // template argument of those loops only. The family reads the operand through the value reader
 // (Values.hpp) in the zip family's pieces (values, bits, a constant), writes its result through the
-// families' sink (map::OutRows, core/RangeWriter.hpp) and picks the result's class.
+// families' sink (io::Stored::rows, core/RangeWriter.hpp) and picks the result's class.
 //
 // A step is a struct with
 //     template <typename R> static constexpr bool accepts;   // the running types it has a loop for
@@ -132,7 +132,8 @@ bool bulk(const zip::Side<R>& S) {
 template <typename R>
 uint64_t band_of(const zip::Side<R>& S, uint64_t rows, uint64_t n, uint64_t most) {
     if (bulk(S)) return std::clamp<uint64_t>(kPageRun / sizeof(R), std::min<uint64_t>(rows, 32), std::max<uint64_t>(rows, 1));
-    return std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most);
+    // (Bands the walk can hold: values::walk_tile.)
+    return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(R)), 1, most));
 }
 // Rows [i0, i1) into buf (n wide): in bulk where the reader reads so, else a row at a time in pieces.
 template <typename R>
@@ -190,9 +191,11 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
     bool created = false;
     auto out = flat ? result(a, 1, rows * n, dt, Structure::DENSE, false, created) : result(a, rows, n, dt, st, diag, created);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(*out);
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
-    map::OutRows<Out> dst(*out, created);
+    io::Stored result_io(*out, created);
+    auto dst = result_io.rows<Out>();
     if (flat) {
         // One line through every row, in order: each band read once, in parallel (read_band), then
         // scanned from the buffer on one thread (the running value is sequential: NumPy's order
@@ -200,19 +203,23 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
         const uint64_t band = band_of(S, rows, n, 256);
         const core::PoolScratch<R> buf(band * n);
         Run<R, Out, F> run{f, R{}, false, name, dt};
-        for (uint64_t i0 = 0; i0 < rows; i0 += band) {
-            const uint64_t i1 = std::min(rows, i0 + band);
-            read_band(S, i0, i1, n, buf.get());
-            for (uint64_t i = i0; i < i1; ++i)
-                for (uint64_t j0 = 0; j0 < n; j0 += kPiece) {
-                    const uint64_t j1 = std::min(n, j0 + kPiece);
-                    Out* o = dst.flat(i * n + j0, j1 - j0) - j0;
-                    run.values(buf.get() + (i - i0) * n + j0, j1 - j0, o + j0);
-                    dst.put_flat(o + j0, i * n + j0, j1 - j0);
-                }
-            core::long_run_check_interrupt();
-        }
-        dst.finish();
+        // (Its bands held by the stored-rows source where the operand is a file past the memory:
+        // values::walk_bands, ONE_READ_PATH.md.)
+        values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
+            for (uint64_t b = b0; b < b1; ++b) {
+                const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
+                read_band(S, i0, i1, n, buf.get());
+                for (uint64_t i = i0; i < i1; ++i)
+                    for (uint64_t j0 = 0; j0 < n; j0 += kPiece) {
+                        const uint64_t j1 = std::min(n, j0 + kPiece);
+                        Out* o = dst.flat(i * n + j0, j1 - j0) - j0;
+                        run.values(buf.get() + (i - i0) * n + j0, j1 - j0, o + j0);
+                        dst.put_flat(o + j0, i * n + j0, j1 - j0);
+                    }
+                core::long_run_check_interrupt();
+            }
+        }, S.r);
+        result_io.finish();
         debug_trace::set_last("scan.flat");
         return out;
     }
@@ -240,11 +247,13 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
             }
         }
     };
-    const uint64_t tiles = (rows + tile - 1) / tile;
-    ParallelBlocks(tiles, tile * n, [&](size_t b0, size_t b1) {
-        for (size_t t = b0; t < b1; ++t) one_tile(t);
-    });
-    dst.finish();
+    // The tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
+    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
+        ParallelBlocks(t1 - t0, tile * n, [&](size_t b0, size_t b1) {
+            for (size_t t = b0; t < b1; ++t) one_tile(t0 + t);
+        });
+    }, S.r);
+    result_io.finish();
     debug_trace::set_last("scan.rows");
     return out;
 }
@@ -258,14 +267,17 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
     bool created = false;
     auto out = result(a, rows, n, dt, Structure::DENSE, false, created);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(*out);
     zip::Side<R> S(a, rows, n);
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
-    map::OutRows<Out> dst(*out, created);
+    io::Stored result_io(*out, created);
+    auto dst = result_io.rows<Out>();
     const uint64_t band = band_of(S, rows, n, 256);
     const core::PoolScratch<R> buf(band * n), lanes(n);
     R* z = lanes.get();
     const uint64_t span = 256, spans = (n + span - 1) / span;
-    for (uint64_t i0 = 0; i0 < rows; i0 += band) {
+    values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
+    for (uint64_t i0 = b0 * band; i0 < std::min(rows, b1 * band); i0 += band) {
         const uint64_t i1 = std::min(rows, i0 + band);
         read_band(S, i0, i1, n, buf.get());
         ParallelBlocks(spans, (i1 - i0) * span, [&](size_t s0, size_t s1) {
@@ -289,7 +301,8 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
         });
         core::long_run_check_interrupt();
     }
-    dst.finish();
+    }, S.r);  // (the bands held by the stored-rows source: ONE_READ_PATH.md)
+    result_io.finish();
     debug_trace::set_last("scan.columns");
     return out;
 }
@@ -298,7 +311,6 @@ std::unique_ptr<MatrixBase> columns(const MatrixBase& a, const F& f, DataType dt
 // precision R.
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 
 // Whether a line's leading structural zeros scan to 0 (so a triangle's empty part stays empty).
 template <typename R, typename F>
@@ -314,7 +326,11 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
     std::unique_ptr<MatrixBase> out;
     const auto one = [&](auto tag) {
         using Out = typename decltype(tag)::type;
-        if (lines == Lines::Columns) return columns<R, Out>(a, f, dt, name);
+        const MatrixBase* const in[] = {&a};
+        if (lines == Lines::Columns) {
+            const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), dt, Structure::DENSE));
+            return columns<R, Out>(a, f, dt, name);
+        }
         // An upper triangle or a diagonal (the reader's pattern) along its rows: the leading zeros
         // stay zeros where they scan to 0; a diagonal's row i is then d_i from column i on.
         Structure st = Structure::DENSE;
@@ -326,6 +342,9 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
                 diag = a.get_structure() == Structure::TRIANGULAR ? pattern::has_diagonal(a) : true;
             }
         }
+        // The plan once the result's class is known: a triangle's rows, not a dense result's (twice
+        // its size: with PR 632 that estimate also decides a disk refusal).
+        const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), dt, st));
         return rows<R, Out>(a, f, lines == Lines::Flat, st, diag, dt, name);
     };
     ((dt == MatrixTraits<Outs>::data_type ? (out = one(type_tag<Outs>{}), true) : false) || ...);
@@ -340,6 +359,7 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
 template <typename F>
 std::unique_ptr<MatrixBase> run(const MatrixBase& a, Lines lines, DataType compute, DataType result, const F& f,
                                  const char* name) {
+    // (The plan is made where the result's class is known: run_stored.)
     if (lines != Lines::Flat) {
         const Structure s = a.get_structure();
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))

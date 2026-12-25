@@ -4,8 +4,8 @@ structure x view of the atlas's operands against NumPy on the same logical value
 Values: exact for integer results (value bounds: the dtype widens where a value needs it, and a
 result past 64 bits raises OverflowError, where NumPy wraps); within 4 units in the last place of
 NumPy's for floats (the C library's pow, NumPy's complex power). Dtypes: NumPy's, with
-PyCauset's scalar rules (the same as for `M * s`: a NumPy float scalar does not widen a matrix,
-complex32 stays complex32), and a Python int with a bool matrix gives int8 on both sides.
+PyCauset's scalar rules (the same as for `M * s`: a NumPy float scalar does not widen a matrix),
+and a Python int with a bool matrix gives int8 on both sides.
 Classes: kept by the map's algebra (math/ElementwiseMath.cpp)."""
 
 import warnings
@@ -18,9 +18,8 @@ import pytest
 from tests.atlas import atlas as A
 from tests.atlas.atlas import _ulp_close
 
-STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+STRUCTURES = [s for s in A.STRUCTURES if s != "vector"]
 VIEWS = [v for v in A.VIEWS if v != "vwindow"]
-NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128", "complex_float16": "complex32"}
 
 EXPONENTS = [2, 3, 0, -1, 0.5, -2.0, 1j, 1.5 - 0.5j, np.float32(2), True]
 BASES = [2, 3, -2, 0.5, 1.5 - 0.5j, np.float32(2)]
@@ -107,14 +106,13 @@ def test_power_matches_numpy_in_every_cell(s, reflected):
                 if gdt != want:
                     failures.append((cell, f"dtype {gdt}, expected {want}"))
                     continue
-                half = gdt == "complex_float16"
-                target = np.dtype(NP_NAME.get(gdt, gdt).replace("complex32", "complex64"))
+                target = np.dtype(gdt)
                 if target != ref.dtype:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
                         t = a.astype(target)
                         ref = np.power(target.type(s), t) if reflected else np.power(t, target.type(s))
-                ok = _ulp_close(g, ref, half, _condition(a, s, reflected, ref))
+                ok = _ulp_close(g, ref, _condition(a, s, reflected, ref))
                 if not ok:
                     failures.append((cell, "values"))
     assert not failures, failures[:20]

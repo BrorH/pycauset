@@ -63,8 +63,9 @@ inspected: a triangular array given to [`pc.matrix`](../docs/functions/pycauset.
 [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md).
 
 An operation returns the structure its result has. A product of diagonal matrices is diagonal
-and a sum of symmetric matrices is symmetric, while a product of two symmetric matrices, which
-in general is not symmetric, comes back dense. The numbers are the ones NumPy would give.
+and a sum of symmetric matrices is symmetric, while a product of two different symmetric
+matrices, which in general is not symmetric, comes back dense. A matrix times itself (`S.dot(S)`)
+or times its transpose (`A.dot(A.T)`) is symmetric, and stays so. The numbers are the ones NumPy would give.
 Products are written [`D.dot(D)`](../docs/functions/pycauset.dot.md), and `D @ D` is the same
 product:
 
@@ -93,9 +94,10 @@ result follows NumPy's rules, with three differences:
 
 - An integer result that does not fit in its dtype moves to a wider one instead of wrapping
   around, so a sum is never silently wrong. NumPy would give `-56` for `100 + 100` in `int8`.
-- A list of Python integers becomes `int32`, where NumPy picks `int64`.
-- `float32` combined with `float64` gives `float32`, where NumPy gives `float64`, so that a
-  large `float32` matrix does not double in size by accident. PyCauset warns when it does
+- A list of Python integers becomes `int32` when its values fit in it (else `int64`, or `uint64`
+  for values from 2^63), where NumPy picks `int64`.
+- `float32` (or `complex64`) combined with a double-precision type stays single precision,
+  where NumPy gives double, so that a large `float32` matrix does not double in size by accident. PyCauset warns when it does
   this.
 
 ```pycon
@@ -129,6 +131,8 @@ The same holds for `A.H` and for a scaled matrix such as `2 * A`. You never have
 `.copy()` to protect a result from later edits; the copy is made for you, once, when it is
 needed. Assigning to a slice of `A` itself, `A[0:1, :] = x`, writes into `A` as in NumPy; what
 does not work is writing into a slice you kept in a variable and expecting `A` to change.
+The copy is of the whole matrix written to, even when the view kept is a small slice: drop views
+you no longer need (`del S`) before writing into a large matrix.
 
 ## Some results are computed when you read them
 
@@ -168,12 +172,12 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-A matrix larger than a memory limit (1 GiB unless you change it) is kept in a temporary file
-on disk instead of in RAM, and works the same way, limited by the disk's speed. You do not have
+A matrix that does not fit in the free RAM (less a reserve left for the rest of the machine, or
+past a memory limit if you set one) is kept in a temporary file on disk instead of in RAM, and works the same way, limited by the disk's speed. You do not have
 to ask for this, and the file is deleted when the matrix is gone.
 
 Operations that read a matrix in passes, such as products with vectors, sums and the largest
-eigenvalues, work on files far larger than RAM. Operations that need the whole matrix at once, such as a full inverse, need it to fit in RAM. [[guides/Storage and Memory|Storage and Memory]] describes
+eigenvalues, work on files far larger than RAM. Operations that need the whole matrix at once, such as a full spectrum or an SVD, need it to fit in RAM. [[guides/Storage and Memory|Storage and Memory]] describes
 the limit and where the files go, and
 [[guides/Saving and Loading Data|Saving and Loading Data]] covers NumPy's `.npy` and `.npz`
 files too.

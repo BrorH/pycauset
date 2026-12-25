@@ -6,7 +6,12 @@ every dtype, behind a NumPy-like Python API. NumPy is the oracle for values and 
 backend. Pre-alpha: no backwards compatibility; removed things are removed with their docs.
 
 ## Read before changing code
-- `documentation/internals/Architecture.md`: the architecture map (keep it true).
+- **`documentation/internals/Architecture.md`, the engine map: read it first.** Every component
+  as a box, the shared layers (dtype, operator, plan, reads, writes, evaluation), which routine goes
+  through which layer and which only partly (the adoption table), every source file, and the
+  deeper page for each box. Keep it true in the same PR: `tools/check_engine_map.py` (CI) fails
+  when a source file is added or removed without the map naming it, or when a file starts or stops
+  using a shared layer (rerun it with `--update`, then fix the boxes and the adoption table).
 - `documentation/dev/FINISH_R2_WEEK.md`: **the plan of record until 2026-12-24 22:00 Paris** (one goal:
   memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
   state: issue #216. Work not in it waits until after the week.
@@ -19,6 +24,10 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   derived values; the gates, and which of them CI does not run). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
+- `documentation/project/protocols/Adding Shared Layers.md`: **the procedure for adding or
+  extending a shared layer** (the fit test; its key, planted violations, registry column and
+  run-time probe; every fitting routine moved in the same PR). The design and the scorecard of
+  every layer's lock: `documentation/dev/design/LAYER_ENFORCEMENT.md`.
 - `documentation/internals/Order Layer.md`: **how causal sets hold and answer their order**
   (representations produce tiles, one family kernel per question consumes them, exact sums so
   every route agrees) and, in "Extending it", the procedure for adding a spacetime, a question,
@@ -50,14 +59,41 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   committed run; `--no-record` only for a run whose numbers go nowhere. The database is
   append-only. Test-suite runs are not benchmarks and are not kept. `tools/check_pr_rules.py`
   enforces it (BENCHMARKS.md, "The database").
+- No second copies, and documentation travels with the code. Growth is fine; repetition and
+  one-case solutions are not. Before writing, find the shared piece that already does it and
+  extend it in its most general form, moving the old sites onto it in the same PR. A PR that grows
+  src/ + include/ by more than 150 net lines says in its description which shared piece it
+  extends (or why none fits) and carries the `net-positive-ok` label. Memory and disk decisions
+  (budget questions, read hints, raw writes) outside core/ are ratcheted per file by
+  `tools/check_memory.py`: route new ones through the plan, the stored-rows source or the sink.
+  A PR that adds an engine file or grows the engine past 60 lines changes its page under
+  documentation/ (Architecture.md, its design note) or carries `docs-unchanged`.
+  `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
+  documentation/dev/WHAT_CHANGED.md.
+- The shared layers are locked (LAYER_ENFORCEMENT.md): a writable pointer into storage takes a key
+  (`data(PYCAUSET_RAW)`, core/Keys.hpp) that compiles only in the layer's files and in the files of
+  the legacy list. When your code does not compile for want of a key, write through the layer
+  (`io::Stored`, `io::write_rows`, the family's sink). Never add a file to a `Legacy*Grants.inc`,
+  raise a count of `tools/memory_ratchet.json` / `dispatch_*.json` with `--update`, add a layer to
+  `tools/layers.json` as `open`, or change a guard file (`GUARDS` in tools/check_layers.py) to get
+  past one. A route around a layer that is truly needed is a **declared exception** (one of those
+  changes, said in the PR): its PR is never red and never green, the required status "Bror's
+  sign-off" stays yellow until **Bror himself** signs it off in a review (documentation/dev/design/SIGNOFF.md).
+  No agent, thread or coordinator gives that approval, and every report of such a PR tells Bror
+  plainly that it needs him personally. The label `layer-guards` (a guard file changed) is Bror's
+  too: ask in your thread with the reason, never add one yourself.
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
   units, with one unit's settings.
 
 ## Build and test
+Before a push, run the tests your change can affect, not the whole suite: CI runs the same
+selection on every push and the whole suite on both systems once per batch (every 5 merged PRs).
+`git diff --name-only origin/r2... | python tools/select_tests.py` prints the selection.
 ```
 pip install scipy-openblas64==0.3.34.481.3              # the engine's BLAS (pinned in pyproject.toml)
-cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3)
+cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3). Behind a proxy that
+                                                      # refuses GitHub archives: Build System.md, "In-tree development build"
 tools/build.sh                                        # all cores; copies the .so files into python/pycauset
 tools/build.sh all                                    # every target (ctest's binaries too, once
                                                       # configured with -DBUILD_TESTS=ON: off by default)

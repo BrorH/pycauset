@@ -1,5 +1,7 @@
 # Build System (Canonical Workflow)
 
+Box in the engine map: [[internals/engine-map/Runtime and verification|Runtime and verification]] ("Build").
+
 This page documents **how PyCauset is built** and where build configuration lives.
 
 ## Canonical build: pip + scikit-build-core
@@ -76,8 +78,10 @@ and header changed after the build started and builds again before copying (a fa
 touches them too, so the next one does not keep an object compiled from the old text). Run one
 build at a time: two `make`s in one build directory race on the same objects.
 
-Without pip's build environment, CMake fetches pybind11 2.12 and Spectra's headers as GitHub
-release archives (CMakeLists.txt, `FetchContent`). Where those downloads are refused (a sandbox or
+CMake fetches Eigen's and Spectra's headers as GitLab and GitHub release archives when no installed
+copy is found, under pip too, and pybind11 2.12 as well without pip's build environment
+(CMakeLists.txt, `FetchContent`). On Debian and Ubuntu, `apt install libeigen3-dev libspectra-dev`
+provides both headers. Where those downloads are refused (a sandbox or
 proxy that allows `git clone` but not archive URLs), point CMake at local copies instead:
 
 ```
@@ -114,7 +118,7 @@ compiled for every compute type with the value reader, `Values*.cpp`: 1.35 GB). 
 |---|---|---|
 | clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
 | `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
-| `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
+| the comparisons' kernel header (now `ZipCompare.cpp`) | ~6.5 min | 2.6 min |
 
 A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: keep every unit
 under ~2.5 GB; when one grows past it, split it the same way (or cut instantiations: an operator

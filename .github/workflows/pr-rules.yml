@@ -3,29 +3,54 @@ name: PR rules
 # The R2 rules a reviewer would otherwise check by hand, on every PR: no new hand-written dtype
 # switch, class question (dynamic_cast, cls::as) or type branch outside the shared operator layer (tools/check_dispatch.py;
 # the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), no memory
-# figure read outside the memory budget (tools/check_memory.py; MEMORY_PLAN.md), and no
-# net-positive engine delta in a migration PR without the `net-positive-ok` label
-# (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
-# BENCHMARKS.md, "The database"). It diagnoses and alerts, never fixes: a failure fails this check and
+# figure read outside the memory budget (tools/check_memory.py; MEMORY_PLAN.md), no
+# net-positive engine delta in a migration PR, and no engine growth past 150 lines in any PR, without
+# the `net-positive-ok` label; an engine PR that adds a file or grows past 60 lines changes a page
+# under documentation/ or carries `docs-unchanged` (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
+# BENCHMARKS.md, "The database"), and the bug catalog's files are valid and BUG_CATALOG.md is not edited by hand
+# (tools/catalog.py; the page is rebuilt on r2 by catalog.yml). It diagnoses and alerts, never fixes: a failure fails this check and
 # opens (or comments on) an issue labelled `rule-violation` that names the PR.
+# The shared layers' locks (tools/check_layers.py: every layer of the engine map says how it cannot be
+# bypassed, every lock is real, no key is forged; LAYER_ENFORCEMENT.md) are checked here too; the rules
+# about the guards themselves run from the base branch's copy in layer-guards.yml, which a PR cannot change
+# for itself.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  workflow_dispatch:  # (a workflow's own PR, which starts no pull_request run: tools/bot_pr.sh)
+    inputs:
+      pr:
+        description: "The pull request's number"
+        required: true
 
 concurrency:
-  group: pr-rules-${{ github.event.pull_request.number }}
+  group: pr-rules-${{ inputs.pr || github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 jobs:
   rules:
     name: R2 rules
     runs-on: ubuntu-latest
     steps:
+      - name: The PR  # (from the event, or by number when a workflow started this run: tools/bot_pr.sh)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          N: ${{ inputs.pr || github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$N" > pr.json
+          {
+            echo "number=$N"
+            jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)", "url=\(.html_url)", "fork=\(.head.repo.fork)", "labels=\([.labels[].name] | join(","))"' pr.json
+            echo "title<<PYCAUSET_EOF"; jq -r .title pr.json; echo "PYCAUSET_EOF"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -35,33 +60,37 @@ jobs:
       - name: Check
         id: check
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          TITLE: ${{ github.event.pull_request.title }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          TITLE: ${{ steps.pr.outputs.title }}
+          LABELS: ${{ steps.pr.outputs.labels }}
         run: |
           rc=0
           { echo '### check_dispatch.py'; echo '```'; } > report.md
           python tools/check_dispatch.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_memory.py'; echo '```'; } >> report.md
           python tools/check_memory.py >> report.md 2>&1 || rc=1
+          { echo '```'; echo '### check_layers.py'; echo '```'; } >> report.md
+          python tools/check_layers.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_pr_rules.py'; echo '```'; } >> report.md
           python tools/check_pr_rules.py "$BASE" "$HEAD" --title "$TITLE" --labels "$LABELS" >> report.md 2>&1 || rc=1
+          { echo '```'; echo '### catalog.py check'; echo '```'; } >> report.md
+          python tools/catalog.py check --base "$BASE" >> report.md 2>&1 || rc=1
           echo '```' >> report.md
           cat report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Alert
-        if: steps.check.outputs.rc != '0' && !github.event.pull_request.head.repo.fork
+        if: steps.check.outputs.rc != '0' && steps.pr.outputs.fork != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          URL: ${{ github.event.pull_request.html_url }}
+          PR: ${{ steps.pr.outputs.number }}
+          URL: ${{ steps.pr.outputs.url }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create rule-violation --color B60205 --description "A PR broke an R2 rule (pr-rules.yml)" 2>/dev/null || true
           title="Rule check: PR #$PR"
-          { echo "PR #$PR ($URL) breaks an R2 rule at ${{ github.event.pull_request.head.sha }}. Run: $RUN"; echo; cat report.md; } > body.md
+          { echo "PR #$PR ($URL) breaks an R2 rule at ${{ steps.pr.outputs.head }}. Run: $RUN"; echo; cat report.md; } > body.md
           n=$(gh issue list --label rule-violation --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh issue comment "$n" --body-file body.md; else gh issue create --title "$title" --label rule-violation --body-file body.md; fi
       - name: Fail

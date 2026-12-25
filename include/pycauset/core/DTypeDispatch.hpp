@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/core/Keys.hpp"
 // One place that turns a runtime (Structure, DataType) pair into the concrete C++ type.
 //
 // Replaces the per-dtype dynamic_cast ladders that used to be copy-pasted through the
@@ -7,7 +9,7 @@
 //     pycauset::visit_matrix(m, [&](auto& typed) { ... typed.get(i, j) ... });
 //
 // `typed` is the concrete object (DenseMatrix<int8_t>&, TriangularMatrix<bool>&,
-// DenseMatrix<complex_half>&, ...). Which (structure, dtype) pairs exist is decided once, by the
+// DenseMatrix<std::complex<float>>&, ...). Which (structure, dtype) pairs exist is decided once, by the
 // catalogue below (`offered`, `ClassOf`); pairs it does not offer are never instantiated.
 
 #include <complex>
@@ -30,7 +32,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset {
 
@@ -48,7 +49,6 @@ inline const char* structure_name(Structure s) {
         case Structure::SYMMETRIC: return "symmetric";
         case Structure::ANTISYMMETRIC: return "antisymmetric";
         case Structure::VECTOR: return "vector";
-        case Structure::UNIT_VECTOR: return "unit_vector";
         case Structure::HERMITIAN: return "hermitian";
         case Structure::SKEW_HERMITIAN: return "skew_hermitian";
         case Structure::BLOCK: return "block";
@@ -64,7 +64,6 @@ inline Structure parse_structure(const std::string& s) {
     if (s == "symmetric") return Structure::SYMMETRIC;
     if (s == "antisymmetric") return Structure::ANTISYMMETRIC;
     if (s == "vector") return Structure::VECTOR;
-    if (s == "unit_vector") return Structure::UNIT_VECTOR;
     if (s == "hermitian") return Structure::HERMITIAN;
     if (s == "skew_hermitian") return Structure::SKEW_HERMITIAN;
     if (s == "block") return Structure::BLOCK;
@@ -75,7 +74,7 @@ inline DataType parse_dtype_name(const std::string& s) {
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
                         DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64,
-                        DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
+                        DataType::COMPLEX64, DataType::COMPLEX128}) {
         if (s == dtype_name(dt)) return dt;
     }
     throw std::invalid_argument("unknown dtype: " + s);
@@ -97,9 +96,8 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
         case DataType::FLOAT16: return f(type_tag<float16_t>{});
         case DataType::FLOAT32: return f(type_tag<float>{});
         case DataType::FLOAT64: return f(type_tag<double>{});
-        case DataType::COMPLEX_FLOAT16: return f(type_tag<complex_half>{});
-        case DataType::COMPLEX_FLOAT32: return f(type_tag<std::complex<float>>{});
-        case DataType::COMPLEX_FLOAT64: return f(type_tag<std::complex<double>>{});
+        case DataType::COMPLEX64: return f(type_tag<std::complex<float>>{});
+        case DataType::COMPLEX128: return f(type_tag<std::complex<double>>{});
         default: throw std::invalid_argument("unsupported dtype");
     }
 }
@@ -114,15 +112,14 @@ bool visit_dtype_in(DataType dt, F&& f) {
 
 template <typename T>
 inline constexpr bool is_complex_element_v =
-    std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
-    std::is_same_v<T, std::complex<double>>;
+    std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
 
 // Storage-tier element types (Types.hpp's is_storage_tier, documentation/dev/design/TIERS.md): no typed
 // kernels; operations read them through the generic bulk readers.
 template <typename T>
 inline constexpr bool is_storage_tier_element_v =
     std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> || std::is_same_v<T, uint32_t> ||
-    std::is_same_v<T, uint64_t> || std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>;
+    std::is_same_v<T, uint64_t> || std::is_same_v<T, float16_t>;
 
 // Concrete classes per structure and element type.
 template <typename T> struct DenseMatrixOf { using type = DenseMatrix<T>; };
@@ -204,7 +201,7 @@ decltype(auto) visit_structure(Structure s, F&& f) {
 
 // Is the (structure, dtype) pair offered (runtime form of `offered`)?
 inline bool is_offered(Structure s, DataType dt) {
-    if (s == Structure::VECTOR || s == Structure::UNIT_VECTOR || s == Structure::UNKNOWN) return false;
+    if (s == Structure::VECTOR || s == Structure::UNKNOWN) return false;
     return visit_structure(s, [&](auto st) {
         return visit_dtype(dt, [&](auto tag) { return offered<decltype(st)::value, typename decltype(tag)::type>(); });
     });
@@ -364,25 +361,19 @@ decltype(auto) visit_dense_vector(V& v, F&& f) {
     });
 }
 
-// Calls f(concrete&) for a vector.
-template <typename V, typename F>
-decltype(auto) visit_vector(V& v, F&& f) {
-    if (v.get_structure() == Structure::UNIT_VECTOR) return detail::call_as<UnitVector>(v, f);
-    return visit_dense_vector(v, f);
-}
 
 // f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK
 // type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
-// called, for another dtype or class.
+// called, for another dtype or class. The caller's key (PYCAUSET_RAW): the pointer is writable.
 template <typename B, typename F>
-bool with_blas_data(B& o, F&& f) {
+bool with_blas_data(B& o, key::Raw k, F&& f) {
     if (o.get_structure() != Structure::DENSE && o.get_structure() != Structure::VECTOR) return false;
     bool done = false;
     visit_dtype(o.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
-            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data());
-            else f(cls::expect<DenseMatrix<T>>(o).data());
+            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data(k));
+            else f(cls::expect<DenseMatrix<T>>(o).data(k));
             done = true;
         }
     });
@@ -407,8 +398,8 @@ inline bool class_tags_agree(const MatrixBase& m) {
               detail::tag_agrees<IdentityMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
-                        DataType::COMPLEX_FLOAT64}) {
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX64,
+                        DataType::COMPLEX128}) {
         visit_dtype(dt, [&](auto tag) {
             using T = typename decltype(tag)::type;
             ok = ok && detail::tag_agrees<typename DenseMatrixOf<T>::type>(m);
@@ -427,11 +418,11 @@ inline bool class_tags_agree(const MatrixBase& m) {
 }
 
 inline bool class_tags_agree(const VectorBase& v) {
-    bool ok = detail::tag_agrees<UnitVector>(v) && detail::tag_agrees<DenseVectorBase>(v);
+    bool ok = detail::tag_agrees<DenseVectorBase>(v);
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
-                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
-                        DataType::COMPLEX_FLOAT64}) {
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX64,
+                        DataType::COMPLEX128}) {
         visit_dtype(dt, [&](auto tag) {
             ok = ok && detail::tag_agrees<typename DenseVectorOf<typename decltype(tag)::type>::type>(v);
         });
