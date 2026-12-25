@@ -7,6 +7,7 @@
 #include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
 #include <cstring>
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Gather.hpp"
 
 namespace pycauset {
@@ -140,6 +141,11 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
 // kernels cannot take (a uint64 result from negative operands), not for speed.
 static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const MatrixBase& b, DataType target) {
     const uint64_t n = a.rows(), k = a.cols(), m = b.cols();
+    // The call's plan before anything is made: b's int64 copy claimed as working memory, the
+    // result placed by the claim.
+    const MatrixBase* in[] = {&a, &b};
+    const core::Plan plan = entry_plan("matmul", in, result_bytes_of(n, m, target, Structure::DENSE), true,
+                                       k * m * sizeof(int64_t));
     std::vector<int64_t> bv(k * m);
     if (k * m != 0) read_rows(b, 0, k, bv.data());
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
@@ -153,11 +159,13 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
             T* o = static_cast<DenseMatrix<T>&>(*out).data();
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
-                std::vector<int64_t> av((i1 - i0) * k);
-                if (k != 0) read_rows(a, i0, i1, av.data());
-                std::vector<int128> acc(m);
+                const core::PoolScratch<int64_t> av_buf((i1 - i0) * k);  // (a block's rows, the pool's)
+                int64_t* av = av_buf.get();
+                if (k != 0) read_rows(a, i0, i1, av);
+                const core::PoolScratch<int128> acc_buf(m);
+                int128* acc = acc_buf.get();
                 for (uint64_t i = i0; i < i1 && !overflow.load(std::memory_order_relaxed); ++i) {
-                    std::fill(acc.begin(), acc.end(), int128{0});
+                    std::fill(acc, acc + m, int128{0});
                     for (uint64_t t = 0; t < k; ++t) {
                         const int64_t raw = av[(i - i0) * k + t];
                         if (raw == 0) continue;
@@ -274,6 +282,10 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     if (!past) return nullptr;
 
     debug_trace::set_last("matrix_power.capped");
+    // The call's plan before its first matrix: the uint64 copy of a, the running power and the
+    // product being made live together (three n x n uint64 storages), placed once by its claim.
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of(n, n, DataType::UINT64, Structure::DENSE));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
     auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
@@ -1635,13 +1647,19 @@ std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const Ma
                 return nullptr;
         }
     }
-    std::optional<UninitializedStorage> u;
-    if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
-    auto res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
-    u.reset();
+    // Each term under its own product's plan (its route, its working memory claimed). The result
+    // is made under the first term's, whose cost declares it (placed from that plan's claim),
+    // not before any plan. (A plan over the whole sum with the terms' nested in it would let each
+    // term count the result's part of that claim as its own working memory: MemoryPlan.cpp.)
+    std::unique_ptr<MatrixBase> res;
     for (size_t t = 0; t < terms.size(); ++t) {
         const auto& [a, b] = terms[t];
         const core::Plan plan(matmul_cost(*a, *b, c, c));
+        if (t == 0) {
+            std::optional<UninitializedStorage> u;
+            if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
+            res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
+        }
         cpu::matmul(*a, *b, *res, tiled_work(plan), t > 0);
     }
     return res;

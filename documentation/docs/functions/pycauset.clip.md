@@ -24,7 +24,7 @@ bounds.
 * **a** (*matrix, vector or array-like*): The input; its view is applied.
 * **a_min** (*scalar, matrix, vector, array-like or None*): The lower bound.
 * **a_max** (*scalar, matrix, vector, array-like or None*): The upper bound.
-* **out** (*None*): Not supported (only None).
+* **out** (*matrix or vector, optional*): The output: the result written into it (its class, dtype and shape exactly; no casting).
 * **min** (*scalar, matrix, vector, array-like or None*): NumPy 2's name for `a_min`.
 * **max** (*scalar, matrix, vector, array-like or None*): NumPy 2's name for `a_max`.
 
@@ -34,4 +34,4 @@ bounds.
 
 ## Raises
 
-* **TypeError**: An `out`.
+* **TypeError**: An `out` of another class or dtype than the result.

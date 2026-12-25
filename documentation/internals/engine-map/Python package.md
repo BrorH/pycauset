@@ -175,7 +175,7 @@ flowchart TB
     perc --> cset
     cset --> links["links: _transitive_reduction (links, cached)"]
     cset --> iv["interval_abundances, interval_layers: _interval_counts (intervals, cached)"]
-    cset --> rk["layers, longest_chain: _chain_ranks, _longest_chain (ranks, not cached)"]
+    cset --> rk["layers, longest_chain: _chain_ranks, _longest_chain (ranks cached)"]
     cset --> rs["restrict: _restrict_bits or new points"]
     cset --> ln["past, future, interval: _order_line, NumPy positions"]
     cset --> rf["relation_fraction: sum"]
@@ -191,7 +191,7 @@ flowchart TB
 |---|---|---|---|---|---|---|
 | Facade | `__init__.py`, `__init__.pyi` | the public names (`__all__`, 241 names), dtype tokens, `OPENBLAS_THREAD_TIMEOUT`, the module class, `__getattr__` for native names | import, `__getattr__`, `__dir__` | users | every api module, `methods.install`, `settings.init`, `operation_names.install` | this chapter, `Public API Contract.md` |
 | Context | `_internal/context.py` | loading `_pycauset` once (Windows DLL paths), `MATRIX_CLASSES`, the IO observer | `native`, `io_observer` | every module | the extension | this chapter |
-| Operation names | `_internal/operation_names.py` | the progress name of each public function, CausalSet method and listed method; `LABELS` | `install`, `named`, `label` | `__init__.py` last | `_operation_enter / _exit` (`src/bindings.cpp`) | `core/LongRun.hpp` |
+| Operation names | `_internal/operation_names.py` | the progress name of each public function, `pc.synthetic` function, CausalSet and space method and listed method; `LABELS` | `install`, `named`, `label` | `__init__.py` last | `_operation_enter / _exit` (`src/bindings.cpp`) | `core/LongRun.hpp` |
 | I/O ledger | `_ledger.py` | measures one call's reads (gate and explicit), writes, raw writes and temporaries per storage; `squeeze` sets the past-memory conditions | `measure`, `squeeze`, `breaches` | `tests/atlas/io_column.py`, `tools/io_ledger_sweep.py` | `_io_ledger_*`, `_debug_read_gate_*` (`bind_diagnostics.cpp`) | `core/IoLedger.hpp`, `core/ReadGate.hpp` |
 | Construction and import | `api/construct.py`, `_internal/matrix_api.py`, `_internal/dtypes.py`, `_internal/coercion.py` | the dtype of Python data (`python_int_dtype`, `infer_sequence_dtype`), dtype tokens (`normalize_dtype`, `DType`), sizes, RAM or file placement per call | `matrix`, `vector`, `array`, `asarray`, `allocate`, `from_array`, `files_above` | api, causet | `_asarray`, class constructors, `_set_thread_placement` | `DType System.md` §3, `Storage Semantics.md` |
 | Operand rule | `_internal/ops.py` (`_import_operand`, `_is_scalar`, `_scalar`, `elementwise`) | what a non-PyCauset argument becomes | `_import_operand` | 27 call sites | `_asarray`, `matrix_api.Matrix` | this page |
@@ -369,8 +369,8 @@ decides itself beyond argument checks; "nothing" means a thin forward.
 | Public names | Python function | Native binding(s) | Engine entry | Decided in Python |
 |---|---|---|---|---|
 | `DenseMatrix`, `TriangularMatrix`, `DiagonalMatrix`, `IdentityMatrix`, `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix`, `BlockMatrix`, `DenseVector`, `MatrixBase`, `VectorBase` | the native classes (re-exported; MatrixBase / VectorBase through `__getattr__`), patched by `methods.install` | `bind_matrix.cpp`, `bind_vector.cpp`, `bind_block.cpp` | `include/pycauset/matrix`, `vector`; `ObjectFactory` | nothing |
-| `spacetime` | `spacetime.py` | `_MinkowskiDiamond`, `_ConformalDiamond`, `_DominanceCube` (`bind_causet.cpp`) | `src/causet/` spaces | `sprinkle` is not named for progress |
-| `synthetic` | `synthetic.py` | `_Edges`, `_closure`, `_percolation` | `order::closure`, `order::percolation` (`src/order/families/Closure.cpp`) | not named for progress |
+| `spacetime` | `spacetime.py` | `_MinkowskiDiamond`, `_ConformalDiamond`, `_DominanceCube` (`bind_causet.cpp`) | `src/causet/` spaces | `sprinkle` named for progress |
+| `synthetic` | `synthetic.py` | `_Edges`, `_closure`, `_percolation` | `order::closure`, `order::percolation` (`src/order/families/Closure.cpp`) | named for progress (`install(modules=)`) |
 
 Not in `__all__` but public: the dtype tokens (`int8` ... `complex128`, `bool_`, `bit`, `int_`)
 and the six warning classes (`__init__.py:268-286`, `:300-317`).

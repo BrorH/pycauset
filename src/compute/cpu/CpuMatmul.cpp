@@ -1,4 +1,5 @@
 // CPU kernels: matmul kernels and gemm.
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Access.hpp"
@@ -768,8 +769,10 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         auto* axpy = pick_row_axpy<Acc, T>();
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t k0 = La.first(i);
-            std::vector<Acc> acc(n - std::min<uint64_t>(n, k0), Acc(0));  // columns k0 .. n-1
-            Acc* acc_k0 = acc.data();
+            const uint64_t width = n - std::min<uint64_t>(n, k0);
+            const core::PoolScratch<Acc> acc(width);  // columns k0 .. n-1 (the pool's: up to 160 KB a row)
+            Acc* acc_k0 = acc.get();
+            std::fill(acc_k0, acc_k0 + width, Acc(0));
             const T* a_row = reinterpret_cast<const T*>(La.stored_row(i).ptr);
             for (uint64_t k = k0; k < n; ++k) {
                 const Acc va = static_cast<Acc>(a_row[k - k0]);
@@ -789,8 +792,8 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
             const uint64_t c0 = Lc.first(i);
             T* c_row = reinterpret_cast<T*>(Lc.writable_row(i));
             for (uint64_t j = c0; j < n; ++j) {
-                if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc[j - k0]));
-                c_row[j - c0] = static_cast<T>(acc[j - k0]);
+                if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc_k0[j - k0]));
+                c_row[j - c0] = static_cast<T>(acc_k0[j - k0]);
             }
         });
     };

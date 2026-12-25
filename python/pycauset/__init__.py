@@ -406,5 +406,6 @@ __all__ = [
 # progress line of long calls (operation_names.py; pycauset.set_progress turns the line off).
 from ._internal import operation_names as _operation_names  # noqa: E402
 
-_operation_names.install(globals(), [n for n in globals() if not n.startswith("_")], _native, CausalSet,
-                         (_native.MatrixBase, _native.VectorBase))
+_operation_names.install(globals(), [n for n in globals() if not n.startswith("_")], _native,
+                         (CausalSet, spacetime._Space, *spacetime._SPACES.values()),
+                         (_native.MatrixBase, _native.VectorBase), (synthetic,))
