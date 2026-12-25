@@ -632,7 +632,7 @@ private:
                 bit_rows_ = access::layout_of(typed);
                 two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
                 // Its rows of words in order: a band walk holds them (bit_run reads the held band).
-                if (typed.is_file_backed()) band_storage_ = &a_, bit_band_ = true;
+                band_storage_ = &a_, bit_band_ = true;  // (walk_bands reads it only on the explicit route)
             }
         }
         if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled || cls::kind_v<Src> == cls::Kind::Closure) {
@@ -641,7 +641,7 @@ private:
             if (ok) {
                 bit_tri_ = &typed.bits(), bit_rows_ = access::layout_of(*bit_tri_);
                 bit_words_ = reinterpret_cast<const uint8_t*>(bit_rows_.base);
-                if (bit_tri_->is_file_backed()) band_storage_ = bit_tri_, bit_band_ = true;  // (its bits' rows: bit_run)
+                band_storage_ = bit_tri_, bit_band_ = true;  // (its bits' rows: bit_run)
                 two_[0] = logical_of<C>(typed.zero(), s_, conj_), two_[1] = logical_of<C>(typed.one(), s_, conj_);
                 if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
                     closure_ = true;

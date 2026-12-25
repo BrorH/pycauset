@@ -25,10 +25,11 @@ import subprocess
 import sys
 import textwrap
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.engine._own_memory import own_memory_env
 
 MIB = 1 << 20
@@ -55,7 +56,8 @@ CHILD = textwrap.dedent(
     A = pc.load(path)
     # Past the memory, where the rule holds (in RAM a value that fits is mapped whole): the
     # operand and the result do not fit under the limit.
-    pc.set_memory_limit(native._memory_pressure()["process_private"] + int(os.environ.get("ROOM_MIB", "48")) * (1 << 20))
+    room = int(os.environ.get("ROOM_MIB", "48")) * (1 << 20)
+    pc.set_memory_limit(native._memory_pressure()["process_private"] + room)
     if kind == "read" and sys.platform.startswith("linux"):
         fd = os.open(path, os.O_RDONLY)
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
@@ -118,7 +120,8 @@ READS = [
 ]
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux: dropping a file's cached pages needs no rights")
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="Linux: dropping a file's cached pages needs no rights")
 @pytest.mark.parametrize("expr", READS)
 def test_bytes_read_are_the_ledgers(tmp_path, expr):
     m = _measure(tmp_path, _operand(), expr, "read")
