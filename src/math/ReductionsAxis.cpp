@@ -206,7 +206,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
     // The call's plan: the operand declared, and the line kernels' scratch charged to it and held
-    // within the claims of their loops (reduce::loop_scratch; LAYER_ENFORCEMENT.md §2.3).
+    // within the claims of their loops (core::Plan::loop; LAYER_ENFORCEMENT.md §2.3).
     const MatrixBase* const in[] = {&a};
     const core::Plan plan = entry_plan("reduce_axis", in, 0);
     std::unique_ptr<VectorBase> out;

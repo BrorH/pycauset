@@ -253,9 +253,16 @@ PYBIND11_MODULE(_pycauset, m) {
        "the name the call boundary reports, whether it is of the core tier, the read classes its cost may "
        "contain beyond once ('product', 'factor', 'iterative'), and why no measured case is required of it "
        "('' when one is).");
-    m.def("_work_counted", [] { return pycauset::work::total(); },
-          "Internal: the multiply-adds every BLAS / LAPACK call of this process has counted so far "
-          "(core/WorkCount.hpp; 4 per complex one): a meter takes the difference over a call.");
+    m.def("_work_counted", [](const std::string& kind) {
+        if (kind.empty()) return pycauset::work::total();
+        if (kind == "library") return pycauset::work::of(pycauset::work::Kind::library);
+        if (kind == "kernels") return pycauset::work::of(pycauset::work::Kind::kernels);
+        throw std::invalid_argument("_work_counted: kind is '', 'library' or 'kernels'");
+    }, py::arg("kind") = "",
+          "Internal: the work units this process has counted so far (core/WorkCount.hpp): 'library', the "
+          "multiply-adds of every BLAS / LAPACK call (4 per complex one); 'kernels', the engine's own loops "
+          "(a family's elements, an operator application's stored pairs or values times its vectors); '' both. "
+          "A meter takes the difference over a call.");
     m.def("_bound", [](const std::vector<std::string>& reads, const std::vector<uint64_t>& operands, uint64_t result,
                        uint64_t room, uint64_t result_rows, uint64_t factor, uint64_t applied, uint64_t blocks, uint64_t work) {
         uint8_t bits = 0;

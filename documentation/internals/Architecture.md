@@ -777,7 +777,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
 | `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
-| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9): every BLAS / LAPACK call adds its multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library); the progress line's estimate of a blocking call is the same formula; exported as `_native._work_counted` |
+| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), two kinds: `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); `kernels`, the engine's own loops (a family's values, `pattern::count_loop`; the order layer's products in `lanes_product`, the packed and half matvecs: the iterative solvers' operator applications); exported as `_native._work_counted(kind)` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
@@ -1232,7 +1232,7 @@ date.
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 11 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1241,7 +1241,6 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`

@@ -466,6 +466,13 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     // scratch (the layout rebased to them), the operands read once (catalog 574).
     const std::optional<ElementwiseRows> src = m.shared_mapper()->is_pending() ? elementwise_rows(m) : std::nullopt;
     if (src && src->dtype != MatrixTraits<T>::data_type) return false;
+    // The application's work (core/WorkCount.hpp, kernels): each stored value of the window's rows
+    // times w vectors, twice where the mirror is scattered too.
+    {
+        const double wr = double(wr1 - wr0), wc = double(wc1 - wc0);
+        const double stored = std::min(wr * wc, (wr * wc + std::min(wr, wc)) / 2);
+        work::add(blas::units<W>(stored * double(w) * (gather && scatter ? 2.0 : 1.0)), work::Kind::kernels);
+    }
     const MemoryMapper* mp = src ? nullptr : m.require_mapper();
     // The stored rows (math/Access.hpp; made rows: each panel's L is the layout rebased to them).
     const access::Layout rows_at = access::packed_layout(*tri, sizeof(T), mp ? mp->get_data() : nullptr,

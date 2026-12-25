@@ -335,16 +335,6 @@ inline Parts parts_of(uint64_t rows, uint64_t n, bool bits) {
     return {tile, spans, span, (rows + tile - 1) / tile};
 }
 
-// The pool scratch of a loop on the thread pool (LAYER_ENFORCEMENT.md §2.3): `parts` parts, each
-// holding at most `per_part` bytes while it runs, and `shared` held for the whole loop. Claimed for
-// the loop as a step of the call (core::Plan::step), so the call's claims cover it: a part's tiles
-// are as many times over as the threads that run parts at once (20 on the PC), which no fixed
-// slack covers.
-inline core::Plan loop_scratch(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0) {
-    const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
-    const uint64_t need = at_once * per_part + shared;
-    return core::Plan::step(op, need, 0, need);
-}
 // The pool scratch a part's zip::Scratch(width, wa, wb) takes at most (its buffers are taken on use).
 template <typename C>
 constexpr uint64_t zip_scratch_bytes(uint64_t width, uint64_t wa, uint64_t wb) {
@@ -510,6 +500,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     }
     const MatrixBase* const in[] = {&a};
     const core::Plan plan = entry_plan("reduce", in, 0);
+    pattern::count_loop(a);
     if (a.shared_mapper() && a.shared_mapper()->is_pending())
         if (const auto src = elementwise_rows(a))
             if (auto r = run_rows<C>(*src, a, init)) return *r;
@@ -591,7 +582,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     // complex factor; the rest is the flat span above): each part's rows by FileRows.
     const FileRows<C> file(a, S, !upper && !bulk && spans == 1);
     const uint64_t mir_values = positions_v<Acc> && m != Mirror::None ? span : 0;
-    const core::Plan held_scratch = loop_scratch(
+    const core::Plan held_scratch = core::Plan::loop(
         "reduce: parts", parts,
         std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + mir_values * sizeof(C) +
             zip_scratch_bytes<C>(span, S.r.segments_cheap() ? span : n, 1));
@@ -807,7 +798,7 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / n, 8, 256), kS = th + 64 / sizeof(C);
     using Lane = typename LaneOf<Acc, C>::type;  // (lanes: a column part a running value, a row at a time)
-    const core::Plan held_scratch = loop_scratch(
+    const core::Plan held_scratch = core::Plan::loop(
         "reduce.mirrored_lines: blocks", nb,
         (th * n + (kLanes ? 0 : kS * kW) + (m == Mirror::Same && !kScale ? 0 : n)) * sizeof(C) +
             (kLanes ? n * sizeof(Lane) : 0) + zip_scratch_bytes<C>(n, n, 1) + zip_scratch_bytes<C>(1, 1, 1));
@@ -927,6 +918,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(rows, init);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(a);
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
@@ -981,7 +973,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
     const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
     const uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows);
-    const core::Plan held_scratch = loop_scratch(
+    const core::Plan held_scratch = core::Plan::loop(
         "reduce.rows: tiles", (rows + tile - 1) / tile,
         std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + zip_scratch_bytes<C>(n, n, 1));
     ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
@@ -1066,6 +1058,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     if (rows == 0 || n == 0) return out;
+    pattern::count_loop(a);
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t j, C v) { diagonal_line(out[j], j, v, S.r.zero(), rows); })) return out;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None) return mirrored_lines<C, Acc>(S, n, init, m, false);
@@ -1131,7 +1124,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     using Lane = typename LaneOf<Acc, C>::type;
     std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(lanes_v<Acc> ? nb : 0);  // (made by its part: one panel)
     const uint64_t hm = std::min(th, per), wm = std::min(n, width), nkm = S.bits && !positions_v<Acc> ? (wm + 63) / 64 : 0;
-    const core::Plan held_scratch = loop_scratch(
+    const core::Plan held_scratch = core::Plan::loop(
         "reduce.columns: parts", nb * pp,
         ((bulk && !walk ? hm * n : 0) + (!flat && !bulk && !walk ? hm * std::min(wm, pw) : 0) +
          (lanes_v<Acc> ? 0 : kS * std::min(wm, kW)) + 2 * nkm) * sizeof(C) +

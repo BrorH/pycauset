@@ -9,6 +9,7 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ReadGate.hpp"
 
@@ -955,6 +956,12 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
     const auto fits = [&] { return budget::fits(bytes, budget::Margin::half); };
     if (!fits() && !(budget::give_back() && fits()) && !(budget::give_back(budget::GiveBack::files) && fits()))
         budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+}
+
+Plan Plan::loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared) {
+    const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
+    const uint64_t need = at_once * per_part + shared;
+    return step(op, need, 0, need);
 }
 
 Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {

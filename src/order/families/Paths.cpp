@@ -14,6 +14,7 @@
 #endif
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
@@ -98,6 +99,8 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
 #endif
     // A read once, B's rows about once per set bit of A: declared as two passes over each.
     const core::Plan plan = family_plan("path counts", a, b, 0, 2.0);
+    // The terms i < k < j, a pair of bits each (core/WorkCount.hpp, kernels): n (n - 1) (n - 2) / 6.
+    work::add(double(n) * double(n - 1) * double(n - 2) / 6, work::Kind::kernels);
     // Contiguous ranges of A's rows of about equal work (row i costs about (n - i)^2: its set bits'
     // rows of B), ~16 per thread, each read front to back from A's pass; the result through its
     // stored-data object (core/Stored.hpp: each row once, explicit past the memory).

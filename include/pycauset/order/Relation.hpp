@@ -45,6 +45,14 @@ struct BitRows {
         const uint64_t f = first(i);
         return f < cols ? cols - f : 0;
     }
+    // The bits every row stores together (the relation's pairs, set or clear): the sum of nbits.
+    uint64_t stored() const {
+        if (!offsets) return rows * cols;
+        const uint64_t skip = diag ? 0 : 1;  // (row i stores columns [i + skip, cols))
+        if (cols <= skip) return 0;
+        const uint64_t m = rows < cols - skip ? rows : cols - skip;
+        return m * (cols - skip) - m * (m - 1) / 2;  // packed-ok (a pair count: no storage)
+    }
 };
 
 // Row blocks of rows [i0, i1) in label order, front to back, for one thread (the label-order
