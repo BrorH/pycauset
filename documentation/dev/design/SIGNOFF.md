@@ -33,7 +33,7 @@ lock, or a lock opened or removed. `tools/check_pr_rules.py --only signoff` list
 **Yellow on GitHub.** A required check has no yellow of its own. So the sign-off is a commit
 status (context `Bror's sign-off`) that `.github/workflows/bror-signoff.yml` sets on every push. It
 is `success` with no exception, and `pending` (GitHub's yellow dot) while an exception waits.
-A required status that is pending blocks the merge just as a red one does. The workflow also posts
+A required status that is pending blocks the merge just as a red one does. The report is empty, byte for byte, when there is no exception, and the workflow treats a blank report as none; `tests/engine/test_signoff.py` holds both ends (a stray newline once turned every PR yellow). When an exception is taken out again, the next run turns green and deletes the comment. The workflow also posts
 one comment on the PR, written for someone who has forgotten all of this, which says what the
 exception is and what to do.
 
