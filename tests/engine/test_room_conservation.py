@@ -237,3 +237,33 @@ def test_a_pass_never_releases_what_a_running_calls_plan_holds():
         assert held["spared"] >= 96 * MIB, held
         """
     )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: only there does a view keep a resident part")
+def test_giving_back_the_resident_parts_spares_what_a_running_calls_plan_holds():
+    # The held step of give_back (a claim or a plan about to refuse, inside a call) releases the
+    # write-behind's resident parts from the working set (831's fix). A part a running call's plan
+    # holds resident stays: the call reads it, and released it came back page by page.
+    _child(
+        """
+        native._set_explicit_writes(0)
+        native._set_io_hints(False, True, True)  # (no passes: only the release acts)
+        def run(hold):
+            prev = native._set_thread_placement(0)
+            m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+            native._set_thread_placement(prev)
+            assert m.backing_file not in ("", ":memory:"), m.backing_file
+            m.fill(2.5 if hold else 1.5)
+            float(pc.sum(m))
+            # (The part set for the test: a runner's room or pressure can leave a new view none.)
+            return native._plan_hold_probe(m, hold, "release_resident", 1 << 40), m  # (the whole view)
+        free, a = run(False)
+        assert free["kept"] >= 32 * MIB, free                       # a resident part to release
+        assert free["before"] - free["after"] >= free["kept"] - SLACK, free   # the control: released
+        held, b = run(True)
+        assert held["residency"] == "resident", held
+        assert held["kept"] >= 32 * MIB, held
+        assert held["before"] - held["after"] <= SLACK, held       # held: left in the working set
+        assert held["spared"] >= held["kept"] - SLACK, held
+        """
+    )

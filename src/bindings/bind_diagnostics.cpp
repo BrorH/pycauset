@@ -134,10 +134,11 @@ void bind_diagnostics(py::module_& m) {
         d["pool_held"] = pycauset::core::pool_held();
         return d;
     }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
-    // A write-behind pass while a call's plan holds `a` resident (hold) or while no plan does: what
-    // the pass released of it (the process's file pages before and after) and what it spared
+    // A write-behind pass (what="pass") or the resident parts' release before a refusal
+    // ("release_resident", Windows) while a call's plan holds `a` resident (hold) or while no plan
+    // does: what it released of it (the process's file pages before and after) and what it spared
     // (tests/engine/test_room_conservation.py: nothing acts on a call's memory but its plan).
-    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold) {
+    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold, const std::string& what, uint64_t keep) {
         namespace core = pycauset::core;
         const auto mapper = a.shared_mapper();
         if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
@@ -154,13 +155,16 @@ void bind_diagnostics(py::module_& m) {
             }
             gov.forget_reading();
             d["before"] = gov.read_pressure().process_file_resident;
-            core::write_behind_flush_now();
+            if (keep) core::write_behind_set_keep(mapper->get_data(), keep);
+            d["kept"] = core::resident_part(mapper->get_data(), mapper->get_data_size());
+            if (what == "release_resident") core::write_behind_release_resident();
+            else core::write_behind_flush_now();
             gov.forget_reading();
             d["after"] = gov.read_pressure().process_file_resident;
         }
         d["spared"] = core::write_behind_spared() - spared0;
         return d;
-    }, py::arg("a"), py::arg("hold"));
+    }, py::arg("a"), py::arg("hold"), py::arg("what") = "pass", py::arg("keep") = 0);
     // A claim of working memory held from open to close, as a call's plan holds one.
     m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
         auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
