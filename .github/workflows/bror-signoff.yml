@@ -19,15 +19,25 @@ name: Bror's sign-off
 # pull_request (not pull_request_target, which GitHub now runs from the default branch and blocks in
 # public repositories: layer-guards.yml) and pull_request_review run this file from the PR's merge
 # commit, so it is a guard file: a PR that changes it is red in "Layer guards".
+# workflow_dispatch: the same on a workflow's own PR (tools/bot_pr.sh), which starts no pull_request run.
+#
+# The job is NOT named "Bror's sign-off": a required check of that name would also be met by the
+# job's own check run, which succeeds whenever the job finishes, yellow or not. Only the commit
+# status carries the name.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, dismissed, edited]
+  workflow_dispatch:  # (a workflow's own PR: tools/bot_pr.sh)
+    inputs:
+      pr:
+        description: "The pull request's number"
+        required: true
 
 concurrency:
-  group: bror-signoff-${{ github.event.pull_request.number }}
+  group: bror-signoff-${{ inputs.pr || github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -37,12 +47,21 @@ permissions:
 
 jobs:
   signoff:
-    name: Bror's sign-off
+    name: sign-off status  # (not the status's name: see above)
     runs-on: ubuntu-latest
     steps:
+      - name: The PR  # (from the event, or by number when a workflow started this run: tools/bot_pr.sh)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          N: ${{ inputs.pr || github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$N" > pr.json
+          { echo "number=$N"; jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)"' pr.json; } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4  # the base branch: its tools judge the PR
         with:
-          ref: ${{ github.event.pull_request.base.ref }}
+          ref: ${{ steps.pr.outputs.base_ref }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -50,15 +69,15 @@ jobs:
           python-version: "3.12"
       - name: Fetch the PR's commits (data only)
         env:
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ steps.pr.outputs.number }}
         run: git fetch --no-tags origin "pull/$PR/head"
       - name: Exceptions, sign-off, status
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ steps.pr.outputs.number }}
+          BASE: ${{ steps.pr.outputs.base }}
+          HEAD: ${{ steps.pr.outputs.head }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail

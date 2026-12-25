@@ -19,10 +19,12 @@ sha=$(git rev-parse HEAD)
 git push -q -f origin "HEAD:refs/heads/$branch"
 pr=$(gh api "repos/$REPO/pulls" -f title="$title" -f head="$branch" -f base=r2 -f body="$body" --jq .number)
 echo "PR #$pr: $title"
-for wf in pr-rules.yml layer-guards.yml; do
+for wf in pr-rules.yml layer-guards.yml bror-signoff.yml; do
     gh workflow run "$wf" --repo "$REPO" --ref "$branch" -f pr="$pr"
 done
-# The two required checks on the commit: merge when both pass, stop when one fails (about 20 min at most).
+# The required checks on the commit (two check runs, and the status "Bror's sign-off": a workflow's own
+# commit holds no exception, so anything but success there stops it): merge when all pass, stop when one
+# fails (about 20 min at most).
 for _ in $(seq 1 60); do
     sleep 20
     runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
@@ -32,7 +34,12 @@ for _ in $(seq 1 60); do
     if [ -n "$failed" ]; then
         echo "::error::PR #$pr: $failed did not pass; the PR stays open"; exit 1
     fi
-    if [ "$passed" = 2 ]; then
+    signoff=$(gh api "repos/$REPO/commits/$sha/status" \
+        --jq '[.statuses[] | select(.context == "Bror'"'"'s sign-off") | .state][0] // "none"')
+    if [ "$signoff" = pending ] || [ "$signoff" = failure ] || [ "$signoff" = error ]; then
+        echo "::error::PR #$pr: \"Bror's sign-off\" is $signoff; the PR stays open"; exit 1
+    fi
+    if [ "$passed" = 2 ] && [ "$signoff" = success ]; then
         gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$sha" \
             -f commit_title="$title" -f commit_message="" > /dev/null
         gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" > /dev/null || true
