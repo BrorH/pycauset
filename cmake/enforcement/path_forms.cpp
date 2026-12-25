@@ -35,6 +35,16 @@ static_assert(!granted_in("/r", "/r/build/cpp", "/src/core/x.cpp"));
 // A generated file of the build directory is not the repository's.
 static_assert(!granted_in("/r", "/r/build/cpp", "/r/build/cpp/src/core/x.cpp"));
 
+
+// The scratch key's grants (the buffer pool's raw blocks): core only, in the same three forms; the
+// storage classes' directories, granted the write key, are not granted this one.
+using pycauset::key::detail::kScratchGrants;
+static_assert(granted_in("/r", "/r/build/cpp", "/r/src/core/Stored.cpp", kScratchGrants));
+static_assert(granted_in("/r", "/r/build/ci", "../../include/pycauset/core/BufferPool.hpp", kScratchGrants));
+static_assert(granted_in("/r", "/elsewhere/b", "src/core/RangeWriter.cpp", kScratchGrants));
+static_assert(!granted_in("/r", "/r/build/cpp", "/r/include/pycauset/matrix/DenseMatrix.hpp", kScratchGrants));
+static_assert(!granted_in("/r", "/r/build/cpp", "/r/src/math/Gather.cpp", kScratchGrants));
+static_assert(!granted_in("/r", "/r/build/cpp", "/r/include/pycauset/math/Access.hpp", kScratchGrants));
 #ifdef _WIN32
 // A drive, either separator, any case (/FC writes the path in lower case).
 static_assert(granted_in("C:/Work/R", "C:/Work/R/build", "c:\\work\\r\\src\\core\\stored.cpp"));

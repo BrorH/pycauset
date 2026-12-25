@@ -24,11 +24,14 @@
 #include <new>
 #include <type_traits>
 
+#include "pycauset/core/Keys.hpp"
+
 namespace pycauset::core {
 
 // A block of at least `bytes` (its capacity is pool_capacity(bytes)), zeroed when `zero` is true.
-// nullptr when the allocation fails.
-void* pool_acquire(size_t bytes, bool zero);
+// nullptr when the allocation fails. Core's alone (key::Scratch: a block charged to no plan); a
+// kernel's working memory is a PoolScratch below.
+void* pool_acquire(key::Scratch, size_t bytes, bool zero);
 // Return a block from pool_acquire(bytes, ...): kept for reuse within the limit and the room, else
 // freed.
 void pool_release(void* block, size_t bytes);
@@ -37,7 +40,7 @@ void pool_release(void* block, size_t bytes);
 // ReadRoute.cpp) take theirs here on every system: a fresh 8 MiB buffer per stripe faulted
 // its pages in again each time on Windows, whose heap gives a freed large block's pages back.
 constexpr size_t kIoAlign = 4096;
-void* pool_acquire_aligned(size_t bytes, bool zero);
+void* pool_acquire_aligned(key::Scratch, size_t bytes, bool zero);
 void pool_release_aligned(void* block, size_t bytes);
 // The capacity pool_acquire gives for a request of `bytes`.
 size_t pool_capacity(size_t bytes);
@@ -69,7 +72,7 @@ template <typename T>
 class PoolScratch {
 public:
     explicit PoolScratch(size_t count)
-        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(bytes_, false))) {
+        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, false))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
         if (!p_) throw std::bad_alloc();
         tally_ = scratch_charge(bytes_);
