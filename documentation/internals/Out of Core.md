@@ -184,7 +184,8 @@ gathers its packed rows into the layout its updates read). The pages a fault wou
 around the rows a pass skips are not read, and the I/O ledger counts every read (Windows' trace
 too). F is written and read back within one call (each group reads every earlier slab), so the
 route is chosen per walk, once the bytes it reads are written (the mapping's writes flushed first on
-Windows); the fix-up reads each column once before writing it, one route for all of it. The
+Windows); the fix-up of L reads through the mapping (its runs asked for), since it rewrites the
+bytes where it read them (a direct read let the pages go and the write faulted them in again). The
 buffers are the routine's declared chunk buffers, drawn from its plan's work (`Plan::draw_work`).
 The solves' zero-pivot check reads the diagonal the same way (each chunk's diagonal block its
 window): read through the mapping, every pivot's fault read the pages around it, the factor
