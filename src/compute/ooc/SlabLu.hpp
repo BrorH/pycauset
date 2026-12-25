@@ -27,6 +27,7 @@
 
 #include <complex>
 #include <cstdint>
+#include <span>
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -73,10 +74,13 @@ uint64_t set_slab_group(uint64_t group);
 // lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
 // "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a group of
 // slabs and two chunks in memory: at least one slab, at most all) past it; refused when not even
-// one slab fits. `a`: A as its operand (its storage, or null when it is made later), declared
-// with the storages' sweeps (A read once a slab's columns at a time; F, past the memory, read by
+// one slab fits. `ops`: the operands whose columns make up the m x n matrix, in order (A; solve's
+// [A | B]: A and B), each its storage (or null when it is made later) and `cols[i]` its columns
+// (none given: one operand of all n), declared with the storages' sweeps (each read once, its
+// stored rows whole in memory and a slab's columns at a time past it; F, past the memory, read by
 // the later groups and once more by the fix-up). Kept alive by the caller while the plan is made.
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0, const core::Operand* a = nullptr);
+core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0,
+                        std::span<const core::Operand> ops = {}, std::span<const uint64_t> cols = {});
 // The solve's plan with such a factor `f` (its operand: the factor's storage, or null for one an
 // earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
 // them, the factor read once a group and X written a group's columns at a time (the sweeps the

@@ -52,6 +52,12 @@ void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& wha
 // any of them exists: a call's plan asks it for the files it will write past the memory (E6d), so a
 // call that writes several refuses before the first, not at its second file, halfway through.
 void require_storage_room(uint64_t bytes, const std::string& what);
+// Tests only: new backing files sparse (sized, no blocks reserved) and neither room check made
+// (require_storage_room, the new file's own), for operands of a previewed call
+// (Plan::Previewing), which unwinds before it reads or writes them: a preview at n = 54,000 in CI,
+// whose operand of 23 GB is never touched. A file of it that is written can find the disk full
+// (SIGBUS on a mapping). Process-wide; returns the previous setting.
+bool set_sparse_files(bool on);
 }  // namespace pycauset
 
 // Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of

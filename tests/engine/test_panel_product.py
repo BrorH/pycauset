@@ -183,9 +183,15 @@ def test_the_matvec_plan_names_the_out_of_core_route(operands):
         pc.set_io_trace(before)
 
 
+def _where(line, name):
+    """Where a plan's trace line put the storage `name`: "kept" or "streamed"."""
+    return line.split(name, 1)[1].split(";", 1)[0].split()[-1] if name in line else None
+
+
 def test_the_block_krylov_basis_is_planned():
-    # 472: the basis (2 n m doubles) is held in RAM while it fits, a file past the room; a
-    # projected problem past every route's minimum is refused with the numbers, nothing allocated.
+    # 472: V and W (n m doubles each), the call's declared temporaries, are kept while they fit
+    # and planned for files past the room; a projected problem past the route's minimum is refused
+    # with the numbers, nothing allocated.
     # (A basis below 1 MiB stays in RAM whatever the room, as a small object: n = 1100, 64
     # columns, 1.1 MB.)
     rng = np.random.default_rng(2)
@@ -201,9 +207,10 @@ def test_the_block_krylov_basis_is_planned():
             got = pc.eigvalsh(s, k=3)
         finally:
             log = list(native._debug_kernel_log_stop())
-    assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and _where(k, "krylov V") == "kept" and
+               _where(k, "krylov W") == "kept" for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
-    pc.set_memory_limit(1)  # no room: W a file, V (0.6 MB) a small object in RAM
+    pc.set_memory_limit(1)  # no room: W planned for a file (made in RAM all the same: below 1 MiB, a small object)
     s = pc.matrix(a + a.T)  # (a new storage: the first answer is kept in the old one's derived-value cache)
     native._debug_kernel_log_start()
     try:
@@ -211,7 +218,8 @@ def test_the_block_krylov_basis_is_planned():
     finally:
         log = list(native._debug_kernel_log_stop())
         pc.set_memory_limit(old)
-    assert any(k.startswith("plan: eigenvalues; route ooc.krylov_w_file") for k in log), log[:5]
+    assert any(k.startswith("plan: eigenvalues; route block_krylov") and _where(k, "krylov W") == "streamed"
+               for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
 
 
@@ -227,13 +235,14 @@ def _skew_topk_route(k):
 
 
 def test_the_block_krylov_basis_keeps_v_in_ram_past_the_room_for_both():
-    # V and W are 10 MB each here (n = 20,000, 64 columns): with room for V alone, W is the file
-    # (V is read every pass, W written a block an expansion), with none both are; the same values.
+    # V and W are 10 MB each here (n = 20,000, 64 columns), the plan's temporaries: with room for
+    # V alone, W is the file (V is read every pass, W written a block an expansion and read back
+    # once), with none both are; the same values.
     want, route = _skew_topk_route(6)
-    assert "route ram.block_krylov;" in route, route
+    assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "kept", route
     with pinned_room(15 << 20):
         got, route = _skew_topk_route(6)
-    assert "route ooc.krylov_w_file;" in route, route
+    assert _where(route, "krylov V") == "kept" and _where(route, "krylov W") == "streamed", route
     np.testing.assert_allclose(got, want, rtol=1e-12)
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)
@@ -241,7 +250,7 @@ def test_the_block_krylov_basis_keeps_v_in_ram_past_the_room_for_both():
         got, route = _skew_topk_route(6)
     finally:
         pc.set_memory_limit(old)
-    assert "route ooc.krylov_basis_file;" in route, route
+    assert _where(route, "krylov V") == "streamed" and _where(route, "krylov W") == "streamed", route
     np.testing.assert_allclose(got, want, rtol=1e-12)
 
 

@@ -28,8 +28,8 @@ def test_an_unknown_class_is_refused():
 @pytest.mark.parametrize("reads", [["product"], ["factor"], ["iterative"], ["factor", "iterative"]])
 def test_every_class_is_once_while_what_it_holds_fits(reads):
     n = 20_000 * 20_000 * 8  # 3.2 GB
-    got = bound(reads, [n, n], n, 4 * GB, result_rows=20_000, factor=n, applied=n, blocks=50)
-    assert got == bound([], [n, n], n, 4 * GB)
+    got = bound(reads, [n, n], n, 8 * GB, result_rows=20_000, factor=n, applied=n, blocks=50)
+    assert got == bound([], [n, n], n, 8 * GB)
 
 
 @pytest.mark.parametrize("reads,kw", [
@@ -80,3 +80,13 @@ def test_every_class_of_the_operator_table_has_a_bound():
     names = {c for _, _, reads, _ in pc._native._operators() for c in reads}
     for c in names:
         bound([c], [GB], GB, GB)
+
+
+def test_a_kept_factor_applied_in_groups_allows_their_edge_pages():
+    """While the factor fits, what it is applied to goes in groups of the room beside it: the
+    result written once, in that many column groups (their edge pages in every row)."""
+    f = 23 * GB
+    room = f + 10 * GB  # room beside the factor: 10 GB, so 3 groups of the 23 GB result
+    r, w = bound(["factor"], [f], f, room, result_rows=54_000, factor=f, applied=f)
+    assert r == f
+    assert w == f + 3 * 54_000 * 4096
