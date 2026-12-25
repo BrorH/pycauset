@@ -51,6 +51,13 @@ size_t pool_held();
 // says how much of what the process holds is PyCauset's: budget::refuse).
 uint64_t pool_in_use();
 
+// Scratch charged to the call it serves (MemoryPlan.cpp; LAYER_ENFORCEMENT.md §2.3): the governing
+// plan's tally of the scratch in use, held against its claim; outside any call, the process's
+// tally of scratch no plan covers. Charged and discharged by PoolScratch.
+struct ScratchTally;
+ScratchTally* scratch_charge(size_t bytes);
+void scratch_discharge(ScratchTally* tally, size_t bytes);
+
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
 // from the pool and back to it: not initialized, T a plain value type. The C library's heap is
 // the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
@@ -65,8 +72,12 @@ public:
         : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(bytes_, false))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
         if (!p_) throw std::bad_alloc();
+        tally_ = scratch_charge(bytes_);
     }
-    ~PoolScratch() { pool_release(p_, bytes_); }
+    ~PoolScratch() {
+        scratch_discharge(tally_, bytes_);
+        pool_release(p_, bytes_);
+    }
     PoolScratch(const PoolScratch&) = delete;
     PoolScratch& operator=(const PoolScratch&) = delete;
     T* get() const { return p_; }
@@ -74,6 +85,7 @@ public:
 private:
     size_t bytes_;
     T* p_;
+    ScratchTally* tally_ = nullptr;
 };
 
 }  // namespace pycauset::core
