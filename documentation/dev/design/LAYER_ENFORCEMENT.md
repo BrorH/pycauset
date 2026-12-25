@@ -479,9 +479,10 @@ more resource faults in the earlier catalogue filed as speed or dtype bugs. Held
 | **wrong memory figures and refusals (23), residency (8), page behaviour that differs by OS (18), copy-on-write (2)** | **nothing above** | **a hole** |
 | storage correctness (9), measurement blind spots (6) | not a layer's matter. The counts of §4.9 do not depend on the disk's health; the real-size runs do, and need a protocol | |
 
-A third of the week's memory faults (51 of 156) lies outside everything above, and it holds the
-one class that grew through the week (the figures: 3, 0, 1, 3, 4, 12 a day). Seven fixes went to
-one formula, "what is free", each to one of its terms.
+A third of the week's memory faults (51 of 156) lies outside everything above. It holds the
+class that two reviews called removed and that then had its largest day (the figures: 12 entries
+on 12-23, when tight limits were first tested). Seven fixes went to one formula, "what is free",
+each to one of its terms.
 
 **Its cause: past RAM the engine computes in memory it does not own.** A stored matrix is a
 mapping, so the working set is the operating system's page cache. Which pages stay, when dirty
@@ -491,7 +492,7 @@ them (`MemoryBudget`: `room`, `machine_room`, `room_for_files`, `room_giving_bac
 `room_for_held`), and steers with hints and a background writer (`WriteBehind`, `keep_resident`,
 `give_back`). Two deciders for one resource, one of them seen only through its counters. The
 record's chains are the forms this takes: one figure counted twice (a dozen PRs), the
-write-behind writing out or pausing what a kernel was using (four times, two of them freezes),
+write-behind writing out or pausing what a kernel was using (four times, one a freeze),
 the keep rule re-reading a resident file 2,000 times (reverted), a mapped write on a full volume
 killing the process, 25 PRs for Windows' differences. Database engines met the same faults and
 left the mapping for a buffer pool of their own (Crotty, Leis and Pavlo, "Are You Sure You Want
