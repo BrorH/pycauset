@@ -936,7 +936,7 @@ chapter); the chapters name each file again where it plugs in.
 | `__init__.pyi` | the stub: the functions by hand, the classes' section by `tools/gen_stub.py` |
 | `_web/builder.html` | the causal-set builder page `pc.build` serves (its own JavaScript analysis and container writer; checked by `tools/check_builder.js`) |
 | `causet.py`, `spacetime.py`, `synthetic.py`, `vis.py` | `CausalSet`, the spaces, synthetic orders, plots |
-| `_internal/api/`: `arithmetic.py`, `binary.py`, `elementwise.py`, `ufuncs.py`, `reductions.py`, `shapes.py`, `indexing.py`, `inplace.py`, `construct.py`, `build.py`, `linalg.py`, `eigen.py`, `io.py`, `settings.py`, `plots.py`, `methods.py` | the public functions by area; `methods.install()` patches the native classes |
+| `_internal/api/`: `arithmetic.py`, `binary.py`, `elementwise.py`, `ufuncs.py`, `reductions.py`, `shapes.py`, `indexing.py`, `inplace.py`, `construct.py`, `build.py`, `linalg.py`, `eigen.py`, `io.py`, `settings.py`, `plots.py`, `methods.py`, `npfunctions.py` | the public functions by area; `methods.install()` patches the native classes (`npfunctions.py`: their `__array_function__`, which answers `np.array_equal` / `np.array_equiv` natively and hands every other NumPy function to its own implementation) |
 | `ops.py` | glue: matmul, bitwise, solve, inv, lstsq, eig family, `_import_operand` |
 | `matrix_api.py`, `coercion.py`, `dtypes.py` | construction, sizes, dtype tokens |
 | `persistence.py`, `stored.py`, `container.py`, `storage.py`, `fs.py` | save and load (staging, commit, retry), the stored record, the `.pycauset` format, backing files and their cleanup, file replacement |
@@ -1515,17 +1515,18 @@ date.
 - `src/math/ReductionsAxis.cpp`
 - `src/matrix/TriangularBitMatrix.cpp`
 
-**`py.import_operand`**: the operand rule for array-likes (ops._import_operand); 7 files outside its own.
+**`py.import_operand`**: the operand rule for array-likes (ops._import_operand); 8 files outside its own.
 
 - `python/_internal/api/arithmetic.py`
 - `python/_internal/api/binary.py`
 - `python/_internal/api/elementwise.py`
 - `python/_internal/api/indexing.py`
+- `python/_internal/api/npfunctions.py`
 - `python/_internal/api/reductions.py`
 - `python/_internal/api/ufuncs.py`
 - `python/_internal/ops.py`
 
-**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 28 files outside its own.
+**`py.native`**: calls into the extension module (_native., _ctx.native., native.); 29 files outside its own.
 
 - `python/__init__.py`
 - `python/_internal/api/arithmetic.py`
@@ -1538,6 +1539,7 @@ date.
 - `python/_internal/api/io.py`
 - `python/_internal/api/linalg.py`
 - `python/_internal/api/methods.py`
+- `python/_internal/api/npfunctions.py`
 - `python/_internal/api/reductions.py`
 - `python/_internal/api/settings.py`
 - `python/_internal/api/shapes.py`
