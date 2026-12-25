@@ -3,12 +3,12 @@ only columns [j0, j1) of each of its stored rows has only those bytes read on th
 (the slab LU's chunks: a factor's columns from the diagonal down, or down to it), the same values
 as the mapping, and the slab routines on that route the same bits as in memory."""
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import _ledger as L
 from pycauset import _native as native
+
+import numpy as np
+import pytest
 
 from tests.engine.test_explicit_reads import _Explicit
 

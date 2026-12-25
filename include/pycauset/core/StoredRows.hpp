@@ -75,7 +75,7 @@ struct Pieces {
     // storage is (row r at layout.offset(r) - layout.offset(r0) past row r0), and its other
     // bytes are not valid. A piece whose window is empty reads nothing. (Rows with elements:
     // not bits.)
-    std::vector<std::array<uint64_t, 2>> cols;
+    std::vector<std::array<uint64_t, 2>> cols = {};
 };
 
 // One piece as the routine sees it: stored rows [r0, r1), row r0 at `data` (the rows after it
