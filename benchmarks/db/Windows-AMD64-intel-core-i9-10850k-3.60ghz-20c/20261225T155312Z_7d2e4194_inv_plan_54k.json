@@ -1,0 +1,116 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "7d2e4194374e083b7904e63a2f50bdb9f3d4975f",
+  "time": "2026-12-25T13:30:46+01:00",
+  "author_time": "2026-12-25T13:30:46+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-5phvnb",
+  "subject": "Merge branch 'claude/project-thread-5phvnb' of https://github.com/BrorH/pycauset into claude/project-thread-5phvnb"
+ },
+ "benchmarks": [
+  {
+   "group": "inv_plan_54k",
+   "name": "inv(A)[n=54000,run=A]",
+   "fullname": "inv_plan_54k::inv_plan_54k::inv(A)[n=54000,run=A]",
+   "params": {
+    "n": 54000,
+    "run": "A"
+   },
+   "param": "54000,A",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_bytes": 82438963712,
+    "device_written_bytes": 51736354304,
+    "peak_wset_bytes": 20998787072,
+    "ledger_read_bytes": 0,
+    "ledger_written_bytes": 0,
+    "ledger": "[{\"key\": 2307241476160, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 23328000000, \"name\": \"other (temp/factor)\"}, {\"key\": 2330569539648, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 23328000000, \"name\": \"other (temp/factor)\"}]",
+    "preview": "{\"real room\": {\"refused\": false, \"work\": 5181528064, \"peak\": 5181528064, \"read\": 185953129411.7647, \"write\": 47692800000.0, \"storages\": [{\"name\": \"operand\", \"kind\": \"operand\", \"bytes\": 23328000000, \"kept\": false, \"read\": 25401599999.999996, \"write\": 0.0}, {\"name\": \"factor\", \"kind\": \"temp\", \"bytes\": 23328000000, \"kept\": false, \"read\": 160551529411.7647, \"write\": 23328000000.0}, {\"name\": \"result\", \"kind\": \"result\", \"bytes\": 23328000000, \"kept\": false, \"read\": 0.0, \"write\": 24364800000.0}]}, \"2 matrices + 2 GiB\": {\"refused\": false, \"work\": 403849216, \"peak\": 47059849216, \"read\": 23328000000.0, \"write\": 0.0, \"storages\": [{\"name\": \"operand\", \"kind\": \"operand\", \"bytes\": 23328000000, \"kept\": false, \"read\": 23328000000.0, \"write\": 0.0}, {\"name\": \"factor\", \"kind\": \"temp\", \"bytes\": 23328000000, \"kept\": true, \"read\": 0.0, \"write\": 0.0}, {\"name\": \"result\", \"kind\": \"result\", \"bytes\": 23328000000, \"kept\": true, \"read\": 0.0, \"write\": 0.0}]}}",
+    "trace": "null"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1398.0046048999975,
+    "max": 1398.0046048999975,
+    "mean": 1398.0046048999975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1398.0046048999975,
+    "iqr": 0.0,
+    "q1": 1398.0046048999975,
+    "q3": 1398.0046048999975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1398.0046048999975,
+    "hd15iqr": 1398.0046048999975,
+    "ops": 0.0007153052261022647,
+    "total": 1398.0046048999975,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-25T15:53:12.451292+00:00",
+ "version": "5.1.0",
+ "suite": "inv_plan_54k",
+ "argv": [
+  "pr850",
+  "A",
+  "C:\\scratch\\r4\\a54k.pycauset"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr850/runA",
+  "pycauset": "C:\\Users\\ireal\\Documents\\Projects\\pc_850\\python\\pycauset\\__init__.py",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "21212"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-1829-gf528b88792f2"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 1400.318
+}

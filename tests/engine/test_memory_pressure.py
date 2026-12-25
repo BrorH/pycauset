@@ -539,14 +539,17 @@ def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     import subprocess
 
     code = r"""
-import re, sys, time
+import sys, time
 import numpy as np, pycauset as pc
 case = sys.argv[1]
 n = 6000
 a = np.random.default_rng(0).standard_normal((n, n))
 s = (a + a.T) / 2 if case == "pool" else None
-rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
-pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+# The limit counts the process's private memory (the engine's own figure), not VmRSS: under ASan
+# the instrumented library's 260 MB of file pages in VmRSS gave the limit that much more room, A
+# went to RAM, and det was refused past the room (PR 868's sanitizer runs).
+own = pc._native._memory_pressure()["process_private"]
+pc.set_memory_limit(own + ((100 if case == "pool" else 150) << 20))
 pc._native._set_slab_bytes(32 << 20)  # det past the room by slabs: one 274 MB slab would need it all (PR 555)
 A = pc.matrix(a)  # 274 MB: a file
 time.sleep(1.5)

@@ -99,7 +99,7 @@ jobs:
           ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1:verify_asan_link_order=0:quarantine_size_mb=128"
           # The engine takes its own thread count from this variable too. Two threads a
           # process: the parallel loops and their hand-off to the pool run under the
-          # sanitizers (with 1 every loop ran in its caller), four test processes on four cores.
+          # sanitizers (with 1 every loop ran in its caller), at most one test process a core.
           OPENBLAS_NUM_THREADS: "2"
         run: |
           LIBSTDCXX="$(find /usr/lib /lib -name 'libstdc++.so.6' 2>/dev/null | head -n1)"
@@ -114,11 +114,23 @@ jobs:
           # -s disables pytest's fd capture: ASan writes its report directly to fd 2,
           # and with capture on the report is swallowed when ASan calls _exit(1).
           # `-o pythonpath=`: the installed (instrumented) package, not the source tree.
-          # Four pytest processes side by side, one per core, each a quarter of the tests; the
-          # tests that assert a wall-clock bound run after them, alone (tools/pytest_shards.py).
+          # Pytest processes side by side, each a share of the tests; the tests that assert a
+          # wall-clock bound run after them, alone (tools/pytest_shards.py).
           # (The 17-22 minutes one process took were three tests that multiplied a causal matrix
           # of fixed order 16,000-24,000; they choose the order by the build's speed now,
           # tests/engine/test_long_runs.py.)
           # --durations: the slowest tests of each process, so that a test that is slow only when
           # instrumented shows in the log.
-          python tools/pytest_shards.py 4 -o pythonpath= -q -s -x --durations=8
+          # As many processes as the memory holds, at most one per core: four instrumented
+          # processes (0.6-1.3 GB each, ASan's shadow and quarantine included) left the machine
+          # under the engine's reserve in most batch runs of 2026-12-24/25, and random tests were
+          # refused with MemoryError (the reserve, 0.8-1.6 GB, said a machine of about 8 GB in some).
+          # One process per 3 GiB available; every test still runs, in fewer processes.
+          free -m
+          avail_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo)
+          shards=$(( avail_kb / (3 * 1024 * 1024) ))
+          cores=$(nproc)
+          [ "$shards" -gt "$cores" ] && shards=$cores
+          [ "$shards" -lt 1 ] && shards=1
+          echo "test processes: $shards (cores: $cores)"
+          python tools/pytest_shards.py "$shards" -o pythonpath= -q -s -x --durations=8

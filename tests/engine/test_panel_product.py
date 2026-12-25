@@ -231,7 +231,8 @@ def _skew_topk_route(k):
         got = np.asarray(pc.eigvals_skew(P, k))
     finally:
         log = list(native._debug_kernel_log_stop())
-    return got, next(e for e in log if e.startswith("plan: eigenvalues (skew); route"))
+    # (the solver's plan: a stored P, PYCAUSET_LAZY=0, is read by the structure check's plan first)
+    return got, next(e for e in log if e.startswith("plan: eigenvalues (skew); route block_krylov"))
 
 
 def test_the_block_krylov_basis_keeps_v_in_ram_past_the_room_for_both():

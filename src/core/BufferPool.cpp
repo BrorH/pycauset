@@ -17,6 +17,7 @@
 #endif
 #include <windows.h>  // VirtualAlloc
 #else
+#include <pthread.h>
 #include <sys/mman.h>
 #endif
 
@@ -122,8 +123,24 @@ struct State {
     size_t limit = size_t{256} << 20;
 };
 
+// fork: a parent's thread may hold `mutex` at the fork (give_back's set_pool_limit(0) frees every
+// held block under it), which the child inherits locked with no thread to unlock it. The child
+// starts from a new, empty pool, made at its first use, not in the fork handler (which may not
+// allocate under AddressSanitizer: WriteBehind.cpp's state, the same way). The parent's blocks
+// stay mapped in the child unused, as does a block lent before the fork and freed in the child
+// (the new pool did not lend it: release leaves it).
+std::atomic<bool> g_forked{false};
 State& state() {
-    static State* s = new State();
+    static State* s = [] {
+#ifndef _WIN32
+        pthread_atfork(nullptr, nullptr, [] { g_forked.store(true, std::memory_order_relaxed); });
+#endif
+        return new State();
+    }();
+    if (g_forked.load(std::memory_order_relaxed)) [[unlikely]] {
+        g_forked.store(false, std::memory_order_relaxed);
+        s = new State();
+    }
     return *s;
 }
 
@@ -227,7 +244,7 @@ void release(void* block, size_t bytes, bool aligned) {
     {
         std::lock_guard<std::mutex> lock(st.lent_mutex);
         auto it = st.lent.find(block);
-        if (it == st.lent.end()) return;  // not the pool's: never happens
+        if (it == st.lent.end()) return;  // not the pool's: only one lent before a fork (state())
         b = it->second;
         st.lent.erase(it);
     }
