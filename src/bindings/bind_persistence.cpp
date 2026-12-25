@@ -427,11 +427,18 @@ void bind_persistence(py::module_& m) {
         const pycauset::core::Plan plan = pycauset::entry_plan("save", in, payload, /*result_file=*/false);
         if (pycauset::core::Plan::place(payload)) return py::none();
         std::shared_ptr<MemoryMapper> produced;
+        bool section_taken = false;
         {
-            pycauset::core::Destination into(*section);
+            // Fresh: whichever routine makes the result, its new storage is the section (Destination.hpp).
+            pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
             produced = mp->produce();
+            section_taken = into.taken();
         }
         const bool taken = produced && produced == section->shared_mapper();
+        // A step that took the section for a scratch of the result's class (not the result) must
+        // have let it go: save writes the result over it next (a holder left would see that).
+        if (!taken && section_taken && section->shared_mapper().use_count() > 1)
+            throw std::logic_error("save: a step other than the result kept the payload section");
         section.reset();
         if (!taken) {
             if (produced) mp->fulfil(std::move(produced));
@@ -477,7 +484,7 @@ void bind_persistence(py::module_& m) {
         py::gil_scoped_release nogil;
         std::unique_ptr<pycauset::MatrixBase> out;
         {
-            pycauset::core::Destination into(*section);
+            pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
             out = pycauset::convert(mat, dt, pycauset::Keep::Dense);
         }
         if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once

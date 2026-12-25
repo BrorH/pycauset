@@ -158,6 +158,7 @@ to disk and the calculation carries on.
     ---
 
     - [[project/Philosophy|Philosophy]]
+    - [[internals/Architecture|The engine map]]: every component and how they fit
     - [[internals/Compute Architecture|Compute Architecture]]
     - [[internals/Out of Core|Out of Core]]
     - [[internals/Memory and Data|Memory and Data]]

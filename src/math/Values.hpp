@@ -949,10 +949,6 @@ std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
     return t;
 }
 
-// The view over a causal matrix's bits that a is (k * C, C +- C^T: BitClosureMatrix.hpp), or null:
-// its storage is bits, not values of its dtype, whatever its class and dtype say.
-inline const BitView* bit_view(const MatrixBase& a) { return dynamic_cast<const BitView*>(&a); }
-
 // What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
 // read, so the bits of a causal matrix held as points are not built): the logical values of a
 // clear and of a set bit, a closure's sign (0: no closure) and its mirrored values, a shifted

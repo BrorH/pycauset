@@ -1,5 +1,7 @@
 # Warnings & Exceptions
 
+Box in the engine map: [[internals/engine-map/Python package|Python package]] ("Operation names, warnings, methods").
+
 PyCauset is designed for **scale-first** workloads. As a result, we must be explicit when the runtime does something that is:
 
 - surprising (a result dtype that differs from NumPy's, e.g. float32/float64 underpromotion),

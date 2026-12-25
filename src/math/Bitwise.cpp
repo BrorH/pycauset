@@ -44,7 +44,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
     // Signed with uint64: no integer dtype holds both (NumPy's TypeError).
-    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da)))
+    if (uint64_with_signed(da, db))
         throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " + dtype_name(db));
     (void)zip::broadcast_shape(a, b, "bitwise ops");
     // & is zero where either operand is, | and ^ where both are; none is odd (a & b at (j, i) of

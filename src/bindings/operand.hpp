@@ -22,6 +22,7 @@
 #include "bindings_common.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/Compare.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
@@ -158,7 +159,7 @@ inline std::shared_ptr<pycauset::MatrixBase> bitwise_operand(const pycauset::Mat
     pycauset::ScalarArg s = o.scalar;  // (a Python int past 64 bits: out of bounds, as 2**70's)
     const pycauset::DataType adt = a.get_data_type();
     if (s.kind == pycauset::ScalarArg::Kind::Int && !s.strong && !pycauset::is_real_float_dtype(adt) && !pycauset::is_complex_dtype(adt)) {
-        const pycauset::DataType dt = adt == pycauset::DataType::BIT ? pycauset::DataType::INT64 : adt;
+        const pycauset::DataType dt = pycauset::promotion::scalar_dtype(adt, s, /*bounded=*/false);
         const auto r = pycauset::int_range(s);
         const auto d = pycauset::dtype_range(dt);
         if (!r || r->lo < d.lo || r->hi > d.hi)

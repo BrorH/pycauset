@@ -270,9 +270,8 @@ def conjugate(x: Any) -> Any:
         The conjugate.
     """
     x = _ops._import_operand(x)
-    if str(x.dtype) == "bool":
-        return x.astype("int8")
-    return x.conj()
+    dt = _ctx_native._resolve_dtype("int_loop", str(x.dtype))
+    return x.astype(dt) if dt != str(x.dtype) else x.conj()
 
 
 conj = conjugate

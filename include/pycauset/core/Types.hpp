@@ -71,6 +71,12 @@ constexpr bool is_blas_dtype(DataType d) {
 }
 constexpr bool is_int_dtype(DataType d) { return is_signed_int_dtype(d) || is_unsigned_int_dtype(d); }  // not bool
 constexpr bool is_integer_or_bit(DataType d) { return d == DataType::BIT || is_int_dtype(d); }
+// uint64 with a signed integer: no integer dtype holds both ranges (NumPy's float64 rounds), so the
+// promotion table has no entry; the operands' value bounds pick int64 or uint64
+// (uint64_with_signed_dtype, ValueBounds.hpp), exact and raising past them.
+constexpr bool uint64_with_signed(DataType a, DataType b) {
+    return (a == DataType::UINT64 && is_signed_int_dtype(b)) || (b == DataType::UINT64 && is_signed_int_dtype(a));
+}
 
 // The two dtype tiers (documentation/dev/design/TIERS.md). Fast-tier dtypes have kernels. A storage-tier
 // dtype is stored, read, converted, exported and saved like any other, but an operation converts
