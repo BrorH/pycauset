@@ -857,7 +857,6 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
                 }
             }
         }
-        const Eigen::Index c = static_cast<Eigen::Index>(bk.cols_);
         // Near the ends of float64 (values about 1e-300) the products lose their digits: m and tol
         // are not the remedy there ("increase m or tol" would mislead).
         const std::string advice = bk.scale_ > 0.0 && (bk.scale_ < 1e-250 || bk.scale_ > 1e250)

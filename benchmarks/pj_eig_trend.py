@@ -34,10 +34,11 @@ def main(argv=None) -> int:
     ap.add_argument("--ref", default="")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
-    import numpy as np
-    import psutil
     import pycauset as pc
     from pycauset._internal import context as ctx
+
+    import numpy as np
+    import psutil
 
     run = benchdb.Run("pj_eig_trend", a)
     me = psutil.Process()
@@ -75,7 +76,8 @@ def main(argv=None) -> int:
     print(f"TREND n={a.n} k={a.k}: {dt:.1f} s  products {nprod}  product {t_prod:.3f} s  "
           f"products' share {nprod * t_prod / dt:.0%}  device read {rd:.1f} GB written {wr:.1f} GB  "
           f"peak working set {peak / 1e9:.2f} GB  plan {plan}", flush=True)
-    print("TREND top pairs:", np.round(v[::2][:10], 4).tolist(), "... last", np.round(v[::2][-3:], 4).tolist(), flush=True)
+    print("TREND top pairs:", np.round(v[::2][:10], 4).tolist(), "... last", np.round(v[::2][-3:], 4).tolist(),
+          flush=True)
 
     agree = None
     if a.ref:
