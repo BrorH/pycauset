@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Relation.hpp"
 
@@ -18,6 +19,20 @@ class TriangularMatrix;
 namespace pycauset::order {
 
 class Edges;
+
+// ---- the plan every family makes first (core/MemoryPlan.hpp; the order layer's entry_plan) -------
+// On the calling thread, before the family's first allocation: the relation's storage (stored bits,
+// Relation::storage(); none for points and lists, which are in RAM) as the operand, read `passes`
+// times, and a result of `result` bytes (a new causal matrix: triangle_bytes(n); 0 for counts,
+// ranks and lists). The operand's residency, the result's place and its disk-room check (a file
+// past the memory) are then the plan's, decided once for the call. The trivial plan when nothing
+// is past budget::kSmallBytes, as entry_plan's. A family called inside another operation's plan
+// (an eigensolver's products) nests in it.
+core::Plan family_plan(const char* op, const Relation& in, uint64_t result, double passes = 1.0);
+core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uint64_t result, double passes = 1.0);
+core::Plan family_plan(const char* op, uint64_t result);  // a family reading no relation (percolation)
+// The bytes of a new n x n causal matrix (stored bits, a strict upper triangle).
+uint64_t triangle_bytes(uint64_t n);
 
 // ---- products (any order): src/order/families/Products.cpp ----------------------------------------
 // y = M x (transposed = false: the gather over rows) or M^T x (true: the scatter), for w real
@@ -103,6 +118,15 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& direct);
 // Pair (i, j)'s draw is a pure function of (key, i, j) (SplitMix64, integer arithmetic only), so
 // a key gives the same order on every machine and for every schedule.
 std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64_t key);
+
+// ---- paths (A's rows in order, B's on demand): src/order/families/Paths.cpp --------------------------
+// The path counts A B of two strict upper triangles of one size (C @ C of a causal order: for a
+// related pair the interval size), into out (a strict upper triangle of O = int8 / int16 / int32,
+// the dtype the entry chose by value bounds: a count is at most n - 2), each row written once.
+// The matrix product's entry (CpuMatmul.cpp) asks relation_of for both operands: points, lists or
+// stored bits, so a points-backed set builds no bits unless the planner's rows-on-demand rule does.
+template <typename O>
+void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out);
 
 // ---- materialise (any order: rows written in place): src/order/families/Materialise.cpp ----------
 // The relation as stored bits (a strict upper triangle in natural labelling): its row blocks

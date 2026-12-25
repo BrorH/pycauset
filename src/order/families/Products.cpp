@@ -512,6 +512,7 @@ void sparse_sums(const SparseRows& s, const SparseRows* t, const int64_t* x, uin
 // representation that holds every row (resident(): stored bits), else the row pass serves.
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
+    const core::Plan plan = family_plan("the order layer's product", rel, 0);
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
         if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) return;
     if (const SparseRows* s = rel.sparse())  // the lists: O(edges w)

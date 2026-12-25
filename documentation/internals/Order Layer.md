@@ -199,6 +199,17 @@ The Pauli-Jordan operator in four dimensions, i a (L − L^T), is a product with
 relation; a Benincasa-Dowker operator, Σ c_k L_k, is a product with each layer relation,
 combined in a fixed order.
 
+**Plans and reads (2026-12-24).** Every family makes its plan first (`order::family_plan`, the
+order layer's form of `entry_plan`, `MemoryPlan.hpp`): the relation's storage (`Relation::storage()`:
+stored bits; points and lists are in RAM) is its operand with the passes it makes (2 for links,
+intervals and paths: rows in order and rows on demand), and a new causal matrix (closure,
+percolation, materialise, restriction) its result, so the result's place and the disk-room check
+are the plan's. Rows visited in order come from the relation's pass (`InOrderRows` over
+`pass()`: stored bits front to back with read-ahead, explicit past the memory); `cursor()` is
+only for rows truly on demand (the links' and counted elements' futures, B's rows in paths,
+closure's rows above, restriction's chosen rows). Long loops check for Ctrl-C (counts per band,
+intervals per row block).
+
 Every family follows the engine's kernel rules: one kernel per family, templated on the tile
 form and the vector width (picked once per call); loops run through `ParallelFor` or call
 `core::long_run_tick`, so Ctrl-C and the progress line work; scratch buffers come from
@@ -354,7 +365,29 @@ as they share stored bits.
   relation count (`Reductions.cpp`), links, chain ranks and the longest chain (`CausalMatrix.cpp`),
   element reads (`TriangularMatrix<bool>::get`: the pair test), and a set's rows and columns
   (`_order_line`).
+- **Built bits keep the relation's shortcuts.** When the bits of a relation with a dominance chart or
+  lists are built (by `save(C)`, or any reader of the storage), the relation stays in the storage's
+  derived-value cache (`RelationRecipe::realized`, the `LazyRecipe` hook called as the storage takes
+  its values; dropped by any write, like every derived value). `relation_of` then answers the
+  stored bits for rows and the relation for its pair test, chart and lists, so products, counts,
+  ranks and links keep their sweeps. Before, the recipe was dropped with the build: the
+  Pauli-Jordan top-10 eigenvalues of a 2D set at n = 10^6 read the 62.5 GB of bits in each of
+  about 125 block products (4 h 13 min, 7.8 TB; catalog 854) where the chart's sweep reads none.
 - **Anything else** touches the storage, which builds the bits (the planner's rules above).
+
+**The Christmas miracle (24 December 2026).** That is the name for the night these routes were
+made to hold end to end. Take `pc.eigvals_skew(c.pauli_jordan(), 10)` of a 2D sprinkle at
+n = 1,000,000 on the maintainer's PC (20 threads, the causal bits 62.5 GB, twice the RAM). It took
+4 h 13 min and read 7.8 TB from the disk. 3 h 45 min of that was a skew-symmetry check reading P
+element by element, which PR 776 removed for a closure that is antisymmetric by construction.
+The other 28 min were about 125 block products, each streaming the whole file, because `save(C)`
+had built the bits and the build dropped the dominance chart. PR 779 fixed that ("Built bits keep
+the relation's shortcuts" above). After both, the same call took **13.9 s and read 0 bytes**, and
+the top 100 took 110.6 s, with the same eigenvalues. Against NumPy / SciPy on a causal matrix built
+from the coordinates outside the engine, the top 10 agreed to about 1e-14 (n = 5,000-20,000, several
+seeds; `test_pauli_jordan_top_eigenvalues_match_a_reference_outside_the_engine`). The lesson for
+every route: a cheaper form of the same values is never thrown away, and a call that makes many
+passes says so to its plan.
 - **Read-only:** a per-object flag at the write gate (`PersistentObject::ensure_unique`). Every
   causal set's `c.C` has it (sprinkled, points-backed or given as a matrix: a read-only view of
   the user's storage, which stays writable for them); views and copies do not, and write to their
@@ -370,11 +403,12 @@ Built parts and their files; planned parts in italics. This table changes with t
 |---|---|
 | relation, row blocks (`BitRows`), passes, sources, cursors | `include/pycauset/order/Relation.hpp` (M2, #16) |
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
-| families: products, counts, ranks, reduction, materialise, intervals, restriction, closure and percolation | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction,Closure}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
+| families: products, counts, ranks, reduction, materialise, intervals, restriction, closure and percolation, paths | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction,Closure,Paths}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12; paths: `C @ C`, 2026-12-24) |
+| each family's plan (`family_plan`: the relation's storage as its operand, its passes, its result) | `Families.hpp`, `src/order/RelationMatrix.cpp` (over `pycauset::entry_plan`'s operand form) |
 | edges (the third representation), the lists capability, `EdgesBuilder` | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` (M5, #12); `SparseRows` in `Relation.hpp` |
 | the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay); the sweep plan (keys, queries, insertion ends and related near-cone pairs, independent of x) made by the first pass and kept with the chart | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
-| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links and the links route, interval counts, chain ranks, natural labelling), `Reductions.cpp`, `ReduceFamily.hpp`, `ReductionsAxis.cpp` (relation count, value counts, axis sums), `MatVec.cpp` (`closure_block_product`), `CpuBlockKrylov.cpp`, `Decompositions.cpp`, `MatrixFunctions.cpp` (planned builds), `TriangularBitMatrix.cpp` (element reads), `matrix_indexing.cpp` (checked writes), `bind_persistence.cpp` (the links in a file); every caller: [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]] |
+| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links and the links route, interval counts, chain ranks, natural labelling), `Reductions.cpp` (also `count_nonzero`), `CpuMatmul.cpp` (`C @ C`: the paths family), `ReduceFamily.hpp`, `ReductionsAxis.cpp` (relation count, value counts, axis sums), `MatVec.cpp` (`closure_block_product`), `CpuBlockKrylov.cpp`, `Decompositions.cpp`, `MatrixFunctions.cpp` (planned builds), `TriangularBitMatrix.cpp` (element reads), `matrix_indexing.cpp` (checked writes), `bind_persistence.cpp` (the links in a file); every caller: [[internals/engine-map/Order layer and causal sets|Order layer and causal sets]] |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
 | the space contract: pair test, time key, row test in both directions, list test (`any_precedes`), dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |

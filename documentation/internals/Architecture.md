@@ -321,7 +321,7 @@ progress ticks), **Lazy** (deferred or cached).
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
-| `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes | part: `claimed()` (0 when nested) | private writer | yes | cached |
+| `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv` yes; `solve`, `compute_k` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
 | LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (`pinv` with inv's algebra) |
@@ -361,7 +361,7 @@ progress ticks), **Lazy** (deferred or cached).
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
 - **No plan** for axis reductions, `dot`, scatters, the bit, triangular and diagonal products,
-  triangular solve, `compute_k`, Spectra's basis, the order families other than the products'
+  triangular solve, `compute_k`, the order families other than the products'
   scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
 ## 5. The subsystems
@@ -884,7 +884,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Edges.hpp` / `Edges.cpp` | representation 3: edge lists |
 | `RelationMatrix.hpp` / `RelationMatrix.cpp` | the causal matrix over pending storage; the route planner |
 | `Families.hpp` | the family kernels' declarations |
-| `families/Products.cpp`, `Counts.cpp`, `Ranks.cpp`, `Reduction.cpp`, `Intervals.cpp`, `Restriction.cpp`, `Closure.cpp`, `Materialise.cpp`, `Sweeps.hpp` / `Sweeps.cpp` | one kernel per question; dominance sweeps |
+| `families/Products.cpp`, `Counts.cpp`, `Ranks.cpp`, `Reduction.cpp`, `Intervals.cpp`, `Restriction.cpp`, `Closure.cpp`, `Materialise.cpp`, `Paths.cpp`, `Sweeps.hpp` / `Sweeps.cpp` | one kernel per question (`Paths.cpp`: `C @ C`, called from CpuMatmul.cpp); dominance sweeps; each makes its plan first (`family_plan`) |
 | `causet/Spacetime.hpp` / `Spacetime.cpp`, `causet/Sprinkler.hpp` / `Sprinkler.cpp` | spaces and the sprinkler |
 
 ### include/pycauset/matrix, vector, src/matrix, src/vector: the classes
@@ -1207,8 +1207,9 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 15 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
 
+- `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1224,6 +1225,7 @@ date.
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
+- `src/order/RelationMatrix.cpp`
 
 **`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
@@ -1251,7 +1253,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 15 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 16 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1267,6 +1269,7 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Materialise.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Restriction.cpp`
 
 **`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 4 files outside its own.
@@ -1316,7 +1319,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 32 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1349,9 +1352,10 @@ date.
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Intervals.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 21 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 24 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1373,9 +1377,12 @@ date.
 - `src/core/WriteBehind.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/order/families/Closure.cpp`
+- `src/order/families/Counts.cpp`
+- `src/order/families/Intervals.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 51 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 52 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/matrix/BitClosureMatrix.hpp`
@@ -1423,6 +1430,7 @@ date.
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Materialise.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 - `src/order/families/Ranks.cpp`
 - `src/order/families/Reduction.cpp`
@@ -1476,12 +1484,13 @@ date.
 - `src/order/families/Reduction.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`order.layer`**: the order layer's relations and families (order/); 13 files outside its own.
+**`order.layer`**: the order layer's relations and families (order/); 14 files outside its own.
 
 - `src/bindings/bind_order.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Decompositions.cpp`

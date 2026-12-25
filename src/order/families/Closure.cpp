@@ -40,6 +40,7 @@ struct core_stop {};  // a waiting thread leaves: another thread threw
 // waits end). Each row is a function of the rows above it: the bits never depend on the schedule.
 template <class MakeDirect>
 std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect& make_direct) {
+    // (The caller's plan, family_plan: the result's place and its disk-room check.)
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
     // Through the result's sink, each row once (rows in any order: explicit past the memory), row j
@@ -118,6 +119,7 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
     const BitRows& L = m.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("closure: a strict upper triangle (natural labelling) only");
+    const core::Plan plan = family_plan("closure", m, triangle_bytes(L.rows));
     return close_rows(L.rows, [&m] {
         std::shared_ptr<RowCursor> cur = m.cursor();  // one per thread
         return [cur](uint64_t i, const uint64_t* acc, uint64_t nb, auto&& visit) {
@@ -132,6 +134,7 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
 
 std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64_t key) {
     if (!(p >= 0.0 && p <= 1.0)) throw std::invalid_argument("percolation: p must be in [0, 1]");
+    const core::Plan plan = family_plan("percolation", triangle_bytes(n));
     // Pair (i, j) is direct when draw < threshold: probability threshold / 2^64 (p exactly when
     // p >= 2^-11, else p rounded down to a multiple of 2^-64), integer arithmetic only, so a seed
     // gives the same set on every machine. p = 1 relates every pair.

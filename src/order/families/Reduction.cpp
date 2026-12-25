@@ -36,8 +36,9 @@ std::shared_ptr<const Edges> probe_links(const Relation& m) {
     debug_trace::log_only("order.links: probe");
     const uint64_t n = m.rows();
     EdgesBuilder out(n);
+    const std::unique_ptr<RowPass> pass = m.pass();  // on the calling thread
     ParallelForRange(0, n, [&](size_t i0, size_t i1) {
-        const std::unique_ptr<RowCursor> rows = m.cursor();
+        InOrderRows rows(*pass, i0, i1);
         const std::unique_ptr<PairProbe> found = m.probe();
         EdgesBuilder::Range range;
         range.i0 = i0;
@@ -45,7 +46,7 @@ std::shared_ptr<const Edges> probe_links(const Relation& m) {
         for (size_t i = i0; i < i1; ++i) {
             const uint64_t nbits = n - 1 - i, before = range.cols.size();
             found->clear();
-            const uint64_t* row = nbits ? rows->words(i) : nullptr;
+            const uint64_t* row = nbits ? rows.words(i) : nullptr;
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
                 uint64_t bits = row[q];
                 const uint64_t rem = nbits - q * 64;
@@ -82,6 +83,8 @@ std::shared_ptr<const Edges> links(const Relation& m) {
         throw std::logic_error("links: a strict upper triangle (natural labelling) only");
     if (auto e = links_without_rows(m)) return e;
     if (auto e = links_by_probe(m)) return e;  // rows on demand from points: never their whole rows
+    // The rows in order and the links' rows on demand: the stored bits read about twice.
+    const core::Plan plan = family_plan("links", m, 0, 2.0);
     const uint64_t n = L.rows;
     EdgesBuilder out(n);
     if (n < 2) {
@@ -90,8 +93,10 @@ std::shared_ptr<const Edges> links(const Relation& m) {
     }
     std::atomic<bool> not_transitive{false};
     const uint64_t full_words = (n + 63) / 64 + 1;
+    const std::unique_ptr<RowPass> pass = m.pass();  // on the calling thread (stored bits: the read route)
     ParallelForRange(0, n, [&](size_t i0, size_t i1) {
-        const std::unique_ptr<RowCursor> rows = m.cursor(), futures = m.cursor();
+        InOrderRows rows(*pass, i0, i1);                       // row i, in order
+        const std::unique_ptr<RowCursor> futures = m.cursor();  // the links' rows, on demand
         std::vector<uint64_t> covered(full_words);  // absolute column bitset
         EdgesBuilder::Range range;
         range.i0 = i0;
@@ -104,7 +109,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
                 range.counts.push_back(0);
                 continue;
             }
-            const uint64_t* row = rows->words(i);
+            const uint64_t* row = rows.words(i);
             std::fill(covered.begin(), covered.end(), uint64_t{0});
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
                 uint64_t bits = row[q];
