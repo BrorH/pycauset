@@ -51,7 +51,7 @@ struct BitRows {
         const uint64_t skip = diag ? 0 : 1;  // (row i stores columns [i + skip, cols))
         if (cols <= skip) return 0;
         const uint64_t m = rows < cols - skip ? rows : cols - skip;
-        return m * (cols - skip) - m * (m - 1) / 2;
+        return m * (cols - skip) - m * (m - 1) / 2;  // packed-ok (a pair count: no storage)
     }
 };
 

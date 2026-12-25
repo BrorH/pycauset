@@ -198,8 +198,10 @@ def test_every_product_counts_at_least_m_n_k(dtype):
     digit products an exact integer product takes."""
     m, k, n = 300, 250, 200
     rng = np.random.default_rng(7)
-    a = pc.matrix((rng.integers(-50, 50, (m, k)) if dtype.startswith("int") else rng.standard_normal((m, k))).astype(dtype))
-    b = pc.matrix((rng.integers(-50, 50, (k, n)) if dtype.startswith("int") else rng.standard_normal((k, n))).astype(dtype))
+    def values(shape):
+        return rng.integers(-50, 50, shape) if dtype.startswith("int") else rng.standard_normal(shape)
+    a = pc.matrix(values((m, k)).astype(dtype))
+    b = pc.matrix(values((k, n)).astype(dtype))
     w, _ = work_of(lambda: np.asarray(a @ b))
     factor = 4 if dtype.startswith("complex") else 1
     assert factor * m * n * k <= w <= 12 * factor * m * n * k

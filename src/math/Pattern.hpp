@@ -99,7 +99,7 @@ inline uint64_t stored_count(Structure st, bool has_diagonal, uint64_t rows, uin
     if (st == Structure::DENSE || st == Structure::VECTOR || rows != n) return rows * n;
     if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return n;
     if (st == Structure::TRIANGULAR && !has_diagonal) return n * (n - (n > 0)) / 2;
-    return n * (n + 1) / 2;  // a triangle with its diagonal, the symmetric family
+    return n * (n + 1) / 2;  // packed-ok (a count: the triangle with its diagonal, the symmetric family)
 }
 
 // Whether m is a triangle that stores its diagonal (false for every other class).
