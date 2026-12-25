@@ -475,3 +475,156 @@ const char* StoredRows::Cursor::read_bytes(uint64_t pos, uint64_t len) {
 }
 
 }  // namespace pycauset::io
+
+// HeldPiece (core/StoredRows.hpp): a tiled read's piece, its runs read at once.
+namespace pycauset::io {
+
+using namespace core;
+
+namespace {
+// want bytes (whole sectors) from file offset at (on a sector) into p, need of them inside the
+// file; synchronous, on the calling thread (a tiled read's pieces are read by its workers side by
+// side). Windows: an overlapped ReadFile of at most kMaxRead bytes at a time, waited for.
+void read_sync(const ReadRoute& r, char* p, uint64_t at, uint64_t want, uint64_t need) {
+    g_reads.fetch_add(1, std::memory_order_relaxed);
+    io_ledger::read(r.data, want);
+#ifdef _WIN32
+    const HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ev) throw pycauset::io_error("explicit read: CreateEvent failed (error " + std::to_string(GetLastError()) + ")");
+    struct Close {
+        HANDLE h;
+        ~Close() { CloseHandle(h); }
+    } close{ev};
+    for (uint64_t done = 0; done < want;) {
+        const uint64_t step = std::min(kMaxRead, want - done), pos = at + done;
+        OVERLAPPED ov{};
+        ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFu), ov.OffsetHigh = static_cast<DWORD>(pos >> 32), ov.hEvent = ev;
+        acquire_slot();
+        DWORD got = 0;
+        BOOL ok = ReadFile(r.handle, p + done, static_cast<DWORD>(step), nullptr, &ov);
+        if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(r.handle, &ov, &got, TRUE);
+        const DWORD err = ok ? 0 : GetLastError();
+        release_slot();
+        if (!ok && err != ERROR_HANDLE_EOF)
+            throw pycauset::io_error("explicit read: ReadFile failed at file offset " + std::to_string(pos) + " (error " +
+                                     std::to_string(err) + ")");
+        const uint64_t needed = need > done ? std::min(step, need - done) : 0;
+        if (got < needed)
+            throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(needed) +
+                                     " bytes at file offset " + std::to_string(pos) + " (file changed or damaged?)");
+        done += step;
+    }
+#else
+    const std::vector<unsigned char> was = cached_before(r, at, want);
+    pread_one(fd_of(r), p, at, want, need);
+    let_go_read(fd_of(r), at, want, 0, r.file_offset + r.resident, was);  // (its resident part stays)
+#endif
+}
+}  // namespace
+
+HeldPiece::HeldPiece(const ReadRoute& route, const access::Layout& L, const access::Region& g, const access::Piece& p)
+    : at_(p.r1 - p.r0, nullptr) {
+    // The runs as file offsets, those in the resident part taken from the mapping; the others'
+    // sectors grouped into reads (a group's sectors touch: a direct piece's rows are one read).
+    struct Run {
+        uint64_t k, pos, len;
+    };
+    std::vector<Run> runs;
+    const char* const data = L.base - L.origin;
+    if (data != route.data) throw std::logic_error("io::HeldPiece: the route is another storage's");
+    access::piece_runs(L, g, p, [&](uint64_t r, const char* start, uint64_t bytes) {
+        const uint64_t pos = static_cast<uint64_t>(start - data);
+        if (pos + bytes <= route.resident) at_[r - p.r0] = start;
+        else if (bytes) runs.push_back({r - p.r0, pos, bytes});
+    });
+    if (runs.empty()) return;
+    struct Read {
+        uint64_t at, end, first, last;  // file sectors [at, end); runs [first, last)
+    };
+    std::vector<Read> reads;
+    uint64_t total = 0;
+    for (uint64_t q = 0; q < runs.size(); ++q) {
+        const uint64_t lo = (route.file_offset + runs[q].pos) / kSector * kSector;
+        const uint64_t hi = (route.file_offset + runs[q].pos + runs[q].len + kSector - 1) / kSector * kSector;
+        if (!reads.empty() && lo <= reads.back().end && reads.back().end - reads.back().at < kMaxRead) {
+            total += hi > reads.back().end ? hi - reads.back().end : 0;
+            reads.back().end = std::max(reads.back().end, hi), reads.back().last = q + 1;
+        } else {
+            total += hi - lo;
+            reads.push_back({lo, hi, q, q + 1});
+        }
+    }
+    cap_ = static_cast<size_t>(total + kSector);
+    buf_ = acquire_buffer(cap_);
+    if (!buf_) throw std::bad_alloc();
+    const uint64_t file_end = route.file_offset + route.size;
+    char* dst = buf_;
+    for (const Read& rd : reads) {
+        const uint64_t need = std::min(rd.end, file_end) - rd.at;
+        read_sync(route, dst, rd.at, rd.end - rd.at, need);
+        for (uint64_t q = rd.first; q < rd.last; ++q) at_[runs[q].k] = dst + (route.file_offset + runs[q].pos - rd.at);
+        dst += rd.end - rd.at;
+    }
+}
+
+HeldPiece::~HeldPiece() {
+    if (buf_) release_buffer(buf_, cap_);
+}
+
+// Whether piece p's runs are wide enough to read (their sectors at most an eighth more than their
+// bytes): narrower runs (a 4 KB run of a tile's column, two sectors read for one) stay in the
+// mapping, whose pages the neighbouring tiles share in the file cache.
+namespace {
+bool worth(const ReadRoute& route_, const access::Layout& L, const access::Region& g, const access::Piece& p) {
+    uint64_t bytes = 0, sectors = 0;
+    const char* const data = L.base - L.origin;
+    access::piece_runs(L, g, p, [&](uint64_t, const char* start, uint64_t len) {
+        const uint64_t at = route_.file_offset + static_cast<uint64_t>(start - data);
+        bytes += len, sectors += (at + len + kSector - 1) / kSector - at / kSector;
+    });
+    return sectors * kSector * 8 <= bytes * 9;
+}
+}  // namespace
+
+HeldTiles::Taken HeldTiles::take(const access::Layout& L, const access::Region& g, const access::Piece& p) {
+    Taken t;
+    // A pair: the region's own stored rows of a folded layout, its mirror runs inside its columns.
+    const uint64_t d1 = std::min(g.i1, g.j1), m1 = std::min(g.j1, g.i1 - 1);
+    const bool pair = L.folded() && g.j1 >= g.i1 && p.r0 >= std::max(g.i0, g.j0) && p.r0 < m1 && p.r0 < d1;
+    if (!pair) {
+        if (worth(route_, L, g, p)) t.held = std::make_shared<const HeldPiece>(route_, L, g, p);
+        return t;
+    }
+    const std::array<uint64_t, 4> key{g.i0, g.j0, g.j1, p.r0};
+    std::shared_ptr<const HeldPiece> other;
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        if (auto it = waiting_.find(key); it != waiting_.end()) other = std::move(it->second), waiting_.erase(it);
+    }
+    // The direct rows held: the direct piece's own (the mirror piece's rows are among them), or the
+    // mirror piece's rows when it comes first (a direct piece one row longer reads its own then).
+    // (The last mirror piece ends at m1, a row before the direct rows' end d1.)
+    const access::Piece direct{p.r0, p.mirror ? (p.r1 == m1 ? d1 : std::min(p.r1, d1)) : p.r1, false};
+    if (!worth(route_, L, g, direct)) return t;  // (both of the pair in the mapping)
+    std::shared_ptr<const HeldPiece> held = other;
+    const uint64_t other_rows = other ? other->rows() : 0;
+    if (!held || (!p.mirror && other_rows < p.r1 - p.r0)) held = std::make_shared<const HeldPiece>(route_, L, g, direct);
+    if (!other) {
+        std::lock_guard<std::mutex> lk(m_);
+        waiting_[key] = held;
+    }
+    t.held = held;
+    if (p.mirror) {
+        // Stored row r's mirror run starts at column mirror_first(r) = r + 1, its direct run at
+        // max(g.j0, r).
+        t.mirror.resize(p.r1 - p.r0);
+        for (uint64_t r = p.r0; r < p.r1; ++r) {
+            const char* d = held->runs()[r - p.r0];
+            const uint64_t a = access::mirror_first(L, g, r), lo = std::max(g.j0, L.first(r));
+            t.mirror[r - p.r0] = d && a < g.i1 ? d + (a - lo) * L.elem : nullptr;
+        }
+    }
+    return t;
+}
+
+}  // namespace pycauset::io

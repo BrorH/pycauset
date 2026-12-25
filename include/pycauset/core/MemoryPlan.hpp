@@ -266,6 +266,13 @@ public:
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
     static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    // Working memory of `bytes` drawn from the governing plan's claim for its route's work (the
+    // route declared it: the panel product's two panels), held while the token lives and given back
+    // when it goes; null where the claim's work part does not cover it (or no plan governs), so the
+    // caller claims it itself. A step inside the call (the stored-rows source's read buffers) was
+    // a second claim on room the plan already held: refused, it read in the mapping (a
+    // matrix-vector product of a 72 MB file past the memory, every byte a page fault).
+    static std::shared_ptr<void> draw_work(uint64_t bytes);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).

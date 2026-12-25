@@ -38,6 +38,9 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    // The claim's part for the route's work not yet drawn by a step (draw_work; shared: a token
+    // gives its bytes back even after the plan).
+    std::shared_ptr<std::atomic<uint64_t>> work_left = std::make_shared<std::atomic<uint64_t>>(0);
     bool spill = false;  // its declared storage did not fit beside the claim: the rest goes to files
     // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
     // share outlives the plan: a file freed after the call gives its bytes back to nobody).
@@ -733,6 +736,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.governs = true;
         budget::plan_governs(1);
         s.unspent = claimed() > pick.work ? claimed() - pick.work : 0;
+        s.work_left->store(std::min(claimed(), pick.work));  // (lent to its steps: draw_work)
         bool ram_routes = true;  // (an out-of-core route places what it did not declare in files)
         for (const int r : pick.routes) ram_routes &= r == 0;
         s.spill = known && (!all_in || !ram_routes);
@@ -988,6 +992,17 @@ Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     }
     return p;
 }
+std::shared_ptr<void> Plan::draw_work(uint64_t bytes) {
+    State* const gov = t_governing;
+    if (!gov || !bytes) return nullptr;
+    const std::shared_ptr<std::atomic<uint64_t>> left = gov->work_left;
+    uint64_t have = left->load(std::memory_order_relaxed);
+    do {
+        if (bytes > have) return nullptr;
+    } while (!left->compare_exchange_weak(have, have - bytes, std::memory_order_relaxed));
+    return std::shared_ptr<void>(left.get(), [left, bytes](void*) { left->fetch_add(bytes, std::memory_order_relaxed); });
+}
+
 bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 ScratchTally* scratch_charge(size_t bytes) {

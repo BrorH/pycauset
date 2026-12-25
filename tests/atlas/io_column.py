@@ -91,10 +91,6 @@ KNOWN: set[str] = {
     'io check: linear solve made a file of # MiB and wrote it past the shared writer',
     'io check: matrix (import) made a file of # MiB and wrote it past the shared writer',
     'io check: matrix product made a file of # MiB and wrote it past the shared writer',
-    # (r2 6cb4ec30: a causal matrix's sum is the order layer's relation_count; on the explicit route it
-    # reads the bits 1.98x against its plan's one pass: tests/engine/test_explicit_reads.py, n = 4097)
-    'io check: sum read a storage of # MiB # times (declared #)',
-    'io check: sum read a storage of # MiB # times (undeclared: allowed #)',
     'io check: symmetric made a file of # MiB and wrote it past the shared writer',
     'io check: triu made a file of # MiB and wrote it past the shared writer',
     'io check: vector (import) made a file of # MiB and wrote it past the shared writer',
