@@ -243,7 +243,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(
     const DataType ldt = promotion::resolve_linalg(a.get_data_type());
     if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
     const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}));
+    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}, {}, false));
     auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
     return {f->transpose(), std::move(piv)};
 }
@@ -546,9 +546,10 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
 // read through the value reader; b null: the identity's n columns (the inverse). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
+// `own_order`: lu's L in its slabs' order (lu_factor_u's; slab_lu_solve).
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
                                                    const MatrixBase* b, DataType dt, int trans, bool singular_raises,
-                                                   const core::Plan& plan) {
+                                                   const core::Plan& plan, bool own_order = false) {
     const uint64_t n = lu.rows(), nrhs = b ? b->cols() : n;
     const auto lt = lu.transpose();
     const auto pf = ready_input(*lt, dt);
@@ -562,7 +563,8 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
-                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work);
+                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work,
+                              own_order);
     });
     return x;
 }
@@ -675,7 +677,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             const uint64_t nrhs = b.cols();
             const core::Operand ops[] = {operand_of(&a, n * n * e), operand_of(&b, n * nrhs * e)};
             const uint64_t cols[] = {n, nrhs};
-            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e, 0, ops, cols);
+            core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e, 0, ops, cols, false);  // (U backwards: no L)
             cost.op = "solve";
             cost.result_bytes += n * nrhs * e;
             const core::Plan plan(cost);
@@ -843,7 +845,10 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // inside, takes its part's route and work.
         const uint64_t e = lapack_elem(dt), nn = n * n * e;
         const core::Operand op_a = operand_of(&a, nn), op_f{nullptr, nn};
-        const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1});
+        // (L left in its slabs' order, lu_factor_u's: the solve's forward pass applies each slab's
+        // interchanges as it reaches it, so the factor makes no fix-up pass over L, a read and a
+        // write of F fewer.)
+        const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1}, {}, false);
         const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f);  // (a copy of F, if not in dt)
         const core::Temp f_temp{"factor", nn};
         const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
@@ -859,11 +864,11 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.n_parts = 2;
         cost.why = solving.why;
         const core::Plan plan(cost);
-        const auto [f, piv] = lu_factor(a);
+        const auto [f, piv] = lu_factor_u(a);
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
         const std::vector<int64_t> p(ip, ip + n);
         const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get());
-        x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part);
+        x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
         const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
         if (bunch_kaufman) {
