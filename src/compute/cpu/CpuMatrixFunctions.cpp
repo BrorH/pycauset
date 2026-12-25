@@ -487,8 +487,7 @@ bool sqrt_schur(T* t, int64_t ld, int64_t n) {
         return true;
     }
     R scale = R(1);
-    const double work = double(half) * double(rest) * double(n) * (kComplex<T> ? 4.0 : 1.0);
-    const lapack_int info = blocking(Work::Triangular, work, [&] {
+    const lapack_int info = blocking(Work::Triangular, blas::units<T>(blas::cost::trsyl(half, rest)), [&] {
         return blas::trsyl3(LAPACK_COL_MAJOR, 1, half, rest, t, ld, t + half * (ld + 1), ld, t + half * ld, ld, &scale);
     });
     if (info < 0) throw std::logic_error("sqrtm: ?trsyl3 rejected argument " + std::to_string(-info));
@@ -724,7 +723,7 @@ void log_triangular(C* t, int64_t n) {
             rhs[e] = C(alpha) * r[e];
         }
         for (int64_t i = 0; i < n; ++i) lhs[i * n + i] += C(1);
-        blocking(Work::Triangular, double(n) * n * n * 4.0, [&] {
+        blocking(Work::Triangular, blas::units<C>(blas::cost::trsm(true, n, n)), [&] {
             blas::trsm(CblasColMajor, CblasLeft, CblasUpper, CblasNoTrans, CblasNonUnit, n, n, C(1), lhs.data(), n,
                        rhs.data(), n);
         });
@@ -774,9 +773,8 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     std::vector<R> wi(n, R(0));
     if (!upper) {
         z.resize(nn);
-        const double work = double(n) * n * n * (kComplex<T> ? 4.0 : 1.0);
         const lapack_int info =
-            blocking(Work::Schur, work, [&] { return blas::gees(LAPACK_COL_MAJOR, n, t.data(), n, w.data(), wi.data(), z.data(), n); });
+            blocking(Work::Schur, blas::units<T>(blas::cost::gees(n)), [&] { return blas::gees(LAPACK_COL_MAJOR, n, t.data(), n, w.data(), wi.data(), z.data(), n); });
         if (info < 0) throw std::logic_error(std::string(op) + ": ?gees rejected argument " + std::to_string(-info));
         if (info > 0) throw linalg_error(std::string(op) + ": the Schur decomposition did not converge");
     } else {
