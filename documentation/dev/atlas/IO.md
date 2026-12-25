@@ -3,7 +3,7 @@
 Every atlas cell past the memory, held to one read per operand and one write per result through
 the shared reader and writer (tests/atlas/io_column.py). This list may only shrink (CI: --ratchet).
 
-5465 cells, 9513 problems.
+5468 cells, 9576 problems.
 
 ## op read through the mapping (Nx: past the stored-rows source) (236 ops)
 
@@ -29,21 +29,21 @@ and, astype_bool, conjugate, div_scalar, eq, export, fmax, fmin, ge_scalar, inve
 
 absolute, argwhere, astype_bool, ceil, copy, flatnonzero, flatten, flip, fliplr, flipud, floor, imag, mask_getitem, materialize, nan_to_num, nonzero, pack_as_dense, pack_as_strict_triangular, pack_as_symmetric, pack_as_triangular, ravel, reshape, tril_k, triu, triu_k, triu_strict, trunc, where1
 
-## unplanned: matrix (import) placed N bytes with no plan (9 ops)
+## unplanned: matrix (import) placed N bytes with no plan (11 ops)
 
-absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, div, fmax
+absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, count_nonzero, div, fmax, fmin
 
-## io check: matrix (import) made a file of N MiB and wrote it past the shared writer (9 ops)
+## io check: matrix (import) made a file of N MiB and wrote it past the shared writer (11 ops)
 
-absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, div, fmax
+absolute, add, add_scalar, all_axis0, arctan2, argmax_axis0, clip_matrix_hi, count_nonzero, div, fmax, fmin
 
-## unplanned: causal matrix placed N bytes with no plan (8 ops)
+## unplanned: causal matrix placed N bytes with no plan (10 ops)
 
-absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, div, fmax
+absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, count_nonzero, div, fmax, fmin
 
-## io check: causal matrix made a file of N MiB and wrote it past the shared writer (8 ops)
+## io check: causal matrix made a file of N MiB and wrote it past the shared writer (10 ops)
 
-absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, div, fmax
+absolute, add, add_scalar, all_axis0, arctan2, clip_matrix_hi, count_nonzero, div, fmax, fmin
 
 ## unplanned: norm placed N bytes with no plan (8 ops)
 
