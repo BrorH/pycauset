@@ -150,6 +150,18 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   grows (positions are 16 bytes a set bit, so the mask's second read is at most 1/128 of the
   result's bytes for a dense mask): declare the two passes, or let the sink grow the result.
 
+### State (2026-12-25, part 6)
+- **M, the matrix-vector product reads once on the explicit route:** every untransposed product
+  (dense ?gemv on storage of the vector's dtype, another dtype's blocked rows, a selection, a
+  pending element-wise result) runs its rows as `ooc::gemv_row_blocks` (Panels.hpp): NumPy's one
+  ?gemv's thread ranges, split at multiples of 4 rows, each block below OpenBLAS's threading size
+  so it runs single-threaded. Their sums are that one call's whatever the blocks' size, so the
+  pieces (`ooc::gemv_pieces`, whole blocks) are free: a file read by pieces takes a sixteenth of
+  itself (within the walk's eighth, so files under 512 MB read explicitly too), anything else one
+  piece, which is the one ?gemv itself. NumPy's bits now at every size (the 64 MB panels were
+  separate gemv calls past 64 MB: 122 MB float64, 95 MB float32 and 488 MB float64 differed).
+  test_ledger_equals_device's matvec case moved up (device = ledger).
+
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
 its cells: the snapshot may only shrink (CI's `--ratchet`).
 
