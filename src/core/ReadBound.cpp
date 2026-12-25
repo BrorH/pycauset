@@ -47,14 +47,19 @@ Bound product(const Sizes& s, uint64_t room) {
 }
 
 // Factor: the operands once, the result once. The factor never touches the device while it fits in
-// the room. Past it, it is made a room-sized slab at a time, k = ceil(factor / room) slabs: each
+// the room (what it is applied to then goes by groups of the room beside it). Past it, it is made a room-sized slab at a time, k = ceil(factor / room) slabs: each
 // slab is written once and reads the slabs left of it once ((k - 1) / 2 sweeps in all) and itself
 // once, and the interchanges are applied to the left part once at the end (a read and a write); then
 // it is read once per room-sized group of what it is applied to, ceil(applied / room) groups, whose
 // result is written once in that many column groups.
 Bound factor(const Sizes& s, uint64_t room) {
     Bound b = once(s);
-    if (s.factor <= room) return b;
+    if (s.factor <= room) {
+        // Kept: nothing of the factor on the device; what it is applied to goes in groups of what
+        // the room holds beside it, each group's result columns written once (their edge pages).
+        b.write += edges(s, ceil_div(s.applied, std::max<uint64_t>(room - s.factor, 1)));
+        return b;
+    }
     const double f = static_cast<double>(s.factor), k = ceil_div(s.factor, room), g = ceil_div(s.applied, room);
     b.read += f * ((k - 1) / 2 + 1 + 1 + g);
     b.write += 2 * f + edges(s, g);
