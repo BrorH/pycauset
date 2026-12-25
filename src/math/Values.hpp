@@ -1039,7 +1039,7 @@ void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::ve
         if ((route[q] = io::explicit_route(o.storage, o.layout->base)))
             widest = std::max<uint64_t>(widest, std::max<uint64_t>(o.layout->bytes / rows, 1));
     }
-    if (!widest || ntiles == 0) return body(uint64_t{0}, ntiles);
+    if (!widest || ntiles == 0) return (void)body(uint64_t{0}, ntiles);
     // Bands of about a 32nd of the operand (the walk's two buffers a 16th of it: a walk whose widest
     // piece is past an eighth reads in the mapping), at most 64 MB of its stored rows (one read
     // each), whole tiles.
@@ -1072,8 +1072,9 @@ void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::ve
         const uint64_t r0 = pieces.starts[p], r1 = pieces.starts[p + 1];
         for (size_t q = 0; q < N; ++q)
             if (slot[q] != SIZE_MAX) held[q] = ops[q].layout->rebased(at[slot[q]], r0), ops[q].hold(&held[q]);
-        body(r0 / tile, (r1 + tile - 1) / tile);
-        return true;
+        // (A body that returns false stops the walk: no later band is read, an early stop's.)
+        if constexpr (std::is_same_v<decltype(body(uint64_t{0}, uint64_t{0})), bool>) return body(r0 / tile, (r1 + tile - 1) / tile);
+        else return body(r0 / tile, (r1 + tile - 1) / tile), true;
     });
 }
 

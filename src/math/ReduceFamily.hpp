@@ -633,6 +633,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         const size_t last = std::min<size_t>(parts, t1 * spans);
         if (first == 0 && nv > 0) one_part(first++);
         if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
+        return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
     };
     if (file.on) run(0, (rows + tile - 1) / tile);
     else values::walk_bands(rows, tile, run, S.r);
