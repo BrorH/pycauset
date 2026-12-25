@@ -139,17 +139,17 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
     const bool file = storage && storage->is_file_backed();
-    const std::optional<core::ReadRoute> route = io::explicit_route(storage, a);
+    // The route asked once (walk_of: explicit, or a file read by pieces; else none).
+    const std::optional<io::Walk> walk = file ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
     // Untransposed y = S x: NumPy's one ?gemv's row blocks (gemv_row_blocks), in pieces of whole
     // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
     // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
     const bool blocks = w == 1 && !tr && !conj;
-    // (the route already asked: a second ask logs its choice twice)
-    const uint64_t cap = gemv_piece_cap(blocks && (route || io::read_by_pieces(file, a, sr * row_bytes)), sr * row_bytes);
+    const uint64_t cap = gemv_piece_cap(blocks && walk, sr * row_bytes);
     const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
     const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
     io::StoredRows(io::pitched_rows(a, sr, row_bytes, file), {blocks ? g.rows : row_panels(sr, row_bytes), run},
-                   io::Passes::again, io::MadeRows{}, route ? &*route : nullptr)
+                   io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const T* p = reinterpret_cast<const T*>(q.data);
             if (blocks) gemv_blocks(starts, g.first[q.index], g.first[q.index + 1], q.r0, p, ld, sc, f, x, y);
