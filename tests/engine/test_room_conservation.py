@@ -35,14 +35,31 @@ PRELUDE = textwrap.dedent(
     B = 160 * MIB          # past the pool's largest kept block (half its 256 MiB limit)
     SLACK = 24 * MIB
 
+    # Other processes move the machine's free figure (four test shards on one runner: 32 MB between
+    # two readings). What they take or give back is the free figure's change that this process's
+    # own memory (private and mapped file pages) does not explain: taken off each figure the
+    # machine's bound decides, so a test sees PyCauset's own ledger only. Under set_memory_limit the
+    # bound is the process's own and needs nothing taken off.
+    BASE = {"room": "commit_room", "machine_room": "commit_room", "room_for_files": "available",
+            "room_for_held": "available", "room_giving_back_files": "available"}
+    _ref = {}
+
     def figures():
         gc.collect()
         time.sleep(0.08)   # past the governor's kept readings (20 and 50 ms)
-        return native._budget_figures()
+        f = dict(native._budget_figures())
+        r = native._memory_pressure()  # (the same reading: kept for 50 ms)
+        own = r["process_private"] + r["process_file_resident"]
+        if pc.get_memory_limit() in (None, 0):
+            for k, base in BASE.items():
+                others = r[base] + own  # constant while only this process moves
+                _ref.setdefault(base, others)
+                f[k] += _ref[base] - others
+        return f
 
     def attempts(body, n=10):
-        # Other processes move the machine's free figure between two readings (four test shards
-        # on one runner): the invariant holds when one attempt is quiet enough to show it.
+        # (A few attempts still: the correction above is exact only for memory the OS counts at
+        # once; another process's page cache settling can lag a reading.)
         last = None
         for i in range(n):
             ok, last = body()
