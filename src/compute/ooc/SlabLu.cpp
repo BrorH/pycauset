@@ -122,9 +122,9 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
         const double groups = static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
         return core::Sweeps{1.0 + groups, 2.0};
     };
-    // (m n min(m, n) - min(m, n)^3 / 3 multiply-adds, on either route)
+    // ((m n k - k^3 / 3) / 2 multiply-adds for k = min(m, n): n^3 / 3 square, as blas::cost's getrf)
     const double kk = static_cast<double>(std::min(m, n));
-    const double lu_flops = static_cast<double>(m) * static_cast<double>(n) * kk - kk * kk * kk / 3.0;
+    const double lu_flops = (static_cast<double>(m) * static_cast<double>(n) * kk - kk * kk * kk / 3.0) / 2.0;
     c.routes[0].arithmetic = c.routes[1].arithmetic = [lu_flops](uint64_t) { return lu_flops; };
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
