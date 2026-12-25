@@ -55,7 +55,9 @@ HOWS = ("key", "ratchet", "tracker", "open")
 GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.json", "tools/check_layers.py",
           "tools/check_pr_rules.py", "tools/check_memory.py", "tools/check_dispatch.py", "tools/check_engine_map.py",
           ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml",
-          "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py")
+          "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py",
+          # The plan's preview held to the class bound (§4.4), and scratch held to the plan's claims (§2.3).
+          "tests/engine/test_plan_grid.py", "tests/engine/test_scratch_meter.py")
 ENGINE = ("src", "include")
 
 
