@@ -91,6 +91,10 @@ def _watch():
 {setup}
 rss0 = _start()
 pc._native._reset_write_behind_stats()
+try:  # (the memory account's check: the worst governing plan of the code, claimed against measured)
+    pc._native._plan_account(True, True)
+except Exception:
+    pass
 d0 = _dev(); io0 = _io()
 th = threading.Thread(target=_watch, daemon=True); th.start()
 try:  # (the kernel log: which read and write routes the call took, "io.explicit", "io.mapped: <why>")
@@ -110,12 +114,17 @@ try:
             _routes[_k] = _routes.get(_k, 0) + 1
 except Exception:
     _routes = None
+try:
+    _account = pc._native._plan_account(True)
+except Exception:
+    _account = None
 print("RESULT " + json.dumps(dict(
     seconds=t, peak_growth_bytes=_peak() - rss0, peak_bytes=_peak(),
     written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
     device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
     temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
-    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, extra=globals().get("EXTRA"))))
+    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, account=_account,
+    extra=globals().get("EXTRA"))))
 '''
 
 # The child's counters. Linux: /proc (the process's read / written bytes, its resident peak reset
@@ -1757,6 +1766,12 @@ def main(argv=None) -> int:
                 extra["observed"] = last["extra"]
             if last.get("io_routes"):
                 extra["io_routes"] = last["io_routes"]  # the call's read / write routes, with their counts
+            if last.get("account") and last["account"].get("samples"):
+                # The memory account's check (MEMORY_PLAN.md §10 step 1): the worst governing plan's
+                # claim against the private memory it took (Windows commit and private working set).
+                a = last["account"]
+                extra["account"] = {k: a[k] for k in ("op", "claimed", "grown", "unaccounted",
+                                                      "unaccounted_resident", "tolerance", "within")}
             if limit:
                 extra["memory_limit_bytes"] = limit
             if last.get("timed_out"):
@@ -1769,6 +1784,8 @@ def main(argv=None) -> int:
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
                   f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}"
+                  + (f"  account +{last['account']['unaccounted'] / 2**20:.0f} MB past {last['account']['claimed'] / 2**20:.0f}"
+                     f" claimed ({last['account']['op']})" if last.get("account") and last["account"].get("samples") else "")
                   + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
             if last.get("io_routes"):

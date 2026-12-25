@@ -303,6 +303,23 @@ void bind_diagnostics(py::module_& m) {
         d["unplanned"] = r.unplanned;
         return d;
     }, py::arg("reset") = false);
+    // The memory account checked against the process's private memory (core/MemoryPlan.hpp,
+    // Plan::last_account; MEMORY_PLAN.md §10 step 1).
+    m.def("_plan_account", [](bool worst, bool reset) {
+        const auto r = pycauset::core::Plan::last_account(worst, reset);
+        py::dict d;
+        d["op"] = r.op;
+        d["claimed"] = r.claimed;
+        d["grown"] = r.grown;
+        d["unaccounted"] = r.unaccounted;
+        d["unaccounted_resident"] = r.unaccounted_resident;
+        d["tolerance"] = r.tolerance();
+        d["samples"] = r.samples;
+        d["within"] = r.within();
+        d["within_resident"] = r.within(true);
+        return d;
+    }, py::arg("worst") = false, py::arg("reset") = false);
+    m.def("_account_check", [](bool every) { pycauset::core::Plan::check_account(every); }, py::arg("every"));
     m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
         pycauset::core::Plan::Previewing preview(room);
         try {
