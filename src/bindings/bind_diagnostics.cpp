@@ -372,14 +372,14 @@ void bind_diagnostics(py::module_& m) {
     // "mapped_read" (its bytes summed through the mapping, past the source), "double_write" (a new
     // dense result put through the shared writer twice), "raw_write" (a new dense result written
     // and handed back with none of its rows put through the writer). Returns the result (the writes) or the sum.
-    // A walk of a plain dense float64 file's stored rows by pieces [starts[p], starts[p + 1]), each
+    // A walk of a plain dense file of 8-byte values (read as float64): its stored rows by pieces [starts[p], starts[p + 1]), each
     // with its window of columns [j0[p], j1[p]) (io::Pieces::cols), on its read route; returns
     // each piece's sum of its window's values (tests of the windowed reads: values and bytes read).
     m.def("_debug_window_walk", [](const pycauset::MatrixBase& a, const std::vector<uint64_t>& starts,
                                    const std::vector<uint64_t>& j0, const std::vector<uint64_t>& j1, bool backward) {
         auto L = pycauset::io::dense_file_rows(a);
-        if (!L || a.get_data_type() != pycauset::DataType::FLOAT64 || starts.size() != j0.size() + 1 || j0.size() != j1.size())
-            throw py::value_error("_debug_window_walk: a plain dense float64 file, one window per piece");
+        if (!L || L->stride != a.cols() * sizeof(double) || starts.size() != j0.size() + 1 || j0.size() != j1.size())
+            throw py::value_error("_debug_window_walk: a plain dense file of 8-byte values (read as float64), one window per piece");
         L->elem = sizeof(double), L->cols = a.cols();
         pycauset::io::Pieces pieces{starts};
         pieces.backward = backward;
