@@ -84,6 +84,9 @@ std::vector<std::string> take_seen();
 void call_begin(const char* operation) noexcept;
 void call_end() noexcept;
 // A plan of the running call declares that it reads `storage` `passes` times (Plan's Cost::operands).
+// plan_begin: an outermost plan starts (not a nested one); the passes of the call's outermost plans
+// add up, a nested plan's are within its outer plan's.
+void plan_begin() noexcept;
 void declare(const void* storage, double passes);
 
 // PYCAUSET_IO_CHECK=1 (read once): the ledger is on for the process and plans are checked.

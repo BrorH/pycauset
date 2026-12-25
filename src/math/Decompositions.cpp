@@ -942,6 +942,8 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         // rows (row i holds columns i..n-1).
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
+        const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
+        const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, n, DataType::FLOAT64, Structure::ANTISYMMETRIC));
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
         const access::Layout L = access::layout_of(*b);
         std::vector<std::complex<double>> row(n);
@@ -1073,6 +1075,8 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
         return imag ? std::move(b) : nullptr;
     }
     const uint64_t n = a.rows(), m = a.cols();
+    const MatrixBase* in[] = {&a};  // (as imaginary_closure_as_real's stored form)
+    const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, m, DataType::FLOAT64, Structure::DENSE));
     auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
     auto& d = cls::expect<DenseMatrix<double>>(*out);
     std::vector<std::complex<double>> row(m);
