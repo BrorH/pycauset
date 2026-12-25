@@ -63,7 +63,9 @@ GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.
           "tests/engine/test_plan_grid.py", "tests/engine/test_scratch_meter.py",
           # The class bound and the work counter (§4.2, §4.9), and the tests that hold the engine to them.
           "include/pycauset/core/ReadBound.hpp", "src/core/ReadBound.cpp", "include/pycauset/core/WorkCount.hpp",
-          "tests/engine/test_read_bound.py", "tests/engine/test_work_count.py")
+          "tests/engine/test_read_bound.py", "tests/engine/test_work_count.py",
+          # The I/O meter's snapshot and its planted violations (ONE_READ_PATH.md; §4.1).
+          "documentation/dev/atlas/io.json.gz", "tests/engine/test_io_gate.py")
 # The BLAS / LAPACK door (§4.9): the library's own names (cblas_*, LAPACKE_*, blas::raw) are written only here.
 # Anywhere else a call goes through the typed routines (blas::gemm, ...), which count their work. (blas::
 # reaches raw:: by a using-directive, so `blas::cblas_dgemm` would compile in a kernel: only this check stops it.)
@@ -121,6 +123,30 @@ def total(text: str, file: str, name: str) -> int | None:
 def operator_rows(text: str) -> list[tuple[str, str, str, str]]:
     """core/Operators.inc's rows: (label, tier, reads, exempt)."""
     return re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*"([^"]*)"\)\s*$', text, re.M)
+
+
+def entries(text: str, file: str, name: str) -> dict[str, int] | None:
+    """The count `name` in `text` entry by entry (None: a bare number, or not there): a per-file
+    table's files and their counts, the entries of a Python list (each as its source), the operator
+    table's rows that say more than the default. A swap (one entry out, another in) leaves `total`
+    unchanged; this shows the new entry."""
+    if file.endswith(".json"):
+        v = json.loads(text).get(name)
+        return {str(k): int(n) for k, n in v.items()} if isinstance(v, dict) else None
+    if file.endswith(".inc"):
+        rows = operator_rows(text)
+        if name == "reads":
+            return {f"{label} ({reads})": 1 for label, _, reads, _ in rows if reads != "Once"}
+        return {label: 1 for label, *_, exempt in rows if exempt} if name == "exempt" else None
+    for node in ast.parse(text).body:
+        targets = (node.targets if isinstance(node, ast.Assign)
+                   else [node.target] if isinstance(node, ast.AnnAssign) else [])
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            v = node.value
+            elts = (v.keys if isinstance(v, ast.Dict)
+                    else v.elts if isinstance(v, ast.List | ast.Set | ast.Tuple) else None)
+            return None if elts is None else {ast.unparse(e): 1 for e in elts if e is not None}
+    return None
 
 
 def members(text: str, file: str, name: str) -> set[str] | None:

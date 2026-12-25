@@ -66,6 +66,6 @@ TEST_F(IOAcceleratorTest, DiscardRecordsTraceAndKeepsFileData) {
     EXPECT_EQ(pycauset::debug_trace::get_last_io(), "io.discard");
 
     // A discarded file-backed range reads back from the file.
-    const auto* data = static_cast<const unsigned char*>(mapper->get_data());
+    const auto* data = static_cast<const unsigned char*>(mapper->get_data(PYCAUSET_READ));
     EXPECT_EQ(data[0], 0);
 }

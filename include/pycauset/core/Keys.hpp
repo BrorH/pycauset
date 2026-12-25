@@ -9,16 +9,20 @@
 //     uint64_t* w = bits.data(PYCAUSET_RAW);             // compiles in a layer file or a legacy file only
 //
 // key::Raw guards writable storage pointers (a result's bytes: io::Stored / io::write_rows and the
-// families' sinks hand them out). Reading stays open until the stored-rows source owns every read
-// (the read key, LAYER_ENFORCEMENT.md §2.1).
+// families' sinks hand them out). key::Read guards the read pointers (the const data() of the
+// storage classes, MemoryMapper::get_data() const): a kernel that reads a storage's bytes itself
+// reads past the stored-rows source and the value reader, which own every read (one read path:
+// ONE_READ_PATH.md; LAYER_ENFORCEMENT.md §2.2). Its legacy list (LegacyReadGrants.inc) is the
+// reader rewrite's work list: a file leaves it when its reads go through the source.
 //
 // key::Scratch guards the buffer pool's raw blocks (core::pool_acquire, pool_acquire_aligned):
 // memory that no plan is charged for. A kernel takes its working memory as core::PoolScratch,
 // which charges the call's governing plan and is held against its claims (§2.3); only core, which
 // places storage and owns the plan, takes blocks from the pool itself.
 //
-// This file, LegacyRawGrants.inc, LegacyScratchGrants.inc and cmake/enforcement/ are guard files: tools/check_pr_rules.py
-// fails a PR that changes them without the `layer-exception` label, which only Bror gives.
+// This file, LegacyRawGrants.inc, LegacyReadGrants.inc, LegacyScratchGrants.inc and cmake/enforcement/ are
+// guard files: tools/check_pr_rules.py fails a PR that changes them without the `layer-guards` label,
+// which only Bror gives (an entry added to a legacy list also waits for his sign-off: SIGNOFF.md).
 // kLegacyRaw only ever shrinks: a file leaves it the day its writes go through the sink
 // (tools/check_memory.py fails on a granted file that no longer uses the key, and counts the uses
 // of every file: `raw_keys`, which only go down). Never add a file to it to make new code
@@ -48,6 +52,26 @@ inline constexpr std::string_view kLayerFiles[] = {
 // the first build with the key). Shrink only.
 inline constexpr std::string_view kLegacyRaw[] = {
 #include "pycauset/core/LegacyRawGrants.inc"
+};
+
+// The read layer's files: the storage layer's, and the value reader (values::Reader), which every
+// family reads through (one read path: ONE_READ_PATH.md).
+inline constexpr std::string_view kReadFiles[] = {
+    "include/pycauset/core/",
+    "src/core/",
+    "include/pycauset/matrix/",
+    "src/matrix/",
+    "include/pycauset/vector/",
+    "src/vector/",
+    "include/pycauset/math/Access.hpp",
+    "src/math/Values.hpp",
+    "tests/",  // (the engine's C++ tests check stored bytes)
+};
+
+// Files that still read a storage's bytes through its own pointer (the read key's legacy list: the
+// reader rewrite's work list, ONE_READ_PATH.md). Shrink only.
+inline constexpr std::string_view kLegacyRead[] = {
+#include "pycauset/core/LegacyReadGrants.inc"
 };
 
 // The files that take raw blocks from the buffer pool (key::Scratch): the memory layer itself.
@@ -131,6 +155,7 @@ struct Grants {
     std::span<const std::string_view> layer, legacy;
 };
 inline constexpr Grants kRawGrants{kLayerFiles, kLegacyRaw};
+inline constexpr Grants kReadGrants{kReadFiles, kLegacyRead};
 inline constexpr Grants kScratchGrants{kScratchFiles, kLegacyScratch};
 consteval bool listed(std::string_view root, std::string_view file, Grants g) {
     for (std::string_view e : g.layer)
@@ -171,6 +196,21 @@ private:
     constexpr Raw() = default;
 };
 
+class Read {
+public:
+    // The key of the file this is written in (PYCAUSET_READ): does not compile outside the layer's
+    // files and the read key's legacy list.
+    static consteval Read here(std::source_location where = std::source_location::current()) {
+        if (!detail::granted(where.file_name(), detail::kReadGrants))
+            throw "this file may not read a storage's bytes itself: read through the value reader (values::Reader) "
+                  "or the stored-rows source (io::StoredRows; ONE_READ_PATH.md, LAYER_ENFORCEMENT.md §2.2)";
+        return Read();
+    }
+
+private:
+    constexpr Read() = default;
+};
+
 class Scratch {
 public:
     // The key of the file this is written in (PYCAUSET_SCRATCH): does not compile outside core.
@@ -189,5 +229,7 @@ private:
 
 // The key to a storage's writable bytes, checked against the file it is written in.
 #define PYCAUSET_RAW ::pycauset::key::Raw::here()
+// The key to a storage's bytes for reading.
+#define PYCAUSET_READ ::pycauset::key::Read::here()
 // The key to the buffer pool's raw blocks (memory no plan is charged for).
 #define PYCAUSET_SCRATCH ::pycauset::key::Scratch::here()

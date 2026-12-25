@@ -705,7 +705,7 @@ static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at,
             continue;
         }
         const MemoryMapper* m = x->require_mapper();
-        const auto* base = static_cast<const char*>(m->get_data());
+        const auto* base = static_cast<const char*>(m->get_data(PYCAUSET_READ));
         if (!x->is_file_backed() || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
             continue;  // (one storage twice, S + S: walked once)
         out.push_back({io::pitched_rows(base, m->get_data_size(), 1, true), std::move(in), core::choose_read_route(*m)});
@@ -731,7 +731,7 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                     make_rows(*inner, lo, hi, raw->get(), held);
                     src = raw->get();
                 } else {
-                    src = io::held_at(held, static_cast<const char*>(x.require_mapper()->get_data()), lo, hi);
+                    src = io::held_at(held, static_cast<const char*>(x.require_mapper()->get_data(PYCAUSET_READ)), lo, hi);
                 }
                 if (as_is) return reinterpret_cast<const T*>(src);
                 T* d = dest;

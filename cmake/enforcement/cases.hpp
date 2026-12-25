@@ -8,13 +8,16 @@
 struct Locked {
     double value = 0.0;
     double* data(pycauset::key::Raw) { return &value; }
-    const double* data() const { return &value; }
+    const double* data(pycauset::key::Read) const { return &value; }
 };
 
 // Takes the key to a storage and writes through it.
 #define PYCAUSET_PLANTED_RAW_WRITE \
     void planted(Locked& m) { m.data(PYCAUSET_RAW)[0] = 1.0; }
 
+// Takes the read key to a storage and reads through it.
+#define PYCAUSET_PLANTED_READ \
+    double planted_read(const Locked& m) { return m.data(PYCAUSET_READ)[0]; }
 // A door that takes the scratch key (the buffer pool's raw blocks: core::pool_acquire).
 struct LockedPool {
     static void* take(pycauset::key::Scratch) { return nullptr; }

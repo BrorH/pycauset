@@ -129,7 +129,7 @@ public:
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
         const uint64_t storage_col = col_offset() + (is_transposed() ? i : j);
         const uint64_t idx = storage_row * storage_cols + storage_col;
-        return data()[idx];
+        return data(PYCAUSET_READ)[idx];
     }
 
     // Every visible element becomes `value`: the view's factor and conjugation are dropped
@@ -179,7 +179,7 @@ public:
     }
 
     T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
+    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);

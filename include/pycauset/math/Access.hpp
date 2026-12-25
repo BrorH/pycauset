@@ -145,14 +145,14 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // view's transposition in `transposed`.
 inline Layout layout_of(const TriangularMatrix<bool>& m) {
     const MemoryMapper* mp = m.require_mapper();
-    return packed_layout(m, 0, mp->get_data(), mp->get_data_size(), m.is_transposed());
+    return packed_layout(m, 0, mp->get_data(PYCAUSET_READ), mp->get_data_size(), m.is_transposed());
 }
 
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
 Layout layout_of(const DenseMatrix<T>& m) {
     return strided_layout(m, sizeof(T), m.cols(), m.base_cols() * sizeof(T),
-                          m.data() + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
+                          m.data(PYCAUSET_READ) + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
 }
 
 // The symmetric family's packed upper rows (the view's transposition is in its factor and
@@ -160,7 +160,7 @@ Layout layout_of(const DenseMatrix<T>& m) {
 template <typename T>
 Layout layout_of(const SymmetricMatrix<T>& m) {
     const MemoryMapper* mp = m.require_mapper();
-    return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), false);
+    return packed_layout(m, sizeof(T), mp->get_data(PYCAUSET_READ), mp->get_data_size(), false);
 }
 
 // A packed triangle of byte elements, its view's transposition in `transposed` (logical (i, j)
@@ -169,19 +169,19 @@ template <typename T>
 Layout layout_of(const TriangularMatrix<T>& m) {
     static_assert(!std::is_same_v<T, bool>, "a bit triangle's rows are words: packed_layout with elem 0");
     const MemoryMapper* mp = m.require_mapper();
-    return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
+    return packed_layout(m, sizeof(T), mp->get_data(PYCAUSET_READ), mp->get_data_size(), m.is_transposed());
 }
 
 // A dense bit storage: rows of 64-bit words, stride_bytes() apart (no window: a result's storage).
 inline Layout layout_of(const DenseMatrix<bool>& m) {
     if (m.is_subview()) throw std::logic_error("access::layout_of: a window of a dense bit matrix");
-    return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(), m.is_transposed());
+    return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(PYCAUSET_READ), m.is_transposed());
 }
 
 // A diagonal's n values as n stored rows of one value each (column 0 of stored row i is (i, i)).
 template <typename T>
 Layout layout_of(const DiagonalMatrix<T>& m) {
-    return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(), false);
+    return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(PYCAUSET_READ), false);
 }
 
 }  // namespace

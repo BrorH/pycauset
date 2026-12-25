@@ -165,7 +165,7 @@ uint64_t explicit_reads_issued() { return g_reads.load(std::memory_order_relaxed
 
 ReadRoute choose_read_route(const MemoryMapper& m) {
     ReadRoute r;
-    r.data = static_cast<const char*>(m.get_data());
+    r.data = static_cast<const char*>(m.get_data(PYCAUSET_READ));
     r.size = m.get_data_size();
     if (m.is_heap() || r.size == 0) {
         r.reason = "mapped: RAM";

@@ -290,7 +290,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data(PYCAUSET_RAW);
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(), ft->is_file_backed(), *ft, m, n,
+        ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(PYCAUSET_READ), ft->is_file_backed(), *ft, m, n,
                                cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, cls::expect<DenseMatrix<T>>(*l).data(PYCAUSET_RAW),
                                l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u->is_file_backed());
     });
@@ -563,7 +563,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, F, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
+        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(PYCAUSET_READ), f_file, F, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
                               cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work,
                               own_order);
     });
@@ -611,7 +611,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu);
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto row = convert(*as_row_matrix(piv), DataType::INT64);
-    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();
+    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data(PYCAUSET_READ);
     std::vector<int64_t> p(pv, pv + n);
     for (uint64_t i = 0; i < n; ++i)
         if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
@@ -691,7 +691,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
-                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(), f_file, *f, n, b.cols(),
+                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_READ), f_file, *f, n, b.cols(),
                                      cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), work);
             });
             return x;
@@ -704,7 +704,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
         std::vector<int64_t> p(piv->size());
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
         std::copy(ip, ip + p.size(), p.begin());
         return lu_solve_with(*f, p, b, 0, true, plan);
     }
@@ -867,7 +867,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.why = solving.why;
         const core::Plan plan(cost);
         const auto [f, piv] = lu_factor_u(a);
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
         const std::vector<int64_t> p(ip, ip + n);
         const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
@@ -1548,14 +1548,14 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
             using R = typename rules::Rules<T>::Real;
-            const R* sp = static_cast<const DenseVector<R>&>(*s).data();
+            const R* sp = static_cast<const DenseVector<R>&>(*s).data(PYCAUSET_READ);
             R smax = 0;
             for (uint64_t l = 0; l < k; ++l) smax = std::max(smax, sp[l]);
             const R cutoff = static_cast<R>(std::max(m, n)) * std::numeric_limits<R>::epsilon() * smax;
             auto conj = [](auto x) { return rules::Rules<decltype(x)>::conj(x); };
             // VS: n x k, VS[i][l] = conj(VT[l][i]) / s_l (0 for s_l <= cutoff). UH: k x m.
-            const T* up = static_cast<const DenseMatrix<T>&>(*u).data();
-            const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data();
+            const T* up = static_cast<const DenseMatrix<T>&>(*u).data(PYCAUSET_READ);
+            const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data(PYCAUSET_READ);
             auto vs = std::make_unique<DenseMatrix<T>>(n, k, std::string());
             auto uh = std::make_unique<DenseMatrix<T>>(k, m, std::string());
             T* vsp = vs->data(PYCAUSET_RAW);
