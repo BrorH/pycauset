@@ -31,7 +31,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -152,6 +155,49 @@ struct MadeRows {
     void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, const std::vector<HeldBytes>& held) = nullptr;
     std::vector<MadeInput> (*inputs)(const void* ctx, const std::vector<uint64_t>& at) = nullptr;
     const void* ctx = nullptr;
+};
+
+// One piece of a tiled read (access::plan: a transposed or mirrored storage's tile, a run of each
+// stored row) of a storage on the explicit read route, its runs (access::piece_runs) read at once
+// into one buffer, so the tile is not faulted in through the mapping (ONE_READ_PATH.md, phase B).
+// runs()[r - p.r0]: stored row r's run (null where it has none), for access::read's `held`. Runs
+// whose sectors touch are one read; a run in the route's resident part is its mapping. Counted by
+// the I/O ledger as the stored-rows source's reads are. ReadRoute.cpp.
+class HeldPiece {
+public:
+    HeldPiece(const core::ReadRoute& route, const access::Layout& L, const access::Region& g, const access::Piece& p);
+    ~HeldPiece();
+    HeldPiece(const HeldPiece&) = delete;
+    HeldPiece& operator=(const HeldPiece&) = delete;
+    const char* const* runs() const { return at_.data(); }
+    uint64_t rows() const { return at_.size(); }
+
+private:
+    std::vector<const char*> at_;
+    char* buf_ = nullptr;
+    size_t cap_ = 0;
+};
+
+// A tiled reader's held pieces of one storage on the explicit route, for one call: take(L, g, p)
+// reads piece p's runs (a HeldPiece). A folded layout's (the symmetric family's) direct piece and
+// the mirror piece over the same stored rows read the same bytes (the mirror's runs are the direct
+// rows' values past the diagonal, the region's own rows): the first of the two to come holds the
+// direct rows, the second takes them from it (in any order, from any thread), so each stored
+// byte of a band is read once. Pieces of one region plan (access::plan) are aligned for it.
+class HeldTiles {
+public:
+    explicit HeldTiles(const core::ReadRoute& route) : route_(route) {}
+    struct Taken {
+        std::shared_ptr<const HeldPiece> held;
+        std::vector<const char*> mirror;  // (a pair's mirror runs, from the direct ones)
+        const char* const* runs() const { return mirror.empty() ? held->runs() : mirror.data(); }
+    };
+    Taken take(const access::Layout& L, const access::Region& g, const access::Piece& p);
+
+private:
+    core::ReadRoute route_;
+    std::mutex m_;
+    std::map<std::array<uint64_t, 4>, std::shared_ptr<const HeldPiece>> waiting_;  // (g.i0, g.j0, g.j1, r0): the other one's
 };
 
 class StoredRows {

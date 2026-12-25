@@ -98,6 +98,27 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
 | R | three relations in the column, needing no bound: materializing (built, saved, loaded, realized) never raises a later call's bytes; a more specific class never costs more than the general one for the same values; a question asked twice of an unchanged value reads nothing the second time (LAYER_ENFORCEMENT.md §4.8) | eigvals_skew after save(C): 13 passes against 0 |
 | E | the raw writers onto `io::Stored` (argwhere / nonzero / flatnonzero / where1 / mask_getitem: one "selection" writer; astype_bool, imag) | 94 |
 
+### State (2026-12-25, part 4)
+- **Bits on the band walk:** the reader's bit rows (dense bits, bit triangles, k * C and closures
+  over them) are a band operand: `band_layout()` is the bits' rows of words, `bit_run` reads the
+  held band.
+- **B, the tiles path:** a tiled reader (`Reader::block` / `piece`: transposed dense, a triangle's
+  transpose, the symmetric family into a dense result, transposed dense bits) of a file on the
+  explicit route reads each piece's runs (`access::piece_runs`) into one buffer
+  (`io::HeldPiece`, ReadRoute.cpp) and `access::read` takes them from there. A folded layout's
+  direct piece and the mirror piece over the same stored rows share one read (`io::HeldTiles`;
+  the planner ends its outside mirror pieces at the region's own rows so the two start together).
+  A piece whose runs' sectors are more than an eighth over its bytes (a 4 KB column run of a
+  square tile) stays in the mapping, whose pages the neighbouring tiles share: that is a tile
+  geometry question (D), not a read route one.
+- Column (Linux, all 12 dtypes, 21,736 cells): problem cells 5,465 -> 4,201, problems 9,485 -> 7,801,
+  cells read through the mapping 5,131 -> 3,784 (bool + float64: 3,287 -> 1,984). 71 cells show a
+  second pass the file cache used to hide (add_scalar of causal bits reads them for its extremes,
+  then to map; a closure's lower half; `tensordot_crossed` of bits): now counted, each a D item.
+- Left on the mapping: `planned_rows` (RawRows.hpp: raw_rows' transposed and mirrored rows, called
+  inside parallel tiles, so it needs its route from the caller), the narrow-run tiles above,
+  Reader::ahead_rows_, FileRows, Gather, ViewRead read_rows.
+
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
 its cells: the snapshot may only shrink (CI's `--ratchet`).
 
