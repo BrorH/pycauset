@@ -485,8 +485,20 @@ model is spread: the inverse at n = 54,000 and the largest 300 eigenvalues, pred
 measured in all three quantities. (3) Then the other core rows.
 
 Limits: work units are a model (cache behaviour, thread scaling and what BLAS does inside a call
-are not in them), so the time left is an estimate and the gates are on the counts. Nothing of
-this section but the tier column is built.
+are not in them), so the time left is an estimate and the gates are on the counts.
+
+**Built** (2026-12-25): the tier column; the **work counter** (`core/WorkCount.hpp`,
+`_native._work_counted`): every BLAS / LAPACK call counts its multiply-adds by one formula per
+routine (`blas::cost` in `Blas.hpp`), and the library's own names live in `blas::raw`, so a kernel
+that calls around the count does not compile (five did; they now call `blas::`). The progress
+line's first estimate of a blocking call is that same formula (`WorkEstimate`'s factors rescaled),
+so there is one count, not two. The block eigensolver counts its Eigen products and projected
+problems too. Measured on the counter: a product is m n k exactly, `inv` 4 n^3 / 3, `eigvalsh`
+2 n^3 / 3; the skew top-k solver's own arithmetic is linear in n and about k^2 (k 80 -> 160 at
+n = 20,000: x4.5), not k^3. Still uncounted: the families' tiles and the operator's
+applications inside the iterative solvers (a bit matrix's products), the rest of Eigen. The
+complexity gate (`tests/engine/test_work_count.py`) holds the solves to n^3 and the skew solver
+to n k^2 at CI scale.
 
 ### 4.10 Tested against the record: the third this design did not cover
 
@@ -609,7 +621,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 | 4 | the meter reading the table; the next columns (§3, §4.1, §4.2) | with the meter's owner |
 | 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
 | 4c | the grid and regime-coverage tests (§4.4) | the class bound **built**; the grid after 4 and 4b |
-| 4d | work in the cost and counted; the complexity gate; the progress line from the decision record; the core tier measured at real size (§4.9) | the tier column **built**; the rest with the plan's owner, after the look-back's catalogue |
+| 4d | work in the cost and counted; the complexity gate; the progress line from the decision record; the core tier measured at real size (§4.9) | the tier column, the counter at the BLAS / LAPACK door and a first complexity gate **built**; the rest with the plan's owner, after the look-back's catalogue |
 | 4e | memory past RAM owned by the engine: one core operation on owned buffers, measured; then the figures, the write-behind and the hints go (§4.10) | to be proven first |
 | 5 | the syntax-tree checker and the Python rules (§5) | |
 
