@@ -113,7 +113,7 @@ H, so everything n-long stays real.
   c = 2016, k = 1000).
 - Memory: V and W, 2 n m doubles: n = 10^6, m = 64: 1 GB (today: Spectra's m + 1 vectors, 0.25
   GB). Stated in the docstring. Where both do not fit, V stays in RAM and W is a file
-  (`ooc.krylov_w_file`): n = 10^6, k = 1000 (m = 2016) holds 16 GB of basis and 8 GB of Ritz
+  (the plan's choice: both are its declared temporaries, V swept every pass, W about twice): n = 10^6, k = 1000 (m = 2016) holds 16 GB of basis and 8 GB of Ritz
   vectors in RAM, not 32 + 16 GB.
 
 Why W and not a three-term block Lanczos: residuals from real products (the recurrence's

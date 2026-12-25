@@ -277,7 +277,9 @@ sequenceDiagram
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
    plan (`entry_plan` for the families, which claims no working memory; `matmul_cost`,
-   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra, which declare no operands), and
+   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra; the products', the slab LU's and
+   the Krylov solvers' declare their operands and temporaries, which the plan places by predicted
+   device bytes; `lapack_cost` declares none), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
    `core/Destination.hpp`). A product or element-wise result the planner defers returns here with
    pending storage (section 6, "Evaluation").
