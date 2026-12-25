@@ -321,8 +321,8 @@ progress ticks), **Lazy** (deferred or cached).
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
 | structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
-| `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes | part: `claimed()` (0 when nested) | private writer | yes | cached |
-| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes | **no** (`work_min == work_want`) | private writer | yes | `inv` cached |
+| `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
+| `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes (`passes_at`, `temps_in_ram`) | yes (`solve_group`: X's blocks a group per pass, from the plan's grant or a step) | private writer | yes | `inv` cached |
 | triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv` yes; `solve`, `compute_k` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
 | LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (`pinv` with inv's algebra) |
 | top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | cached (k, m, tol) |
@@ -361,7 +361,7 @@ progress ticks), **Lazy** (deferred or cached).
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
 - **No plan** for axis reductions, `dot`, scatters, the bit, triangular and diagonal products,
-  triangular solve, `compute_k`, Spectra's basis, the order families other than the products'
+  triangular solve, `compute_k`, the order families other than the products'
   scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
 ## 5. The subsystems
@@ -1227,10 +1227,11 @@ date.
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
+- `src/compute/ooc/SlabLu.cpp`
 - `src/core/Stored.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
@@ -1239,7 +1240,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1248,6 +1249,7 @@ date.
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/StoredRows.cpp`
+- `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`

@@ -431,17 +431,21 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m, cpu::TopkKind 
 // (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Past the
 // file route's minimum: MemoryError with the numbers before anything is allocated (it was
 // std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
-core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op) {
+core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes, int bases,
+                       bool basis_file) {
     const double d = sizeof(double);
-    const double basis = 2.0 * d * static_cast<double>(n) * static_cast<double>(mcap);
+    const double basis = static_cast<double>(bases) * d * static_cast<double>(n) * static_cast<double>(mcap);
     double work = d * (4.0 * static_cast<double>(mcap) * static_cast<double>(mcap) + static_cast<double>(n) * static_cast<double>(mcap));
     if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    c.routes[0] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, 1.0, false};
-    c.routes[1] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), 1.0, false};
-    c.n_routes = 2;
+    c.routes[0] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, passes, false};
+    c.routes[1] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), passes, false};
+    c.n_routes = basis_file ? 2 : 1;
+    // A, read once a block product: declared, so its residency is the plan's from the start (it
+    // was settled by the first product's own plan, after the basis had taken its room).
+    if (a && a->storage) c.operands = a, c.n_operands = 1;
     c.bound_storage = false;  // (the products' storage is their own plans')
     c.why = "the block Krylov basis's projected problem and restart block";
     c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
@@ -468,7 +472,11 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     // chart the points are faster than bits (2D: ~8x).
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1));
-    const core::Plan plan(krylov_cost(n, mcap, op_name));
+    // A's storage, read by every block product: at least the first basis's mcap / w products (each
+    // restart more; how many is not known before), the passes declared to the plan.
+    core::Operand stored;
+    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
+    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1))));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const bool single = a.get_data_type() == DataType::FLOAT32;  // multiplied in float32

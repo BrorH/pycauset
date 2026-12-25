@@ -32,6 +32,11 @@ struct Counts {
     uint64_t distinct = 0;       // pages read at least once
     uint64_t jumps = 0;          // reads not of the page after the previous read (a run's start)
     bool capped = false;         // faults reached the cap: the gate stopped counting there
+    // The most passes over its operands any plan made while the gate ran declared (core::Plan: the
+    // route it picked, at the work it granted: Route::passes / passes_at); 0 when none was made.
+    // A routine whose reads (faults / stored_pages) exceed it decides its passes itself, outside
+    // the plan (tests/engine/test_declared_passes.py fails on it).
+    double declared = 0;
     std::vector<uint64_t> per_region;  // faults per region given to start(), in its order (a
                                        // region sharing another's pages: that one's count)
 };
@@ -45,5 +50,7 @@ Counts stop();  // every page given back, the handler removed
 // Whether a started gate holds any page of [p, p + bytes): the gate stands in for a storage past
 // the memory, so the call's plan takes it as streamed (core::Plan::of).
 bool covers(const void* p, size_t bytes);
+// A plan's declared passes (Counts::declared), while a gate runs; nothing otherwise.
+void declare(double passes);
 
 }  // namespace pycauset::core::read_gate
