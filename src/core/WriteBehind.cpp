@@ -632,11 +632,14 @@ void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().resident_on.store(resident);
 }
 
-void write_behind_set_keep(const void* base, uint64_t bytes) {
+void write_behind_set_keep(const void* p, uint64_t bytes) {
     State& s = state();
     std::lock_guard<std::mutex> lk(s.m);
-    for (View& v : s.views)
-        if (v.p == base) v.keep = v.want = static_cast<size_t>(std::min<uint64_t>(bytes, v.n));
+    const auto* q = static_cast<const char*>(p);
+    for (View& v : s.views) {
+        const auto* b = static_cast<const char*>(v.p);
+        if (q >= b && q < b + v.n) v.keep = v.want = static_cast<size_t>(std::min<uint64_t>(bytes, v.n));
+    }
     hold_resident(s);
 }
 

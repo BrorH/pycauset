@@ -156,7 +156,7 @@ void bind_diagnostics(py::module_& m) {
             gov.forget_reading();
             d["before"] = gov.read_pressure().process_file_resident;
             if (keep) core::write_behind_set_keep(mapper->get_data(), keep);
-            d["kept"] = core::write_behind_keep(mapper->get_data());
+            d["kept"] = core::resident_part(mapper->get_data(), mapper->get_data_size());
             if (what == "release_resident") core::write_behind_release_resident();
             else core::write_behind_flush_now();
             gov.forget_reading();
