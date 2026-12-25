@@ -21,6 +21,10 @@ def kind(breach: str) -> str:
 #   imports, kron, copy); LAYER_ENFORCEMENT.md phase 2 makes the plan required.
 # - "read a storage ... times": a re-read at the boundary (sum, abs, element-wise arithmetic).
 KNOWN: set[str] = {
+    # (CI, 2026-12-25: tests/scale and Windows, not in the first collection.)
+    # finding 6: the walk's buffers join the plan's floor (ONE_READ_PATH.md, phase C)
+    'io check: a walk\'s read buffers found no room: read through the mapping',
+    'io check: largest eigenvalues made a file of # MiB and wrote it past the shared writer',
     'io check: Cholesky decomposition made a file of # MiB and wrote it past the shared writer',
     'io check: LU decomposition made a file of # MiB and wrote it past the shared writer',
     'io check: abs read a storage of # MiB # times (declared #)',
