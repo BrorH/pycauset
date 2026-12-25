@@ -457,6 +457,8 @@ Decision record_of(const Model& m, const Candidate& c) {
         pick.route_name = r.name;
         pick.work = std::min(c.work, std::max(r.work_want, r.work_min));
         pick.passes = passes_of(r, pick.work);
+        pick.arithmetic = r.arithmetic ? r.arithmetic(pick.work) : 0;
+        d.arithmetic += pick.arithmetic;
     }
     d.work = c.work;
     d.peak = sat_add(c.work, c.kept_bytes);
@@ -510,6 +512,10 @@ std::string Decision::text() const {
     std::snprintf(buf, sizeof buf, "; predicted read %s, written %s, peak %s", budget::human(read).c_str(),
                   budget::human(write).c_str(), budget::human(double(peak)).c_str());
     out += buf;
+    if (arithmetic > 0) {
+        std::snprintf(buf, sizeof buf, ", arithmetic %.3g", arithmetic);
+        out += buf;
+    }
     return out;
 }
 

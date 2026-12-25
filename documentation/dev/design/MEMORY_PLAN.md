@@ -204,7 +204,9 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   a group of X's blocks) stays and X (written once) goes to its file, written a large group of
   columns at a time; the run before kept X and read F from a file 7 times.
 - **One record of the decision** (`core::Decision`, `Plan::decision()`): each part's route and
-  work, each storage's place and predicted read and written bytes, the peak. The trace prints it
+  work, each storage's place and predicted read and written bytes, the peak, and the routes'
+  arithmetic where they declare it (`Route::arithmetic`: multiply-adds for the products, the slab
+  LU and the solves; recorded for the time-left estimate, not weighed by the choice). The trace prints it
   (`plan: ...` in the kernel log); the I/O check compares each operand's reads with its predicted
   sweeps past the memory.
 - **Preview.** `Plan::preview(cost, room)` is the decision as a pure function (the constructor

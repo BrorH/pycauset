@@ -1272,6 +1272,8 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         };
     };
     cost.routes[0].sweeps = sweeps(ram_strips);
+    const double mnk = double(m) * double(n) * double(k) / (gram ? 2.0 : 1.0);  // (multiply-adds)
+    cost.routes[0].arithmetic = [mnk](uint64_t) { return mnk; };
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
     if (thin) cost.routes[0].passes = 1.0, cost.routes[0].sweeps = sweeps(1);
@@ -1286,6 +1288,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         cost.routes[0].work_min = cost.routes[0].work_want = want + files;
         cost.routes[0].sweeps = nullptr;
         cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0, true};
+        cost.routes[1].arithmetic = cost.routes[0].arithmetic;
         cost.n_routes = 2;
     }
     if (e && want + files && step < m && k >= 2 && !thin) {
@@ -1301,6 +1304,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
                                                                           grid.rows, grid.cols, work, true).held);
             return sweeps((m + held - 1) / held)(i, work);
         };
+        cost.routes[1].arithmetic = cost.routes[0].arithmetic;
         cost.n_routes = 2;
     }
     return cost;

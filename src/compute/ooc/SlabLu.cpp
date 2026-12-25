@@ -122,6 +122,10 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
         const double groups = static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
         return core::Sweeps{1.0 + groups, 2.0};
     };
+    // (m n min(m, n) - min(m, n)^3 / 3 multiply-adds, on either route)
+    const double kk = static_cast<double>(std::min(m, n));
+    const double lu_flops = static_cast<double>(m) * static_cast<double>(n) * kk - kk * kk * kk / 3.0;
+    c.routes[0].arithmetic = c.routes[1].arithmetic = [lu_flops](uint64_t) { return lu_flops; };
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     c.hint = "";
@@ -191,6 +195,9 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
         return core::Sweeps{0, span >= nrhs ? 1.0 : 1.0 + 4096.0 / static_cast<double>(span * elem)};
     };
     c.routes[0].passes_at = c.routes[1].passes_at;
+    // (two triangular solves: n^2 nrhs multiply-adds)
+    const double solve_flops = static_cast<double>(n) * static_cast<double>(n) * static_cast<double>(nrhs);
+    c.routes[0].arithmetic = c.routes[1].arithmetic = [solve_flops](uint64_t) { return solve_flops; };
     c.routes[0].sweeps = sweeps;
     c.routes[1].sweeps = sweeps;
     c.n_routes = 2;

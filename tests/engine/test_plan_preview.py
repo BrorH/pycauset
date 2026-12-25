@@ -39,6 +39,8 @@ def test_preview_unwinds_before_work(a_file):
     d = nat._plan_preview(lambda: pc.inv(a_file), 40 * MB)
     assert d is not None and not d["refused"]
     assert [p["op"] for p in d["parts"]] == ["lu_factor", "inv"]
+    # (the arithmetic beside the bytes: the LU's 2/3 n^3 and the solves' n^3 multiply-adds)
+    assert d["arithmetic"] == pytest.approx(N**3 * (2 / 3 + 1), rel=1e-6)
     # (nothing was computed: the same call runs afterwards)
     assert np.allclose(np.asarray(pc.inv(a_file)) @ np.asarray(a_file), np.eye(N), atol=1e-8)
 

@@ -236,6 +236,7 @@ void bind_diagnostics(py::module_& m) {
             q["route"] = d.parts[p].route_name;
             q["work"] = d.parts[p].work;
             q["passes"] = d.parts[p].passes;
+            q["arithmetic"] = d.parts[p].arithmetic;
             parts.append(q);
         }
         out["parts"] = parts;
@@ -256,6 +257,7 @@ void bind_diagnostics(py::module_& m) {
         out["peak"] = d.peak;
         out["read"] = d.read;
         out["write"] = d.write;
+        out["arithmetic"] = d.arithmetic;
         out["text"] = d.text();
         return out;
     }, py::arg("fn"), py::arg("room"));

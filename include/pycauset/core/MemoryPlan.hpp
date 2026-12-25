@@ -86,6 +86,11 @@ struct Route {
     // read `passes` (passes_at) times, a temporary written once and read once, the result written
     // once. The plan sums these over every storage to compare routes (Plan::preview).
     std::function<Sweeps(int store, uint64_t work)> sweeps = nullptr;
+    // The route's arithmetic at the work the plan would grant, in the operation's own units (m n k
+    // multiply-adds for a product, about n^3 / 3 for a factorization): recorded in the decision
+    // beside its bytes (the progress line's estimate reads it; LAYER_ENFORCEMENT.md 4.9), not
+    // weighed by the choice. None: not declared.
+    std::function<double(uint64_t work)> arithmetic = nullptr;
     // The route works only with its result in RAM (the result's storage is its working memory: the
     // slab LU's factor F, factored in place): the plan keeps the result in memory for it or does not
     // take it, so a file result takes a route that claims the buffers it then needs (catalog 658).
@@ -161,6 +166,7 @@ struct Decision {
         const char* route_name = "";
         uint64_t work = 0;
         double passes = 1.0;  // the route's passes over its operands at that work
+        double arithmetic = 0;  // Route::arithmetic at that work (0: not declared)
     };
     bool refused = false;
     PartPick parts[4];
@@ -168,6 +174,7 @@ struct Decision {
     uint64_t work = 0;   // the working memory claimed (the largest part's)
     uint64_t peak = 0;   // work and every kept storage
     double read = 0, write = 0;
+    double arithmetic = 0;  // the parts' together
     std::vector<Storage> storages;
     std::string text() const;  // one line: routes, each storage's place, the predicted bytes
 };
