@@ -58,6 +58,8 @@ struct Entry {
 // A window: the counts from start() to stop(), per storage touched. Windows may nest and may be
 // open on several threads at once (at most 8): each has its own slot, so stop(slot) closes that
 // one wherever it is. start returns -1 when every slot is taken (that window counts nothing).
+// stop(kNewest) closes the newest open window.
+constexpr int kNewest = -2;
 int start();
 std::vector<Entry> stop(int slot);
 

@@ -16,7 +16,6 @@
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
-#include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
@@ -234,7 +233,7 @@ void bind_diagnostics(py::module_& m) {
             out.append(d);
         }
         return out;
-    }, py::arg("slot"));
+    }, py::arg("slot") = pycauset::core::io_ledger::kNewest);
     m.def("_io_ledger_checking", []() { return pycauset::core::io_ledger::checking(); });
     m.def("_io_ledger_set_checking", [](bool on) { pycauset::core::io_ledger::set_checking(on); }, py::arg("on"));
     m.def("_io_ledger_seen", []() { return pycauset::core::io_ledger::take_seen(); });
@@ -244,9 +243,13 @@ void bind_diagnostics(py::module_& m) {
     // kind: "double_read" (a plain dense file walked twice through the stored-rows source),
     // "mapped_read" (its bytes summed through the mapping, past the source), "double_write" (a new
     // dense result put through the shared writer twice), "raw_write" (a new dense result written
-    // through its mapping, past the writer). Returns the result (the writes) or the sum.
+    // and handed back with none of its rows put through the writer). Returns the result (the writes) or the sum.
     m.def("_debug_io_plant", [](const std::string& kind, const pycauset::MatrixBase& a) -> py::object {
-        pycauset::core::OperationName name("planted I/O violation");
+        // Judged at its own call boundary, as a public call is; not one (core/Operators.inc lists those).
+        struct Boundary {
+            Boundary() { pycauset::core::io_ledger::call_begin("planted I/O violation"); }
+            ~Boundary() { pycauset::core::io_ledger::call_end(); }
+        } boundary;
         const uint64_t rows = a.rows(), cols = a.cols();
         if (kind == "double_read" || kind == "mapped_read") {
             const auto L = pycauset::io::dense_file_rows(a);
@@ -269,8 +272,9 @@ void bind_diagnostics(py::module_& m) {
         }
         std::unique_ptr<pycauset::MatrixBase> out =
             pycauset::ObjectFactory::create_matrix(rows, cols, pycauset::DataType::FLOAT64, pycauset::Structure::DENSE, "", {});
+        // raw_write: a result made and handed back with none of its rows put through the shared
+        // writer (what a write past it looks like to the ledger; a writable mapping does not compile here).
         if (kind == "raw_write") {
-            std::memset(out->require_mapper()->get_data(), 0, out->require_mapper()->get_data_size());
         } else if (kind == "double_write") {
             for (int pass = 0; pass < 2; ++pass) {
                 pycauset::io::Stored w(*out, false);

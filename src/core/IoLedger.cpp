@@ -101,6 +101,9 @@ int start() {
 std::vector<Entry> stop(int slot) {
     std::lock_guard<std::mutex> lk(g_m);
     std::vector<Entry> out;
+    if (slot == kNewest)
+        for (int d = 0; d < kSlots; ++d)
+            if (g_windows[d].epoch && (slot < 0 || g_windows[d].epoch > g_windows[slot].epoch)) slot = d;
     if (slot < 0 || slot >= kSlots || !g_windows[slot].epoch) return out;
     const Window w = std::exchange(g_windows[slot], Window{});
     --g_open;
