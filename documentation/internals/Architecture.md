@@ -1212,7 +1212,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1225,7 +1225,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
 
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1234,7 +1234,6 @@ date.
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`
 - `src/core/StoredRows.cpp`
-- `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`

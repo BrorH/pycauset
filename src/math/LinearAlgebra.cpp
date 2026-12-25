@@ -1245,7 +1245,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         // (A window is read at its base's stride: about its own rows' bytes.)
         const uint64_t bytes = x->is_subview() ? x->rows() * x->cols() * ce : mp->get_data_size();
         if (x == &a && x->is_file_backed()) a_file = bytes;
-        if (x->is_file_backed()) files += bytes;
+        files += bytes;  // (the stored operands: the tiled route wants them held; in RAM they cost the plan nothing)
         if (x == &b && b.shared_mapper() == a.shared_mapper() && stored_a) continue;  // (one storage: A @ A.T)
         cost.add_operand(mp.get(), bytes);
     }
