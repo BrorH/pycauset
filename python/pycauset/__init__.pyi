@@ -120,6 +120,12 @@ class MatrixBase:
     def __array__(self, dtype: typing.Any=None, copy: typing.Any=None) -> typing.Any:
         ...
 
+    def __array_function__(self, func: typing.Any, types: typing.Any, args: typing.Any, kwargs: typing.Any) -> typing.Any:
+        """
+        NumPy's `__array_function__`: the functions of _HANDLED natively; any other one as if this
+        hook were not there (another argument type's own hook first, then NumPy's implementation).
+"""
+
     def __array_ufunc__(self, ufunc: typing.Any, method: str, *inputs: typing.Any, out: typing.Any=None, **kwargs: typing.Any) -> typing.Any:
         """
         NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it); `out=` a
@@ -736,6 +742,12 @@ class VectorBase:
 
     def __array__(self, dtype: typing.Any=None, copy: typing.Any=None) -> typing.Any:
         ...
+
+    def __array_function__(self, func: typing.Any, types: typing.Any, args: typing.Any, kwargs: typing.Any) -> typing.Any:
+        """
+        NumPy's `__array_function__`: the functions of _HANDLED natively; any other one as if this
+        hook were not there (another argument type's own hook first, then NumPy's implementation).
+"""
 
     def __array_ufunc__(self, ufunc: typing.Any, method: str, *inputs: typing.Any, out: typing.Any=None, **kwargs: typing.Any) -> typing.Any:
         """
