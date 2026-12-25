@@ -90,6 +90,25 @@ uint64_t room();                    // diagnostics and the planner; never read b
   signal shrinks it while the run is on (claims already granted are kept; the write-behind's
   pause still applies). Values never depend on the budget, only routes and places do.
 
+- **One account (2026-12-25).** Every figure of room (`room`, `machine_room`, `room_for_files`,
+  `room_giving_back_files`, `room_for_held`, `keep_resident`, `fits`, the refusal's text) is
+  arithmetic on one `Account`: one reading of the OS (the governor's `PressureReading`) and the
+  engine's own ledger (claims, how much of them the pool has lent, the holds, the limit). Before,
+  each figure combined the readings and the ledger its own way, read the OS several times at
+  different ages, and each fix of the record restored one term of one figure (521, 607, 615, 638,
+  660, 688, 723, 831). One term was still wrong on the machine's bound: a claim was counted again
+  once its memory was allocated (607 had been fixed under the limit only, PR 649), so a call that
+  claimed and then allocated B lost 2B of room. By the account's rule a drawn claim is in the
+  process's memory once. The invariants are tests against the OS's real figures, on the Linux and
+  Windows runners (`tests/engine/test_room_conservation.py`): holding B bytes lowers the room by
+  B once; a deleted value, a closed claim, a finished call give it back; every figure moves with
+  the same ledger. One stays open as a strict xfail: a freed block the pool keeps is no room until
+  a refusal gives it back (660's fix); counting it as room now would let a plan count it for a
+  file's pages, which the pool cannot hand out, so it waits for owned buffers.
+  `tests/engine/test_ledger_equals_device.py` holds the I/O ledger against the device's counters
+  per call past RAM (Linux reads and writes, Windows writes): the routes that still move bytes
+  through a mapping are its strict-xfail record (LAYER_ENFORCEMENT.md §4.10).
+
 ### 3.2 The plan (`include/pycauset/core/MemoryPlan.hpp`)
 An operation declares its cost as data, next to its algebra and dtype rule:
 ```cpp

@@ -4,6 +4,7 @@
 #include "../compute/ooc/SlabLu.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/core/AccessCounter.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -118,6 +119,29 @@ void bind_diagnostics(py::module_& m) {
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });
+    // The budget's figures and the terms of its one account (tests/engine/test_room_conservation.py).
+    m.def("_budget_figures", []() {
+        namespace b = pycauset::core::budget;
+        py::dict d;
+        d["room"] = b::room();
+        d["machine_room"] = b::machine_room();
+        d["room_for_files"] = b::room_for_files();
+        d["room_giving_back_files"] = b::room_giving_back_files();
+        d["room_for_held"] = b::room_for_held();
+        d["claimed"] = b::claimed();
+        d["pool_in_use"] = pycauset::core::pool_in_use();
+        d["pool_held"] = pycauset::core::pool_held();
+        return d;
+    }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
+    // A claim of working memory held from open to close, as a call's plan holds one.
+    m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
+        auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");
+        return reinterpret_cast<uintptr_t>(c);
+    }, py::arg("min"), py::arg("want"));
+    m.def("_budget_claim_bytes", [](uintptr_t id) { return reinterpret_cast<pycauset::core::budget::Claim*>(id)->bytes(); },
+          py::arg("id"));
+    m.def("_budget_claim_close", [](uintptr_t id) { delete reinterpret_cast<pycauset::core::budget::Claim*>(id); },
+          py::arg("id"));
     m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
               if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
               pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
