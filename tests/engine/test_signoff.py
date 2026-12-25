@@ -44,3 +44,27 @@ def test_a_legacy_list_addition_asks_for_bror(tmp_path):
     text = report("HEAD", head).decode()
     assert text.startswith("## This PR needs Bror personally")
     assert "src/math/Planted.cpp" in text
+
+
+import check_pr_rules  # noqa: E402
+
+PHRASE = check_pr_rules.SIGNOFF_PHRASE
+
+
+def review(i, state, body="", login="BrorH", at="h"):
+    return {"id": i, "state": state, "body": body, "user": {"login": login}, "commit_id": at}
+
+
+@pytest.mark.parametrize("reviews, signed", [
+    ([], None),
+    ([review(1, "COMMENTED", PHRASE)], 1),  # (the agents' PRs are his: he cannot approve them)
+    ([review(1, "APPROVED", PHRASE)], 1),
+    ([review(1, "APPROVED", "looks fine")], None),  # (an approval without the phrase is no sign-off)
+    ([review(1, "COMMENTED", PHRASE, at="old")], None),  # (a new push asks again)
+    ([review(1, "COMMENTED", PHRASE, login="someone")], None),
+    ([review(1, "COMMENTED", PHRASE), review(2, "CHANGES_REQUESTED", "no")], None),  # (taken back)
+    ([review(1, "DISMISSED", PHRASE)], None),
+    ([review(1, "COMMENTED", PHRASE), review(2, "COMMENTED", "a typo on line 3")], 1),  # (a remark keeps it)
+])
+def test_who_signs_off(reviews, signed):
+    assert check_pr_rules.signed_off(reviews, "h") == signed

@@ -23,7 +23,7 @@ case. So every exception waits for a human decision, and that human is Bror.
 | uses the layers | green |
 | goes around a layer **without declaring it** | red: it does not compile (a key), or "R2 rules" / "Layer guards" fail |
 | goes around a layer **as a declared exception** | **yellow**: "Bror's sign-off" stays pending, and the PR cannot merge |
-| the same, after Bror approves it at its head commit | green |
+| the same, after Bror signs off in a review at its head commit | green |
 
 A declared exception is one of: a file added to a key's legacy list (`core/Legacy*Grants.inc`), a
 bypass count of `tools/layers.json` that rises (a ratchet such as `memory_ratchet.json`, a meter's
@@ -37,8 +37,12 @@ A required status that is pending blocks the merge just as a red one does. The r
 one comment on the PR, written for someone who has forgotten all of this, which says what the
 exception is and what to do.
 
-**The sign-off.** Bror approves the PR on GitHub, and his review contains the sentence `I sign off
-on these exceptions`. It counts only for the commit it was given on. A new push asks again.
+**The sign-off.** Bror submits a review on GitHub ("Files changed", then "Review changes") that
+contains the sentence `I sign off on these exceptions`. It may be an approval or a comment: the
+agents open their PRs under his account, and GitHub does not let a PR's author approve it.
+It counts only for the commit it was given on, and a new push asks again. A later review of his that
+requests changes, or the review's dismissal, takes it back (`check_pr_rules.signed_off`, tested in
+`tests/engine/test_signoff.py`).
 
 ## What it cannot do
 

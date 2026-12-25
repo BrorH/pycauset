@@ -78,7 +78,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   `tools/layers.json` as `open`, or change a guard file (`GUARDS` in tools/check_layers.py) to get
   past one. A route around a layer that is truly needed is a **declared exception** (one of those
   changes, said in the PR): its PR is never red and never green, the required status "Bror's
-  sign-off" stays yellow until **Bror himself** approves it (documentation/dev/design/SIGNOFF.md).
+  sign-off" stays yellow until **Bror himself** signs it off in a review (documentation/dev/design/SIGNOFF.md).
   No agent, thread or coordinator gives that approval, and every report of such a PR tells Bror
   plainly that it needs him personally. The label `layer-guards` (a guard file changed) is Bror's
   too: ask in your thread with the reason, never add one yourself.
