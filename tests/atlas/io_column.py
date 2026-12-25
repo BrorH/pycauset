@@ -62,7 +62,7 @@ def kind(breach: str) -> str:
 # Rebuilt 2026-12-24 over tests/engine, tests/blockmatrix and tests/atlas (Linux). Groups, by root:
 # - "made a file ... past the shared writer": results written through the mapping (imports,
 #   factories, LAPACK's output copies, kron, the product's raw paths); D2 moves them onto io::Stored.
-#   A fresh zero file (zeros) writes nothing and needs no write: the rule will learn it.
+#   A fresh zero file (zeros, empty) writes nothing and needs no write: the rule will learn it.
 # - "unplanned: ... placed": storage of 1 MiB or more made with no governing plan (factories,
 #   imports, kron, copy); LAYER_ENFORCEMENT.md phase 2 makes the plan required.
 # - "read a storage ... times": a re-read at the boundary (sum, abs, element-wise arithmetic).
@@ -99,6 +99,7 @@ KNOWN: set[str] = {
     'io check: triu made a file of # MiB and wrote it past the shared writer',
     'io check: vector (import) made a file of # MiB and wrote it past the shared writer',
     'io check: vector-matrix product made a file of # MiB and wrote it past the shared writer',
+    'io check: empty made a file of # MiB and wrote it past the shared writer',
     'io check: zeros made a file of # MiB and wrote it past the shared writer',
     'unplanned: antisymmetric placed # bytes with no plan',
     'unplanned: array (import) placed # bytes with no plan',
@@ -123,6 +124,7 @@ KNOWN: set[str] = {
     'unplanned: symmetric placed # bytes with no plan',
     'unplanned: triu placed # bytes with no plan',
     'unplanned: vector (import) placed # bytes with no plan',
+    'unplanned: empty placed # bytes with no plan',
     'unplanned: zeros placed # bytes with no plan',
 }
 
