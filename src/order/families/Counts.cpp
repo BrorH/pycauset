@@ -207,19 +207,9 @@ uint64_t relation_count(const Relation& m) {
             return out;
         }
     }
-    const uint64_t total = b.row_end(n - 1);
-    // Ranges: ~16 per thread for files (a range is ~16 MB-250 MB at n = 10^6); one below ~32K words.
-    const uint64_t parts = total / 8 < (uint64_t{1} << 15) ? 1 : std::min<uint64_t>(n, 256);
-    std::vector<uint64_t> cut{0};
-    for (uint64_t i = 0, k = 1; i < n && k < parts; ++i) {
-        if (b.row_end(i) * parts >= total * k) {
-            cut.push_back(i + 1);
-            while (k < parts && b.row_end(i) * parts >= total * k) ++k;
-        }
-    }
-    if (cut.back() != n) cut.push_back(n);
-    const uint64_t P = cut.size() - 1;
     const std::unique_ptr<RowPass> pass = m.pass();
+    const std::vector<uint64_t> cut = row_ranges(*pass, b, 256);  // (~16 per thread; ~250 MB each at n = 10^6)
+    const uint64_t P = cut.size() - 1;
     std::vector<uint64_t> partial(P, 0);
     auto range = [&](size_t p) {
         const std::unique_ptr<RowSource> src = pass->rows(cut[p], cut[p + 1], 1);

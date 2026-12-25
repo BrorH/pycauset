@@ -34,6 +34,16 @@ core::Plan family_plan(const char* op, uint64_t result);  // a family reading no
 // The bytes of a new n x n causal matrix (stored bits, a strict upper triangle).
 uint64_t triangle_bytes(uint64_t n);
 
+// ---- the ranges a family's workers read (each its own range of the pass, front to back) ---------
+// Boundaries cut[0] = 0 < ... < cut.back() = rows of up to `parts` contiguous row ranges of about
+// equal weight (weight(i, rows) of row i; none: its stored bytes). On a pass with explicit reads
+// each range but the last holds at least a scan piece of stored bytes (io::kScanPieceBytes): a
+// range is read on its own, rounded out to whole sectors at both ends, and ranges of a few KB read
+// the file twice (the relation count at n = 4097: 256 ranges of ~4 KB, 1.98 reads; PR 782's read
+// check). In memory any size (a compute-bound family keeps its threads busy).
+std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts,
+                                 double (*weight)(uint64_t i, uint64_t rows) = nullptr);
+
 // ---- products (any order): src/order/families/Products.cpp ----------------------------------------
 // y = M x (transposed = false: the gather over rows) or M^T x (true: the scatter), for w real
 // columns x (row-major: x[k * w + c]; nx = M's cols, or its rows when transposed), each output
