@@ -589,8 +589,8 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     data.clear();
     data.shrink_to_fit();
     std::vector<double> mu(n);
-    lapack_int info = LAPACKE_zheevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n),
-        reinterpret_cast<lapack_complex_double*>(h.data()), static_cast<lapack_int>(n), mu.data());
+    lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h.data(),
+                                  static_cast<lapack_int>(n), mu.data());
     if (info > 0) throw std::runtime_error(std::string(op) + " failed to converge");
     if (info < 0) throw std::runtime_error(std::string(op) + ": illegal argument");
     return mu;

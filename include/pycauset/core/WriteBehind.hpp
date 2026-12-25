@@ -119,6 +119,9 @@ bool write_behind_release_resident();
 
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
+// Bytes the passes wrote and did not release because a running call's plan holds them resident
+// (Plan::held; diagnostics and tests).
+uint64_t write_behind_spared();
 // One pass now, whatever the available memory (tests).
 void write_behind_flush_now();
 // PyCauset's own file pages back to the system now (budget::give_back, before a call refuses):

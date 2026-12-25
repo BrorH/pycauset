@@ -122,9 +122,8 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
         const double groups = static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(m, n, elem, work, false)));
         return core::Sweeps{1.0 + groups, 2.0};
     };
-    // ((m n k - k^3 / 3) / 2 multiply-adds for k = min(m, n): n^3 / 3 square, as blas::cost's getrf)
-    const double kk = static_cast<double>(std::min(m, n));
-    const double lu_flops = (static_cast<double>(m) * static_cast<double>(n) * kk - kk * kk * kk / 3.0) / 2.0;
+    // (the counter's formula: blas::cost, multiply-adds)
+    const double lu_flops = blas::cost::getrf(static_cast<int64_t>(m), static_cast<int64_t>(n));
     c.routes[0].arithmetic = c.routes[1].arithmetic = [lu_flops](uint64_t) { return lu_flops; };
     c.n_routes = 2;
     c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
@@ -195,8 +194,8 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
         return core::Sweeps{0, span >= nrhs ? 1.0 : 1.0 + 4096.0 / static_cast<double>(span * elem)};
     };
     c.routes[0].passes_at = c.routes[1].passes_at;
-    // (two triangular solves: n^2 nrhs multiply-adds)
-    const double solve_flops = static_cast<double>(n) * static_cast<double>(n) * static_cast<double>(nrhs);
+    // (two triangular solves, the counter's formula: blas::cost)
+    const double solve_flops = 2 * blas::cost::trsm(true, static_cast<int64_t>(n), static_cast<int64_t>(nrhs));
     c.routes[0].arithmetic = c.routes[1].arithmetic = [solve_flops](uint64_t) { return solve_flops; };
     c.routes[0].sweeps = sweeps;
     c.routes[1].sweeps = sweeps;
@@ -768,9 +767,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             if (j0) core::long_run_check_interrupt();
             // NumPy's route: ?potrf('L') on the column-major slab (the 'U' form on A^T has other nan /
             // inf parts: catalog 191).
-            const double cube = static_cast<double>(wj) * static_cast<double>(wj) * static_cast<double>(wj) *
-                                (rules::Rules<T>::is_complex ? 4.0 : 1.0);  // (WorkEstimate.hpp's count)
-            const lapack_int info = cpu::blocking(cpu::Work::Cholesky, cube, [&] {
+            const lapack_int info = cpu::blocking(cpu::Work::Cholesky, blas::units<T>(blas::cost::potrf(static_cast<int64_t>(wj))), [&] {
                 return blas::potrf(LAPACK_COL_MAJOR, 'L', static_cast<lapack_int>(wj), s, static_cast<lapack_int>(ld));
             });
             if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");

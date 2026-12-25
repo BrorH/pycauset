@@ -1283,7 +1283,8 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         };
     };
     cost.routes[0].sweeps = sweeps(ram_strips);
-    const double mnk = double(m) * double(n) * double(k) / (gram ? 2.0 : 1.0);  // (multiply-adds)
+    // (the counter's formula, blas::cost: a Gram product's ?syrk half the ?gemm's)
+    const double mnk = gram ? blas::cost::syrk(int64_t(m), int64_t(k)) : blas::cost::gemm(int64_t(m), int64_t(n), int64_t(k));
     cost.routes[0].arithmetic = [mnk](uint64_t) { return mnk; };
     // (A thin product is the panel product on every route: one read of A, no tiled route.)
     const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;

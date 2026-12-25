@@ -100,6 +100,25 @@ Residency classify(const MemoryMapper& m, uint64_t bytes, uint64_t& room_left) {
     return Residency::Resident;
 }
 
+// The file ranges the running calls' plans hold resident (their Resident records): the run-time
+// controllers (the write-behind's passes) act on none of them during the call
+// (LAYER_ENFORCEMENT.md §4.10, "nothing acts on a call's memory but its plan": four times in the
+// record a pass wrote out or released pages a kernel was using, one a freeze, 324 a dgemm at 236 s
+// against 17). Few entries: one per resident operand of a running call.
+struct HeldRange {
+    const Plan::State* owner;
+    const char* p;
+    uint64_t bytes;
+};
+std::mutex g_held_m;
+std::vector<HeldRange> g_held;
+
+void hold_range(const Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
+    if (m.is_heap() || m.get_data() == nullptr || bytes == 0) return;
+    std::lock_guard<std::mutex> lock(g_held_m);
+    g_held.push_back({&s, static_cast<const char*>(m.get_data()), bytes});
+}
+
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
 // Storage not made yet (a pending result, computed into its own place when first read) has no
 // record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
@@ -122,6 +141,7 @@ Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     }
     if (!decided) r = classify(m, bytes, s.resident_room);
     s.records.emplace_back(&m, r);
+    if (r == Residency::Resident) hold_range(s, m, bytes);
     return r;
 }
 }  // namespace
@@ -755,6 +775,11 @@ Plan::~Plan() {
             io_ledger::breach(line);
             debug_trace::log_only(line);
         }
+    if (s_) {
+        std::lock_guard<std::mutex> lock(g_held_m);
+        g_held.erase(std::remove_if(g_held.begin(), g_held.end(), [&](const HeldRange& h) { return h.owner == s_.get(); }),
+                     g_held.end());
+    }
     if (s_ && s_->governs) budget::plan_governs(-1);
     if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
 }
@@ -849,6 +874,19 @@ Writes Plan::writes(uint64_t bytes, std::shared_ptr<void>& share) {
     std::shared_ptr<std::atomic<uint64_t>> from = s->file_room;
     share = std::shared_ptr<void>(nullptr, [from, bytes](void*) { from->fetch_add(bytes, std::memory_order_relaxed); });
     return Writes::Mapped;
+}
+
+uint64_t Plan::held(const void* p, uint64_t bytes) {
+    const auto* lo = static_cast<const char*>(p);
+    const char* hi = lo + bytes;
+    uint64_t sum = 0;
+    std::lock_guard<std::mutex> lock(g_held_m);
+    for (const HeldRange& h : g_held) {
+        const char* b = std::max(lo, h.p);
+        const char* e = std::min(hi, h.p + h.bytes);
+        if (b < e) sum += static_cast<uint64_t>(e - b);
+    }
+    return sum;
 }
 
 Residency Plan::of(const MemoryMapper& storage) { return of(storage, storage.get_data_size()); }
