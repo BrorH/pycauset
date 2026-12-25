@@ -266,6 +266,12 @@ public:
     // times over: catalog 487); more than `min` only when more than `useful` fits. claimed() 0 when
     // neither is granted.
     static Plan step(const char* op, uint64_t min, uint64_t useful, uint64_t want);
+    // The pool scratch of a loop on the thread pool (LAYER_ENFORCEMENT.md §2.3): `parts` parts,
+    // each holding at most `per_part` bytes while it runs, and `shared` held for the whole loop,
+    // claimed as a step (above) so the call's claims cover it: a part's buffers are as many times
+    // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
+    // family's parallel loop whose parts take PoolScratch claims it here.
+    static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
     // to the work itself. One rule for every planner that builds such storage (order/RelationMatrix).

@@ -116,7 +116,7 @@ memory: the linear algebra, the gathers, the structure check, the element-wise, 
 reduction kernels, the axis reductions included. Each stays within its claims, beside 1 MiB of
 small tiles. Its `KNOWN` list is a ratchet in `tools/layers.json`. A parallel loop whose parts each
 hold tiles claims them as a step, as many times over as the threads that run parts at once
-(`reduce::loop_scratch`, the structure check's row blocks). The axis reductions made no plan
+(`core::Plan::loop`, the structure check's row blocks). The axis reductions made no plan
 until then: 1.5 to 2.9 MB at n = 3000 on 4 threads, and 20 threads' worth on the PC.
 
 *Still open:* large `std::vector` and `new[]` in kernels (the heap, which nothing charges) are a
