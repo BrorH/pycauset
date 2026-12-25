@@ -55,12 +55,13 @@ def main() -> None:
     path = Path(args.dir) / f"matvec_cold_{args.n}.pycauset"
     first = next(iter(builds.values()))
     if not path.exists():
-        subprocess.run([sys.executable, "-c", MAKE, str(args.n), str(path)], check=True, env={**os.environ, "PYTHONPATH": first})
+        subprocess.run([sys.executable, "-c", MAKE, str(args.n), str(path)], check=True,
+                       env={**os.environ, "PYTHONPATH": first})
     samples: dict[str, list[dict]] = {name: [] for name in builds}
     for _ in range(args.rounds):
         for name, pp in builds.items():
-            r = subprocess.run([sys.executable, "-c", CHILD, str(path), str(args.room_mb)], check=True, capture_output=True,
-                               text=True, env={**os.environ, "PYTHONPATH": pp})
+            r = subprocess.run([sys.executable, "-c", CHILD, str(path), str(args.room_mb)], check=True,
+                               capture_output=True, text=True, env={**os.environ, "PYTHONPATH": pp})
             m = json.loads(r.stdout.strip().splitlines()[-1])
             samples[name].append(m)
             print(name, json.dumps(m), flush=True)
