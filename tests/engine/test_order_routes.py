@@ -143,7 +143,8 @@ def test_built_bits_keep_the_chart_and_the_lists():
     after = np.asarray(pc.matmul(c.C, x))
     assert _order_entries() == {"order.route: built bits, with the dominance chart", "order.sweep"}
     np.testing.assert_array_equal(after, before)
-    np.testing.assert_allclose(after, dense.astype(np.float64) @ np.asarray(x), rtol=1e-13, atol=1e-12)  # (NumPy rounds its sums)
+    ref = dense.astype(np.float64) @ np.asarray(x)  # (NumPy rounds its sums)
+    np.testing.assert_allclose(after, ref, rtol=1e-13, atol=1e-12)
     assert int(pc.sum(c.C)) == int(dense.sum())
     pc.set_order_route("points-rows")  # the switch still reads the bits themselves
     np.testing.assert_array_equal(np.asarray(pc.matmul(c.C, x)), before)

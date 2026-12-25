@@ -17,12 +17,11 @@ from __future__ import annotations
 import argparse
 import os
 import tempfile
-import time
 import warnings
 
-import numpy as np
-
 import pycauset as pc
+
+import numpy as np
 from benchdb import Run, add_arguments
 
 
