@@ -726,8 +726,15 @@ bool release_resident_locked(State& s) {
         if (v.keep == 0) continue;
 #ifdef _WIN32
         // (Out of the working set, VirtualUnlock as a pass: to the standby or modified list, so a
-        // call reading them again takes them back without the disk.)
-        VirtualUnlock(v.p, v.keep);
+        // call reading them again takes them back without the disk.) Never a slice a running
+        // call's plan holds resident (Plan::held, as the passes): it leaves the ledger's hold, and
+        // its pages stay where the call uses them (the OS's figure counts them once).
+        for (size_t off = 0; off < v.keep; off += kSlice) {
+            const size_t len = std::min(kSlice, v.keep - off);
+            char* p = static_cast<char*>(v.p) + off;
+            if (Plan::held(p, len) != 0) s_spared.fetch_add(len, std::memory_order_relaxed);
+            else VirtualUnlock(p, len);
+        }
 #endif
         v.keep = 0;
         any = true;
