@@ -180,15 +180,26 @@ the operand's size); `cholesky` at n = 80,000 took 1284 s, 1.3e-15, 639 GB read 
 factor's 1 GiB slabs read back about P / 2 times. Before PR 447 all three were refused at the start
 (bug catalog 638).
 
-The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
-the slab code's own loop over the mapping, not the stored-rows source (`io::StoredRows`) /
-`RangeWriter`, for reasons that are the shared source's to remove (the explicit I/O plan): F is
-written and read back within one call (each slab reads every earlier one), while a read route is
-chosen and the mapping flushed once per call, so an explicit read would miss the slabs written
-after; `RangeWriter` writes each piece once, and the last pass rewrites L's rows (the later
-interchanges); and the reads are parts of columns (rows from the chunk's first column down), not
-one contiguous range per piece. They move onto the shared source when it reads back what its own
-sink wrote in the call.
+The factor's reads past the memory go through the stored-rows source (`io::StoredRows`), every
+slab routine alike (the LU's earlier chunks and its fix-up of L, the solves' passes and the folded
+right-hand side, the unpack, the Cholesky's earlier chunks): a chunk of the factor's columns is a
+piece, and the rows it uses (from its first column down, or down to its last) are the piece's
+**window** (`io::Pieces::cols`: columns [j0, j1) of each stored row, a packed row's from its first
+stored column). On the explicit route only the windows' runs are read (runs whose sectors touch
+as one read, up to four reads of a piece side by side), into the source's two buffers laid out as
+the storage (a dense chunk's columns are the routine's leading dimension unchanged; the Cholesky
+gathers its packed rows into the layout its updates read). The pages a fault would have read
+around the rows a pass skips are not read, and the I/O ledger counts every read (Windows' trace
+too). F is written and read back within one call (each group reads every earlier slab), so the
+route is chosen per walk, once the bytes it reads are written (the mapping's writes flushed first on
+Windows); the fix-up of L reads through the mapping (its runs asked for), since it rewrites the
+bytes where it read them (a direct read let the pages go and the write faulted them in again). The
+buffers are the routine's declared chunk buffers, drawn from its plan's work (`Plan::draw_work`).
+The solves' zero-pivot check reads the diagonal the same way (each chunk's diagonal block its
+window): read through the mapping, every pivot's fault read the pages around it, the factor
+whole (0.55 GB of inv's 2.7 GB at n = 8,000 under 500 MB).
+The writes are still the slab code's (`write_rows` reporting to the write-behind): `RangeWriter`
+writes each piece once, and the fix-up rewrites L's rows.
 QR, lstsq, the SVD and the whole-spectrum eigenproblems still need the matrix in memory and refuse
 past it.
 
