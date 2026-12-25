@@ -28,6 +28,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ValueBounds.hpp"
@@ -155,6 +156,10 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     const bool bits = is_integer_or_bit(r) && !is_int_dtype(r);
     const DataType c = bits ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     const Store store = bits ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
+    // The call's plan before its result (m p x n q: an outer product of two 10^5 vectors is 80 GB):
+    // the result's place and disk room, the operands' residency, decided once.
+    const MatrixBase* in[] = {&a, &b};
+    const core::Plan plan = entry_plan("kron", in, result_bytes_of(m * p, n * q, r, Structure::DENSE));
     std::unique_ptr<MatrixBase> out;
     {
         UninitializedStorage u;  // every element (bool: every word of a row) is written below

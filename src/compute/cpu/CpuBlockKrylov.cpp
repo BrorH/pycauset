@@ -552,7 +552,13 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     uint64_t probes = 0, first_depth = 0, hold_until = 0;
     bool probe = false;
     int restarts = 0;
-    double first_worst = 0.0, progress = 0.0;
+    // The progress line in block products (core::report_work): those done, and those the
+    // residuals' trend over the newer half of them says are left (the slowest wanted value's
+    // log residual ratio falling at that rate to 0). A product's time is steady, so the time
+    // left follows the products left; the residual fraction alone (its share of the way to 1
+    // in log) sped up and slowed with the convergence and said 3 h 44 min left of 22 min.
+    std::vector<std::pair<double, double>> trend;  // (products, log worst ratio)
+    core::expect_progress();
     for (;;) {
         // Ctrl-C between steps: the projected problems and the basis updates are no parallel loop
         // (an in-RAM matrix with a large k ran 45 s past Ctrl-C).
@@ -617,14 +623,13 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
             }
             if (done && first_depth == 0) first_depth = std::max<uint64_t>(expansions, 1);
             if (expansions < hold_until && bk.cols_ < n) done = false;  // a probe not yet grown (above)
-            // The progress line: residuals fall about geometrically with the passes, so the share
-            // of the way (in log) from the first worst ratio to 1 (never backwards).
-            if (worst > 0.0 && std::isfinite(worst)) {
-                if (first_worst == 0.0) first_worst = std::max(worst, 1.0 + 1e-9);
-                if (first_worst > 1.0 && worst < first_worst) {
-                    progress = std::max(progress, std::log(first_worst / worst) / std::log(first_worst));
-                    core::report_progress(progress);
-                }
+            if (worst > 0.0 && std::isfinite(worst) && expansions > 0) {
+                const double done_units = static_cast<double>(expansions), lw = std::log(std::max(worst, 1.0));
+                trend.emplace_back(done_units, lw);
+                size_t j = 0;
+                while (j + 1 < trend.size() && trend[j + 1].first <= 0.5 * done_units) ++j;
+                const auto [d0, lw0] = trend[j];
+                if (d0 < done_units && lw < lw0) core::report_work(done_units, done_units + lw * (done_units - d0) / (lw0 - lw));
             }
             if (done) {
                 // The independent check: the Ritz vectors multiplied afresh (up to 16 a pass where

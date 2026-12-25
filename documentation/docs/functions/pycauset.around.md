@@ -22,7 +22,7 @@ or symmetric matrix keeps its class.
 
 * **a** (*matrix, vector or array-like*): The input; its view is applied.
 * **decimals** (*int*): The number of decimal places (negative: places left of the point).
-* **out** (*None*): Not supported (only None).
+* **out** (*matrix or vector, optional*): The output: the result written into it (its class, dtype and shape exactly; no casting).
 
 ## Returns
 
@@ -30,4 +30,4 @@ or symmetric matrix keeps its class.
 
 ## Raises
 
-* **TypeError**: For a bool input with `decimals` other than 0 (NumPy has no loop), or an `out`.
+* **TypeError**: For a bool input with `decimals` other than 0 (NumPy has no loop), or an `out` of another class or dtype than the result.

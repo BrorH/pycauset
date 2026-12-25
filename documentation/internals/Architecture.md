@@ -306,21 +306,21 @@ progress ticks), **Lazy** (deferred or cached).
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
 | scans (EW) | part: `dtype=` by NumPy in Python | yes | scan | yes | yes | own (4 MB bands) | yes (`Destination::take`) | yes | no |
 | gathers, shapes, `triu` / `tril` (EW) | a's dtype | no: dense; `triu` / `tril` triangular by a Python rule | own loops | own row reader, Layout, StoredRows | gathers yes, scatters and `index_positions` no | part: private `Plan::step` copy | part: `reshape` by `make_unique`, band zeroing and scatters raw | yes | selections pending |
-| structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
+| structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
-| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | **no** | own | raw | part | `C @ C` pending |
+| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader, slab `Loader` | yes | part: `claimed()` (0 when nested) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | `Loader` | yes | **no** (`work_min == work_want`) | private writer | yes | `inv` cached |
-| triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | **no** | own (512-wide blocks) | raw | part | no |
-| LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (not `pinv`) |
-| top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | not cached |
+| triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv` yes; `solve`, `compute_k` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
+| LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (`pinv` with inv's algebra) |
+| top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | cached (k, m, tol) |
 | matrix functions `expm`, `sqrtm`, `logm` (LA) | yes | yes | `CpuMatrixFunctions.cpp` | `convert` | yes (`lapack_cost`) | own (`panel_count`) | raw | yes | not cached |
 | order families: products, counts ([[internals/engine-map/Order layer and causal sets|OL]]) | part: `exact::to_integer` | yes | `lanes_product`, `count_product` | row pass through StoredRows; else the mapping | part: only the scatter row pass | part: waves from `working()` | caller's buffer | yes | relations pending |
-| order families: ranks, reduction (links), intervals (OL) | local (int64, uint32) | yes | own family | cursor through the mapping | **no** (`derived_fits` only) | own | vectors, Edges | yes | links, intervals cached; ranks not |
+| order families: ranks, reduction (links), intervals (OL) | local (int64, uint32) | yes | own family | cursor through the mapping | **no** (`derived_fits` only) | own | vectors, Edges | yes | links, intervals, ranks cached |
 | order families: restriction, closure, materialise, `moved_matrix` (OL) | bits | yes | own family | cursor, pass | **no** | own (256 ranges) | yes (sink) | yes | n/a |
-| sprinkle, synthetic orders (OL) | float64 | yes | sampler, `close_rows` | n/a | **no** | own | `std::vector`, sink | part: no progress name | bits on need |
+| sprinkle, synthetic orders (OL) | float64 | yes | sampler, `close_rows` | n/a | **no** | own | `std::vector`, sink | yes (named) | bits on need |
 | views, windows, bit views ([[internals/engine-map/Objects, lazy and derived values|OB]]) | yes | yes | n/a (O(1)) | n/a | n/a; a bit view's materialization none | n/a | materialization raw | no | derived by the algebra |
 | copy on write, `A.copy()`, unpickle (OB, [[internals/engine-map/Memory and IO|MI]]) | given | given | `ParallelCopy`, `copy_into` | mapping | trivial plan by design | own | mapping by design; `copy_into` sink | part | version bumped |
 | block matrices (OB) | part: two grid-dtype rules | grid | each leaf's entry | leaf's | leaf's | leaf's | leaf's | leaf's | cache per object |
@@ -350,10 +350,9 @@ progress ticks), **Lazy** (deferred or cached).
   layer's writers.** GEMM, the slab LU and solves report to the write-behind as private writers;
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
-- **No plan** for axis reductions, `kron`, `dot`, structure checks, scatters, the structured and
-  bit products, triangular solve and inverse, `compute_k`, Spectra's basis, the order families
-  other than the products' scatter, the bindings' indexing and the save payload.
-  `dense_product_sum` and `eig_topk` make their result before their plan.
+- **No plan** for axis reductions, `dot`, scatters, the bit, triangular and diagonal products,
+  triangular solve, `compute_k`, Spectra's basis, the order families other than the products'
+  scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
 ## 5. The subsystems
 
@@ -715,7 +714,9 @@ From `watch_from_elements()` (2^18 operand elements, or the equivalent work) the
 engine call under `run_watched` (`core/LongRun.hpp`), on the calling thread: it polls Ctrl-C,
 sets the stop flag that loops (`ParallelFor` pieces, `throw_if_stopped`) and panelled BLAS calls
 read, and draws the progress line after 5 s, named by the outermost `core::OperationName`
-(`_internal/operation_names.py` names every public function; the bindings name the operators).
+(`_internal/operation_names.py` names every public function; the bindings name the operators),
+its time left from `core/TimeLeft` (the recent rate, a slowing one extrapolated; an iterative
+solver reports units of work, `core::report_work`).
 Below the threshold the call is not watched and only `ParallelFor`'s own ticks poll Ctrl-C. A
 blocking step estimated at 0.5 s or more (a single LAPACK routine: `cpu::blocking`) runs on a
 thread of its own while the calling thread watches it; `compute/cpu/WorkEstimate` estimates its
@@ -788,6 +789,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Destination.hpp` / `Destination.cpp` | `out=` and in-place results |
 | `LazyRecipe.hpp` | the recipe interface of pending storage |
 | `LongRun.hpp` / `LongRun.cpp` | Ctrl-C, progress line, watched steps |
+| `TimeLeft.hpp` | the progress line's time left (one estimator for every operation) |
 | `ParallelUtils.hpp` / `ParallelUtils.cpp` | the thread pool, `ParallelFor`, the plan carried into workers |
 | `DebugTrace.hpp` / `DebugTrace.cpp` | kernel and IO traces, debug events |
 | `Targets.hpp` | the elements a block write selects |
@@ -974,7 +976,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 43 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 42 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
@@ -982,7 +984,6 @@ date.
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuIterative.cpp`
-- `src/compute/cpu/CpuKernelsCommon.hpp`
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
@@ -1193,24 +1194,27 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 14 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
+- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
+- `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ScanFamily.hpp`
+- `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 8 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1219,6 +1223,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/Reductions.cpp`
+- `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
 **`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
@@ -1300,11 +1305,12 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 31 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
 - `src/bindings/matrix_indexing.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
@@ -1319,6 +1325,7 @@ date.
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
+- `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
@@ -1334,7 +1341,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 22 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 24 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1346,7 +1353,9 @@ date.
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
+- `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
+- `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/LuFactor.hpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
@@ -1609,7 +1618,7 @@ its line (and the matching cell of its chapter's adoption table).
   Python (`ops.py:148-163`, `binary.py:73`).
 - **Refusals named by the family, not the operation.** `map::run` always names its plan "map"
   (`MapFamily.hpp:144`) and `reduce::run` "reduce" (`ReduceFamily.hpp:491`).
-- **Structure checks.** No plan, no cache, and up to 128 element probes by
+- **Structure checks.** No cache, and up to 128 element probes by
   `get_element_as_double` before the scan (`StructureChecks.cpp:280-291`).
 
 ### Memory plan
@@ -1634,9 +1643,9 @@ its line (and the matching cell of its chapter's adoption table).
   pieces (`CpuSolverMatvec.cpp:303`, `:360`), 64 MB panels (`kPanelBytes`, `Panels.hpp`), tiles
   by `is_file_backed` (`CpuMatvecHalf.cpp:205-206`); `StoredRows` claims its buffers beside it
   (`StoredRows.cpp:81`). The Krylov route declares a fixed 1.0 passes.
-- **Results made before their plan.** `dense_product_sum` (`LinearAlgebra.cpp:1640` before
-  `:1644`), `eig_topk`'s outputs (`Decompositions.cpp:1128-1131`), and the block Krylov route's
-  `build_for_passes` (`CpuBlockKrylov.cpp:469-471`).
+- **Results made before their plan.** `eig_topk`'s outputs (`Decompositions.cpp`, `eig_topk_compute`),
+  and the block Krylov route's `build_for_passes` (`CpuBlockKrylov.cpp:469-471`).
+  (`dense_product_sum`'s result is made under its first term's plan since the shared-layer audit.)
 - **Plan bookkeeping.** `Route::single_scan` is set and never read (`MemoryPlan.hpp:51`), so
   `MEMORY_PLAN.md` §3.2's single-scan rule is not enforced; `file_room` and `resident_room` are
   drawn down independently from one reading (`MemoryPlan.cpp:199`, `:202`); a `Plan::step` claim
@@ -1650,9 +1659,8 @@ its line (and the matching cell of its chapter's adoption table).
   `ReduceFamily.hpp:917`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
   Arnoldi or block Krylov is picked by `Plan::of` with no governing plan
   (`CpuIterative.cpp:384-391`).
-- **No plan at all.** `kron`, `dot`, the bit, triangular and diagonal product rules
-  (`LinearAlgebra.cpp:1395-1593`), `int_matmul_exact` (`:141-189`), capped `matrix_power`
-  (`:229-308`), triangular `solve` and `inv` (`Decompositions.cpp:701-713`, `:807-811`),
+- **No plan at all.** `dot`, the bit, triangular and diagonal product rules
+  (`LinearAlgebra.cpp:1395-1593`), triangular `solve` (`Decompositions.cpp:701-713`),
   `compute_k` (`CpuSolver.cpp:48-148`), Spectra's basis (`CpuIterative.cpp:488-555`), the symmetric
   matrix functions (`MatrixFunctions.cpp:99-124`), scatters (`Gather.cpp:1831-1840`),
   `index_positions` (`Gather.cpp:1596-1620`), the save payload (`bind_persistence.cpp:307-343`).
@@ -1745,11 +1753,9 @@ its line (and the matching cell of its chapter's adoption table).
   0-byte storage with an empty cache (`BlockMatrix.cpp:103-128`), and `row_partitions`,
   `get_block` and the other accessors clone the grid each call (`bind_block.cpp:56-102`).
 - **Derived values not shared or not kept.** Each `c.links()` is a new relation matrix
-  (`CausalMatrix.cpp:49`, `:63`), so L's derived values are not shared between calls; chain ranks,
-  `longest_chain` and `relation_extremes` are recomputed (`Reductions.cpp:444-470`);
+  (`CausalMatrix.cpp:49`, `:63`), so L's derived values are not shared between calls; `relation_extremes` is recomputed (`Reductions.cpp:444-470`);
   `interval_abundances` and `interval_layers` use different keys (`causet.py:677`, `:694`); `prod`,
-  `count`, `nansum`, `sq_deviations`, `frobenius_norm` (`bind_math.cpp:185-190`) and the top-k
-  eigensolvers are not cached; extremes and magnitudes bypass `cached` (`Reductions.cpp:528-567`,
+  `count`, `nansum`, `sq_deviations`, `frobenius_norm` (`bind_math.cpp:185-190`) are not cached; extremes and magnitudes bypass `cached` (`Reductions.cpp:528-567`,
   `:731-759`).
 - **Not saved with a file.** Interval counts, magnitudes and the algebra's records
   (`bind_persistence.cpp:132-153`); a pickle of a pending result computes it through

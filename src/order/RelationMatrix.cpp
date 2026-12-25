@@ -101,7 +101,7 @@ core::Plan family_plan(const char* op, const Relation& in, uint64_t result, doub
     core::Operand o[1];
     int k = 0;
     if (const MemoryMapper* mp = in.storage()) o[k++] = {mp, bits_bytes(in)};
-    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, passes);
+    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
 }
 
 core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uint64_t result, double passes) {
@@ -109,11 +109,11 @@ core::Plan family_plan(const char* op, const Relation& a, const Relation& b, uin
     int k = 0;
     for (const Relation* r : {&a, &b})
         if (const MemoryMapper* mp = r->storage(); mp && !(k == 1 && o[0].storage == mp)) o[k++] = {mp, bits_bytes(*r)};
-    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, passes);
+    return entry_plan(op, std::span<const core::Operand>(o, k), result, true, 0, passes);
 }
 
 core::Plan family_plan(const char* op, uint64_t result) {
-    return entry_plan(op, std::span<const core::Operand>(), result, true, 1.0);
+    return entry_plan(op, std::span<const core::Operand>(), result, true);
 }
 
 uint64_t triangle_bytes(uint64_t n) { return result_bytes_of(n, n, DataType::BIT, Structure::TRIANGULAR); }
