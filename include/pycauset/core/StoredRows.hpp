@@ -29,6 +29,7 @@
 // explicit route a piece is read into one of the cursor's two pooled buffers while the one before
 // it is computed on (pieces of at most 64 MB: one read each).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <array>
@@ -67,6 +68,14 @@ struct Pieces {
     uint64_t run = 0;       // bytes used of each stored row, when less than its stride (a window:
                             // a dense layout's, one stride for every row)
     bool backward = false;  // pieces last to first (a back substitution; a negative row step)
+    // A window per piece: the columns [cols[p][0], cols[p][1]) of each stored row of piece p (a
+    // packed row's from max(cols[p][0], first(r))), when the routine uses only those (the slab
+    // LU's chunks: rows of the factor's columns from the diagonal down, or down to it). Empty:
+    // whole rows (or their run). Only the windows' bytes are read; the piece is laid out as the
+    // storage is (row r at layout.offset(r) - layout.offset(r0) past row r0), and its other
+    // bytes are not valid. A piece whose window is empty reads nothing. (Rows with elements:
+    // not bits.)
+    std::vector<std::array<uint64_t, 2>> cols;
 };
 
 // One piece as the routine sees it: stored rows [r0, r1), row r0 at `data` (the rows after it
@@ -298,6 +307,19 @@ public:
 
     size_t pieces() const { return pieces_.starts.size() - 1; }
 
+    // The storage bytes piece p uses: [begin_of(r0), end_of(r0, r1)), or with a window from its
+    // first run's start to its last run's end (none: begin = end).
+    std::array<uint64_t, 2> span_of(size_t p) const;
+    // f(r, offset, bytes) for each run of piece p's window (its stored rows' columns, rising).
+    template <class F>
+    void window_runs(size_t p, F&& f) const {
+        const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1], j0 = pieces_.cols[p][0], j1 = pieces_.cols[p][1];
+        for (uint64_t r = r0; r < r1; ++r) {
+            const uint64_t lo = std::max(j0, layout_.first(r));
+            if (lo < j1) f(r, layout_.offset(r) + (lo - layout_.first(r)) * layout_.elem, (j1 - lo) * layout_.elem);
+        }
+    }
+
     // Pull form: a cursor per worker over the route chosen once per call (choose_read_route).
     // get(p): piece p, in the mapping (read ahead) or read into one of two pooled buffers (rule 5),
     // valid until the next get. prefetch(q): piece q's read starts now, for the next get. A failed
@@ -320,6 +342,9 @@ public:
         };
         struct Op;  // the record of a pending read (ReadRoute.cpp)
         const char* read_bytes(uint64_t pos, uint64_t len);
+        // A windowed piece p (Pieces::cols): its runs read into b, laid out as the storage from
+        // row r0's start (rule 5), on a job of its own for a prefetch.
+        void start_window(Buffer& b, size_t p, bool ahead);
         void ahead(uint64_t pos);  // the mapped route: read-ahead from pos
         void reserve(Buffer& b, uint64_t len);
         void start(Buffer& b, uint64_t pos, uint64_t len, bool ahead);  // issue the read of [pos, pos + len)

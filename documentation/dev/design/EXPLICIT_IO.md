@@ -116,7 +116,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 | `Elementwise.cpp` `make_rows` tail (hints, `keep_resident` once per panel) | private loop | E1f, inside consolidation move 10 | not started |
 | `Access.hpp` `access::read` (the planner's pieces, `read_soon`, `read_soon_runs`) | pointers into the mapping for every transposed, mirrored and packed read | **none** | G3 |
 | `Gather.cpp` run requests (points, bands) | scattered reads | **none** (principle 7 keeps the mapping, but the request is a private call) | G3 |
-| `ooc/SlabLu.cpp` `Loader` (its own thread, `read_soon_runs`, `read_done`, `keep_resident`) | reads back what the call wrote | **none** | G1 |
+| `ooc/SlabLu.cpp` factor chunks (reads back what the call wrote) | windowed walks of the stored-rows source (`Pieces::cols`), the route chosen after the writes they read | `core/StoredRows.hpp` | done (the `Loader` removed) |
 | `CpuProductPanels.cpp` (integer product), `Gather.cpp` 32 x 32 tiles | raw pointers, no hints: invisible to a text check | E5; the read gate | after the week |
 
 **Writes**

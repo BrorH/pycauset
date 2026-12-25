@@ -1,7 +1,5 @@
 {
-  "fit_questions": {
-    "src/compute/ooc/SlabLu.cpp": 1
-  },
+  "fit_questions": {},
   "placement_questions": {
     "include/pycauset/math/Access.hpp": 2,
     "include/pycauset/math/RawRows.hpp": 1,
@@ -56,7 +54,6 @@
   },
   "read_loops": {
     "include/pycauset/math/Access.hpp": 6,
-    "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Gather.cpp": 2,
     "src/math/Reductions.cpp": 2,

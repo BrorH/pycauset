@@ -75,7 +75,7 @@ flowchart TD
   SS --> SF["ooc::slab_lu_factor + slab_lu_back"]
   SR --> LF["lu_factor (own Plan, claimed() is 0 when nested)"]
   LF --> SF
-  SF --> LR["Loader: std::async reads, read_soon_runs, read_done"]
+  SF --> LR["io::StoredRows: chunks with row windows (Pieces::cols), explicit reads"]
   SF --> LL["cpu::lu_factor recursion, ?getrf leaves, ?trsm, ?gemm"]
   SR --> LS["cpu::lu_solve: trsm_right, raw x.data() writes"]
   INV["inv (derived_algebra::inverse)"] --> IT["upper triangular: triangular_inverse (lapack_cost plan)"]
@@ -192,7 +192,7 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | dot / vdot / inner | yes | yes | part | part: whole read_rows vectors (`VectorProducts.cpp:273-325`) | no | no | n/a | no | no | no |
 | cross | yes | part | no | yes | no | no | part | n/a | no | no |
 | solve dense RAM | yes | yes | yes (slab LU 1 slab, trsm_right) | yes | part: nested lu_factor (`Decompositions.cpp:688`) | no: claimed() 0 (`:236`) | no: raw x.data() (`CpuLinalg.cpp:598`) | yes | part | n/a |
-| solve slabbed | yes | yes | yes | yes (Loader) | yes | part: claimed() group; solve want equals min (`SlabLu.cpp:122-135`) | yes (write_rows accounted) | yes | yes | n/a |
+| solve slabbed | yes | yes | yes | yes (StoredRows, windowed) | yes | part: claimed() group; solve want equals min (`SlabLu.cpp:122-135`) | yes (write_rows accounted) | yes | yes | n/a |
 | solve triangular | yes | yes | yes | part: ready_input | no (`Decompositions.cpp:701-713`) | no | no: raw (`CpuLinalg.cpp:704-718`) | n/a | no | n/a |
 | lstsq | yes | yes | yes | yes | yes | no | yes (sink) | part: std::vector | yes (blocking) | n/a |
 | inv | yes | yes | yes | yes | part: nested | no | part | part | yes | yes (derived) |

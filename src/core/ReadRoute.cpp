@@ -54,6 +54,7 @@ int g_slots = kMaxInFlight;
 constexpr uint64_t kAhead = uint64_t{64} << 20;     // mapped route: bytes requested ahead
 constexpr uint64_t kMaxRead = uint64_t{64} << 20;   // one ReadFile (its length is a DWORD)
 constexpr uint64_t kTail = 64;                      // readable bytes after a piece (StoredRows rule 5)
+constexpr unsigned kLanes = 4;                      // reads of one piece side by side (pread_all, read_lanes)
 
 #ifndef _WIN32
 int fd_of(const ReadRoute& r) { return static_cast<int>(reinterpret_cast<intptr_t>(r.handle)) - 1; }
@@ -116,7 +117,6 @@ void let_go_read(int fd, uint64_t at, uint64_t len, uint64_t lo, uint64_t hi, co
 // piece got 2.2-2.3 GB/s from a 3.0-3.3 GB/s disk (16 MB steps 2.9-3.0; each lane its own
 // stretch, as the disk check reads, 3.0).
 constexpr uint64_t kSlice = uint64_t{16} << 20;
-constexpr unsigned kLanes = 4;
 void pread_all(int fd, char* p, uint64_t at, uint64_t want, uint64_t need) {
     const uint64_t slices = std::clamp<uint64_t>(want / kSlice, 1, kLanes);
     if (slices <= 1) return pread_one(fd, p, at, want, need);
@@ -221,6 +221,7 @@ struct StoredRows::Cursor::Op {
     uint64_t at = 0, want = 0, need = 0;
     uint64_t kept_lo = 0, kept_hi = UINT64_MAX;  // (POSIX: the file offsets kept in the file cache, [lo, hi))
     bool active = false;
+    std::future<void> window;  // a windowed piece's prefetch: its reads on a job of their own (start_window)
 };
 
 #ifdef _WIN32
@@ -239,6 +240,88 @@ void release_slot() {
 }
 }  // namespace
 #endif
+
+namespace {
+// want bytes (whole sectors) from file offset at (on a sector) into p, need of them inside the
+// file; synchronous, on the calling thread (a tiled read's pieces are read by its workers side by
+// side). Windows: an overlapped ReadFile of at most kMaxRead bytes at a time, waited for.
+void read_sync(const ReadRoute& r, char* p, uint64_t at, uint64_t want, uint64_t need, uint64_t kept_lo, uint64_t kept_hi) {
+    g_reads.fetch_add(1, std::memory_order_relaxed);
+    io_ledger::read(r.data, want);
+#ifdef _WIN32
+    (void)kept_lo, (void)kept_hi;  // (direct reads: no file cache)
+    const HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ev) throw pycauset::io_error("explicit read: CreateEvent failed (error " + std::to_string(GetLastError()) + ")");
+    struct Close {
+        HANDLE h;
+        ~Close() { CloseHandle(h); }
+    } close{ev};
+    for (uint64_t done = 0; done < want;) {
+        const uint64_t step = std::min(kMaxRead, want - done), pos = at + done;
+        OVERLAPPED ov{};
+        ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFu), ov.OffsetHigh = static_cast<DWORD>(pos >> 32), ov.hEvent = ev;
+        acquire_slot();
+        DWORD got = 0;
+        BOOL ok = ReadFile(r.handle, p + done, static_cast<DWORD>(step), nullptr, &ov);
+        if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(r.handle, &ov, &got, TRUE);
+        const DWORD err = ok ? 0 : GetLastError();
+        release_slot();
+        if (!ok && err != ERROR_HANDLE_EOF)
+            throw pycauset::io_error("explicit read: ReadFile failed at file offset " + std::to_string(pos) + " (error " +
+                                     std::to_string(err) + ")");
+        const uint64_t needed = need > done ? std::min(step, need - done) : 0;
+        if (got < needed)
+            throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(needed) +
+                                     " bytes at file offset " + std::to_string(pos) + " (file changed or damaged?)");
+        done += step;
+    }
+#else
+    const std::vector<unsigned char> was = cached_before(r, at, want);
+    pread_one(fd_of(r), p, at, want, need);
+    let_go_read(fd_of(r), at, want, kept_lo, kept_hi, was);
+#endif
+}
+
+// A windowed piece's reads (StoredRows::Cursor::start_window): sectors [at, end) of the file, into
+// the buffer at file offset `origin`.
+struct SectorRead {
+    uint64_t at, end;
+};
+// Runs less than this apart are one read: the bytes between them cost less than another request
+// (an I/O size, never a value boundary).
+constexpr uint64_t kReadGap = uint64_t{64} << 10;
+
+// The reads into p (file offset origin at p), up to kLanes side by side (one request at a time
+// left a chunk of 160 runs of 200 KB waiting on each in turn).
+void read_lanes(const ReadRoute& r, char* p, uint64_t origin, const std::vector<SectorRead>& reads, uint64_t kept_lo,
+                uint64_t kept_hi) {
+    const uint64_t file_end = r.file_offset + r.size;
+    std::atomic<size_t> next{0};
+    const auto lane = [&] {
+        for (size_t k; (k = next.fetch_add(1, std::memory_order_relaxed)) < reads.size();) {
+            const SectorRead& rd = reads[k];
+            read_sync(r, p + (rd.at - origin), rd.at, rd.end - rd.at, std::min(rd.end, file_end) - rd.at, kept_lo, kept_hi);
+        }
+    };
+    std::vector<std::future<void>> lanes;
+    for (size_t l = 1; l < std::min<size_t>(kLanes, reads.size()); ++l) lanes.push_back(std::async(std::launch::async, lane));
+    std::exception_ptr failed;
+    try {
+        lane();
+    } catch (...) {
+        failed = std::current_exception();
+        next.store(reads.size());
+    }
+    for (auto& f : lanes) {
+        try {
+            f.get();
+        } catch (...) {
+            if (!failed) failed = std::current_exception();
+        }
+    }
+    if (failed) std::rethrow_exception(failed);
+}
+}  // namespace
 
 StoredRows::Cursor::Cursor(const StoredRows& rows, const ReadRoute& route) : s_(rows), r_(route) {
     if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
@@ -391,6 +474,10 @@ void StoredRows::Cursor::finish(Buffer& b) {
 }
 
 void StoredRows::Cursor::cancel() {
+    if (ops_ && ops_->window.valid()) {  // (its reads cannot be called off: the buffer is free once they return)
+        ops_->window.wait();
+        ops_->window = {};
+    }
 #ifdef _WIN32
     pending_ = false;
     if (!ops_ || !ops_->active) return;
@@ -411,6 +498,15 @@ void StoredRows::Cursor::cancel() {
 
 // RowPiece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
 void StoredRows::Cursor::prefetch(size_t q) {
+    if (!s_.pieces_.cols.empty()) {
+        const auto [a, z] = s_.span_of(q);
+        if (!r_.explicit_route() || z <= a || z <= r_.resident || z > r_.size) return;
+        cancel();
+        start_window(buf_[1 - cur_], q, true);
+        pending_ = true;
+        pending_p_ = q;
+        return;
+    }
     const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
 #ifdef _WIN32
     const bool one_read = len <= kMaxRead;  // (one ReadFile in flight: a larger piece is read when asked for)
@@ -430,6 +526,23 @@ void StoredRows::Cursor::prefetch(size_t q) {
 
 RowPiece StoredRows::Cursor::get(size_t p) {
     const uint64_t r0 = s_.pieces_.starts[p], r1 = s_.pieces_.starts[p + 1], pos = s_.begin_of(r0);
+    if (!s_.pieces_.cols.empty()) {
+        if (pending_ && pending_p_ == p) {
+            pending_ = false;
+            cur_ = 1 - cur_;
+            ops_->window.get();  // (its error is rethrown here)
+            return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
+        }
+        const auto [a, z] = s_.span_of(p);
+        if (z > r_.size) throw pycauset::io_error("explicit read: a window past the storage's " + std::to_string(r_.size) + " bytes");
+        if (!r_.explicit_route() || z <= a || z <= r_.resident) {  // (the mapping: its runs asked for)
+            if (r_.file_backed && z > a && z > r_.resident) s_.ask(p, 0, 0);
+            return RowPiece{p, r0, r1, r_.data + pos};
+        }
+        cancel();
+        start_window(buf_[cur_], p, false);
+        return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
+    }
     if (pending_ && pending_p_ == p) {  // the prefetched piece
         pending_ = false;
         cur_ = 1 - cur_;
@@ -437,6 +550,37 @@ RowPiece StoredRows::Cursor::get(size_t p) {
         return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
     }
     return RowPiece{p, r0, r1, read_bytes(pos, s_.end_of(r0, r1) - pos)};
+}
+
+// Piece p's window: its runs in the resident part copied from the mapping, the others' sectors
+// read (runs less than kReadGap apart as one read), each at its place from row r0's start.
+void StoredRows::Cursor::start_window(Buffer& b, size_t p, bool ahead) {
+    const uint64_t pos = s_.begin_of(s_.pieces_.starts[p]);
+    const uint64_t z = s_.span_of(p)[1];
+    reserve(b, z - pos);
+    b.delta = (r_.file_offset + pos) % kSector;
+    const uint64_t origin = r_.file_offset + pos - b.delta;  // the file offset at b.p
+    struct Copy {
+        uint64_t at, bytes;
+    };
+    std::vector<Copy> copies;
+    std::vector<SectorRead> reads;
+    s_.window_runs(p, [&](uint64_t, uint64_t at, uint64_t bytes) {
+        if (at + bytes <= r_.resident) return copies.push_back({at, bytes});
+        const uint64_t lo = (r_.file_offset + at) / kSector * kSector;
+        const uint64_t hi = (r_.file_offset + at + bytes + kSector - 1) / kSector * kSector;
+        if (!reads.empty() && lo <= reads.back().end + kReadGap && hi - reads.back().at <= kMaxRead)
+            reads.back().end = std::max(reads.back().end, hi);
+        else
+            reads.push_back({lo, hi});
+    });
+    auto job = [r = r_, buf = b.p, origin, copies = std::move(copies), reads = std::move(reads), lo = ops_->kept_lo,
+                hi = ops_->kept_hi] {
+        for (const Copy& c : copies) std::memcpy(buf + (r.file_offset + c.at - origin), r.data + c.at, static_cast<size_t>(c.bytes));
+        read_lanes(r, buf, origin, reads, lo, hi);
+    };
+    if (ahead) ops_->window = std::async(std::launch::async, std::move(job));
+    else job();
 }
 
 const char* StoredRows::Cursor::read_bytes(uint64_t pos, uint64_t len) {
@@ -481,46 +625,6 @@ namespace pycauset::io {
 
 using namespace core;
 
-namespace {
-// want bytes (whole sectors) from file offset at (on a sector) into p, need of them inside the
-// file; synchronous, on the calling thread (a tiled read's pieces are read by its workers side by
-// side). Windows: an overlapped ReadFile of at most kMaxRead bytes at a time, waited for.
-void read_sync(const ReadRoute& r, char* p, uint64_t at, uint64_t want, uint64_t need) {
-    g_reads.fetch_add(1, std::memory_order_relaxed);
-    io_ledger::read(r.data, want);
-#ifdef _WIN32
-    const HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!ev) throw pycauset::io_error("explicit read: CreateEvent failed (error " + std::to_string(GetLastError()) + ")");
-    struct Close {
-        HANDLE h;
-        ~Close() { CloseHandle(h); }
-    } close{ev};
-    for (uint64_t done = 0; done < want;) {
-        const uint64_t step = std::min(kMaxRead, want - done), pos = at + done;
-        OVERLAPPED ov{};
-        ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFu), ov.OffsetHigh = static_cast<DWORD>(pos >> 32), ov.hEvent = ev;
-        acquire_slot();
-        DWORD got = 0;
-        BOOL ok = ReadFile(r.handle, p + done, static_cast<DWORD>(step), nullptr, &ov);
-        if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(r.handle, &ov, &got, TRUE);
-        const DWORD err = ok ? 0 : GetLastError();
-        release_slot();
-        if (!ok && err != ERROR_HANDLE_EOF)
-            throw pycauset::io_error("explicit read: ReadFile failed at file offset " + std::to_string(pos) + " (error " +
-                                     std::to_string(err) + ")");
-        const uint64_t needed = need > done ? std::min(step, need - done) : 0;
-        if (got < needed)
-            throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(needed) +
-                                     " bytes at file offset " + std::to_string(pos) + " (file changed or damaged?)");
-        done += step;
-    }
-#else
-    const std::vector<unsigned char> was = cached_before(r, at, want);
-    pread_one(fd_of(r), p, at, want, need);
-    let_go_read(fd_of(r), at, want, 0, r.file_offset + r.resident, was);  // (its resident part stays)
-#endif
-}
-}  // namespace
 
 HeldPiece::HeldPiece(const ReadRoute& route, const access::Layout& L, const access::Region& g, const access::Piece& p)
     : at_(p.r1 - p.r0, nullptr) {
@@ -561,7 +665,7 @@ HeldPiece::HeldPiece(const ReadRoute& route, const access::Layout& L, const acce
     char* dst = buf_;
     for (const Read& rd : reads) {
         const uint64_t need = std::min(rd.end, file_end) - rd.at;
-        read_sync(route, dst, rd.at, rd.end - rd.at, need);
+        read_sync(route, dst, rd.at, rd.end - rd.at, need, 0, route.file_offset + route.resident);  // (its resident part stays)
         for (uint64_t q = rd.first; q < rd.last; ++q) at_[runs[q].k] = dst + (route.file_offset + runs[q].pos - rd.at);
         dst += rd.end - rd.at;
     }
