@@ -193,6 +193,14 @@ measured side on Windows. In order:
    WriteFile). The ledger records each storage's read route and why, counts what the engine asked
    for through the shared reader and writer, and splits the measured side into the engine's
    traffic and the system's own (mapped write-back, page faults), per step, on both systems.
+   *Built (2026-12-26):* the ledger counts `mapped_read` (bytes the shared reader and the value
+   reader hand out of a file's mapping) and `mapped_written` (bytes written into one and reported
+   to the write-behind), and records each storage's read route with its reason;
+   `residency.py` records those totals beside the device's with every run. On Linux the same
+   inverse was 0 explicit, 72 MB mapped read and 72 MB mapped written, matching the device
+   (tests/engine/test_ledger_equals_device.py). Still open: why the PC's reads took the mapping
+   (the next PC run's `routes` says), the writers that report nothing (a product's result: the
+   W-list), and a split per step inside a call.
 3. Then the byte fixes, each judged by those meters at real scale on the PC: first the shared
    reader releasing the pages of a Streamed operand it has read (MEMORY_PLAN.md §10).
 

@@ -95,6 +95,10 @@ try:  # (the memory account's check: the worst governing plan of the code, claim
     pc._native._plan_account(True, True)
 except Exception:
     pass
+try:  # (the I/O ledger: what the engine asked for, explicit and through mappings, against the device)
+    _ledger_slot = pc._native._io_ledger_start()
+except Exception:
+    _ledger_slot = None
 d0 = _dev(); io0 = _io()
 th = threading.Thread(target=_watch, daemon=True); th.start()
 try:  # (the kernel log: which read and write routes the call took, "io.explicit", "io.mapped: <why>")
@@ -118,12 +122,20 @@ try:
     _account = pc._native._plan_account(True)
 except Exception:
     _account = None
+_ledger = None
+if _ledger_slot is not None:
+    try:
+        _e = pc._native._io_ledger_stop(_ledger_slot)
+        _ledger = {{k: sum(x.get(k, 0) for x in _e) for k in ("read", "written", "mapped_read", "mapped_written")}}
+        _ledger["routes"] = sorted({{x["route"] for x in _e if x.get("route")}})
+    except Exception:
+        _ledger = None
 print("RESULT " + json.dumps(dict(
     seconds=t, peak_growth_bytes=_peak() - rss0, peak_bytes=_peak(),
     written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
     device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
     temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
-    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, account=_account,
+    pressure=pc._native._memory_pressure()["level"], io_routes=_routes, account=_account, ledger=_ledger,
     extra=globals().get("EXTRA"))))
 '''
 
@@ -1773,6 +1785,10 @@ def main(argv=None) -> int:
                 extra["observed"] = last["extra"]
             if last.get("io_routes"):
                 extra["io_routes"] = last["io_routes"]  # the call's read / write routes, with their counts
+            if last.get("ledger"):
+                # The engine's own traffic (the I/O ledger): explicit reads and writes, and the bytes
+                # it moved through mappings; the device's figures above less these are the system's own.
+                extra["ledger"] = last["ledger"]
             if last.get("account") and last["account"].get("samples"):
                 # The memory account's check (MEMORY_PLAN.md §10 step 1): the worst governing plan's
                 # claim against the private memory it took (Windows commit and private working set).

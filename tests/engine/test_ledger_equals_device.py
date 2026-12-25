@@ -8,6 +8,12 @@ the device's counters see those, so per call the two are held against each other
 moves its data by explicit reads and writes only, they agree, and where they do not, the
 difference is the OS's bytes and the test names the call.
 
+The ledger also counts what the engine asked of a mapping (mapped_read: the bytes the shared
+reader or the value reader handed out of a file's mapping; mapped_written: bytes written into one
+and reported to the write-behind). For a call that still goes through the mapping, the device's
+bytes are held against explicit + mapped: the engine sees its own traffic on every route, and what
+is left is the system's own (read-around, write-back of pages the engine never asked for).
+
 Linux: the process's own counters (/proc/<pid>/io read_bytes / write_bytes: storage I/O it caused,
 page-ins included), with the file's cached pages dropped first (posix_fadvise DONTNEED) so every
 byte read comes from the device. Windows: the test is skipped for reads (dropping the standby list
@@ -77,15 +83,18 @@ CHILD = textwrap.dedent(
     ledger_written = sum(e["written"] for e in entries)
     print(json.dumps(dict(device_read=after["read_bytes"] - before["read_bytes"],
                           device_written=after["write_bytes"] - before["write_bytes"],
-                          ledger_read=ledger_read, ledger_written=ledger_written)))
+                          ledger_read=ledger_read, ledger_written=ledger_written,
+                          mapped_read=sum(e["mapped_read"] for e in entries),
+                          mapped_written=sum(e["mapped_written"] for e in entries),
+                          routes=sorted({e["route"] for e in entries if e["route"]}))))
     """
 )
 
 
-def _measure(tmp_path, operand, expr: str, kind: str) -> dict:
+def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dict:
     p = tmp_path / "a.pycauset"
     pc.save(operand, p)
-    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=own_memory_env(),
+    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=dict(own_memory_env(), ROOM_MIB=str(room_mib)),
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, (r.stdout + r.stderr)[-4000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
@@ -146,3 +155,60 @@ def test_bytes_written_are_the_ledgers(tmp_path, expr):
     m = _measure(tmp_path, _operand(), expr, "write")
     size = N * N * 8
     assert _agree(m["device_written"], m["ledger_written"], size), m
+
+
+# The engine's own account of the routes that still go through a mapping: the device's bytes
+# against explicit + mapped (Windows' 54k inverse showed 47.5 GB read with every explicit count 0).
+# (160 MiB of room: the slab LU's claim, 89 MB, fits beside the process and the 72 MB operand does
+# not, so it is read streamed through its mapping.)
+MAPPED_READS = [pytest.param("pc.det(A)", id="det")]
+MAPPED_WRITES = [
+    pytest.param("native.materialize(A @ A)", id="matmul", marks=pytest.mark.xfail(
+        strict=True, reason="the product writes its result's file through raw pointers and reports none of it to "
+                            "the write-behind (the W-list): only the device sees those bytes")),
+]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="Linux: dropping a file's cached pages needs no rights")
+@pytest.mark.parametrize("expr", MAPPED_READS)
+def test_the_ledger_sees_mapped_reads(tmp_path, expr):
+    m = _measure(tmp_path, _operand(), expr, "read", room_mib=160)
+    size = N * N * 8
+    assert m["device_read"] >= 0.5 * size, m
+    assert _agree(m["device_read"], m["ledger_read"] + m["mapped_read"], size), (
+        f"{expr}: the device read {m['device_read'] / MIB:.1f} MiB, the ledger {m['ledger_read'] / MIB:.1f} MiB "
+        f"explicit + {m['mapped_read'] / MIB:.1f} MiB mapped", m)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no meter")
+@pytest.mark.parametrize("expr", MAPPED_WRITES)
+def test_the_ledger_sees_mapped_writes(tmp_path, expr):
+    if not sys.platform.startswith("linux"):
+        pytest.importorskip("psutil")
+    m = _measure(tmp_path, _operand(), expr, "write")
+    size = N * N * 8
+    assert _agree(m["device_written"], m["ledger_written"] + m["mapped_written"], size), m
+
+
+def test_the_ledger_counts_a_reported_mapped_write():
+    """(The mapped-write count itself: an inverse past the memory writes its result's columns
+    into the file's mapping and reports them to the write-behind; the ledger has them, and the
+    operand's mapped reads, with no explicit count.)"""
+    n = 3000
+    a = pc.matrix(np.random.default_rng(0).standard_normal((n, n)) + n * np.eye(n), storage="disk")
+    psutil = pytest.importorskip("psutil")
+    limit = pc.get_memory_limit()
+    slab = pc._native._set_slab_bytes(2 << 20)  # (the slab routes at this size: 2 MB slabs)
+    pc.set_memory_limit(psutil.Process().memory_info().rss + 60 * MIB)
+    try:
+        slot = pc._native._io_ledger_start()
+        x = pc.inv(a)
+        x[0, 0]
+        entries = pc._native._io_ledger_stop(slot)
+    finally:
+        pc.set_memory_limit(limit)
+        pc._native._set_slab_bytes(slab)
+    size = n * n * 8
+    assert sum(e["mapped_written"] for e in entries) >= 0.9 * size, entries
+    assert sum(e["mapped_read"] for e in entries) >= 0.9 * size, entries

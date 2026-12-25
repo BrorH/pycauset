@@ -199,6 +199,7 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         r.resident = m.resident_data_bytes();
         r.reason = "explicit";
     }
+    io_ledger::routed(r.data, r.reason);
     debug_trace::log_only((std::string("io.") + r.reason).c_str());  // (not the call's kernel: get_last unchanged)
     return r;
 }
@@ -538,6 +539,7 @@ RowPiece StoredRows::Cursor::get(size_t p) {
         const auto [a, z] = s_.span_of(p);
         if (z > r_.size) throw pycauset::io_error("explicit read: a window past the storage's " + std::to_string(r_.size) + " bytes");
         if (!r_.explicit_route() || z <= a || z <= r_.resident) {  // (the mapping: its runs asked for)
+            if (r_.file_backed && z > a) io_ledger::mapped_read(r_.data + a, z - a);
             if (r_.file_backed && z > a && z > r_.resident) s_.ask(p, 0, 0);
             return RowPiece{p, r0, r1, r_.data + pos};
         }
@@ -593,6 +595,7 @@ const char* StoredRows::Cursor::read_bytes(uint64_t pos, uint64_t len) {
     // The mapped route, and the resident part of the explicit one (in memory after the first
     // pass; read ahead there so that first pass does not fault it in 4 KB at a time).
     if (!r_.explicit_route() || pos + len <= r_.resident) {
+        if (r_.file_backed) io_ledger::mapped_read(r_.data + pos, len);
         ahead(pos);
         return r_.data + pos;
     }

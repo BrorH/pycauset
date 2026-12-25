@@ -375,6 +375,9 @@ void bind_diagnostics(py::module_& m) {
             d["written"] = e.written;
             d["created"] = e.created;
             d["size"] = e.size;
+            d["mapped_read"] = e.mapped_read;
+            d["mapped_written"] = e.mapped_written;
+            d["route"] = e.route;
             out.append(d);
         }
         return out;

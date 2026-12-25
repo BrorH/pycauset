@@ -18,6 +18,7 @@
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -114,6 +115,10 @@ void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
         return;
     }
     if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
+    // (The I/O ledger: rows of a file read through its mapping, as the rows' share of its bytes.)
+    if (core::io_ledger::g_on.load(std::memory_order_relaxed) && a.is_file_backed() && a.rows())
+        if (const ::MemoryMapper* m = a.require_mapper())
+            core::io_ledger::mapped_read(m->get_data(), m->get_data_size() / a.rows() * (i1 - i0));
     visit_matrix(a, [&](const auto& typed) {
         fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
         patch_structural<W>(typed, a, i0, i1, dst);
