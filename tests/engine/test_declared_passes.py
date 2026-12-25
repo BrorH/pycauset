@@ -123,12 +123,6 @@ KNOWN = {
     "matmul_T": "4.8 vs 1: the same (the packed X @ X.T)",
     "trace_product": "5.3 vs 1: catalog 851's 5x reproduced in RAM: the mirrored blocks read R^T's "
                      "block down its stored columns, more pages than the window holds",
-    "det": "3.8 vs 1: the slab LU reads each slab's columns of a row-major A, a run of every "
-           "stored row a slab (the declaration counts A once)",
-    "slogdet": "3.8 vs 1: the slab LU's (det's line)",
-    "lu_factor": "3.8 vs 1: the slab LU's (det's line)",
-    "inv": "3.8 vs 1: the slab LU's (det's line); the solve's factor reads are within (lu_solve's test)",
-    "solve": "3.4 vs 1: the slab LU of [A | B] (det's line)",
     "qr": "9.0 vs 1: A copied into LAPACK's column-major buffer down its stored columns (convert)",
     "eigvalsh": "9.0 vs 1: the same copy (qr's line)",
     "eigvalsh_k": "64 (the cap) vs 16: the restarts' products past the first basis, undeclared "
