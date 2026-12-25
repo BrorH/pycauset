@@ -21,20 +21,14 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("materialise: a strict upper triangle (natural labelling) only");
     const uint64_t n = L.rows;
+    const core::Plan plan = family_plan("materialise", m, triangle_bytes(n));
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
-    const uint64_t total = L.row_end(n - 1), parts = std::min<uint64_t>(n, 256);
-    std::vector<uint64_t> cut{0};
-    for (uint64_t i = 0, k = 1; i < n && k < parts; ++i)
-        if (L.row_end(i) * parts >= total * k) {
-            cut.push_back(i + 1);
-            while (k < parts && L.row_end(i) * parts >= total * k) ++k;
-        }
-    if (cut.back() != n) cut.push_back(n);
     // Through the result's stored-data object (core/Stored.hpp): whole rows, each byte once
     // (explicit writes past the memory; else the mapping's, on the dirty-data budget).
     io::Stored res(*out, true);
     const std::unique_ptr<RowPass> pass = m.pass();
+    const std::vector<uint64_t> cut = row_ranges(*pass, L, 256);
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         const std::unique_ptr<RowSource> src = pass->rows(cut[p], cut[p + 1], 1);
         BitRows blk;

@@ -20,6 +20,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -172,10 +173,15 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
         });
         return ok.load();
     }
-    // Otherwise blocks of whole rows of x and of y's transpose side by side.
-    constexpr uint64_t kRows = 64;
-    ParallelFor(0, (rows + kRows - 1) / kRows, [&](size_t b) {
-        const uint64_t i0 = b * kRows, i1 = std::min(rows, i0 + kRows);
+    // Otherwise blocks of whole rows of x and of y's transpose side by side: two blocks a worker,
+    // claimed for the step (core::Plan::step), with fewer rows a block where 64 are not there. (64
+    // rows on every worker with no claim: 40 GB at n = 10^6 on 20 threads, past the machine.)
+    constexpr uint64_t kRows = 64, kSmall = uint64_t{1} << 20;
+    const uint64_t per_row = 2 * cols * sizeof(W) * std::max<size_t>(1, ThreadPool::get_num_threads());
+    const core::Plan held = core::Plan::step("structure check: row blocks", per_row, kSmall, kRows * per_row);
+    const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
+    ParallelFor(0, (rows + br - 1) / br, [&](size_t b) {
+        const uint64_t i0 = b * br, i1 = std::min(rows, i0 + br);
         if (!ok.load(std::memory_order_relaxed)) return;
         const core::PoolScratch<W> bx((i1 - i0) * cols), by((i1 - i0) * cols);
         const W *xr[kRows], *yr[kRows];
@@ -249,6 +255,12 @@ bool detail::antisymmetric_stores_lowest(const MatrixBase& m) {
     return r;
 }
 
+// The class holds s by construction, with no read: for every class when asked so (by_class),
+// else where its values are known finite too (a nan would fail the value test; ClassQuestions).
+static bool held_by_class(const MatrixBase& a, Structure s, bool by_class) {
+    return cls::holds_structure(a, s, /*finite=*/!by_class);
+}
+
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_structure: symmetric, antisymmetric or hermitian");
@@ -256,7 +268,11 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     if (s == Structure::ANTISYMMETRIC && (dt == DataType::BIT || is_unsigned_int_dtype(dt)))
         throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") + dtype_name(dt) + ")");
     detail::require_square(s, a.rows(), a.cols());
+    if (held_by_class(a, s, false)) return true;  // exactly, so within any tolerance
     debug_trace::set_last("has_structure");
+    // One plan over the call's reads of a and a^T (residency and read route decided once).
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("has_structure", in, 0);
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
     return r;
@@ -266,7 +282,7 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
     if (a.rows() != a.cols()) return false;
-    if (by_class && cls::holds_structure(a, s)) return true;  // the class holds it by construction (no read)
+    if (held_by_class(a, s, by_class)) return true;
     // A pending cast (astype, a solver's dtype=: elementwise_rows) has its operand's structure
     // exactly (each value rounded alone, the same for x and -x): asked of the operand, so the
     // check does not write the cast out (n = 6,000: 289 MB for one probe of a float64 cast).
@@ -289,6 +305,9 @@ bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class) {
             if (differs(0, k) || (k + 1 < n && differs(k, k + 1))) return false;
     }
     debug_trace::set_last("has_exact_structure");
+    // One plan over the call's reads of a and a^T (residency and read route decided once).
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("has_exact_structure", in, 0);
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true, by_class}); });
     return r;
@@ -298,6 +317,8 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     const uint64_t rows = a.rows(), cols = a.cols();
     debug_trace::set_last("causal_input_check");
     if (rows == 0 || cols == 0) return {false, false};
+    const MatrixBase* in[] = {&a};
+    const core::Plan plan = entry_plan("causal_input_check", in, 0);
     std::atomic<bool> lower{false};
     // Bits whose clear and set bits read 0 and 1 (the usual input, a NumPy bool array, and a
     // causal matrix): only "lower" can hold. Dense bits: read from the words of columns 0 .. i of

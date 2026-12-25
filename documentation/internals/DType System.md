@@ -1,5 +1,7 @@
 # DType System (Scalar Kinds, Promotion, Overflow)
 
+Box in the engine map: the dtype layer ([[internals/Architecture|Architecture]], section 2; [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]]).
+
 This document defines the dtype behavior of PyCauset for both matrices and vectors.
 
 The rules here are **authoritative**: if code behaves differently, the code is wrong and should be changed (or this document must be updated as part of an approved change).
@@ -56,8 +58,10 @@ it. They differ in how operations compute:
 
 Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
 size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`; `DtypeRules.hpp`:
-`compute_dtype`; design in `documentation/dev/design/TIERS.md`). Migrated so far: scalar operations,
-element-wise `+ - * /`, comparisons and bitwise operations.
+`compute_dtype`; design in `documentation/dev/design/TIERS.md`). Every family entry computes in it
+(`compute_dtype_for`, `rules::compute_dtype`): element-wise and scalar operations, comparisons,
+bitwise and binary functions, element-wise math, `where` / `clip`, scans, axis reductions,
+`kron`, vector products and the structure checks.
 
 ## 2) Fundamental kinds and the “no promote down” rule
 
@@ -105,7 +109,7 @@ When PyCauset underpromotes, it means:
 There is no silent widening of intermediates “for accuracy” in the default path.
 
 Linear algebra is the exception: `solve`, `inv`, `det`, `lstsq`, `svd` and the other LAPACK
-operations compute in NumPy's result dtype for them (`lapack_dtype` in `math/Decompositions.cpp`):
+operations compute in NumPy's result dtype for them (`promotion::resolve_linalg` in `core/PromotionResolver.hpp`):
 integers and bit in float64, float16 / float32 in float32, a float32 with a float64 operand in
 float64 (`solve(float32, float64)` is float64, as in NumPy).
 

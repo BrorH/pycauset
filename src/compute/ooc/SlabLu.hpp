@@ -73,11 +73,21 @@ uint64_t set_slab_group(uint64_t group);
 // lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
 // "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a group of
 // slabs and two chunks in memory: at least one slab, at most all) past it; refused when not even
-// one slab fits.
-core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0);
-// The solve's plan with such a factor: X (n x nrhs) and one block of its columns in memory.
-// `temps`: what the call writes out beside X (the factor, a converted copy of A).
-core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps);
+// one slab fits. `a`: A as its operand (its storage, or null when it is made later), declared
+// with the storages' sweeps (A read once a slab's columns at a time; F, past the memory, read by
+// the later groups and once more by the fix-up). Kept alive by the caller while the plan is made.
+core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0, const core::Operand* a = nullptr);
+// The solve's plan with such a factor `f` (its operand: the factor's storage, or null for one an
+// earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
+// them, the factor read once a group and X written a group's columns at a time (the sweeps the
+// plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
+core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
+                           const core::Operand& f);
+// The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
+// factor, the reader's block of B), and the blocks of a group: the most whose working memory fits
+// in `work` (the plan's), at least 1 (set_slab_group's fixed group, when set, for tests).
+uint64_t slab_solve_work(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t group);
+uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work);
 
 // The LU of the logical m x n matrix `a` (any class, dtype and view, read in T) into `f`, the
 // column-major m x n factor (F's n x m row-major storage; a file when `f_file`), and `piv`, the
@@ -96,18 +106,20 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
 // X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
 // null for the identity: the inverse). By blocks of X's columns (slab_columns of an n x nrhs
-// matrix), each two passes over the factor's slabs. `singular_raises`: an exact zero pivot
+// matrix), each two passes over the factor's slabs (half of it each); a file factor's blocks a
+// group at a time (solve_group of `work`, the plan's working memory: the group moves the reads
+// only, every block sees the same calls). `singular_raises`: an exact zero pivot
 // raises (solve's LinAlgError). piv null: f is a Cholesky factor L (A = L L^H, only its lower
 // triangle read; cho_solve), the same chunks and blocks, L forwards and L^H backwards.
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises);
+                   bool x_file, int trans, bool singular_raises, uint64_t work);
 
 // X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
 // columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero
 // pivot raises (solve's LinAlgError).
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file);
+void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work);
 
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
 // and U (k x n), row-major (each a file when its flag says so), and p, the m row indices of

@@ -213,7 +213,7 @@ py::object export_numpy(const MatrixBase& mat) {
     if (h && h->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*h) && h->rows() == rows &&
         h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt &&
         h->holds_storage_alone() && !h->require_mapper()->is_private()) {
-        void* data = h->require_mapper()->get_data();
+        void* data = h->require_mapper()->get_data(PYCAUSET_RAW);
         py::capsule owner(h.release(), [](void* p) { delete static_cast<MatrixBase*>(p); });
         return py::array(py::dtype(np_dt->name), shape, data, owner);
     }
@@ -951,7 +951,7 @@ void bind_matrix_classes(py::module_& m) {
         if (static_cast<uint64_t>(a.shape(0)) != rows || static_cast<uint64_t>(a.shape(1)) != cols) {
             throw py::value_error("_debug_fill: shape mismatch");
         }
-        const bool diag = st == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(mat).has_diagonal();
+        const bool diag = st == Structure::TRIANGULAR && cls::stored_diagonal(mat);
         pycauset::visit_matrix(mat, [&](auto& typed) {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
             if constexpr (requires { typed.set(0, 0, T{}); }) {

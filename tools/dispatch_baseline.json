@@ -1,7 +1,7 @@
 {
   "dtype_switches": 0,
   "class_questions": 0,
-  "type_branches": 16,
+  "type_branches": 12,
   "packed_offsets": 6,
-  "dense_origin": 21
+  "dense_origin": 20
 }

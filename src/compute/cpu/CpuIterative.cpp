@@ -193,7 +193,7 @@ namespace {
 // The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
 // n x k eigenvector matrix (float64 or complex128, row-major, new storage).
 // The outputs the entry made, in their dtype (float32 / complex64 for single-precision work,
-// float64 / complex128 otherwise: lapack_dtype's): value t and column t written from double
+// float64 / complex128 otherwise: promotion::resolve_linalg's): value t and column t written from double
 // precision, rounded once.
 struct TopkOut {
     std::function<void(uint64_t, std::complex<double>)> set_value;
@@ -278,7 +278,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         visit_dtype(vectors->get_data_type(), [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::Rules<T>::is_float) {
-                T* d = cls::expect<DenseMatrix<T>>(*vectors).data();
+                T* d = cls::expect<DenseMatrix<T>>(*vectors).data(PYCAUSET_RAW);
                 const uint64_t kk = out.k;
                 out.set_column = [d, kk](uint64_t t, const std::vector<std::complex<double>>& c) {
                     ParallelFor(0, c.size(), [&](size_t i) { d[i * kk + t] = rules::Rules<T>::from_complex(c[i]); });
@@ -484,6 +484,12 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         return;
     }
 
+    // One plan over the call (Spectra's basis in RAM, A declared: read at least once a basis
+    // vector), as the block solver's; its products' plans nest in it.
+    core::Operand stored;
+    if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
+    const core::Plan plan(cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
+                                                  static_cast<double>(ncv), 1, false));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;
     Spectra::GenEigsSolver<MatVecOperator> eigs(mv, k, ncv);
@@ -583,8 +589,8 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
     data.clear();
     data.shrink_to_fit();
     std::vector<double> mu(n);
-    lapack_int info = LAPACKE_zheevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n),
-        reinterpret_cast<lapack_complex_double*>(h.data()), static_cast<lapack_int>(n), mu.data());
+    lapack_int info = blas::heevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n), h.data(),
+                                  static_cast<lapack_int>(n), mu.data());
     if (info > 0) throw std::runtime_error(std::string(op) + " failed to converge");
     if (info < 0) throw std::runtime_error(std::string(op) + ": illegal argument");
     return mu;

@@ -193,24 +193,6 @@ TileFn pick_tile(uint64_t w) {
     }
 }
 
-// Up to `parts` contiguous row ranges of about equal bit counts (a triangle's rows shorten).
-std::vector<uint64_t> row_ranges(const BitRows& b, uint64_t parts) {
-    uint64_t total = 0;
-    for (uint64_t i = 0; i < b.rows; ++i) total += b.nbits(i);
-    std::vector<uint64_t> cut{0};
-    uint64_t acc = 0, k = 1;
-    for (uint64_t i = 0; i < b.rows && k < parts; ++i) {
-        acc += b.nbits(i);
-        if (acc * parts >= total * k) {
-            cut.push_back(i + 1);
-            while (k < parts && acc * parts >= total * k) ++k;
-        }
-    }
-    if (cut.back() != b.rows) cut.push_back(b.rows);
-    return cut;
-}
-
-
 // ---- the row pass -------------------------------------------------------------------------------
 // One pass over the rows in storage order: down_j = sum_i bit(i, j) x_i (the scatter, M^T x) and,
 // with G, up_i = sum of x over the set bits of row i (M x), from the same reads, for W lanes.
@@ -226,7 +208,8 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
     // Range boundaries: one lane's buffers at most 1 GiB together (no buffers without the scatter).
     uint64_t parts = S ? 64 : 256;
     while (parts > 1 && double(parts) * double(cols) * 8.0 > double(uint64_t{1} << 30)) parts /= 2;
-    const std::vector<uint64_t> cut = row_ranges(b, parts);
+    const std::unique_ptr<RowPass> pass = rel.pass();  // on the calling thread (stored bits: the read route)
+    const std::vector<uint64_t> cut = row_ranges(*pass, b, parts);
     const uint64_t P = cut.size() - 1;
     std::vector<uint64_t> lo(P, 0);
     if (S && b.triangle()) {
@@ -273,7 +256,6 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
     }
     std::unique_ptr<int64_t[]> buf(S ? new int64_t[wave_max] : nullptr);
     if constexpr (S) std::fill(down, down + cols * w, int64_t(0));
-    const std::unique_ptr<RowPass> pass = rel.pass();  // on the calling thread (stored bits: the read route)
     // Blocks of kRB rows, each by column tiles whose slices of x and of the buffer stay in L1 / L2.
     constexpr uint64_t kRB = 128;
     const uint64_t tile_cols = std::max<uint64_t>(64, (w > 1 ? uint64_t{2048} : uint64_t{8192}) / w) / 64 * 64;
@@ -512,6 +494,7 @@ void sparse_sums(const SparseRows& s, const SparseRows* t, const int64_t* x, uin
 // representation that holds every row (resident(): stored bits), else the row pass serves.
 void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t* x, uint64_t w, int64_t* up,
                    int64_t* down) {
+    const core::Plan plan = family_plan("the order layer's product", rel, 0);
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
         if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) return;
     if (const SparseRows* s = rel.sparse())  // the lists: O(edges w)

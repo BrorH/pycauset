@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/core/Keys.hpp"
 #include "pycauset/core/Targets.hpp"
 #include <limits>
 #include "pycauset/math/DtypeRules.hpp"
@@ -155,7 +157,7 @@ public:
         if (targets.size() == 0) return;
         check_pairs(targets, values, step);
         ensure_unique();
-        uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
+        uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data(PYCAUSET_RAW));
         targets.each([&](size_t k, uint64_t i, uint64_t j) {
             T value = values[k * step];
             if (i > j) {
@@ -175,7 +177,7 @@ public:
         return lower ? mirror(*ptr) : *ptr;
     }
 
-    T* data() { return static_cast<T*>(this->require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(this->require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(this->require_mapper()->get_data()); }
 
     double element_as_double(uint64_t i, uint64_t j) const override {

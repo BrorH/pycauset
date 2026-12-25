@@ -424,9 +424,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     const bool int_arith = s.kind == ScalarArg::Kind::Int && op != ScalarOpKind::TrueDiv && op != ScalarOpKind::RTrueDiv;
     // uint64 with a signed NumPy integer (or a signed matrix with np.uint64): NumPy has no integer
     // dtype for both; PyCauset computes exactly in int64.
-    const bool mixed64 = int_arith && s.strong && is_int_dtype(in) && is_int_dtype(s.strong_dtype) &&
-                         ((in == DataType::UINT64 && is_signed_int_dtype(s.strong_dtype)) ||
-                          (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)));
+    const bool mixed64 = int_arith && s.strong && uint64_with_signed(in, s.strong_dtype);
     DataType target = mixed64 ? DataType::INT64 : promotion::resolve_scalar(op, in, s);
     bool bounded = false;  // target holds every value of the exact result
     std::unique_ptr<MatrixBase> kept;  // (NumPy's dtype first, measured: bounded_scalar's rule)

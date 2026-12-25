@@ -14,6 +14,10 @@ project(pycauset LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Layer enforcement (documentation/dev/design/LAYER_ENFORCEMENT.md): the keys' file grants and the
+# planted violations that must not compile. tools/check_layers.py fails if this line goes.
+include(cmake/enforcement/Enforcement.cmake)
+
 # Unity (jumbo) builds stay off: a translation unit should need no more than ~2.5 GB RAM to compile, and a unity build would sum them.
 set(CMAKE_UNITY_BUILD OFF)
 
@@ -203,6 +207,9 @@ set(PYCAUSET_SOURCES
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
+    src/core/Operators.cpp
+    src/core/ReadBound.cpp
+    src/core/WorkCount.cpp
     src/core/MemoryPlan.cpp
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
@@ -211,6 +218,7 @@ set(PYCAUSET_SOURCES
     src/core/RangeWriter.cpp
     src/core/Stored.cpp
     src/core/ReadGate.cpp
+    src/core/IoLedger.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
@@ -239,6 +247,7 @@ set(PYCAUSET_SOURCES
     src/order/Edges.cpp
     src/order/families/Products.cpp
     src/order/families/Counts.cpp
+    src/order/families/Paths.cpp
     src/order/families/Ranks.cpp
     src/order/families/Reduction.cpp
     src/order/families/Sweeps.cpp

@@ -246,6 +246,37 @@ def test_groups_of_slabs_same_bits(group, dtype, rng):
         native._set_slab_group(previous)
 
 
+@pytest.mark.parametrize("group", [2, 3, 64])
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_solves_by_groups_of_blocks_same_bits(group, dtype, rng):
+    """inv, lu_solve (every trans), cho_solve and solve's backward pass go by blocks of X's columns,
+    a group of them for each pass over the factor (ooc::solve_group: from the plan's working memory
+    when the factor is read past the memory; fixed here): one block at a time's bits for every group
+    size, in memory and past it (an inverse at n = 54,000 read its 23 GB factor about 95 times, a
+    block at a time: catalog 852)."""
+    n = 300
+    a = _rand(rng, (n, n), dtype) + 4 * np.eye(n, dtype=dtype)
+    b = _rand(rng, (n, 200), dtype)
+    g = _rand(rng, (n, n), dtype)
+    h = g @ g.conj().T + n * np.eye(n, dtype=dtype)
+    calls = {
+        "inv": (pc.inv, a),
+        "solve": (lambda m: pc.solve(m, pc.matrix(b)), a),
+        "cho_solve": (lambda m: pc.cho_solve(pc.cho_factor(m, lower=True), pc.matrix(b)), h),
+    }
+    for trans in (0, 1, 2):
+        calls[f"lu_solve{trans}"] = (lambda m, t=trans: pc.lu_solve(pc.lu_factor(m), pc.matrix(b), trans=t), a)
+    one = {name: fn(pc.matrix(x)) for name, (fn, x) in calls.items()}  # a block at a time (in memory)
+    previous = native._set_slab_group(group)
+    try:
+        for name, (fn, x) in calls.items():
+            ram, disk = _both(fn, lambda x=x: pc.matrix(x))
+            _same_bits(one[name], ram)
+            _same_bits(one[name], disk)
+    finally:
+        native._set_slab_group(previous)
+
+
 @pytest.mark.parametrize("group", [2, 3])
 def test_groups_whose_chunks_cross_a_group_boundary_same_bits(group, rng):
     """Slabs of 576 columns, chunks of 128: groups of 3 start at column 1728, inside a chunk (the

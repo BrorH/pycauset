@@ -124,6 +124,13 @@ private:
 };
 // The overall fraction done, in [0, 1), of the operation an OwnProgress on this thread holds.
 void report_progress(double fraction);
+// The same in units of work: `done` of a forecast `total` (an iterative solver's block products
+// done, and done plus those its convergence trend says are left). The bar shows done / total,
+// never going back; the time left is the units' recent rate over the units left (TimeLeft.hpp).
+void report_work(double done, double total);
+// The OwnProgress on this thread will report: until it does, the line says "estimating time
+// left..." rather than "time left unknown".
+void expect_progress();
 
 // ParallelFor's calling thread, after one of its chunks, at time `now`: `done` of `total` items
 // finished, the loop started at `started`. Throws pycauset::interrupted after Ctrl-C. Outside an

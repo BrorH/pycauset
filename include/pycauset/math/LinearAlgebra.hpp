@@ -28,6 +28,8 @@ struct TriangularLayout;
 // the operands do not change the product).
 struct ProductRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a, b;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 
 // m = factor * (left @ right) for a pending product m read through a factor and / or a
@@ -47,6 +49,8 @@ struct ElementwiseRecipe : LazyRecipe {
     enum class Op { Add, Sub, Mul, Abs, Cast };
     std::shared_ptr<const MatrixBase> a, b;
     Op op = Op::Add;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 
 // m = factor * (left +- right) for a pending sum m read through a factor and / or a transpose
@@ -124,6 +128,8 @@ std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, S
 struct SelectionRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> source;
     StepAxis rows, cols;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 struct SelectionView {
     std::shared_ptr<const MatrixBase> source;
@@ -135,10 +141,6 @@ std::optional<SelectionView> pending_selection_view(const MatrixBase& m);
 // vector operand; null when that view would not have v's dtype (a complex factor on a real
 // vector, a conjugated complex vector, an integer vector with a non-integer factor).
 std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s);
-
-// NumPy's LAPACK dtype for operands of dtypes a and b: integers and bit in float64, float16 /
-// float32 in float32, complex stays complex (complex64 when nothing needs double precision).
-DataType lapack_dtype(DataType a, DataType b);
 
 // --- Matrix Operations ---
 

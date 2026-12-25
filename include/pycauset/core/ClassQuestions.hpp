@@ -22,6 +22,7 @@
 // tests/engine/test_class_questions.py on every class the catalogue offers (`_class_tags_agree`).
 
 #include <cassert>
+#include <cmath>
 #include <complex>
 #include <cstdint>
 #include <stdexcept>
@@ -299,11 +300,26 @@ inline bool plain_bits(const MatrixBase& m) {
 // symmetric, identity or diagonal matrix (any view) is symmetric; a real antisymmetric matrix (no
 // window) is antisymmetric. False means only "not by its class". The top-k solvers' first question,
 // and a grid's diagonal tiles' in has_exact_structure.
-inline bool holds_structure(const MatrixBase& m, Structure s) {
+// `finite`: and every value is known finite without a read, so a value test (nan fails it) holds
+// too: a closure C +- C^T whose two cells are finite under its view (a stored class may hold nan).
+// The structure checks ask so (has_exact_structure, has_structure): eigvals_skew(P, 10) at
+// n = 1,000,000 read P's C - C^T element by element for 3 h 45 min of its 4 h 13 min to learn it
+// was antisymmetric.
+inline bool holds_structure(const MatrixBase& m, Structure s, bool finite = false) {
     if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return false;
     const Structure st = m.get_structure();
-    if (s == Structure::SYMMETRIC) return st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL;
-    return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
+    const bool held = s == Structure::SYMMETRIC
+                          ? st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL
+                          : s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
+    if (!held || !finite) return held;
+    const BitClosureMatrix* c = as<BitClosureMatrix>(m);
+    if (!c) return false;
+    const BitView::Cells cells = c->cells();
+    auto known = [&](std::complex<double> v) {
+        const std::complex<double> x = view_value(v, m.get_scalar(), m.is_conjugated());
+        return std::isfinite(x.real()) && std::isfinite(x.imag());
+    };
+    return known(cells.one) && known(cells.zero);
 }
 
 // An identity matrix, square or rectangular, under any view (no window): its one value, on its

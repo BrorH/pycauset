@@ -51,10 +51,13 @@ struct Range {
 std::vector<Range> g_ranges;
 std::vector<uint8_t> g_open, g_seen;  // per page: accessible now, read at least once
 std::vector<uint64_t> g_ring;         // the window: page indices, oldest at g_head
+std::vector<uint64_t> g_range_faults; // per range
+std::vector<size_t> g_region_range;   // per region given to start(): its range
 uint64_t g_head = 0, g_held = 0, g_last = ~uint64_t{0}, g_cap = 0;
 Counts g_counts;
 std::atomic<bool> g_active{false};  // (atomic: covers() reads it without the lock)
 std::atomic_flag g_lock = ATOMIC_FLAG_INIT;
+std::atomic<double> g_declared{0.0};  // (Counts::declared: plans are made outside the fault handler)
 
 // --- The system's part: a page range taken away or given back. ---
 #if defined(__linux__)
@@ -105,6 +108,7 @@ bool on_fault(uintptr_t a) {
         set_access(*r, a & ~(kPage - 1), kPage, true);
         g_open[p] = 1;
         ++g_counts.faults;
+        ++g_range_faults[static_cast<size_t>(r - g_ranges.data())];
         if (!g_seen[p]) g_seen[p] = 1, ++g_counts.distinct;
         if (p != g_last + 1) ++g_counts.jumps;
         g_last = p;
@@ -187,13 +191,17 @@ void start(const std::vector<Region>& regions, double window, double cap) {
     if (g_active) throw std::runtime_error("read gate: already started");
     g_ranges.clear();
     uint64_t total = 0;
+    g_region_range.clear();
     for (const Region& r : regions) {
         const uintptr_t b = (reinterpret_cast<uintptr_t>(r.begin) + kPage - 1) & ~(kPage - 1);
         const uintptr_t e = (reinterpret_cast<uintptr_t>(r.begin) + r.bytes) & ~(kPage - 1);
+        g_region_range.push_back(SIZE_MAX);
         if (e <= b) continue;
         bool shared = false;  // (two views of one storage: one range)
-        for (const Range& q : g_ranges) shared |= q.begin == b;
+        for (size_t q = 0; q < g_ranges.size(); ++q)
+            if (g_ranges[q].begin == b) shared = true, g_region_range.back() = q;
         if (shared) continue;
+        g_region_range.back() = g_ranges.size();
         Range g{b, (e - b) / kPage, total};
 #if defined(_WIN32)
         MEMORY_BASIC_INFORMATION mi{};  // (RAM storage: one protection, read-write)
@@ -204,6 +212,7 @@ void start(const std::vector<Region>& regions, double window, double cap) {
     }
     g_open.assign(total, 0);
     g_seen.assign(total, 0);
+    g_range_faults.assign(g_ranges.size(), 0);
     // (At least 256 pages (1 MB): a small storage, a diagonal, fits; every line across a gated stored
     // order touches more stored rows than that.)
     g_ring.assign(std::max<uint64_t>(static_cast<uint64_t>(window * static_cast<double>(total)), 256), 0);
@@ -212,6 +221,7 @@ void start(const std::vector<Region>& regions, double window, double cap) {
     g_cap = static_cast<uint64_t>(std::max(1.0, cap * static_cast<double>(total)));
     g_counts = Counts{};
     g_counts.stored_pages = total;
+    g_declared = 0.0;
     hook();
     g_active = true;
     for (const Range& r : g_ranges)
@@ -233,8 +243,17 @@ Counts stop() {
     g_lock.clear(std::memory_order_release);
     if (was) unhook();
     Counts c = g_counts;
+    c.declared = g_declared.load();
+    for (const size_t q : g_region_range) c.per_region.push_back(q < g_range_faults.size() ? g_range_faults[q] : 0);
     g_ranges.clear();
     return c;
+}
+
+void declare(double passes) {
+    if (!g_active.load(std::memory_order_acquire)) return;
+    double now = g_declared.load(std::memory_order_relaxed);
+    while (passes > now && !g_declared.compare_exchange_weak(now, passes, std::memory_order_relaxed)) {
+    }
 }
 
 bool covers(const void* p, size_t bytes) {
@@ -258,6 +277,7 @@ void start(const std::vector<Region>&, double, double) {
 }
 bool covers(const void*, size_t) { return false; }
 Counts stop() { return Counts{}; }
+void declare(double) {}
 
 #endif
 

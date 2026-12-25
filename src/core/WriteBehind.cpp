@@ -160,6 +160,9 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
 #endif
 }
 
+// Bytes a pass would have released and did not, because a running call's plan holds them.
+std::atomic<uint64_t> s_spared{0};
+
 // False when a slice could not be written: it is left in place (not released) for the next pass.
 bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool evict = false) {
     auto* base = static_cast<char*>(v.p);
@@ -171,7 +174,11 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok, bool e
         unsigned long error = 0;
         const bool written = !v.writable || flush_range(base + off, len, 50, error);
         all = all && written;
-        const bool release = release_ok && off >= keep && written;
+        // Never a range a running call's plan holds resident (Plan::held): only the plan decides
+        // what of a call's memory stays. Written, its pages stay where the kernel uses them.
+        const bool planned = release_ok && off >= keep && written && Plan::held(base + off, len) != 0;
+        if (planned) s_spared.fetch_add(len, std::memory_order_relaxed);
+        const bool release = release_ok && off >= keep && written && !planned;
 #ifdef _WIN32
         (void)drop;
         // VirtualUnlock on pages that are not locked removes them from the working set (and
@@ -625,6 +632,17 @@ void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().resident_on.store(resident);
 }
 
+void write_behind_set_keep(const void* p, uint64_t bytes) {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    const auto* q = static_cast<const char*>(p);
+    for (View& v : s.views) {
+        const auto* b = static_cast<const char*>(v.p);
+        if (q >= b && q < b + v.n) v.keep = v.want = static_cast<size_t>(std::min<uint64_t>(bytes, v.n));
+    }
+    hold_resident(s);
+}
+
 uint64_t write_behind_keep(const void* base) {
     State& s = state();
     if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
@@ -719,8 +737,15 @@ bool release_resident_locked(State& s) {
         if (v.keep == 0) continue;
 #ifdef _WIN32
         // (Out of the working set, VirtualUnlock as a pass: to the standby or modified list, so a
-        // call reading them again takes them back without the disk.)
-        VirtualUnlock(v.p, v.keep);
+        // call reading them again takes them back without the disk.) Never a slice a running
+        // call's plan holds resident (Plan::held, as the passes): it leaves the ledger's hold, and
+        // its pages stay where the call uses them (the OS's figure counts them once).
+        for (size_t off = 0; off < v.keep; off += kSlice) {
+            const size_t len = std::min(kSlice, v.keep - off);
+            char* p = static_cast<char*>(v.p) + off;
+            if (Plan::held(p, len) != 0) s_spared.fetch_add(len, std::memory_order_relaxed);
+            else VirtualUnlock(p, len);
+        }
 #endif
         v.keep = 0;
         any = true;
@@ -735,6 +760,8 @@ bool write_behind_release_resident() {
     std::lock_guard<std::mutex> lk(s.m);
     return release_resident_locked(s);
 }
+
+uint64_t write_behind_spared() { return s_spared.load(std::memory_order_relaxed); }
 
 void write_behind_flush_now() {
     State& s = state();

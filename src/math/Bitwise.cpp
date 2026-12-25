@@ -44,7 +44,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
     // Signed with uint64: no integer dtype holds both (NumPy's TypeError).
-    if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da)))
+    if (uint64_with_signed(da, db))
         throw dtype_error(std::string("bitwise ops: no common integer dtype for ") + dtype_name(da) + " and " + dtype_name(db));
     (void)zip::broadcast_shape(a, b, "bitwise ops");
     // & is zero where either operand is, | and ^ where both are; none is odd (a & b at (j, i) of
@@ -72,7 +72,7 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     visit_dtype(d, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_bool) static_cast<DenseMatrix<bool>&>(*ones).set(0, 0, true);
-        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data()[0] = static_cast<T>(~T(0));
+        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data(PYCAUSET_RAW)[0] = static_cast<T>(~T(0));
     });
     return bitwise(a, *ones, BitwiseOp::Xor);
 }
