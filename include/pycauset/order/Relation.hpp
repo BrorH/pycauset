@@ -8,7 +8,10 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <vector>
+
+class MemoryMapper;
 
 namespace pycauset {
 struct TriangularLayout;  // matrix/TriangularMatrix.hpp
@@ -67,6 +70,26 @@ public:
         (void)i1;
         return false;
     }
+};
+
+// Rows [i0, i1) of a pass asked one at a time in increasing order (a family's in-order walk over its
+// range of rows, one per thread): the pass's source underneath, so stored bits are read front to
+// back with read-ahead (explicit past the memory) instead of through raw cursor reads. Row i's
+// words are valid until a row past the current block is asked for.
+class InOrderRows {
+public:
+    InOrderRows(const RowPass& pass, uint64_t i0, uint64_t i1, uint64_t min_rows = 1)
+        : src_(pass.rows(i0, i1, min_rows)), r1_(i0) {}
+    const uint64_t* words(uint64_t i) {
+        while (i >= r1_)
+            if (!src_->next(blk_, r0_, r1_)) throw std::logic_error("order: a row source ended early");
+        return blk_.words(i);
+    }
+
+private:
+    std::unique_ptr<RowSource> src_;
+    BitRows blk_;
+    uint64_t r0_ = 0, r1_ = 0;
 };
 
 // Rows on demand: any row by index (the reduction's schedule). One per thread.
@@ -134,6 +157,9 @@ public:
     // A probe (above), where the representation makes rows on demand and has a cheap pair test;
     // null otherwise. Shortcuts only.
     virtual std::unique_ptr<PairProbe> probe() const { return nullptr; }
+    // The storage the rows are read from, where they are a matrix's storage (stored bits): a
+    // family's plan declares it as its operand (family_plan). Null for a representation in RAM.
+    virtual const MemoryMapper* storage() const { return nullptr; }
 
 protected:
     // layout_ as the strict upper triangle of n elements in a causal matrix's layout (its table,

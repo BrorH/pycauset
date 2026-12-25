@@ -33,6 +33,10 @@ struct RelationRecipe final : LazyRecipe {
     explicit RelationRecipe(std::shared_ptr<const Relation> r) : relation(std::move(r)) {}
     std::shared_ptr<const Relation> relation;
     void before_realize() const override;  // the build notice, once (unless it throws)
+    // Once built, the relation is kept in the storage's derived-value cache (key kKeptKey, dropped
+    // with every write like any derived value): relation_of still takes its shortcuts.
+    void realized(MemoryMapper& storage) const override;
+    static constexpr const char* kKeptKey = "order.relation";
 
 private:
     mutable std::atomic<bool> noticed_{false};
@@ -50,6 +54,11 @@ std::shared_ptr<const Relation> pending_relation(const MatrixBase& m);
 // DenseMatrix<bool> / TriangularMatrix<bool> (StoredBits::of); null for any other class.
 // Never builds bits, unless route() is Bits (then a pending relation's bits are built, as
 // planned, and read); route() PointsRows answers without the dominance chart.
+// Bits built from a relation with shortcuts (a dominance chart, lists) keep them: the stored bits
+// serve the rows, the relation its pair test, chart and lists (one relation, two forms; every
+// route gives the same values, invariant 3). Without this, a set whose bits were built once (by
+// save(C), any reader of the storage) read its 62.5 GB of bits in every product of an eigensolver
+// where the chart's sweep reads none (n = 10^6: 4 h 13 min and 7.8 TB read, catalog 854).
 std::shared_ptr<const Relation> relation_of(const MatrixBase& m);
 
 // The route for a relation without stored bits (Order Layer.md, principle 6: decisions are

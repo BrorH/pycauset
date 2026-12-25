@@ -185,7 +185,7 @@ def test_6_5_path_counts_and_triangular_powers(n):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             P = C @ C
-            assert pc._debug_last_kernel_trace() == "cpu.matmul.bit_triangular"
+            assert pc._debug_last_kernel_trace() == "order.path_counts"
             np.testing.assert_array_equal(np.asarray(P), R @ R)
             P3 = P @ C
             assert pc._debug_last_kernel_trace() == "cpu.matmul.triangular"
