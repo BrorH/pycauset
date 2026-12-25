@@ -95,6 +95,9 @@ void random_access(const void* p, size_t bytes, bool on);
 // The bytes from `base` (a registered view's start) the write-behind keeps resident: its `keep`,
 // rounded up to whole slices (a slice is kept when it starts below `keep`). 0 for an unknown view.
 uint64_t write_behind_keep(const void* base);
+// Tests: the view at `base` keeps `bytes` resident (its part as if given when mapped), whatever the
+// room: a runner's room or pressure can leave a new view none.
+void write_behind_set_keep(const void* base, uint64_t bytes);
 // Writes every dirty page of the registered writable view at `base` to its file, for readers that
 // bypass the file cache (Windows' direct explicit reads, core/ReadRoute.hpp), outside the
 // write-behind's lock. False when pages being written hold the flush off for longer than a second

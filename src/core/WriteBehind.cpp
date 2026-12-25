@@ -632,6 +632,14 @@ void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
     state().resident_on.store(resident);
 }
 
+void write_behind_set_keep(const void* base, uint64_t bytes) {
+    State& s = state();
+    std::lock_guard<std::mutex> lk(s.m);
+    for (View& v : s.views)
+        if (v.p == base) v.keep = v.want = static_cast<size_t>(std::min<uint64_t>(bytes, v.n));
+    hold_resident(s);
+}
+
 uint64_t write_behind_keep(const void* base) {
     State& s = state();
     if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
