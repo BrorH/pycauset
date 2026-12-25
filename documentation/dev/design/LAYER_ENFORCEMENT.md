@@ -339,6 +339,12 @@ VALIDATION.md:
    in the storage's derived-value cache (`LazyRecipe::realized`), dropped by a write.
 3. **Nothing measured either**, so both shipped.
 
+How the 4 h 13 min split between the first two at n = 10^6 is **not settled**: commit `7fff5ea0`
+reads the same log as the solve ending at 3 h 45 min, catalogue 854 blames the products, and the
+measurement that puts 93% of the bytes in the check (VALIDATION.md) is at n = 60,000. Both PRs
+removed work, so the result and the rules below stand; the times in brackets wait for one
+instrumented run (the ledger around `has_exact_structure`, after `save(C)`).
+
 The lesson for §4: "read once" was the wrong floor here. A check that reads the operand once and
 a product that streams the bits once per application both read "once" by their own plan. The
 right floor was zero, because a cheaper exact form of the value existed. So:
@@ -406,10 +412,14 @@ memory management. It is right, and it has two causes, one under the other.
    bindings' element thresholds (GIL, watch), and the block solver's rule for when to solve its
    projected problem.
 
-The second cause is wider than the device. The block eigenvalue solver's projected problem costs
-about c^3 per expansion for a basis of c (about 2k and more): arithmetic in memory, no byte read
-(its source records n = 1000, k = 300 at 118 s for this). A meter of bytes is blind to it. So
-the chain of §4.1 holds for three quantities, not one:
+The second cause is wider than the device. The block eigenvalue solver takes its Ritz step after
+every expansion at n = 10^6 (the vectors `V Y`, `W Y`: about 2 n c k flops for a basis of c, and
+the projected problem's c^3), and the expansions grow with k: about n k^3 / w in all, in memory,
+with no byte read. A meter of bytes is blind to it. It is also **not a memory fault**, and is
+counted apart (the look-back's class of uncosted work: 89 entries), or the memory count is
+inflated and the algorithmic hot spots are missed. One model covers both because the decisions
+trade one for the other (the solver's stride trades flops for memory; so does a resident share).
+So the chain of §4.1 holds for three quantities, not one:
 
 | Quantity | Predicted by | Measured by | A gate in CI |
 |---|---|---|---|
@@ -418,7 +428,8 @@ the chain of §4.1 holds for three quantities, not one:
 | work units | the route's formula (m n k for a product, n^3 for a factorization, elements for a family) | counted where the work is handed out: the BLAS / LAPACK wrapper and the families' tiles | yes |
 | seconds | work / rate + bytes / device speed, the rates learned on the machine | the clock | **no** |
 
-Seconds are derived, never gated: they differ by machine and by load. The three counts are exact,
+Seconds are derived, never gated: they differ by machine and by load, and a predicted time warns
+("predicted 3 h: k = 300 costs n k^3") and ranks routes that give the same bits. The three counts are exact,
 so the same test passes on any runner, and a **complexity gate** works at CI scale: the counted
 work at two sizes against the declared formula catches a term of the wrong order (a c^3 per step
 where c per step was declared) long before a clock would.
@@ -508,6 +519,21 @@ reader, the sink). Then:
   may ignore, and no background writer racing a kernel;
 - Linux and Windows differ in the read and the write call, and nowhere else.
 In RAM nothing changes: a value that fits is held whole, and the same kernels run on it.
+
+Three tests hold it, on Linux and on Windows runners both (a Linux-only meter passes every
+Windows chain of the record):
+- **Room is conserved.** Holding a value of B bytes lowers the room by B once, whether it is
+  mapped, loaded or resident; a call that ends gives back what it took; a deleted value returns
+  its bytes. Run under a known limit (a cgroup, a job object). These are the invariants each of
+  the dozen figure fixes restored for one term.
+- **The ledger equals the device.** Per call, the bytes the engine asked for against the
+  process's and the device's own counters. Zero fill below a file's valid length, a page-in
+  through a mapping, a deleted file's dirty pages written and a copy-on-write commit are the
+  OS's bytes: the ledger cannot see them, the difference does. With explicit reads and writes
+  only, the two agree by construction and the test says so.
+- **Nothing acts on a call's memory but its plan.** Until the write-behind and the keep rules
+  are gone, each is a row with a bound: what it may write out, pause or release during a call
+  (never a range the governing plan holds).
 
 This is a third redesign beside the two of §7b, and mostly a deletion (the governor's readings,
 the budget's figures and the write-behind are about 1,900 lines of core, their hints are called
@@ -609,7 +635,7 @@ that evidence.
 Every shared layer, how it is locked and what is left. Generated: `python tools/check_layers.py --update`.
 
 <!-- layers:scorecard:begin (generated by tools/check_layers.py --update; do not edit) -->
-30 shared layers: 1 locked by a key, 8 by a ratchet, 4 trackers, **25 locks still open**.
+30 shared layers: 1 locked by a key, 8 by a ratchet, 4 trackers, **26 locks still open**.
 
 | layer | what it is | going around it | stopped by | left |
 |---|---|---|---|---|
@@ -631,6 +657,7 @@ Every shared layer, how it is locked and what is left. Generated: `python tools/
 | `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a memory or placement decision made below the entry | ratchet: counted, only goes down | fit_questions 1, placement_questions 34, python_fit 0 |
 | `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | storage made with no plan governing the call | **open**: phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK) |  |
 | `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | the cost of a call (device bytes, peak memory, arithmetic) decided inside the routine: predicted by no one before it runs and held against no measurement after; the route chosen without comparing costs; a second estimate of the same work beside the plan's (the progress line's, the BLAS turn's, the bindings' thresholds, a solver's own forecast) | **open**: phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size | core 30 (only grows) |
+| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | memory past RAM that the engine does not own: what is free answered from the OS's counters by several figures (a term counted twice), and a controller (the write-behind, the keep rule, give-back) writing out, pausing or releasing during a call beside its plan | **open**: phase 4e (LAYER_ENFORCEMENT.md 4.10): room conserved and the ledger equal to the device, tested on Linux and Windows; one core operation on owned buffers measured at real size; then the figures, the write-behind and the hints go |  |
 | `plan.sizes` | pass, panel or band sizes taken from the plan (working memory, a step's claim) | a pass, panel or band size fixed in the kernel instead of read from the plan's grant | **open**: phase 4: the registry's passes column, held by the CI meter (each operand once unless declared) |  |
 | `plan.questions` | the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits) | the plan's static questions asked below the entry | tracks a bypass of `plan.entry` |  |
 | `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a kernel takes a writable pointer into a result's storage | **key** `PYCAUSET_RAW`: does not compile (7 planted violations) | 33 legacy files, raw_keys 162 |

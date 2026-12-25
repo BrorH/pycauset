@@ -62,7 +62,9 @@
      "reason": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"},
     {"how": "open", "bypass": "the cost of a call (device bytes, peak memory, arithmetic) decided inside the routine: predicted by no one before it runs and held against no measurement after; the route chosen without comparing costs; a second estimate of the same work beside the plan's (the progress line's, the BLAS turn's, the bindings' thresholds, a solver's own forecast)",
      "floors": [["include/pycauset/core/Operators.inc", "core"]],
-     "reason": "phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size"}
+     "reason": "phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size"},
+    {"how": "open", "bypass": "memory past RAM that the engine does not own: what is free answered from the OS's counters by several figures (a term counted twice), and a controller (the write-behind, the keep rule, give-back) writing out, pausing or releasing during a call beside its plan",
+     "reason": "phase 4e (LAYER_ENFORCEMENT.md 4.10): room conserved and the ledger equal to the device, tested on Linux and Windows; one core operation on owned buffers measured at real size; then the figures, the write-behind and the hints go"}
   ],
   "plan.sizes": [
     {"how": "open", "bypass": "a pass, panel or band size fixed in the kernel instead of read from the plan's grant",
