@@ -179,6 +179,8 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
 namespace {
 struct WriteOutRecipe : LazyRecipe {
     std::shared_ptr<const MatrixBase> a;
+    // Built: keeps nothing (its operands are as large as the result; kept, they would stay alive).
+    void realized(MemoryMapper&) const override {}
 };
 }  // namespace
 

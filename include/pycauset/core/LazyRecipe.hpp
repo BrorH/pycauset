@@ -16,11 +16,13 @@ struct LazyRecipe {
     // Called on the thread that first reads the storage, before it is computed (and again by a
     // read after a failed attempt). Throwing stops the computation: the storage stays pending.
     virtual void before_realize() const {}
-    // Called once the storage holds its values, before the recipe is dropped: a recipe that is a
-    // representation of the values rather than operands (a causal matrix's points or lists:
+    // Called once the storage holds its values, before the recipe is dropped. Every recipe answers
+    // it (no default: a new recipe cannot drop a cheaper form of its values by silence). A recipe
+    // that is a representation of the values (a causal matrix's points or lists:
     // order/RelationMatrix.hpp) keeps itself in the storage's derived-value cache here, so its
-    // shortcuts still answer after the build (catalog 854). The storage's version is current.
-    virtual void realized(MemoryMapper& storage) const { (void)storage; }
+    // shortcuts still answer after the build (catalog 854, "the Christmas miracle"). One that
+    // holds operands as large as its result keeps nothing, and says why. The version is current.
+    virtual void realized(MemoryMapper& storage) const = 0;
 };
 
 }  // namespace pycauset

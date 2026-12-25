@@ -69,7 +69,6 @@ private:
 // The relation a built causal matrix's bits were made from (RelationRecipe::realized), while the
 // storage is unwritten; null otherwise.
 std::shared_ptr<const Relation> kept_relation(const MatrixBase& m) {
-    if (!cls::bit_triangle(m)) return nullptr;
     const auto mp = m.shared_mapper();
     if (!mp || mp->is_pending()) return nullptr;
     std::any v;
