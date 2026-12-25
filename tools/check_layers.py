@@ -54,7 +54,7 @@ HOWS = ("key", "ratchet", "tracker", "open")
 # planted cases, the table and the checks that hold them.
 GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.json", "tools/check_layers.py",
           "tools/check_pr_rules.py", "tools/check_memory.py", "tools/check_dispatch.py", "tools/check_engine_map.py",
-          ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml",
+          ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml", ".github/workflows/bror-signoff.yml",
           "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py")
 ENGINE = ("src", "include")
 

@@ -1,0 +1,92 @@
+name: Bror's sign-off
+
+# Exceptions to the shared layers wait for Bror himself (documentation/dev/design/SIGNOFF.md).
+#
+# An exception is a PR that lets code go around a shared layer in a declared way: a file added to
+# a key's legacy list, a bypass count of tools/layers.json that rises, a new layer with an open
+# lock, a lock opened or removed (tools/check_pr_rules.py --only signoff). Such a PR is never red
+# and never green on its own: the required commit status "Bror's sign-off" stays **pending**
+# (GitHub's yellow dot) and the PR cannot merge. It turns green only when the maintainer (BrorH)
+# approves the PR at its current head commit with the phrase check_pr_rules.SIGNOFF_PHRASE in the
+# review. A new push asks again. A PR with no exception gets green at once.
+#
+# No agent, thread or coordinator gives this sign-off: it exists to stop agents from taking the
+# exception route for every new operation. (They act under the maintainer's GitHub identity, so
+# GitHub cannot tell the two apart: that rule, and the review being visible on the PR, are what
+# hold it.)
+#
+# pull_request_target: the base branch's tools judge the PR; its commits are read as data only.
+# pull_request_review: a review re-evaluates the status. (That event runs this file from the PR's
+# merge commit, so this file is a guard file: a PR that changes it is red in "Layer guards".)
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+
+concurrency:
+  group: bror-signoff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  statuses: write
+  pull-requests: write
+
+jobs:
+  signoff:
+    name: Bror's sign-off
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4  # the base branch: its tools judge the PR
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the PR's commits (data only)
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "pull/$PR/head"
+      - name: Exceptions, sign-off, status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python tools/check_pr_rules.py "$BASE" "$HEAD" --only signoff > report.md
+          phrase=$(python -c "import sys; sys.path.insert(0, 'tools'); import check_pr_rules as c; print(c.SIGNOFF_PHRASE)")
+          marker="<!-- bror-signoff -->"
+          status() {  # state, description
+            gh api "repos/$REPO/statuses/$HEAD" -f state="$1" -f context="Bror's sign-off" \
+              -f description="$2" -f target_url="$RUN_URL" > /dev/null
+          }
+          if [ ! -s report.md ]; then
+            status success "No exception to the shared layers: nothing for Bror"
+            echo "No exception to the shared layers." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # Bror's approval at this exact commit, with the phrase (the latest review of his counts).
+          signed=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq \
+            "[.[] | select(.user.login == \"BrorH\")] | last | select(.state == \"APPROVED\" and .commit_id == \"$HEAD\" and (.body | contains(\"$phrase\"))) | .id" || true)
+          # The PR says it in plain words, once (the comment is kept current).
+          { echo "$marker"; cat report.md; echo; if [ -n "$signed" ]; then echo "**Signed off by Bror** at $HEAD (review $signed)."; else echo "**Waiting for Bror.** The status \"Bror's sign-off\" stays yellow until then."; fi; } > comment.md
+          old=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
+          if [ -n "$old" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$old" -F body=@comment.md > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md > /dev/null
+          fi
+          if [ -n "$signed" ]; then
+            status success "Bror signed off on this PR's exceptions to the shared layers"
+          else
+            status pending "Needs Bror personally: an exception to the shared layers (see the PR comment)"
+          fi
