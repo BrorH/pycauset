@@ -884,7 +884,7 @@ chapter); the chapters name each file again where it plugs in.
 | `Edges.hpp` / `Edges.cpp` | representation 3: edge lists |
 | `RelationMatrix.hpp` / `RelationMatrix.cpp` | the causal matrix over pending storage; the route planner |
 | `Families.hpp` | the family kernels' declarations |
-| `families/Products.cpp`, `Counts.cpp`, `Ranks.cpp`, `Reduction.cpp`, `Intervals.cpp`, `Restriction.cpp`, `Closure.cpp`, `Materialise.cpp`, `Sweeps.hpp` / `Sweeps.cpp` | one kernel per question; dominance sweeps |
+| `families/Products.cpp`, `Counts.cpp`, `Ranks.cpp`, `Reduction.cpp`, `Intervals.cpp`, `Restriction.cpp`, `Closure.cpp`, `Materialise.cpp`, `Paths.cpp`, `Sweeps.hpp` / `Sweeps.cpp` | one kernel per question (`Paths.cpp`: `C @ C`, called from CpuMatmul.cpp); dominance sweeps; each makes its plan first (`family_plan`) |
 | `causet/Spacetime.hpp` / `Spacetime.cpp`, `causet/Sprinkler.hpp` / `Sprinkler.cpp` | spaces and the sprinkler |
 
 ### include/pycauset/matrix, vector, src/matrix, src/vector: the classes
@@ -1207,8 +1207,9 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 15 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 17 files outside its own.
 
+- `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1224,6 +1225,7 @@ date.
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
+- `src/order/RelationMatrix.cpp`
 
 **`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 9 files outside its own.
 
@@ -1250,7 +1252,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 15 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 16 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1266,6 +1268,7 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Materialise.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Restriction.cpp`
 
 **`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 4 files outside its own.
@@ -1315,7 +1318,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 32 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1348,9 +1351,10 @@ date.
 - `src/order/EmbeddedPoints.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Intervals.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 
-**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 21 files outside its own.
+**`run.long`**: Ctrl-C and progress inside a routine (core/LongRun); 24 files outside its own.
 
 - `include/pycauset/compute/cpu/WorkEstimate.hpp`
 - `include/pycauset/core/ParallelUtils.hpp`
@@ -1372,9 +1376,12 @@ date.
 - `src/core/WriteBehind.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/order/families/Closure.cpp`
+- `src/order/families/Counts.cpp`
+- `src/order/families/Intervals.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 51 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 52 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/matrix/BitClosureMatrix.hpp`
@@ -1422,6 +1429,7 @@ date.
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Materialise.cpp`
+- `src/order/families/Paths.cpp`
 - `src/order/families/Products.cpp`
 - `src/order/families/Ranks.cpp`
 - `src/order/families/Reduction.cpp`
@@ -1475,12 +1483,13 @@ date.
 - `src/order/families/Reduction.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`order.layer`**: the order layer's relations and families (order/); 13 files outside its own.
+**`order.layer`**: the order layer's relations and families (order/); 14 files outside its own.
 
 - `src/bindings/bind_order.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Decompositions.cpp`

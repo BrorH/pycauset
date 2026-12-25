@@ -72,8 +72,14 @@ void reduce_entry(const MatrixBase& m, ReductionValue::Kind k, const char* name,
 // Number of set bits of a bit triangle (strict or with diagonal): the order layer's counts family
 // over its relation (order/Families.hpp, relation_count; stored bits out of core: explicit
 // reads; RelationMatrix.hpp: the points of a causal matrix whose bits are not built).
-int128 count_ones(const TriangularMatrix<bool>& c) {
-    return static_cast<int128>(order::relation_count(*order::relation_of(c)));
+int128 count_ones(const order::Relation& r) { return static_cast<int128>(order::relation_count(r)); }
+
+// The causal bits a whole-matrix count asks the order layer about (any orientation; a subview is
+// counted by the reduce family); null for any other matrix.
+std::shared_ptr<const order::Relation> causal_counted(const MatrixBase& m) {
+    if (m.is_subview()) return nullptr;
+    auto r = order::relation_of(m);  // (null for any class but bits)
+    return r && r->layout().triangle() ? r : nullptr;
 }
 
 }  // namespace
@@ -408,9 +414,8 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     out.kind = value_kind(m);
     if (m.rows() == 0 || m.cols() == 0) return out;
     // Causal bits: the order layer's count (a relation held as lists answers without its bits).
-    if (m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == DataType::BIT && !m.is_subview() &&
-        out.kind == ReductionValue::Kind::Int) {
-        out.i = count_ones(cls::expect<TriangularMatrix<bool>>(m));
+    if (const auto t = out.kind == ReductionValue::Kind::Int ? causal_counted(m) : nullptr) {
+        out.i = count_ones(*t);
         return out;
     }
     reduce_entry(m, out.kind, "reduce.sum", [&](const MatrixBase& a, auto c) {
@@ -867,6 +872,14 @@ ReductionValue prod(const MatrixBase& m) {
 
 uint64_t count(const MatrixBase& m, bool not_nan) {
     if (m.rows() == 0 || m.cols() == 0) return 0;
+    // Causal bits (any orientation, a nonzero factor): the nonzero elements are the relation's
+    // pairs, the order layer's count (a relation held as lists answers without its bits:
+    // count_nonzero(c.L) at n = 10^6 built the 62.5 GB link bits, catalog 854).
+    if (const auto t = !not_nan && m.get_scalar() != std::complex<double>(0.0, 0.0) ? causal_counted(m) : nullptr) {
+        const uint64_t c = static_cast<uint64_t>(count_ones(*t));
+        debug_trace::set_last("reduce.count");
+        return c;
+    }
     uint64_t c = 0;
     reduce_entry(m, value_kind(m), "reduce.count", [&](const MatrixBase& a, auto ct) {
         using C = decltype(ct);

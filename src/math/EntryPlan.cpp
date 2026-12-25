@@ -40,6 +40,11 @@ core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uin
     ops.reserve(in.size());
     for (const MatrixBase* m : in)
         if (m) storages_of(*m, ops);
+    return entry_plan(op, std::span<const core::Operand>(ops), result, result_file, work);
+}
+
+core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64_t result, bool result_file,
+                      uint64_t work, double passes) {
     bool tiny = result < core::budget::kSmallBytes && work < core::budget::kSmallBytes;
     for (const core::Operand& o : ops) tiny = tiny && o.bytes < core::budget::kSmallBytes;
     if (tiny) return core::Plan();
@@ -48,6 +53,7 @@ core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uin
     cost.result_bytes = result;
     cost.routes[0] = core::Route{"rows"};
     cost.routes[0].work_min = cost.routes[0].work_want = work;
+    cost.routes[0].passes = passes;
     // (The families' temporaries, an operand's bits or a packed copy of a view over them, are not
     // declared: the storage they make is not bounded by the plan.)
     cost.bound_storage = false;

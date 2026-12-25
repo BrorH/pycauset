@@ -415,6 +415,7 @@ void MemoryMapper::take_produced(std::shared_ptr<MemoryMapper> src) const {
     // The derived values the producer measured while writing (a sum's extremes) are this
     // storage's: the values are the same (realizing does not bump the version).
     for (auto& [key, value] : src->cache_snapshot()) self->cache_put(key, self->version(), std::move(value));
+    if (const auto r = recipe()) r->realized(*self);
     {
         std::lock_guard<std::mutex> lock(pending_mutex_);
         producer_ = nullptr;

@@ -128,3 +128,72 @@ def test_the_switch_returns_the_previous_route_and_checks_its_argument():
     with pytest.raises(TypeError):
         pc.set_order_route(None)
     assert pc.set_order_route("auto") == "auto"
+
+
+def test_built_bits_keep_the_chart_and_the_lists():
+    # Bits built from points with a chart (any reader of the storage: save(C) at n = 10^6, catalog
+    # 854) keep the chart: products sweep instead of reading every stored row.
+    c = MinkowskiDiamond(2).sprinkle(2000, seed=5)
+    x = pc.vector(np.linspace(-1.0, 1.0, 2000))
+    before = np.asarray(pc.matmul(c.C, x))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        dense = pc.to_numpy(c.C)
+    assert not c.C._pending
+    after = np.asarray(pc.matmul(c.C, x))
+    assert _order_entries() == {"order.route: built bits, with the dominance chart", "order.sweep"}
+    np.testing.assert_array_equal(after, before)
+    ref = dense.astype(np.float64) @ np.asarray(x)  # (NumPy rounds its sums)
+    np.testing.assert_allclose(after, ref, rtol=1e-13, atol=1e-12)
+    assert int(pc.sum(c.C)) == int(dense.sum())
+    pc.set_order_route("points-rows")  # the switch still reads the bits themselves
+    np.testing.assert_array_equal(np.asarray(pc.matmul(c.C, x)), before)
+    assert _order_entries() == set()
+    pc.set_order_route("auto")
+    # The links, held as lists: counted without building their bits; built, their products keep the lists.
+    L = c.links()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pc.PyCausetPerformanceWarning)
+        assert int(pc.count_nonzero(L)) == int(pc.sum(L))
+    assert L._pending
+    y = np.asarray(pc.matmul(L, x))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        Ld = pc.to_numpy(L)
+    assert not L._pending
+    np.testing.assert_array_equal(np.asarray(pc.matmul(L, x)), y)
+    assert "order.route: built bits, with the lists" in _order_entries()
+    np.testing.assert_allclose(y, Ld.astype(np.float64) @ np.asarray(x), rtol=1e-13, atol=1e-12)
+
+
+@pytest.mark.parametrize("d", [2, 4])
+def test_path_counts_read_the_relation(d):
+    # C @ C through the paths family over the relation: the same counts as over dense bits, and
+    # the links' L @ L from their lists (no bits built for L).
+    c = MinkowskiDiamond(d).sprinkle(700, seed=6 + d)
+    L = c.links()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        CC = pc.to_numpy(pc.matmul(c.C, c.C))
+        LL = pc.to_numpy(pc.matmul(L, L))
+        a = pc.to_numpy(c.C).astype(np.int64)
+    assert L._pending
+    np.testing.assert_array_equal(CC.astype(np.int64), a @ a)
+    l = (a & ~((a @ a) > 0)).astype(np.int64)
+    np.testing.assert_array_equal(LL.astype(np.int64), l @ l)
+
+
+@requires_lazy
+@pytest.mark.parametrize("seed", [1, 2])
+def test_pauli_jordan_top_eigenvalues_match_a_reference_outside_the_engine(seed):
+    # eigvals_skew of the Pauli-Jordan matrix against NumPy on a causal
+    # matrix built from the coordinates by NumPy's own light-cone test, dense eigvalsh of (i/2)(C - C^T).
+    c = MinkowskiDiamond(2).sprinkle(1500, seed=seed)
+    pts = np.asarray(c.coordinates())
+    t, x = pts[:, 0], pts[:, 1]
+    A = ((t[None, :] - t[:, None]) > np.abs(x[None, :] - x[:, None])).astype(np.float64)
+    A -= A.T
+    ref = np.linalg.eigvalsh(0.5j * A)
+    top = np.sort(ref[np.argsort(-np.abs(ref))[:10]])
+    got = np.sort(np.real_if_close(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 10))).real)
+    np.testing.assert_allclose(got, top, rtol=1e-12, atol=1e-10 * np.abs(top).max())
