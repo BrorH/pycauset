@@ -194,7 +194,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     auto out = ObjectFactory::create_matrix(1, 1, target, Structure::DENSE, std::string());
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) static_cast<DenseMatrix<T>&>(*out).data()[0] = static_cast<T>(total);
+        if constexpr (rules::Rules<T>::is_int) static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW)[0] = static_cast<T>(total);
     });
     return out;
 }
@@ -214,11 +214,11 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         if (!z) return nullptr;
         if (r == DataType::COMPLEX128) {
             auto res = std::make_unique<DenseMatrix<std::complex<double>>>(1, 1, std::string());
-            res->data()[0] = *z;
+            res->data(PYCAUSET_RAW)[0] = *z;
             return res;
         }
         auto res = std::make_unique<DenseMatrix<std::complex<float>>>(1, 1, std::string());
-        res->data()[0] = std::complex<float>(*z);
+        res->data(PYCAUSET_RAW)[0] = std::complex<float>(*z);
         return res;
     }
     const bool ca = a.is_conjugated(), cb = b.is_conjugated();
@@ -261,7 +261,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
         if (both_conj) si = -si;  // conj(x) . conj(y) = conj(x . y)
         auto res = std::make_unique<DenseMatrix<C>>(1, 1, std::string());
-        res->data()[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
+        res->data(PYCAUSET_RAW)[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
         out = std::move(res);
     };
     visit_dtype_in<std::complex<double>, std::complex<float>>(r, run);
@@ -308,7 +308,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
             for (const uint64_t p : part) count += p;
             if (tail) count += cpu_detail::popcount_word(wa[words] & wb[words] & ((uint64_t{1} << tail) - 1));
             auto out = std::make_unique<DenseMatrix<int32_t>>(1, 1, std::string());
-            out->data()[0] = static_cast<int32_t>(count);
+            out->data(PYCAUSET_RAW)[0] = static_cast<int32_t>(count);
             debug_trace::set_last("cpu.dot.bits");
             return out;
         }
@@ -361,7 +361,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
             using R = rules::Rules<T>;
             const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
             const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
-            T* z = static_cast<DenseMatrix<T>&>(*out).data();
+            T* z = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
             // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
             const bool half = rules::float_part_bits(r) == 16;
             const auto mul = [&](auto p, auto q) {  // (auto: MSVC, CLAUDE.md)

@@ -109,7 +109,10 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
 std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
     if (c.rows() != c.cols()) throw std::invalid_argument("chain ranks: the causal matrix must be square");
     if (c.get_data_type() != DataType::BIT) throw std::invalid_argument("chain ranks: the causal matrix must be bool");
-    if (const auto* t = cls::causal(c)) return order::chain_ranks(*order::relation_of(*t));  // label order
+    // A causal triangle's ranks are kept in its derived-value cache (computed once per storage
+    // version: longest_chain, layers and the plots ask again).
+    if (const auto* t = cls::causal(c))
+        return cached<std::vector<uint32_t>>(*t, "ranks", "", [&] { return order::chain_ranks(*order::relation_of(*t)); });
     const auto d = write_out(c);
     return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -65,13 +67,13 @@ public:
             if (value != T(0)) throw std::invalid_argument("Cannot set off-diagonal element to non-zero");
             return;
         }
-        data()[i] = value;
+        data(PYCAUSET_RAW)[i] = value;
     }
 
     void set_diagonal(uint64_t i, T value) {
         ensure_unique();
         if (i >= rows()) throw std::out_of_range("Index out of bounds");
-        data()[i] = value;
+        data(PYCAUSET_RAW)[i] = value;
     }
 
     T get_diagonal(uint64_t i) const {
@@ -103,7 +105,7 @@ public:
         set(i, j, static_cast<T>(value));
     }
 
-    T* data() { return static_cast<T*>(require_mapper()->get_data()); }
+    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {

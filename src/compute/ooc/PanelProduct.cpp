@@ -183,7 +183,7 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out, 
             if ((rules::Rules<T>::is_complex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
                 throw std::logic_error("dense_gemv: contract violated (conjugated vector or sizes)");
             if (seen && m.is_subview()) throw std::logic_error("dense_gemv: magnitudes of a window");
-            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(), seen);
+            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(PYCAUSET_RAW), seen);
             Y->set_scalar(1.0);
             done = true;
         }
@@ -284,7 +284,7 @@ bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bo
             if (X.size() != (op_t ? sr.count : sc.count) || Y.size() != (op_t ? sc.count : sr.count))
                 throw std::logic_error("selection_gemv: contract violated (sizes)");
             selection_panels<T>(cls::expect<DenseMatrix<T>>(src), sr, sc, op_t,
-                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data());
+                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data(PYCAUSET_RAW));
             Y.set_scalar(1.0);
             done = true;
         }
@@ -315,7 +315,7 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
             auto* Y = &cls::expect<DenseVector<T>>(y);
             if (Y->size() != (tr ? sc : sr) || cls::expect<DenseVector<T>>(x).size() != (tr ? sr : sc))
                 throw std::logic_error("rows_gemv: contract violated (sizes)");
-            T* yp = Y->data();
+            T* yp = Y->data(PYCAUSET_RAW);
             if (sr == 0) {
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
