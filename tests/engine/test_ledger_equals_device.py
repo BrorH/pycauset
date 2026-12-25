@@ -110,7 +110,10 @@ READS = [
     pytest.param("A.sum(axis=0)", id="sum_axis0"),
     # The record of what still reads through a mapping past RAM (2026-12-25, r2 1cc5964: the
     # device read the operand, the ledger 0 bytes). Each moves up when its route reads explicitly.
-    pytest.param("A @ pc.vector([1.0] * A.shape[1])", id="matvec", marks=_mapped("69 MiB, ledger 0")),
+    # (The Krylov solvers' step: its 64 MB panels are past the explicit route's eighth of a file
+    # under 512 MB. Its read buffers, a second claim on the room its plan held, are lent by the
+    # plan now: core::Plan::draw_work. ONE_READ_PATH.md, part 5.)
+    pytest.param("A @ pc.vector([1.0] * A.shape[1])", id="matvec", marks=_mapped("69 MiB, ledger 0: 64 MB panels")),
     pytest.param("pc.det(A)", id="det", marks=_mapped("69 MiB, ledger 0 (slab LU)")),
 ]
 

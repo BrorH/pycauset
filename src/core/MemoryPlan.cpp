@@ -32,6 +32,9 @@ struct Plan::State {
     uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
     std::atomic<uint64_t> used{0};                        // storage it has created (workers too)
     std::atomic<uint64_t> unspent{0};                     // the claim's part for the result, not yet drawn
+    // The claim's part for the route's work not yet drawn by a step (draw_work; shared: a token
+    // gives its bytes back even after the plan).
+    std::shared_ptr<std::atomic<uint64_t>> work_left = std::make_shared<std::atomic<uint64_t>>(0);
     bool spill = false;  // its declared storage did not fit beside the claim: the rest goes to files
     // writes(): the room at the plan less its claim, less the Mapped files' bytes drawn from it (a
     // share outlives the plan: a file freed after the call gives its bytes back to nobody).
@@ -226,6 +229,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.governs = true;
         budget::plan_governs(1);
         s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
+        s.work_left->store(std::min(claimed(), s.route.work_want));
         s.spill = known && !all_in;
         if (cost.bound_storage)
             s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
@@ -415,6 +419,17 @@ Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     p.s_->claim = std::move(claim);
     return p;
 }
+std::shared_ptr<void> Plan::draw_work(uint64_t bytes) {
+    State* const gov = t_governing;
+    if (!gov || !bytes) return nullptr;
+    const std::shared_ptr<std::atomic<uint64_t>> left = gov->work_left;
+    uint64_t have = left->load(std::memory_order_relaxed);
+    do {
+        if (bytes > have) return nullptr;
+    } while (!left->compare_exchange_weak(have, have - bytes, std::memory_order_relaxed));
+    return std::shared_ptr<void>(left.get(), [left, bytes](void*) { left->fetch_add(bytes, std::memory_order_relaxed); });
+}
+
 bool Plan::derived_fits(uint64_t bytes) { return bytes <= budget::room() / 2; }
 
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {

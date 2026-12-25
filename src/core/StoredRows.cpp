@@ -78,7 +78,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // make up a short claim when no memory limit is set: they are what the room lacks (a walk
     // made again on 15 GB, its 1.8 GB kept part in memory, found 10 MB for 137 MB of buffers and
     // read in the mapping: 10 s against 4.6).
-    if (explicit_walk()) {
+    // A route that declared the buffers as its work (the panel product's two panels) lends them
+    // from its plan's claim; anything else claims them itself.
+    if (explicit_walk()) drawn_ = core::Plan::draw_work(2 * widest());
+    if (explicit_walk() && !drawn_) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
         auto own = [&] {
             const uint64_t b0 = begin_of(s.front());
