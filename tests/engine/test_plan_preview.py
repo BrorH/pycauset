@@ -51,9 +51,12 @@ def test_inverse_keeps_the_factor_and_streams_its_result(a_file):
     assert f["name"] == "factor" and f["kept"], d["text"]
     assert not x["kept"], d["text"]
     assert d["peak"] <= 2 * bytes_ + 8 * MB
-    # The factor is never read from the device; X written about once (a large group of columns).
+    # The factor is never read from the device; X written once, a group of its columns at a time
+    # (rows of 11 KB here: each row's run of a group starts and ends inside a page).
     assert f["read"] == 0 and f["write"] == 0
-    assert x["write"] <= 1.25 * bytes_, d["text"]
+    assert x["write"] <= 2 * bytes_, d["text"]
+    # Against the decision that ran at n = 54,000 (X kept, F written and read from a file 7 times).
+    assert d["read"] + d["write"] <= 3 * bytes_, d["text"]
 
 
 def test_inverse_in_memory_when_everything_fits(a_file):

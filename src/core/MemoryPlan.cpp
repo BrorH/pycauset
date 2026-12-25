@@ -181,11 +181,11 @@ Model model_of(const Cost& c, const Figures& f) {
     auto keepable = [&](uint64_t b) { return f.request < 0 || b <= static_cast<uint64_t>(f.request); };
     std::vector<int> op_index(static_cast<size_t>(std::max(c.n_operands, 0)));
     for (int i = 0; i < c.n_operands; ++i) {
-        const Operand& o = c.operands[i];
+        const Operand& o = c.operand(i);
         int at = -1;
         if (o.storage)
             for (int j = 0; j < i; ++j)
-                if (c.operands[j].storage == o.storage) at = op_index[static_cast<size_t>(j)];
+                if (c.operand(j).storage == o.storage) at = op_index[static_cast<size_t>(j)];
         if (at >= 0) {  // (a storage declared twice, A + A: the larger range)
             m.stores[static_cast<size_t>(at)].bytes = std::max(m.stores[static_cast<size_t>(at)].bytes, o.bytes);
         } else {
@@ -357,7 +357,7 @@ Candidate evaluate(const Model& m, const Figures& f, const std::vector<int>& rs,
         const int res = m.parts[p].map.back();
         if (res >= 0 && !c.kept[static_cast<size_t>(res)] && rs[p] == 0) {
             const uint64_t need = with_writer(k, 0), wp = std::min(w, std::max(k.routes[0].work_want, k.routes[0].work_min));
-            if (need >= budget::kSmallBytes && need > wp && need - wp > left) return c;
+            if (k.routes[0].work_min >= budget::kSmallBytes && need > wp && need - wp > left) return c;
         }
     }
     c.read.assign(n, 0);
@@ -386,6 +386,14 @@ Candidate decide(const Model& m, const Figures& f) {
     const size_t np = m.parts.size();
     std::vector<int> rs(np, 0);
     Candidate best;
+    // (The RAM route with its result in a file loses a tie: the RAM route is the one for a call
+    // that fits with its result, the out-of-core routes are built to write theirs; as the plan
+    // chose before it weighed bytes.)
+    auto spills = [&](const Candidate& c) {
+        for (const int r : c.routes)
+            if (r != 0) return false;
+        return m.result >= 0 && !c.kept[static_cast<size_t>(m.result)] && m.stores[static_cast<size_t>(m.result)].bytes >= budget::kSmallBytes;
+    };
     for (;;) {
         // The works worth trying: each part's least and wanted, the RAM route's with its writer,
         // and the room less each prefix of the storages in the order they would be kept.
@@ -423,7 +431,8 @@ Candidate decide(const Model& m, const Figures& f) {
         for (const uint64_t w : ws) {
             Candidate c = evaluate(m, f, rs, w);
             if (!c.ok) continue;
-            if (!best.ok || c.bytes < best.bytes - std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes))
+            const double tol = std::max(double(uint64_t{1} << 20), 1e-6 * best.bytes);
+            if (!best.ok || c.bytes < best.bytes - tol || (c.bytes <= best.bytes + tol && spills(best) && !spills(c)))
                 best = std::move(c);
         }
         size_t p = 0;  // (the next combination of routes)
@@ -546,7 +555,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             // (its operands that exist now, the factor an earlier part made: where the decision put them)
             const std::vector<int>& map = outer->part_maps[p];
             for (int i = 0; i < cost.n_operands && static_cast<size_t>(i) < map.size(); ++i) {
-                const Operand& o = cost.operands[i];
+                const Operand& o = cost.operand(i);
                 if (!o.storage || o.storage->is_pending() || map[static_cast<size_t>(i)] < 0) continue;
                 const bool kept = outer->decision.storages[static_cast<size_t>(map[static_cast<size_t>(i)])].kept;
                 const std::lock_guard<std::mutex> lock(outer->records_m);
@@ -556,10 +565,12 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
                     outer->records.emplace_back(o.storage, kept || o.storage->is_heap() ? Residency::Resident
                                                                                         : Residency::Streamed);
             }
-            read_gate::declare(s.route.passes);
-            if (debug_trace::logging())
-                debug_trace::log_only((std::string("plan: ") + s.op + "; part " + cost.op + " of the call's plan: route " +
-                                      s.route.name).c_str());
+            if (debug_trace::logging()) {
+                char line[256];
+                std::snprintf(line, sizeof line, "plan: %s; route %s; claim 0; result %llu; passes %.2f | part %s of the call's plan",
+                              s.op, s.route.name, static_cast<unsigned long long>(cost.result_bytes), s.route.passes, cost.op);
+                debug_trace::log_only(line);
+            }
             return;
         }
     }
@@ -603,9 +614,17 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     s.decision = record_of(model, pick);
     const Cost& first = cost.n_parts ? *cost.parts[0].cost : cost;
     s.route = first.routes[pick.routes[0]];
+    // (The passes over the call's operands: of the parts that read one; an inverse's solve reads
+    // the factor, the call's temporary. The read check's: a routine reading past them decides its
+    // passes itself; a part's own plan declares nothing more.)
     s.route.passes = s.decision.parts[0].passes;
-    for (int p = 1; p < s.decision.n_parts; ++p) s.route.passes = std::max(s.route.passes, s.decision.parts[p].passes);
-    read_gate::declare(s.route.passes);  // (the read check's: a routine reading past them decides its passes itself)
+    for (int p = 1; p < s.decision.n_parts; ++p) {
+        bool reads_operand = false;
+        for (const int to : model.parts[static_cast<size_t>(p)].map)
+            reads_operand |= to >= 0 && model.stores[static_cast<size_t>(to)].kind == Store::Operand;
+        if (reads_operand) s.route.passes = std::max(s.route.passes, s.decision.parts[p].passes);
+    }
+    read_gate::declare(s.route.passes);
     if (cost.n_parts)
         for (const Model::P& part : model.parts) s.part_maps.push_back(part.map);
 
@@ -705,7 +724,13 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             if (!seen) s.watched.push_back({d, st.bytes, io_ledger::totals(d).read, std::max(pick.streamed[i], s.passes)});
         }
     }
-    if (debug_trace::logging()) debug_trace::log_only(("plan: " + std::string(s.op) + "; " + s.decision.text()).c_str());
+    if (debug_trace::logging()) {
+        char line[256];
+        std::snprintf(line, sizeof line, "plan: %s; route %s; claim %llu; result %llu; passes %.2f | decision: ", s.op,
+                      s.route.name, static_cast<unsigned long long>(claimed()),
+                      static_cast<unsigned long long>(cost.result_bytes), s.route.passes);
+        debug_trace::log_only((line + s.decision.text()).c_str());
+    }
 }
 
 Plan::~Plan() {

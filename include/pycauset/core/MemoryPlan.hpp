@@ -126,6 +126,14 @@ struct Cost {
     const char* hint = "";      // what to do instead, a sentence at the refusal's end
     const Operand* operands = nullptr;  // the storages it reads (any number; a storage once or more)
     int n_operands = 0;
+    // Up to four operands held by the cost itself (add_operand), for a cost returned by value: used
+    // where `operands` is null. operand(i) reads either.
+    Operand held[4];
+    void add_operand(const MemoryMapper* storage, uint64_t bytes) {
+        if (operands || n_operands >= 4) return;
+        held[n_operands++] = {storage, bytes};
+    }
+    const Operand& operand(int i) const { return operands ? operands[i] : held[i]; }
     // The temporaries it makes and sweeps (an inverse's factor): each placed by the plan, kept in
     // memory or written to a file, as its sweeps say (the swept most stays). Placed in the order
     // they are declared, by their bytes: the call's first new storage of a declared temporary's or
