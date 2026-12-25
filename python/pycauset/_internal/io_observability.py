@@ -49,14 +49,18 @@ def _snapshot(facts: tuple[Any, Any, Any]) -> dict[str, Any]:
 
 
 def _plan(entry: str) -> dict[str, Any]:
-    """The engine's plan entry ("plan: op; route r; claim c; result b; passes p", MemoryPlan.cpp)."""
-    op, route, claim, result, passes = entry[len("plan: "):].rsplit("; ", 4)
+    """The engine's plan entry ("plan: op; route r; claim c; result b; passes p | decision: ...",
+    MemoryPlan.cpp: the decision's routes, each storage's place and the predicted bytes; a part of a
+    composed plan "| part ...")."""
+    head, _, tail = entry[len("plan: "):].partition(" | ")
+    op, route, claim, result, passes = head.rsplit("; ", 4)
     return {
         "op": op,
         "route": route.split(" ", 1)[1],
         "claim": int(claim.split(" ", 1)[1]),
         "result_bytes": int(result.split(" ", 1)[1]),
         "passes": float(passes.split(" ", 1)[1]),
+        "decision": tail.removeprefix("decision: ") if tail else None,
     }
 
 
