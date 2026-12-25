@@ -66,7 +66,7 @@ namespace pycauset::cpu_detail {
     // second route, past the room, puts the bases in a file (the block solver's only:
     // `basis_file`).
     core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
-                           int bases = 2, bool basis_file = true);
+                           int bases = 2, bool basis_file = true, uint64_t ritz_cols = 0);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,

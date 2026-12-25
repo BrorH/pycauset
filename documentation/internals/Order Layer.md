@@ -207,8 +207,17 @@ percolation, materialise, restriction) its result, so the result's place and the
 are the plan's. Rows visited in order come from the relation's pass (`InOrderRows` over
 `pass()`: stored bits front to back with read-ahead, explicit past the memory); `cursor()` is
 only for rows truly on demand (the links' and counted elements' futures, B's rows in paths,
-closure's rows above, restriction's chosen rows). Long loops check for Ctrl-C (counts per band,
-intervals per row block).
+closure's rows above). A restriction's chosen rows come from `ChosenRows`: out of core, ranges of
+the pass around them (rows less than 1 MB apart share a range), else one row on demand. The
+ranges a family's workers read are `order::row_ranges` (counts, materialise, products, paths):
+about equal weight, and on the explicit route each at least a scan piece (4 MB), because each
+range is read on its own, rounded out to whole sectors at both ends (the relation count at
+n = 4097 read its 256 ranges of ~4 KB twice over, 1.98 reads; 2026-12-25). Long loops check for
+Ctrl-C (counts per band, intervals per row block). Left outside the families on purpose:
+`C @ C.T` / `C.T @ C` (common futures and pasts, `bit_gram` in CpuMatmul.cpp) write the triangle out
+as dense bits and popcount its rows. Their result is n^2 int32, 32 times the relation's bits, so
+the result bounds the size they can run at long before the bits' build or reads matter (n = 10^6:
+a 4 TB result against 62.5 GB of bits), and the entry's matmul plan already declares it.
 
 Every family follows the engine's kernel rules: one kernel per family, templated on the tile
 form and the vector width (picked once per call); loops run through `ParallelFor` or call
