@@ -724,24 +724,20 @@ void solve_by_chunks(const T* f, bool f_file, uint64_t n, const int64_t* piv, co
         const uint64_t wg = g1 - g0;
         const T* xg = xbuf.get();
         const uint64_t rows = std::max<uint64_t>(1, kPanelBytes / (nrhs * sizeof(T)));
-        if (inverse) {
-            for (uint64_t a0 = 0; a0 < wg; a0 += rows) {
-                const uint64_t a1 = std::min(wg, a0 + rows);
-                ParallelFor(static_cast<size_t>(a0), static_cast<size_t>(a1), [&](size_t c) {
-                    std::memcpy(x + perm[g0 + c] * n, xg + c * n, n * sizeof(T));
-                });
-                if (x_file)
-                    for (uint64_t c = a0; c < a1; ++c) core::write_behind_account(x + perm[g0 + c] * n, n * sizeof(T));
-            }
-            continue;
-        }
-        for (uint64_t i0 = 0; i0 < n; i0 += rows) {
-            const uint64_t i1 = std::min(n, i0 + rows);
-            ParallelFor(static_cast<size_t>(i0), static_cast<size_t>(i1), [&](size_t i) {
-                T* row = x + i * nrhs + g0;
-                for (uint64_t c = 0; c < wg; ++c) row[c] = xg[c * n + i];
+        const uint64_t units = inverse ? wg : n;  // (rows of x put: the inverse's columns of Z, else X's rows)
+        auto row_of = [&](uint64_t k) { return inverse ? x + perm[g0 + k] * n : x + k * nrhs; };
+        for (uint64_t a0 = 0; a0 < units; a0 += rows) {
+            const uint64_t a1 = std::min(units, a0 + rows);
+            ParallelFor(static_cast<size_t>(a0), static_cast<size_t>(a1), [&](size_t k) {
+                if (inverse) {
+                    std::memcpy(row_of(k), xg + k * n, n * sizeof(T));
+                    return;
+                }
+                T* row = row_of(k) + g0;
+                for (uint64_t c = 0; c < wg; ++c) row[c] = xg[c * n + k];
             });
-            if (x_file) core::write_behind_account(x + i0 * nrhs, (i1 - i0) * nrhs * sizeof(T));
+            if (x_file)
+                for (uint64_t k = a0; k < a1; ++k) core::write_behind_account(row_of(k), nrhs * sizeof(T));
         }
     }
     if (reported) core::long_run_finish(started);
