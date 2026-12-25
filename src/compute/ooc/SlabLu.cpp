@@ -113,7 +113,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, c
     // in runs of the slab's width); F (the result) on the route past the memory written once and
     // read P / (2 G) times by the later groups, then read and written once more by the fix-up.
     const int ops = c.n_operands;
-    const double a_runs = a && m * n ? column_run_factor(w * (a->bytes / (m * n))) : 1.0;
+    const double a_runs = a && m > 0 && n > 0 ? column_run_factor(w * (a->bytes / (m * n))) : 1.0;
     c.routes[0].sweeps = [=](int i, uint64_t) {
         return i < ops ? core::Sweeps{a_runs, 0} : core::Sweeps{0, 1};
     };
