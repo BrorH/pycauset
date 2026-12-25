@@ -349,6 +349,7 @@ private:
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
     std::optional<core::ReadRoute> route_;
     std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
+    std::shared_ptr<void> drawn_;                 // (or drawn from the governing plan's work: Plan::draw_work)
 };
 
 }  // namespace pycauset::io

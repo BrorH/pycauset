@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "CpuKernelsCommon.hpp"
+#include "../ooc/Panels.hpp"
 
 namespace pycauset {
 using namespace cpu_detail;
@@ -154,33 +155,6 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
 }  // namespace
 
 namespace {
-// The row blocks of a blocked row-major ?gemv (rows x cols) whose sums are the bits of one ?gemv
-// call over the whole matrix, NumPy's M @ x of the same values. OpenBLAS's row-major no-transpose
-// gemv (interface/gemv.c, driver/level2/gemv_thread.c) runs single-threaded below
-// 115200 x GEMM_MULTITHREAD_THRESHOLD (4) elements, else splits the rows into one range a BLAS
-// thread, each ceil(rows left / threads left) (at least 4), and its kernel takes a range's rows
-// in groups of 4 from the range's start, the last few singly, each group's sums in another
-// order. So blocks start at those ranges and at multiples of 4 rows from a range's start; each
-// block (at most 8K elements, or 4 rows: a range is never narrower) runs single-threaded itself,
-// and its buffer comes back from the pool. tests/engine/test_products_promotion.py checks the
-// bits (a BLAS update that changes these rules fails there).
-// threads false: the ranges of a single-threaded call, the same bits whatever the thread count
-// (structured classes: their sums never depended on it; a dense one's ?gemv did, as NumPy's).
-std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads_split) {
-    std::vector<uint64_t> ranges{0};
-    const uint64_t threads = !threads_split || rows * cols < 115200 * 4
-                                 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
-    for (uint64_t left = rows, t = 0; left > 0; ++t) {
-        const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
-        ranges.push_back(ranges.back() + w);
-        left -= w;
-    }
-    const uint64_t k = 4 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 4, 1, 16);
-    std::vector<uint64_t> starts{0};
-    for (size_t r = 0; r + 1 < ranges.size(); ++r)
-        for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
-    return starts;
-}
 // y = op(a) x for rows `a` read in T and x, y in W (y + op(a) x when `add`): one ?gemv when T is W.
 // A real T with a complex W (real storage times a complex vector): a real ?gemv on each part, the
 // parts of x and y two apart in place, so the matrix is read once in its real type (read as
@@ -329,7 +303,11 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
         }
-        const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
+        // The blocks of NumPy's one ?gemv (ooc::gemv_row_blocks; threads: a dense class's, whose sums
+        // depended on the thread count as NumPy's do; a structured class's never did).
+        // Blocks of at most 8K elements (or 4 rows): each its own scratch, from the pool.
+        const std::vector<uint64_t> starts = ooc::gemv_row_blocks(
+            rows, cols, m.get_structure() == Structure::DENSE, 4 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 4, 1, 16));
         const values::Reader<T> reader(m);
         const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
         const char* base = file ? file->base : nullptr;
@@ -348,22 +326,16 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             });
         };
         // A dense file past the memory (another dtype's: int8, float16, float64 times a float32
-        // vector): its stored rows by the stored-rows source, pieces of whole blocks of about
-        // 16 MB, on the explicit route read into the walk's buffer, else the next one asked for in
-        // the mapping. Read through the mapping block by block, its pages came in as each block
-        // faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The blocks, so the
-        // sums, are the same.
+        // vector): its stored rows by the stored-rows source, pieces of whole blocks
+        // (ooc::gemv_pieces), on the explicit route read into the walk's buffer, else the next one
+        // asked for in the mapping. Read through the mapping block by block, its pages came in as
+        // each block faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The
+        // blocks, so the sums, are the same.
         const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
         if (walk) {
-            std::vector<uint64_t> at{0};  // (block indices of the pieces' first rows)
-            for (size_t b = 1; b + 1 < starts.size(); ++b)
-                if ((starts[b] - starts[at.back()]) * row_bytes + (starts[b + 1] - starts[b]) * row_bytes > (uint64_t{16} << 20))
-                    at.push_back(b);
-            at.push_back(starts.size() - 1);
-            std::vector<uint64_t> piece_rows;
-            for (uint64_t b : at) piece_rows.push_back(starts[b]);
-            io::StoredRows(*file, {std::move(piece_rows)}, io::Passes::again, {}, walk->explicit_route())
-                .for_each([&](const io::RowPiece& q) { blocks(at[q.index], at[q.index + 1], q.data); });
+            const ooc::GemvPieces g = ooc::gemv_pieces(starts, row_bytes, ooc::gemv_piece_cap(true, file->bytes));
+            io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())
+                .for_each([&](const io::RowPiece& q) { blocks(g.first[q.index], g.first[q.index + 1], q.data); });
         } else {
             blocks(0, starts.size() - 1, nullptr);
         }

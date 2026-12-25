@@ -112,7 +112,9 @@ READS = [
     pytest.param("A.sum(axis=0)", id="sum_axis0"),
     # The record of what still reads through a mapping past RAM (2026-12-25, r2 1cc5964: the
     # device read the operand, the ledger 0 bytes). Each moves up when its route reads explicitly.
-    pytest.param("A @ pc.vector([1.0] * A.shape[1])", id="matvec", marks=_mapped("69 MiB, ledger 0")),
+    # The matrix-vector product (the Krylov solvers' step) reads its pieces of whole gemv blocks
+    # explicitly: a sixteenth of a file, within the walk's eighth (ONE_READ_PATH.md, part 6).
+    pytest.param("A @ pc.vector([1.0] * A.shape[1])", id="matvec"),
     pytest.param("pc.det(A)", id="det", marks=_mapped("69 MiB, ledger 0 (slab LU)")),
 ]
 

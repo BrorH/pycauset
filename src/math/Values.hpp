@@ -1078,6 +1078,14 @@ void walk_bands_of(uint64_t rows, uint64_t tile, const Body& body, const std::ve
     });
 }
 
+// The most rows a walk's tile may have where the tile is the family's own choice (a scan's read
+// buffer): the walk's bands are whole tiles of about a 32nd of the operand, and a band past an
+// eighth of it is read in the mapping (StoredRows), so a tile of more than rows / 32 (at least 32)
+// would leave the walk. Values never depend on it.
+inline uint64_t walk_tile(uint64_t rows, uint64_t tile) {
+    return std::max<uint64_t>(1, std::min<uint64_t>(tile, std::max<uint64_t>(32, rows / 32)));
+}
+
 // The band walk (documentation/dev/design/ONE_READ_PATH.md): a family's row loop over tiles of
 // `tile` rows ([0, rows), the last tile may be short), in bands of whole tiles, body(t0, t1) running
 // tiles [t0, t1) (its own parallel loop). Every operand whose reader can hold bands (band_storage)

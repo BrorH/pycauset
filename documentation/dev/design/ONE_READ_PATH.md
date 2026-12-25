@@ -119,6 +119,49 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   inside parallel tiles, so it needs its route from the caller), the narrow-run tiles above,
   Reader::ahead_rows_, FileRows, Gather, ViewRead read_rows.
 
+### State (2026-12-25, part 5)
+- **D, nanmean read twice:** the sum and the count were two calls. `reduce::Both<A, B>`
+  (ReduceAccumulators.hpp) runs two accumulators over one read (one of them exact, so the other's
+  values and lane order are its own); `nansum_count` / `nansum_count_axis` are nanmean's one call.
+  Any reduction made of two (a mean with its count, extremes with a sum) uses it.
+- **D, scans left the walk:** a scan's read buffer of up to 256 rows is its tile, and a band of a
+  walk is whole tiles; past an eighth of the operand the walk reads in the mapping (StoredRows).
+  `values::walk_tile(rows, tile)` caps a family-chosen tile at rows / 32 (at least 32), so the walk
+  holds it. The scan cells of dense and triangular rows read once on the explicit route now.
+- **M, the device meter caught the product step:** a matrix-vector product (the Krylov solvers'
+  step) past the memory read its file through the mapping, with no breach, two ways. (1) Its
+  walk's two buffers were claimed again on top of the plan's claim, which already held them for the
+  route ("no room": the mapping). `core::Plan::draw_work` lends a step's working memory from the
+  governing plan's work part; StoredRows takes its buffers there first. (2) Its 64 MB panels are
+  past the explicit route's eighth of any file under 512 MB. Not changed: smaller panels change
+  the bits of a same-dtype product in RAM (OpenBLAS splits each gemv's rows by its threads; the
+  panels are NumPy's one gemv today, tests/engine/test_products_promotion.py). The fix is the
+  mixed-dtype route's: NumPy's thread split as the blocks (gemv_row_blocks), pieces of whole
+  blocks (CpuSolverMatvec.cpp) for the same-dtype product too.
+- **Left: narrow runs** (the symmetric family's scans 2.99x, a transposed operand's flat scan
+  2.0x, bits 6.6-8x). A bulk band of 512 rows reads a 4 KB run of every stored row above it, and an
+  unaligned 4 KB run is two pages: past the memory each page is read by two bands. Wider runs need
+  a wider band (32 KB runs: 4,096 rows, 3.2 GB at n = 10^5), so the band is a plan question
+  (`Plan::step(min = today's band, want = 32 KB runs)`), and the gate, which gives no room, would
+  still see the minimum; or the walk keeps each stored row's last page for the next band (n pages).
+  Not built: it needs a real-size measurement first.
+- **D, selections** (nonzero, argwhere, flatnonzero, where(c), a[mask]) count, then fill: two reads
+  of the mask, because the result is made at its exact size. A one-pass form needs a result that
+  grows (positions are 16 bytes a set bit, so the mask's second read is at most 1/128 of the
+  result's bytes for a dense mask): declare the two passes, or let the sink grow the result.
+
+### State (2026-12-25, part 6)
+- **M, the matrix-vector product reads once on the explicit route:** every untransposed product
+  (dense ?gemv on storage of the vector's dtype, another dtype's blocked rows, a selection, a
+  pending element-wise result) runs its rows as `ooc::gemv_row_blocks` (Panels.hpp): NumPy's one
+  ?gemv's thread ranges, split at multiples of 4 rows, each block below OpenBLAS's threading size
+  so it runs single-threaded. Their sums are that one call's whatever the blocks' size, so the
+  pieces (`ooc::gemv_pieces`, whole blocks) are free: a file read by pieces takes a sixteenth of
+  itself (within the walk's eighth, so files under 512 MB read explicitly too), anything else one
+  piece, which is the one ?gemv itself. NumPy's bits now at every size (the 64 MB panels were
+  separate gemv calls past 64 MB: 122 MB float64, 95 MB float32 and 488 MB float64 differed).
+  test_ledger_equals_device's matvec case moved up (device = ledger).
+
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
 its cells: the snapshot may only shrink (CI's `--ratchet`).
 
