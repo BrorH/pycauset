@@ -305,9 +305,11 @@ jobs:
       # temporary file. Fails on a problem the committed snapshot (documentation/dev/atlas/io.json.gz)
       # does not hold or that grew, and on a snapshot holding more problems than the base branch's
       # (known problems only shrink). Every PR, not only the full tier: this is the gate that keeps
-      # re-reads and raw writes from passing the RAM-sized suites unseen.
-      - name: I/O column (one read, one write per cell past the memory; Linux, ~4 min)
-        if: runner.os == 'Linux'
+      # re-reads and raw writes from passing the RAM-sized suites unseen. Like the atlas, it runs
+      # for an engine change (tools/select_tests.py) and not in r2's cache builds; 15-23 minutes
+      # on the runner on 25 December, the longest step of the Linux job.
+      - name: I/O column (one read, one write per cell past the memory; Linux, ~15-23 min)
+        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
         timeout-minutes: 25
         shell: bash
         env:
