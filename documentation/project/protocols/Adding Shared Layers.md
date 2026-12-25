@@ -105,17 +105,17 @@ A lock nobody has tried to break is a comment. Before the PR is opened:
 ## 5. The guards have guards
 
 The keys, the planted cases, the table of locks and the checks themselves are the **guard
-files** (`GUARDS` in `tools/check_layers.py`). Two labels govern them, and both belong to the
-project's owner. A thread asks for a label with its reason. It does not add one itself.
+files** (`GUARDS` in `tools/check_layers.py`). Two sign-offs govern them, and both belong to
+the project's owner. A thread asks with its reason. It never gives one itself.
 
-| Label | Needed when a PR | Why |
+| Sign-off | Needed when a PR | Why |
 |---|---|---|
-| `layer-guards` | changes a guard file | a guard changes on purpose, in the open |
-| `layer-exception` | adds a file to a legacy list, raises a bypass count, adds a layer with an open lock, opens or removes a lock | the lists and counts only shrink |
+| the label `layer-guards` | changes a guard file | a guard changes on purpose, in the open |
+| Bror's approval (the status "Bror's sign-off", yellow until then: [[dev/design/SIGNOFF]]) | adds a file to a legacy list, raises a bypass count, adds a layer with an open lock, opens or removes a lock (a declared exception) | the lists and counts only shrink, and an exception must not become every new operation's route |
 
-`.github/workflows/layer-guards.yml` runs these two rules from the base branch's copy of the
-tools, so a PR cannot change the check that judges it. Every use of a label is written to the
-issue "Layer guards: labels used".
+`.github/workflows/layer-guards.yml` and `bror-signoff.yml` run from the base branch's copy of
+the tools, so a PR cannot change the check that judges it. Every use of the label is written to
+the issue "Layer guards: labels used".
 
 ## 6. What this does not do
 

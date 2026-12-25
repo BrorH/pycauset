@@ -2,9 +2,10 @@ name: Bug catalog page
 
 # documentation/dev/BUG_CATALOG.md is built from documentation/dev/catalog/ (one file per finding;
 # tools/catalog.py). Pull requests add or change those files and never the page, so two PRs that
-# each add a finding no longer conflict; after each merge into r2 this rebuilds the page and
-# commits it to r2 ([skip ci]). It runs on r2 only, never on a PR branch; its push uses the
-# workflow's GITHUB_TOKEN, whose pushes start no workflow (so it never re-triggers itself). The PR side of the check is in pr-rules.yml.
+# each add a finding no longer conflict; after each merge into r2 this rebuilds the page and lands
+# it on r2 through a pull request that passes r2's required checks (tools/bot_pr.sh; r2 takes no
+# direct push), its commit marked [skip ci]. It runs on r2 only, never on a PR branch; the workflow's
+# GITHUB_TOKEN starts no push workflow (so it never re-triggers itself). The PR side of the check is in pr-rules.yml.
 
 on:
   push:
@@ -17,7 +18,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write  # the page's commit to r2
+  contents: write  # the page's branch, and the merge
+  pull-requests: write  # its PR
+  actions: write  # starting the required checks on it (tools/bot_pr.sh)
 
 jobs:
   render:
@@ -29,17 +32,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for i in 1 2 3 4 5; do
-            git pull -q --rebase origin r2
-            python tools/catalog.py render
-            git add documentation/dev/BUG_CATALOG.md
-            git diff --cached --quiet && { echo "the page is current"; exit 0; }
-            git commit -q -m "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
-            git push -q origin HEAD:r2 && exit 0
-            git reset -q --hard origin/r2
-            sleep $((i * 10))
-          done
-          echo "::error::could not push the catalog page to r2"; exit 1
+          python tools/catalog.py render
+          git add documentation/dev/BUG_CATALOG.md
+          git diff --cached --quiet && { echo "the page is current"; exit 0; }
+          title="Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+          git commit -q -m "$title"
+          tools/bot_pr.sh "bot/catalog-${GITHUB_SHA:0:8}" "$title"
