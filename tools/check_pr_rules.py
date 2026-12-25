@@ -171,6 +171,13 @@ def layer_rules(base: str, head: str, labels: set[str]) -> list[str]:
                     for sha in (merge_base, head))
         if was is not None and now is not None and now > was:
             grew.append(f"{path}: {name} rose from {was} to {now}: a bypass count only goes down")
+    floors = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
+                     for f, n in lock.get("floors", ())})
+    for path, name in floors:
+        was, now = (None if (text := _at(sha, path)) is None else check_layers.members(text, path, name)
+                    for sha in (merge_base, head))
+        if was is not None and now is not None and was - now:
+            grew.append(f"{path}: {', '.join(sorted(was - now))} left the set {name}: it only grows")
     if grew and LAYER_EXCEPTION not in labels:
         msgs.append("this PR lets more go around a shared layer:\n  " + "\n  ".join(grew) + f"\nThat needs the label "
                     f"`{LAYER_EXCEPTION}`, which the maintainer gives. Move the new code onto the layer instead, or "

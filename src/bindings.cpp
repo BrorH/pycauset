@@ -14,6 +14,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/Operators.hpp"
 #include "pycauset/core/TimeLeft.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -236,6 +237,20 @@ PYBIND11_MODULE(_pycauset, m) {
          "_operation_exit() -> None\n\nInternal: end the innermost operation name of this thread."},
         {nullptr, nullptr, 0, nullptr}};
     if (PyModule_AddFunctions(m.ptr(), operation_functions) != 0) throw py::error_already_set();
+    m.def("_operators", []() {
+        py::list out;
+        for (const pycauset::ops::Row& r : pycauset::ops::table()) {
+            py::list reads;
+            for (size_t b = 0; b < std::size(pycauset::ops::kReadsNames); ++b)
+                if (r.reads & (1u << b)) reads.append(py::str(std::string(pycauset::ops::kReadsNames[b])));
+            out.append(py::make_tuple(py::str(std::string(r.label)), r.tier == pycauset::ops::Tier::Core, py::tuple(reads),
+                                      py::str(std::string(r.exempt))));
+        }
+        return out;
+    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, exempt): "
+       "the name the call boundary reports, whether it is of the core tier, the read classes its cost may "
+       "contain beyond once ('product', 'factor', 'iterative'), and why no measured case is required of it "
+       "('' when one is).");
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner).

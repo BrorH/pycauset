@@ -45,8 +45,9 @@
   "read.stored_rows": [
     {"how": "ratchet", "bypass": "a private read loop with I/O hints of its own, or file I/O outside core",
      "counts": [["tools/memory_ratchet.json", "read_loops"], ["tools/memory_ratchet.json", "raw_io"]]},
-    {"how": "ratchet", "bypass": "a call that reads an operand more often than its class allows, writes a result twice or past the writer, or makes a temporary file, let through by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the operator registry replaces it)",
-     "counts": [["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]},
+    {"how": "ratchet", "bypass": "a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it)",
+     "counts": [["include/pycauset/core/Operators.inc", "reads"], ["include/pycauset/core/Operators.inc", "exempt"],
+                ["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]},
     {"how": "open", "bypass": "a kernel reads the mapped bytes through the const pointer (about 200 sites in 26 files: VALIDATION.md)",
      "reason": "phase 1b: the read key, its legacy list shrinking with the reader rewrite (thread: Find why reads and writes repeat, part 3)"}
   ],
@@ -58,7 +59,10 @@
      "counts": [["tools/memory_ratchet.json", "fit_questions"], ["tools/memory_ratchet.json", "placement_questions"],
                 ["tools/memory_ratchet.json", "python_fit"]]},
     {"how": "open", "bypass": "storage made with no plan governing the call",
-     "reason": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"}
+     "reason": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"},
+    {"how": "open", "bypass": "the cost of a call (device bytes, peak memory, arithmetic) decided inside the routine: predicted by no one before it runs and held against no measurement after; the route chosen without comparing costs; a second estimate of the same work beside the plan's (the progress line's, the BLAS turn's, the bindings' thresholds, a solver's own forecast)",
+     "floors": [["include/pycauset/core/Operators.inc", "core"]],
+     "reason": "phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size"}
   ],
   "plan.sizes": [
     {"how": "open", "bypass": "a pass, panel or band size fixed in the kernel instead of read from the plan's grant",
@@ -74,8 +78,9 @@
      "planted": ["raw_key_outside_grant", "write_through_read_pointer", "forged_grant", "keyless_raw", "mapper_without_key",
                  "root/src/math/ungranted_write", "root/src/core_extra/lookalike_directory"]},
     {"how": "ratchet", "bypass": "file I/O outside core", "counts": [["tools/memory_ratchet.json", "raw_io"]]},
-    {"how": "ratchet", "bypass": "a call that reads an operand more often than its class allows, writes a result twice or past the writer, or makes a temporary file, let through by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the operator registry replaces it)",
-     "counts": [["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]}
+    {"how": "ratchet", "bypass": "a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it)",
+     "counts": [["include/pycauset/core/Operators.inc", "reads"], ["include/pycauset/core/Operators.inc", "exempt"],
+                ["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]}
   ],
   "write.private": [
     {"how": "tracker", "of": "write.sink", "bypass": "a private writer reporting to the write-behind",
