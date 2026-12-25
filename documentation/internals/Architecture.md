@@ -1232,7 +1232,7 @@ date.
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 11 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1241,7 +1241,6 @@ date.
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
-- `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
