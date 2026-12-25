@@ -10,7 +10,13 @@ interactive session: the statements, then their output and timing. Closing the w
 touch the run. Start it before or after the run: until LOG exists it waits with no window, and the
 window opens when the run starts writing.
 """
-import argparse, os, re, subprocess, sys, time
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
 
 BAR = re.compile(r"^pycauset .*\[[#-]+\]\s+\d+%")  # a progress line: shown in place, one line
 _on_bar = [False]
@@ -23,9 +29,11 @@ def show(text: str) -> None:
             continue
         line = piece.rstrip()
         if BAR.match(line):
-            sys.stdout.write("\r" + line[:150].ljust(150)); _on_bar[0] = True
+            sys.stdout.write("\r" + line[:150].ljust(150))
+            _on_bar[0] = True
         else:
-            sys.stdout.write(("\n" if _on_bar[0] else "") + line + "\n"); _on_bar[0] = False
+            sys.stdout.write(("\n" if _on_bar[0] else "") + line + "\n")
+            _on_bar[0] = False
     sys.stdout.flush()
 
 
@@ -41,15 +49,24 @@ def follow(paths: list) -> None:
                 pos[path] = 0
             if size > pos[path]:
                 with open(path, "rb") as f:
-                    f.seek(pos[path]); data = f.read(size - pos[path]); pos[path] = size
+                    f.seek(pos[path])
+                    data = f.read(size - pos[path])
+                    pos[path] = size
                 show(data.decode("utf-8", "replace"))
         time.sleep(0.5)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("log"); ap.add_argument("--also", nargs="*", default=[], help="more files to follow in the same window (a run's stderr: the progress lines)")
-    ap.add_argument("--title", default="PyCauset run"); ap.add_argument("--here", action="store_true")
+    ap.add_argument("log")
+    ap.add_argument(
+        "--also",
+        nargs="*",
+        default=[],
+        help="more files to follow in the same window (a run's stderr: the progress lines)",
+    )
+    ap.add_argument("--title", default="PyCauset run")
+    ap.add_argument("--here", action="store_true")
     ap.add_argument("--wait", action="store_true", help=argparse.SUPPRESS)  # the hidden waiter
     a = ap.parse_args()
     if a.here:
@@ -60,12 +77,34 @@ def main() -> None:
         while not os.path.exists(a.log):
             time.sleep(2)
         flags = subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), os.path.abspath(a.log), "--title", a.title, "--here", "--also", *map(os.path.abspath, a.also)],
-                         creationflags=flags)
+        subprocess.Popen(
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                os.path.abspath(a.log),
+                "--title",
+                a.title,
+                "--here",
+                "--also",
+                *map(os.path.abspath, a.also),
+            ],
+            creationflags=flags,
+        )
     else:  # wait for the log with no window, then open one
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), os.path.abspath(a.log), "--title", a.title, "--wait", "--also", *map(os.path.abspath, a.also)],
-                         creationflags=flags)
+        subprocess.Popen(
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                os.path.abspath(a.log),
+                "--title",
+                a.title,
+                "--wait",
+                "--also",
+                *map(os.path.abspath, a.also),
+            ],
+            creationflags=flags,
+        )
 
 
 if __name__ == "__main__":
