@@ -118,6 +118,11 @@ small tiles. Its `KNOWN` list is a ratchet in `tools/layers.json`. A parallel lo
 hold tiles claims them as a step, as many times over as the threads that run parts at once
 (`core::Plan::loop`, the structure check's row blocks). The axis reductions made no plan
 until then: 1.5 to 2.9 MB at n = 3000 on 4 threads, and 20 threads' worth on the PC.
+The map, zip, scan and gather families' parts do not take `Plan::loop` yet, and need not: at
+n = 6000 on disk with 400 MB of room their pool scratch peaks at 0 to 32 MB (`a + s.T`'s
+mirror tiles), inside their entry plan's claim of 92 to 462 MB, with nothing over or unplanned
+(measured 2026-12-25 on 4 threads; five times that on 20 threads still fits). A family whose
+parts grow past that takes it.
 
 *Still open:* large `std::vector` and `new[]` in kernels (the heap, which nothing charges) are a
 rule of the syntax-tree checker (§5).
