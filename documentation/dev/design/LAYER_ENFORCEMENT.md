@@ -463,6 +463,61 @@ Limits: work units are a model (cache behaviour, thread scaling and what BLAS do
 are not in them), so the time left is an estimate and the gates are on the counts. Nothing of
 this section but the tier column is built.
 
+### 4.10 Tested against the record: the third this design did not cover
+
+The look-back of 2026-12-25 (project files `analysis/memory-faults-history/`) classed the
+catalogue's 156 memory entries of 18 to 24 December by the decision that was wrong, and found 80
+more resource faults in the earlier catalogue filed as speed or dtype bugs. Held against §1-§4.9:
+
+| Class (entries of the week) | Caught by | State |
+|---|---|---|
+| passes decided locally (15), temporaries written whole (15), a result placed late or written twice (9) | the chain of §4.1, the read classes, the plan before the work | the meter and the choice are not built |
+| access against the storage's layout (29) | the read key and the one reader | not built (the reader is in rewrite) |
+| a cheaper form dropped (9) | §4.8 | `realized` built |
+| writes outside the sink (4) | the write key | **built** |
+| memory outside any budget (9) | the scratch key; the memory link of §4.9 | not built |
+| **wrong memory figures and refusals (23), residency (8), page behaviour that differs by OS (18), copy-on-write (2)** | **nothing above** | **a hole** |
+| storage correctness (9), measurement blind spots (6) | not a layer's matter. The counts of §4.9 do not depend on the disk's health; the real-size runs do, and need a protocol | |
+
+A third of the week's memory faults (51 of 156) lies outside everything above, and it holds the
+one class that grew through the week (the figures: 3, 0, 1, 3, 4, 12 a day). Seven fixes went to
+one formula, "what is free", each to one of its terms.
+
+**Its cause: past RAM the engine computes in memory it does not own.** A stored matrix is a
+mapping, so the working set is the operating system's page cache. Which pages stay, when dirty
+ones are written and what is read ahead, the pager decides. The engine learns what happened from
+counters that differ by OS and container (`MemoryGovernor`), derives five figures of room from
+them (`MemoryBudget`: `room`, `machine_room`, `room_for_files`, `room_giving_back_files`,
+`room_for_held`), and steers with hints and a background writer (`WriteBehind`, `keep_resident`,
+`give_back`). Two deciders for one resource, one of them seen only through its counters. The
+record's chains are the forms this takes: one figure counted twice (a dozen PRs), the
+write-behind writing out or pausing what a kernel was using (four times, two of them freezes),
+the keep rule re-reading a resident file 2,000 times (reverted), a mapped write on a full volume
+killing the process, 25 PRs for Windows' differences. Database engines met the same faults and
+left the mapping for a buffer pool of their own (Crotty, Leis and Pavlo, "Are You Sure You Want
+to Use MMAP in Your Database Management System?", CIDR 2022).
+
+**The rule that closes it: past RAM, the engine computes only in memory it allocated.** Data
+moves between the device and buffers under the plan's claim, by explicit reads and writes (the
+reader, the sink). Then:
+- "what is free" is the limit less the engine's own claims: arithmetic on one ledger, with
+  nothing to count twice. An OS counter answers one question, how much the machine gives the
+  process, in one place;
+- residency is the plan's decision, carried out by holding or freeing a buffer. No hint the OS
+  may ignore, and no background writer racing a kernel;
+- Linux and Windows differ in the read and the write call, and nowhere else.
+In RAM nothing changes: a value that fits is held whole, and the same kernels run on it.
+
+This is a third redesign beside the two of §7b, and mostly a deletion (the governor's readings,
+the budget's figures and the write-behind are about 1,900 lines of core, their hints are called
+from 27 files). **It is a hypothesis until measured.** The record also holds explicit reads
+slower than the mapping for column bands (12-22), reads without read-around at a third of the
+disk's speed (PR 212), and a product that writes once and is 1.5 to 1.9 times slower on the
+reference machine (PR 720). So the order is: one core operation, the inverse past RAM, on owned
+buffers only, end to end, its bytes, memory and work predicted and then measured on the reference
+machine. Its mapped route is deleted when the owned one runs at the disk's speed, and not before.
+Then the other core rows. The mapping past RAM goes when the legacy lists are empty.
+
 ## 5. A syntax-tree checker for what has no accessor (phase 5)
 
 `tools/check_layers.py` grows rules over libclang (the real compile flags of
@@ -514,6 +569,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 | 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
 | 4c | the grid and regime-coverage tests (§4.4) | after 4 and 4b |
 | 4d | work in the cost and counted; the complexity gate; the progress line from the decision record; the core tier measured at real size (§4.9) | the tier column **built**; the rest with the plan's owner, after the look-back's catalogue |
+| 4e | memory past RAM owned by the engine: one core operation on owned buffers, measured; then the figures, the write-behind and the hints go (§4.10) | to be proven first |
 | 5 | the syntax-tree checker and the Python rules (§5) | |
 
 Each phase moves the routines it touches onto the layer in the same PR where that is small, and
@@ -531,10 +587,11 @@ and that is permission, not a preference. The evidence, piece by piece:
 | The plan's contract (`Cost`, `Route`, the choice, residency) | 407 lines; a cost written in 13 places in 9 files; 36 files that make a plan | **redesign the contract** | One `passes` figure, a preferred first route, first-come residency and eight special flags cannot express "keep what is swept most". Each real-scale failure added a flag (§4.3) |
 | A value's forms (class, recipe, cache, the order layer's representations) | four mechanisms | **a contract over them, not a merge** | The hook exists (`LazyRecipe::realized`, the derived-value cache). What was missing is the rule and its measurement (§4.8). Merging the four would be a rewrite with no measured gain |
 | Checks and validations | a few files | **a contract change** | steps of their call, answered by the class, kept |
+| Who owns memory past RAM (`MemoryGovernor`, `MemoryBudget`'s figures, `WriteBehind`, the residency hints) | about 1,900 lines of core, called from 27 files | **replace, after one measured proof** | A third of the week's memory faults (§4.10). With owned buffers most of it is deleted, not rewritten |
 | The enforcement (keys, registry, meter, preview) | new | **build** | |
 
-So: no rewrite of the engine. Two deep, contained redesigns (the access layer and the plan's
-contract, together about 4% of the lines), and everything else is adoption that the locks force
+So: no rewrite of the engine. Three deep, contained redesigns (the access layer, the plan's
+contract and the ownership of memory past RAM, together about 7% of the lines), and everything else is adoption that the locks force
 and the scorecard counts. The reason is in the measurements: one central change moves hundreds of
 cells (the band walk: 1,110 cells; one plan change: `inv` from 95 passes to 7; a 22-line change
 to one shared check: 4 h 13 min to 14 s). That is what a contract problem looks like. A kernel
