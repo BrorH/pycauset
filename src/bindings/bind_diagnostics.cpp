@@ -372,6 +372,29 @@ void bind_diagnostics(py::module_& m) {
     // "mapped_read" (its bytes summed through the mapping, past the source), "double_write" (a new
     // dense result put through the shared writer twice), "raw_write" (a new dense result written
     // and handed back with none of its rows put through the writer). Returns the result (the writes) or the sum.
+    // A walk of a plain dense file of 8-byte values (read as float64): its stored rows by pieces [starts[p], starts[p + 1]), each
+    // with its window of columns [j0[p], j1[p]) (io::Pieces::cols), on its read route; returns
+    // each piece's sum of its window's values (tests of the windowed reads: values and bytes read).
+    m.def("_debug_window_walk", [](const pycauset::MatrixBase& a, const std::vector<uint64_t>& starts,
+                                   const std::vector<uint64_t>& j0, const std::vector<uint64_t>& j1, bool backward) {
+        auto L = pycauset::io::dense_file_rows(a);
+        if (!L || L->stride != a.cols() * sizeof(double) || starts.size() != j0.size() + 1 || j0.size() != j1.size())
+            throw py::value_error("_debug_window_walk: a plain dense file of 8-byte values (read as float64), one window per piece");
+        L->elem = sizeof(double), L->cols = a.cols();
+        pycauset::io::Pieces pieces{starts};
+        pieces.backward = backward;
+        for (size_t p = 0; p < j0.size(); ++p) pieces.cols.push_back({j0[p], j1[p]});
+        const auto route = pycauset::io::explicit_route(&a, L->base);
+        std::vector<double> sums(j0.size(), 0.0);
+        pycauset::io::StoredRows(*L, std::move(pieces), pycauset::io::Passes::once, {}, route ? &*route : nullptr)
+            .for_each([&](const pycauset::io::RowPiece& q) {
+                const double* x = reinterpret_cast<const double*>(q.data);
+                for (uint64_t r = q.r0; r < q.r1; ++r)
+                    for (uint64_t j = j0[q.index]; j < j1[q.index]; ++j) sums[q.index] += x[(r - q.r0) * a.cols() + j];
+            });
+        return sums;
+    }, py::arg("a"), py::arg("starts"), py::arg("j0"), py::arg("j1"), py::arg("backward") = false,
+          "Internal (tests): each piece's sum of its window's values, the file walked by windowed pieces.");
     m.def("_debug_io_plant", [](const std::string& kind, const pycauset::MatrixBase& a) -> py::object {
         // Judged at its own call boundary, as a public call is; not one (core/Operators.inc lists those).
         struct Boundary {
