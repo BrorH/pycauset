@@ -133,6 +133,16 @@ Each shared layer decides one thing once, for every operation. An operation that
 thing itself is a second decider; section 4 and the chapters' adoption tables list where that
 still happens.
 
+The layers are locked, one at a time, so that going around one does not build
+(`documentation/dev/design/LAYER_ENFORCEMENT.md`; the procedure for a new layer is
+[[project/protocols/Adding Shared Layers|Adding Shared Layers]]). A function that hands out what
+only a layer may hold takes a key (`core/Keys.hpp`): a writable pointer into storage is
+`data(PYCAUSET_RAW)`, which compiles in the storage classes, in core and in the files of a legacy
+list that only shrinks (`core/LegacyRawGrants.inc`). `tools/layers.json` says for every layer of
+this page how it is locked; `tools/check_layers.py` holds that table to the code, and the
+scorecard in LAYER_ENFORCEMENT.md shows which layers are locked by a key, which by a count that
+only goes down, and which are still open.
+
 ```mermaid
 flowchart LR
     subgraph DT["Dtype layer"]
@@ -754,13 +764,16 @@ chapter); the chapters name each file again where it plugs in.
 | `demos/` | short runnable examples |
 | `documentation/` | this site (mkdocs); `documentation/dev/` (not on the site): the plans, the bug catalog, design records, the atlas tables |
 | `experimental/` | parked code (CUDA, physics): not built, tested or documented with the package |
-| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
+| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_layers.py` with its table `layers.json`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
+| `cmake/enforcement/` | the layers' keys in the build: the definitions that anchor a key's grant, and the planted violations every configure compiles (each must fail; each control must compile) |
 
 ### include/pycauset/core and src/core: the shared layers
 
 | File | What it is |
 |---|---|
 | `Types.hpp` | `DataType`, `Structure`, the enums every layer shares |
+| `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
+| `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
@@ -1695,6 +1708,10 @@ its line (and the matching cell of its chapter's adoption table).
 - **Private writers, not the sink.** GEMM (`CpuMatmul.cpp:138`), the tiled GEMM
   (`TiledGemm.cpp:96`, `TiledGemm.hpp:61-164`), the slab LU and solves
   (`SlabLu.cpp:233`, `:562`, `:690`, `:733`) report to the write-behind themselves.
+- **Raw result writes are counted and frozen.** Every writable storage pointer is taken with
+  `PYCAUSET_RAW`: 161 uses in the 33 files of `core/LegacyRawGrants.inc` (`raw_keys` in
+  `tools/memory_ratchet.json`). No other file compiles with one, and a listed file's count only
+  goes down. The entries below are that list's work.
 - **Raw result writes in the kernels.** `kron` / `outer` (`Kron.cpp:168`), `int_matmul_exact`
   (`LinearAlgebra.cpp:153`), the diagonal products (`:1116`, `:1544`), the bit and triangular
   products and split DGEMM (`CpuMatmul.cpp:212`, `:573`, `:740`, `:790`, `:853`, `:984`, `:1024`),

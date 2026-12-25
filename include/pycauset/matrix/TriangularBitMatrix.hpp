@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pycauset/core/Keys.hpp"
+
 #include "pycauset/core/Targets.hpp"
 #include <cstdint>
 #include <string>
@@ -78,7 +80,7 @@ public:
 
     // Get the raw data pointer (useful for bulk operations)
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }
-    uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
+    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Factory method for random matrices
     static std::unique_ptr<TriangularMatrix<bool>> random(uint64_t n, double density,

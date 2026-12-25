@@ -254,7 +254,7 @@ void cpu::product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& r
         if constexpr (rules::is_blas_v<T>) {
             auto& c = cls::expect<DenseMatrix<T>>(result);
             bool packed = false;
-            if constexpr (rules::Rules<T>::is_real) packed = packed_columns<T>(a, b, c.data());
+            if constexpr (rules::Rules<T>::is_real) packed = packed_columns<T>(a, b, c.data(PYCAUSET_RAW));
             if (!packed) {
                 io::Stored out(result, false);  // (it may be an out= destination: the mapping, reported)
                 panels<T, T>(a, b, out, a.cols(), 0);

@@ -1,4 +1,6 @@
 #pragma once
+
+#include "pycauset/core/Keys.hpp"
 // The access planner (documentation/dev/design/ACCESS_PLANNER.md §3): the one place that knows where
 // a matrix's stored values lie and in which order a region of them is read.
 //
@@ -99,7 +101,7 @@ struct Layout {
         return {base + (offset(r) - origin), first(r), packed() || !transposed ? cols : rows};
     }
     // Stored row r of a storage the caller writes (a result it made, a scratch copy).
-    char* writable_row(uint64_t r) const { return const_cast<char*>(base) + (offset(r) - origin); }
+    char* writable_row(uint64_t r, key::Raw) const { return const_cast<char*>(base) + (offset(r) - origin); }
     // Whether logical (i, j) is stored at (j, i).
     bool mirrored(uint64_t i, uint64_t j) const { return folded() ? (transposed || j < i) : transposed; }
     // This layout with its stored rows from stored row r0 on at p (a panel of them made into
