@@ -5,6 +5,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
+#include <array>
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 #include <complex>
@@ -63,14 +64,14 @@ namespace pycauset::cpu_detail {
     // The plan of a Krylov solver over A (core/MemoryPlan.hpp): `bases` n x mcap bases of doubles
     // (the block solver's V and W, Spectra's Arnoldi basis), the projected problem and a restart's
     // block; A's storage (`a`, null: none stored) declared, read `passes` times at least. The
-    // block solver's bases are a storage of its own (`basis`: its V and W, one DenseMatrix of
-    // `bases` n x mcap doubles), declared as the call's temporary: the plan keeps it or A in
-    // memory, whichever saves more device bytes, and places the other in a file. Without one
-    // (Spectra's basis, in its own vectors) the bases are claimed in memory.
+    // block solver's V and W are storages of their own (`bases`: krylov_bases, two DenseMatrix of
+    // n x mcap doubles, made in that order), declared as the call's temporaries: the plan keeps
+    // each of them and A in memory or puts it in a file by the device bytes it saves. Without
+    // them (Spectra's basis, in its own vectors) the bases are claimed in memory.
     core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Operand* a, double passes,
-                           int bases = 2, const core::Temp* basis = nullptr);
-    // The block solver's basis as that temporary (2 n mcap doubles).
-    core::Temp krylov_basis(uint64_t n, uint64_t mcap);
+                           int bases = 2, const core::Temp* temps = nullptr, uint64_t ritz_cols = 0);
+    // The block solver's V and W as those temporaries.
+    std::array<core::Temp, 2> krylov_bases(uint64_t n, uint64_t mcap);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
