@@ -732,3 +732,33 @@ per step rather than promise a number.
    (b) Return the permutation as indices (a permutation class or `p_indices`, as SciPy's
    `permute_l` / `p_indices`). **Decided: (b)**: 1.15 GB for 12,000 indices is not worth
    keeping, and pre-alpha allows the change.
+
+## 10. Next: a plan that follows the machine during a call (R2, Bror 2026-12-25; not built)
+
+Today a call's claim, route and block sizes are fixed when its governing plan is made (§3.2:
+"the call never re-decides halfway"), and the margin is the fixed reserve (min(10% RAM, 2 GiB)).
+Only the write-behind, `keep_resident` and each new storage's placement react during a call.
+Bror's requirement: when another program takes memory the run gives way, and when memory is freed
+it takes it back. Measured on the PC (54k `inv`, 2026-12-25; the freezes of that day were a BIOS
+overclock, catalog 857): process private 24.64 GB against 23.29 GB claimed, so the account itself
+misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its plan.
+
+1. **The account checks itself (first).** Each governing plan records its peak claim next to the
+   process's measured peak private memory (Windows `PrivateUsage`, Linux `RssAnon`); a gate on
+   both systems over a set of past-memory calls, `measured <= claimed + max(64 MB, 3%)`, and the
+   same column in the PC scorecard. First term to attribute: OpenBLAS's per-thread buffers
+   (committed whole on Windows; `lapack_cost` counts 32 MiB, the slab costs nothing).
+2. **Nothing grows against a running plan.** While a plan governs, the write-behind's resident
+   parts may shrink but not regrow past what the plan gave them; memory the pool lent but that is
+   not yet resident stays owed (§3.1's `owed()`), not dropped at lending.
+3. **The claim is a lease renewed at step boundaries.** The decision (route, places) stays; the work
+   is a lease in [work_min, the pick] that a routine renews at each step it already has (slab-LU
+   group, solve group, product band, reduction pass; `Plan::step`). Less room: the next step is
+   smaller and reads more (`passes_at(work)` says how much; the progress line can say so). More
+   room: it grows back. Values never depend on it. A step of the 54k `inv` is about a minute.
+4. **A margin that follows the machine.** The reserve plus a term from the last minute of readings
+   (how fast available falls, the other programs' share), one function in MemoryBudget.cpp read by
+   every placement and renewal.
+
+Heat and power stay the firmware's: the engine reads no sensors (catalog 857). Analysis and data:
+the project files' `analysis/pc-freeze-2026-12-25/` (FINDINGS.md, DESIGN-dynamic-memory.md).
