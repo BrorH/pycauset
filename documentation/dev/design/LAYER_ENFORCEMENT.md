@@ -617,8 +617,12 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   declared exception (`tools/check_pr_rules.py --only signoff`). Its PR is neither red nor green.
   The required status "Bror's sign-off" stays yellow until Bror approves it at its head commit
   (SIGNOFF.md).
-- **The check cannot be changed by the PR it judges:** `.github/workflows/layer-guards.yml` runs
-  on `pull_request_target`, from the base branch's copy of the tools, reading the PR as data.
+- **The check runs the base branch's tools:** `.github/workflows/layer-guards.yml` checks out the
+  base branch's copy of the tools and reads the PR as data. It runs on `pull_request`. GitHub now
+  runs `pull_request_target` from the default branch (main) and blocks it in public repositories,
+  so until 25 Dec 2026 "Layer guards" had never run at all. The workflow file is therefore the PR's
+  own copy. Changing it changes a guard file, which the base tools report. The stronger form is
+  that file on main with `pull_request_target` allowed for it.
 - **Both sign-offs are the maintainer's** (the `layer-guards` label; the approval of SIGNOFF.md). Every use of the label is written to the issue "Layer guards: labels
   used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
   label: the rule and the log are what holds this.)

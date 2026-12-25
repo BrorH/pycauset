@@ -15,13 +15,14 @@ name: Bror's sign-off
 # GitHub cannot tell the two apart: that rule, and the review being visible on the PR, are what
 # hold it.)
 #
-# pull_request_target: the base branch's tools judge the PR; its commits are read as data only.
-# pull_request_review: a review re-evaluates the status. (That event runs this file from the PR's
-# merge commit, so this file is a guard file: a PR that changes it is red in "Layer guards".)
+# The base branch's tools judge the PR (checked out from it); its commits are read as data only.
+# pull_request (not pull_request_target, which GitHub now runs from the default branch and blocks in
+# public repositories: layer-guards.yml) and pull_request_review run this file from the PR's merge
+# commit, so it is a guard file: a PR that changes it is red in "Layer guards".
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, dismissed, edited]
 

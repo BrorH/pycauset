@@ -6,15 +6,21 @@ name: Layer guards
 # list, a bypass count raised, a layer added unlocked or a lock opened, is not red here: it waits for
 # Bror's own sign-off, bror-signoff.yml.)
 #
-# pull_request_target: the workflow and the tools are the base branch's, so a PR cannot weaken the
-# check that judges it. Nothing of the PR is run or imported: its commits are fetched as data and
-# read with `git diff` and `git show` only. Every use of either label is written to the issue
+# The tools are the base branch's (checked out from it), so a PR cannot weaken the rules that judge
+# it: nothing of the PR is run or imported, its commits are fetched as data and read with `git diff`
+# and `git show` only. The trigger is pull_request, not pull_request_target: GitHub now runs a
+# pull_request_target workflow from the default branch (main, which has none of this) and blocks the
+# event in public repositories unless a policy allows it, so "Layer guards" never ran and, once
+# required, blocked every merge into r2. Under pull_request this file is the PR's own copy: a PR that
+# changes it changes a guard file, which these same base-branch rules (and R2 rules) report. Putting
+# this file on main and allowing pull_request_target for it would make the copy the PR cannot touch.
+# Every use of the label is written to the issue
 # "Layer guards: labels used", so each one is seen.
 # workflow_dispatch: the same check on a workflow's own PR (tools/bot_pr.sh), which starts no
-# pull_request_target run.
+# pull_request run.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   workflow_dispatch:  # (a workflow's own PR, which starts no pull_request run: tools/bot_pr.sh)
     inputs:
