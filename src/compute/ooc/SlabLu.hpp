@@ -86,8 +86,9 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 
 // earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
 // them, the factor read once a group and X written a group's columns at a time (the sweeps the
 // plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
+// `inverse`: slab_lu_solve's inverse (b null), its forward pass on a block from the block's first row.
 core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
-                           const core::Operand& f);
+                           const core::Operand& f, bool inverse = false);
 // The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
 // factor, the reader's block of B), and the blocks of a group: the most whose working memory fits
 // in `work` (the plan's), at least 1 (set_slab_group's fixed group, when set, for tests).
@@ -119,6 +120,10 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
 // `own_order` (trans 0 only): f is slab_lu_factor's with want_l false, each slab's L in the row
 // order of its own interchanges; the forward pass applies each slab's interchanges as it reaches
 // the slab (as the factor's own updates do), so the factor needs no pass to put L in LAPACK's order.
+// b null (trans 0, an LU): X = A^-1 into x as X^T (row-major: X's columns are its rows), from
+// A^-1 P = U^-1 L^-1: the forward pass of a block from column c0 starts at row c0 (the identity's
+// zeros above it stay zero under L^-1: a quarter of the inverse's arithmetic, and L's chunks
+// before the group's first column not read), and each of its columns is a whole row of x.
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                    bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order = false);
