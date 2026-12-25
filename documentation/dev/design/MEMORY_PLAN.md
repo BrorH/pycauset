@@ -505,6 +505,13 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
    236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
    their kernels.
+   *Known limit (decided 2026-12-25):* below the tiled minimum (one grid block of A's rows held,
+   two of B's 2,048-column strips streamed: 364 MB at n = 8,000) the product runs `ram.gemm`,
+   which reads B once per row panel of the grid (3 passes of the operands at n = 8,000, whatever
+   the room), past the read class's bound at rooms of 0.3 and 0.6 of a matrix (the plan's grid
+   test lists both). A room-sized part would need a finer grid (in RAM about 8-26% slower from the
+   extra BLAS calls) or a K split (other summation bits on that route), so the grid and the bits
+   stay; the plan predicts and the trace shows the 3 passes.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
    *As built:* first `src/compute/ooc/MirrorTiles.hpp`, now the access planner
