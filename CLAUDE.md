@@ -76,8 +76,12 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   (`io::Stored`, `io::write_rows`, the family's sink). Never add a file to a `Legacy*Grants.inc`,
   raise a count of `tools/memory_ratchet.json` / `dispatch_*.json` with `--update`, add a layer to
   `tools/layers.json` as `open`, or change a guard file (`GUARDS` in tools/check_layers.py) to get
-  past one. The labels `layer-guards` and `layer-exception` are Bror's: ask in your thread with
-  the reason, never add one yourself.
+  past one. A route around a layer that is truly needed is a **declared exception** (one of those
+  changes, said in the PR): its PR is never red and never green, the required status "Bror's
+  sign-off" stays yellow until **Bror himself** approves it (documentation/dev/design/SIGNOFF.md).
+  No agent, thread or coordinator gives that approval, and every report of such a PR tells Bror
+  plainly that it needs him personally. The label `layer-guards` (a guard file changed) is Bror's
+  too: ask in your thread with the reason, never add one yourself.
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
   units, with one unit's settings.

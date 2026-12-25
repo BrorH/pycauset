@@ -6,7 +6,8 @@ name: Batch benchmark
 # benchmark: tools/speed_gate.py's instruction counts (every dtype, bit-packed causal matrices,
 # diagonal, symmetric, BLAS / LAPACK), compared with the last batch's counts in the benchmark
 # database (benchmarks/db, profile `ci-batch`), then the wall-clock suites (parity, the causal-set
-# workloads, the bit products). Every run is committed to the database on r2 (`[skip ci]`). It
+# workloads, the bit products). Every run is committed to the database on r2 (`[skip ci]`), through a
+# pull request that passes r2's required checks (tools/bot_pr.sh: r2 takes no direct push). It
 # diagnoses and alerts, never fixes: a case more than 10% slower opens an issue labelled
 # `benchmark-regression`, a CI or sanitizer failure one labelled `batch-ci-failure`, each listing the PRs
 # merged since the last batch.
@@ -24,9 +25,10 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write  # the database's commit to r2
+  contents: write  # the database's branch, and the merge
+  pull-requests: write  # its PR (tools/bot_pr.sh)
   issues: write
-  actions: read
+  actions: write  # (read the runs; start the required checks on its PR: tools/bot_pr.sh)
 
 env:
   BATCH: 5
@@ -121,17 +123,19 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/benchmarks/db"
       - name: Commit the runs to the database
         if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add benchmarks/db
           git diff --cached --quiet && { echo "nothing recorded"; exit 0; }
-          git commit -q -m "Benchmark database: batch run at ${GITHUB_SHA:0:8} [skip ci]"
-          for i in 1 2 3 4 5; do
-            git pull -q --rebase origin r2 && git push -q origin HEAD:r2 && exit 0
-            sleep $((i * 10))
-          done
-          echo "::error::could not push the database's commit to r2"; exit 1
+          git stash -q && git fetch -q origin r2 && git checkout -q --detach origin/r2 && git stash pop -q --index
+          title="Benchmark database: batch run at ${GITHUB_SHA:0:8} [skip ci]"
+          git commit -q -m "$title"
+          tools/bot_pr.sh "bot/bench-${GITHUB_SHA:0:8}" "$title"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
