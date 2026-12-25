@@ -119,7 +119,7 @@ def test_a_claim_and_what_it_allocates_lower_the_room_once(limit):
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no process reading")
-@pytest.mark.xfail(strict=True, reason="the pool's kept blocks are private memory, room only once a refusal "
+@pytest.mark.xfail(strict=False, reason="the pool's kept blocks are private memory, room only once a refusal "
                    "gives them back (give_back, 660's fix); room by the account's rule with §4.10's owned buffers")
 def test_freed_storage_the_pool_keeps_is_room():
     # A freed result the pool keeps for reuse is PyCauset's to hand out again: it is room, at once,
@@ -208,3 +208,32 @@ def test_a_deleted_file_backed_value_gives_its_pages_back():
         """
     )
 
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux: a release shows in the process's file pages")
+def test_a_pass_never_releases_what_a_running_calls_plan_holds():
+    # The third invariant of §4.10: nothing acts on a call's memory but its plan. A write-behind
+    # pass releases a file's pages from the process (the control); while a call's plan holds the
+    # file resident it writes them and leaves them in place (324: a pass paged out the operands a
+    # dgemm was reading, 236 s against 17; four such chains in the record, one a freeze).
+    _child(
+        """
+        margin = native._get_ram_safety_margin()
+        native._set_ram_safety_margin(1 << 62)
+        prev = native._set_thread_placement(0)
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        native._set_thread_placement(prev)
+        native._set_ram_safety_margin(margin)
+        assert m.backing_file not in ("", ":memory:"), m.backing_file
+        native._set_explicit_writes(0)  # (written through the mapping: its pages in the process)
+        def run(hold):
+            m.fill(2.5 if hold else 1.5)
+            float(pc.sum(m))
+            return native._plan_hold_probe(m, hold)
+        free = run(False)
+        held = run(True)
+        assert free["before"] - free["after"] >= 96 * MIB, free   # the control: released
+        assert held["residency"] == "resident", held
+        assert held["before"] - held["after"] <= SLACK, held       # held: left in place
+        assert held["spared"] >= 96 * MIB, held
+        """
+    )

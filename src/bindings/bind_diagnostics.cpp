@@ -10,6 +10,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/ReadGate.hpp"
 #include "pycauset/core/IoLedger.hpp"
@@ -133,6 +134,33 @@ void bind_diagnostics(py::module_& m) {
         d["pool_held"] = pycauset::core::pool_held();
         return d;
     }, "Internal (memory budget): every figure of room, and the ledger's terms, as a dict.");
+    // A write-behind pass while a call's plan holds `a` resident (hold) or while no plan does: what
+    // the pass released of it (the process's file pages before and after) and what it spared
+    // (tests/engine/test_room_conservation.py: nothing acts on a call's memory but its plan).
+    m.def("_plan_hold_probe", [](const pycauset::MatrixBase& a, bool hold) {
+        namespace core = pycauset::core;
+        const auto mapper = a.shared_mapper();
+        if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
+        auto& gov = core::MemoryGovernor::instance();
+        const uint64_t spared0 = core::write_behind_spared();
+        py::dict d;
+        {
+            core::Plan plan;
+            if (hold) {
+                core::Cost cost;
+                cost.op = "a test's plan";
+                plan = core::Plan(cost);
+                d["residency"] = core::Plan::of(*mapper) == core::Residency::Resident ? "resident" : "streamed";
+            }
+            gov.forget_reading();
+            d["before"] = gov.read_pressure().process_file_resident;
+            core::write_behind_flush_now();
+            gov.forget_reading();
+            d["after"] = gov.read_pressure().process_file_resident;
+        }
+        d["spared"] = core::write_behind_spared() - spared0;
+        return d;
+    }, py::arg("a"), py::arg("hold"));
     // A claim of working memory held from open to close, as a call's plan holds one.
     m.def("_budget_claim_open", [](uint64_t min, uint64_t want) {
         auto* c = new pycauset::core::budget::Claim(min, want, "a test's claim");

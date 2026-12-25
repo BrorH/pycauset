@@ -161,6 +161,10 @@ public:
     // for the call: a range freed and mapped again at the same address in a long call gets the first
     // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
     static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
+    // The bytes of [p, p + bytes) that a running call's plan holds resident (its operands' Resident
+    // records): the run-time controllers write such pages but never release them during the call
+    // (the write-behind's passes; LAYER_ENFORCEMENT.md §4.10). 0 outside every call.
+    static uint64_t held(const void* p, uint64_t bytes);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

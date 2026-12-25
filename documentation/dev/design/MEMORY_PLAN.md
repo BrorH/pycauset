@@ -102,7 +102,10 @@ uint64_t room();                    // diagnostics and the planner; never read b
   process's memory once. The invariants are tests against the OS's real figures, on the Linux and
   Windows runners (`tests/engine/test_room_conservation.py`): holding B bytes lowers the room by
   B once; a deleted value, a closed claim, a finished call give it back; every figure moves with
-  the same ledger. One stays open as a strict xfail: a freed block the pool keeps is no room until
+  the same ledger; and a write-behind pass never releases a range a running call's plan holds
+  resident (`Plan::held`: the pass writes those pages and leaves them; the third invariant of
+  §4.10, "nothing acts on a call's memory but its plan", with a control in which the same pass
+  releases them). One stays open as an xfail: a freed block the pool keeps is no room until
   a refusal gives it back (660's fix); counting it as room now would let a plan count it for a
   file's pages, which the pool cannot hand out, so it waits for owned buffers.
   `tests/engine/test_ledger_equals_device.py` holds the I/O ledger against the device's counters
