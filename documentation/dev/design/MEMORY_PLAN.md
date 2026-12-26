@@ -733,11 +733,29 @@ per step rather than promise a number.
    `permute_l` / `p_indices`). **Decided: (b)**: 1.15 GB for 12,000 indices is not worth
    keeping, and pre-alpha allows the change.
 
-## 10. Next: a plan that follows the machine during a call (R2, Bror 2026-12-25; not built)
+## 10. Next: a true plan, then a plan that follows the machine (R2, Bror 2026-12-25/26)
 
-Steps 1 and 5, and the shared fixes that make the plan true before steps 2-4: PLAN_TRUE.md.
+The plan of record for "make the plan true" (FINISH_R2_WEEK.md, "The meters first"). Each step is a
+shared fix: it closes one way a byte can escape the plan *for every routine*, and a gate keeps it
+closed. A step is done only once the PC confirms it at real scale (§10.5).
 
-Today a call's claim, route and block sizes are fixed when its governing plan is made (§3.2:
+### 10.1 The idea
+
+The engine decides memory and disk in one place: the governing plan (this document). It picks
+what stays in RAM and what streams, the slab and band sizes, and where each new storage goes. When
+the plan knows every byte a call uses, that machinery already keeps the call inside the room: no
+freeze, reads of the right size, the same on Linux and Windows. What goes wrong today goes wrong
+because the plan is blind to some bytes. So the work is:
+
+1. **Measure** how far the plan is from what each system sees (the meters, §10.2).
+2. **Close every way a byte can exist without the plan knowing**, one shared mechanism per way,
+   each moved onto by every routine that fits (§10.3).
+3. **Gate** it: the meters become CI checks, so no new routine or change makes the plan wrong
+   again (§10.4).
+4. Only then **let the plan follow the machine during a call** (§10.6: the lease, the
+   moving margin). That is the long-term answer to freezes, and it needs true numbers.
+
+Where the plan stands today: a call's claim, route and block sizes are fixed when its governing plan is made (§3.2:
 "the call never re-decides halfway"), and the margin is the fixed reserve (min(10% RAM, 2 GiB)).
 Only the write-behind, `keep_resident` and each new storage's placement react during a call.
 Bror's requirement: when another program takes memory the run gives way, and when memory is freed
@@ -745,26 +763,115 @@ it takes it back. Measured on the PC (54k `inv`, 2026-12-25; the freezes of that
 overclock, catalog 857): process private 24.64 GB against 23.29 GB claimed, so the account itself
 misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its plan.
 
-1. **The account checks itself (first).** Each governing plan records its peak claim next to the
-   process's measured peak private memory (Windows `PrivateUsage`, Linux `RssAnon`); a gate on
-   both systems over a set of past-memory calls, `measured <= claimed + max(64 MB, 3%)`, and the
-   same column in the PC scorecard. First term to attribute: OpenBLAS's per-thread buffers
-   (committed whole on Windows; `lapack_cost` counts 32 MiB, the slab costs nothing).
-   *Built (2026-12-25):* `Plan::last_account` (`_native._plan_account`). While a governing plan
-   lives, one sampler thread reads the process's private memory every 5 ms (and at the plan's
-   start and end) beside `budget::claims()` and the pool's kept blocks; per sample, the private
-   growth less the pool's growth past the claims' growth is memory the account does not hold, and
-   the record keeps its largest value over the call, for the commit figure and the resident one.
-   Watched: plans whose claim or result is 64 MiB or more, and every plan under
-   `_account_check(True)` / `PYCAUSET_ACCOUNT_CHECK=1`. The gate is
-   `tests/engine/test_memory_account.py` (18 calls in memory, 13 past it, on both runners), and
-   `benchmarks/residency.py` records the worst plan's figures of each run (`account`).
-   Attributed on the PC (4000 x 4000, 20 threads): the gap is commit charge, not RAM. The private
-   working set stays near the pool while the private bytes are 1.5 GB above it: OpenBLAS's
-   per-thread buffers, about 23 MB a thread committed at the first level-3 call and 17 MB at the
-   first factorization, with NumPy's own copy of OpenBLAS adding 32 MiB a thread at import.
-   Next: the engine's copy counted as a standing hold of the commit room (Windows), replacing
-   `lapack_cost`'s 32 MiB.
+### 10.2 The meters (built: PR 888)
+
+**The memory account.** Each governing plan records its peak claim next to the
+process's measured peak private memory (Windows `PrivateUsage`, Linux `RssAnon`); a gate on
+both systems over a set of past-memory calls, `measured <= claimed + max(64 MB, 3%)`, and the
+same column in the PC scorecard. First term to attribute: OpenBLAS's per-thread buffers
+(committed whole on Windows; `lapack_cost` counts 32 MiB, the slab costs nothing).
+*Built (2026-12-25):* `Plan::last_account` (`_native._plan_account`). While a governing plan
+lives, one sampler thread reads the process's private memory every 5 ms (and at the plan's
+start and end) beside `budget::claims()` and the pool's kept blocks; per sample, the private
+growth less the pool's growth past the claims' growth is memory the account does not hold, and
+the record keeps its largest value over the call, for the commit figure and the resident one.
+Watched: plans whose claim or result is 64 MiB or more, and every plan under
+`_account_check(True)` / `PYCAUSET_ACCOUNT_CHECK=1`. The gate is
+`tests/engine/test_memory_account.py` (18 calls in memory, 13 past it, on both runners), and
+`benchmarks/residency.py` records the worst plan's figures of each run (`account`).
+Attributed on the PC (4000 x 4000, 20 threads): the gap is commit charge, not RAM. The private
+working set stays near the pool while the private bytes are 1.5 GB above it: OpenBLAS's
+per-thread buffers, about 23 MB a thread committed at the first level-3 call and 17 MB at the
+first factorization, with NumPy's own copy of OpenBLAS adding 32 MiB a thread at import.
+Next: the engine's copy counted as a standing hold of the commit room (Windows), replacing
+`lapack_cost`'s 32 MiB.
+
+| Meter | What it compares | Where | Works for | Does not see (yet) |
+|---|---|---|---|---|
+| Memory account | each governing plan's claim against the process's private memory (Windows `PrivateUsage` and private working set, Linux anonymous resident), sampled every 5 ms | `Plan::last_account`, `_native._plan_account`; gate `tests/engine/test_memory_account.py`; `benchmarks/residency.py` (`account`) | every call that makes a governing plan | calls with no plan (§10.3.1); mapped file pages in the working set (§10.3.4) |
+| I/O ledger | bytes the engine read and wrote per storage, explicit and through mappings, and each storage's read route | `IoLedger.hpp` (`mapped_read`, `mapped_written`, `routes`); `tests/engine/test_ledger_equals_device.py`; `residency.py` (`ledger`) | reads through the stored-rows source, the cursor and the value reader; writes reported to the write-behind | reads of the mapping by code that holds a read pointer and does not report (§10.3.2); writers that report nothing (the W-list) |
+
+Measured on the PC (r2 e515f85e, 2026-12-26; GB; memory = plan peak / peak private commit / peak
+working set; read = plan / device / ledger):
+
+| Call | Memory | Read | Verdict |
+|---|---|---|---|
+| det 54k | 23.3 / 24.8 / 24.2 | 23.3 / 24.3 / 23.3 | true but for +1.5 commit (OpenBLAS, §3.3) |
+| solve 54k | 23.3 / 24.8 / 24.8 | 23.3 / 23.5 / 23.3 | the same |
+| cholesky 40k packed | 6.8 / 8.2 / 13.2 | 0 / 6.4 / 6.4 | operand read missing from the plan (§10.3.1); working set 2x (§10.3.4) |
+| eigvalsh 40k k=4 | 6.4 / 1.5 / 6.6 | 6.4 / 6.4 / 0 | ledger blind (§10.3.2) |
+| A @ A 30k | no plan | ? / 7.2 / 0 | no plan (§10.3.1), ledger blind (§10.3.2) |
+| save_npy 54k | 23.3 / 1.3 / 20.0 | 23.3 / 23.3 / 23.3 | the .npy it writes is not in the plan (§10.3.5) |
+
+### 10.3 The ways a byte escapes the plan, and the shared fix for each
+
+### 10.3.1 A routine makes no plan, or an incomplete one
+*Seen:* A @ A at 30k (no plan); cholesky (its operand's read not in its cost); the slab LU at low
+room (its streamed factor read 2.4x, undeclared: a plan declares passes for operands only).
+*Cause:* about 30 engine files each build their plan by hand from a cost they write.
+*Fix:* the shared entry plan (`entry_plan`, math/EntryPlan.cpp: the zip, scan, reduce, conversion
+and kron families' today) becomes the only maker, at the operator layer every call passes
+through: it makes the plan from what the call
+really gets and makes: its operands (from the arguments) and every storage it creates (each
+placement takes a slot of the plan; the slot carries its predicted passes, which the ledger
+holds the storage to). A routine's own cost only refines that plan (routes, passes, work).
+*Gate:* a call that creates or reads 1 MiB or more with no governing plan fails (today only
+under the I/O check: `Plan::place`'s "unplanned" breach).
+*First piece (in the release PR):* a temporary's or result's slot declares its passes to the
+ledger when its file is mapped (`io_ledger::declare_next`).
+*Report when done:* every routine moved, and any left out with the reason.
+
+### 10.3.2 Code reads the mapping without the ledger seeing it
+*Seen:* eigvalsh (0 of 6.4 GB), A @ A (0 of 7.2 GB).
+*Cause:* the ledger counts at the shared readers; code that holds a read pointer (BLAS on a mapped
+operand, packed kernels) reads past them.
+*Fix:* every read of storage already takes the read key (#816, `key::Read`). The point that
+grants the key reports the range handed out, so any code that can read is counted; the grants
+list gets a ratchet like the write key's.
+*Gate:* `test_ledger_equals_device.py` over the scorecard's operations: ledger within 15% of the
+device on Linux, the same column on the PC.
+
+### 10.3.3 Memory that is not the engine's own
+*Seen:* +1.5 GB commit on Windows on every BLAS-using plan (det, solve, inv).
+*Cause:* OpenBLAS commits its per-thread buffers (about 23 MB a thread at the first level-3 call,
+17 MB at the first factorization); `lapack_cost` counts 32 MiB in all.
+*Fix:* the plan holds them as a standing claim of the commit room, sized from what was measured,
+from the first BLAS-using plan on. Then `test_blas_buffers_are_in_the_account` turns strict on
+Windows.
+
+### 10.3.4 Mapped pages kept against the plan
+*Seen:* the 54k inv held 13 GB of its operand's pages beside 15 GB private (available 0.6 GB, every
+thread on page faults); cholesky's working set twice its plan.
+*Cause:* when the plan marks an operand Streamed, nothing on the read path gives its pages back;
+`Plan::keep` asked the machine's room instead of the plan's decision.
+*Fix (in progress):* a Streamed storage keeps nothing (`Plan::keep`), and the shared value reader
+lets go of what it has read, the pieces two behind while it reads and the rest when it finishes
+(`StoredRows::reached` / `finished`), as the stored-rows walks already do. Every routine that reads
+through the value reader gets it.
+*Gate:* the PC's working set within the plan's peak plus the margin (residency.py's column).
+
+### 10.3.5 Files a call writes outside the engine
+*Seen:* save_npy at 54k writes 23.35 GB the plan does not know.
+*Fix:* one store kind for "a file this call writes" (not an engine storage), declared by every
+export through the shared writer, so its write-behind and room are planned.
+
+### 10.4 The gates (what keeps the plan true)
+
+- Memory: `measured <= claimed + max(64 MiB, 3%)` per plan, both CI systems
+  (`test_memory_account.py`), and the PC scorecard's account column.
+- Bytes: the I/O check (`PYCAUSET_IO_CHECK`): each storage read no more than its declared passes;
+  the ledger against the device (`test_ledger_equals_device.py`).
+- Coverage: no storage of 1 MiB or more without a plan (§10.3.1); no read key without the ledger
+  (§10.3.2).
+
+### 10.5 Done means
+
+Each step is reported done only when the PC's scorecard shows it at real scale (54k dense, 40k
+packed): plan, commit, working set, and plan, device, ledger within the gates' tolerances, for the
+scorecard's operations (det, solve, inv, cholesky, eigvalsh, A @ A, save_npy), on r2.
+
+### 10.6 Then: the plan follows the machine during a call
+
 2. **Nothing grows against a running plan.** While a plan governs, the write-behind's resident
    parts may shrink but not regrow past what the plan gave them; memory the pool lent but that is
    not yet resident stays owed (§3.1's `owed()`), not dropped at lending.
@@ -777,16 +884,15 @@ misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its pl
    (how fast available falls, the other programs' share), one function in MemoryBudget.cpp read by
    every placement and renewal.
 
-5. **The shared reader lets go of what it streamed (queued after the meters).** On Windows nothing
-   in the read path releases a mapped operand's pages: the shared reader copies from the mapping
-   (`read_block`, `read_rows_into`, `runs_ahead`) and only the write-behind's passes give the
-   pages back. With its hints off, the 54k `inv` held 13 GB of the operand's pages on top of 15 GB
-   private, available fell to 0.6 GB and every thread waited on page faults (the "inv freeze on
-   Windows" thread's dump; Linux reclaims such pages itself, so the cloud does not show it). The
-   fix: where the governing plan marks an operand Streamed, the reader releases the runs it has
-   read (`read_done`, skipping what a plan holds: `Plan::held`), or reads it explicitly, so no
-   release depends on the write-behind. Likely part of the Windows byte excess and of the mapped
-   pages the account does not see. Judged by step 1's check and the Windows ledger; one PC run.
+### 10.7 Order
+
+1. Meters (built: PR 888).
+2. Streamed pages released and temporaries' passes declared (§10.3.4, the first piece of §10.3.1).
+3. The operator layer makes every plan (§10.3.1).
+4. The ledger counts at the read key (§10.3.2).
+5. The export store kind (§10.3.5).
+6. OpenBLAS's commit held by the plan (§10.3.3; sized from the PC's numbers).
+7. §10.6, steps 2-4: the plan follows the machine during a call.
 
 Heat and power stay the firmware's: the engine reads no sensors (catalog 857). Analysis and data:
 the project files' `analysis/pc-freeze-2026-12-25/` (FINDINGS.md, DESIGN-dynamic-memory.md).

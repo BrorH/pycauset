@@ -184,7 +184,7 @@ The engine's own accounts must match what each system measures, on Linux and on 
 any further memory or byte fix is judged. Until then a fix's "planned against measured" has no
 measured side on Windows. In order:
 
-1. **The memory account checks itself** (MEMORY_PLAN.md §10 step 1): every governing plan's claims
+1. **The memory account checks itself** (MEMORY_PLAN.md §10.2): every governing plan's claims
    against the process's private memory (Windows commit and private working set, Linux RssAnon),
    gated in CI on both runners and recorded by `residency.py`. The first gap it names is
    OpenBLAS's per-thread buffers, committed on Windows: a standing hold of the commit room.
@@ -202,9 +202,8 @@ measured side on Windows. In order:
    (the next PC run's `routes` says), the writers that report nothing (a product's result: the
    W-list), and a split per step inside a call.
 3. Then the byte fixes, each judged by those meters at real scale on the PC: first the shared
-   reader releasing the pages of a Streamed operand it has read (MEMORY_PLAN.md §10).
-   The whole plan, every way a byte escapes the plan and the shared fix and gate for each, in
-   order: `design/PLAN_TRUE.md`.
+   reader releasing the pages of a Streamed operand it has read. The whole plan, every way a byte
+   escapes the plan and the shared fix and gate for each, in order: MEMORY_PLAN.md §10.
 
 ## 5a. How a new issue gets slotted in (instead of redirecting the work)
 
