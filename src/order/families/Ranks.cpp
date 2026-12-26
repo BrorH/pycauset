@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/order/Families.hpp"
@@ -41,7 +42,7 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
         const uint32_t ri = r[i] + 1;
         for (uint64_t c = c0; c < c1; c += 64) {
             uint64_t v = bits64_at(w, nw, c - i - 1);
-            if (c1 - c < 64) v &= (uint64_t{1} << (c1 - c)) - 1;
+            v &= low_bits(c1 - c);
             while (v) {
                 const uint64_t j = c + static_cast<uint64_t>(std::countr_zero(v));
                 if (r[j] < ri) r[j] = ri;

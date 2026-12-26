@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -126,7 +127,7 @@ const std::array<std::array<int64_t, 8>, 256>& byte_masks() {
             uint64_t bits = w[q];                                                                      \
             const uint64_t q0 = q * 64;                                                                \
             if (b_lo > q0) bits &= ~uint64_t{0} << (b_lo - q0);                                        \
-            if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;                              \
+            if (b_hi < q0 + 64) bits &= low_bits(b_hi - q0);                              \
             if (!bits) continue;                                                                       \
             if constexpr (S && W <= 2) {                                                               \
                 if (!xz && b_lo <= q0 && q0 + 64 <= b_hi && cpu_detail::popcount_word(bits) >= 12) {               \
@@ -325,7 +326,7 @@ void serial_product(const BitRows& b, bool gather, bool scatter, const int64_t* 
         const uint64_t f = b.first(i), nb = b.nbits(i);
         for (uint64_t q = 0; q * 64 < nb; ++q) {
             uint64_t bits = wd[q];
-            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
+            bits &= low_bits(nb - q * 64);
             while (bits) {
                 const uint64_t j = f + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
                 for (uint64_t c = 0; c < w; ++c) {
@@ -359,7 +360,7 @@ struct ChunkReader {
         const uint64_t k = q - q0;
         const uint64_t hi = k < sw ? w[k] : 0;
         uint64_t v = s ? (hi << s) | (k > 0 && k - 1 < sw ? w[k - 1] >> (64 - s) : 0) : hi;
-        if (q * 64 + 64 > end) v &= (uint64_t{1} << (end - q * 64)) - 1;
+        if (q * 64 + 64 > end) v &= low_bits(end - q * 64);
         return v;
     }
 };
@@ -457,7 +458,7 @@ bool tables_pay(const BitRows& b) {
         const uint64_t nb = b.nbits(i);
         for (uint64_t q = 0; q * 64 < nb; ++q) {
             uint64_t bits = w[q];
-            if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
+            bits &= low_bits(nb - q * 64);
             set += cpu_detail::popcount_word(bits);
         }
         total += nb;

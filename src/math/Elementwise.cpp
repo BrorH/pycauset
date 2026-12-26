@@ -148,9 +148,7 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     if (r != DataType::INT8 && r != DataType::INT16 && r != DataType::INT32 && r != DataType::FLOAT64) return nullptr;
     auto pc3 = std::make_unique<TriangularMatrix<bool>>(3);
     pc3->set(0, 1, true);
-    auto pid = ObjectFactory::create_matrix(3, 3, id.get_data_type(), Structure::IDENTITY, std::string());
-    pid->set_scalar(id.get_scalar());
-    pid->set_conjugated(id.is_conjugated());
+    const auto pid = identity_matrix(3, 3, id.get_data_type(), id.get_scalar(), id.is_conjugated());
     std::unique_ptr<MatrixBase> p;
     probing = true;
     try {
@@ -485,8 +483,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         auto structural = [&](uint64_t i, uint64_t j) { return (ua && sra.at(i, j)) || (ub && srb.at(i, j)); };
         const uint64_t k = std::min(result->rows(), result->cols());
         if ((ua || ub) && k > 0 && structural(0, 0)) {  // (the same rule at every diagonal position)
-            std::vector<std::complex<double>> d(k);
-            read_diagonal(*result, d.data());
+            auto d = diagonal_values<std::complex<double>>(*result);
             for (uint64_t i = 0; i < k; ++i)
                 if (std::isnan(d[i].real()) || std::isnan(d[i].imag())) result->set_element_as_double(i, i, 0.0);
         }

@@ -1,4 +1,6 @@
 #include <cstring>
+#include "pycauset/core/BitWords.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -122,7 +124,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
                     for (; q < m; ++q) word |= static_cast<uint64_t>(v[q]) << q;
                     v += m;
                 }
-                const uint64_t mask = m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1, sh = b % 64;
+                const uint64_t mask = low_bits(m), sh = b % 64;
                 word &= mask;
                 w[b / 64] = (w[b / 64] & ~(mask << sh)) | (word << sh);
                 if (sh && sh + m > 64) w[b / 64 + 1] = (w[b / 64 + 1] & ~(mask >> (64 - sh))) | (word >> (64 - sh));
@@ -206,7 +208,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
         if (half) {
             // Density one half: every bit an independent fair coin, 64 at a time.
             for (uint64_t w = 0; w < words; ++w) row[w] = gen();
-            if (const uint64_t valid = row_len % 64) row[words - 1] &= (1ULL << valid) - 1;
+            row[words - 1] &= last_word_mask(row_len);
         } else {
             std::fill(row, row + words, uint64_t{0});
             for (uint64_t j = i + 1; j < n; ++j) {

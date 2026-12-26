@@ -16,8 +16,6 @@
 "src/compute/cpu/CpuSolver.cpp",
 "src/compute/cpu/CpuSolverMatvec.cpp",
 "src/compute/ooc/PanelProduct.cpp",
-"src/math/BinaryFunctions.cpp",
-"src/math/Bitwise.cpp",
 "src/math/Conversions.cpp",
 "src/math/Decompositions.cpp",
 "src/math/Elementwise.cpp",

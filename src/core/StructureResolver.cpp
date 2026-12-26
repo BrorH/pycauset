@@ -82,8 +82,7 @@ Pair transpose_pair(const MatrixBase& a, const MatrixBase& b) {
 bool diagonal_is_finite(const MatrixBase& a) {
     const DataType dt = a.get_data_type();
     if (!is_complex_dtype(dt) && !is_real_float_dtype(dt)) return true;
-    std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-    read_diagonal(a, d.data());
+    auto d = diagonal_values<std::complex<double>>(a);
     return std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); });
 }
 

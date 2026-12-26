@@ -28,11 +28,12 @@ std::unique_ptr<MatrixBase> ObjectFactory::create_matrix(
     return make_matrix(mtype, dtype, rows, cols, backing_file, opts);
 }
 
-std::unique_ptr<MatrixBase> ObjectFactory::create_zero(uint64_t rows, uint64_t cols, DataType dtype) {
-    auto z = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
-    z->set_scalar(0.0);
-    return z;
-
+std::unique_ptr<MatrixBase> identity_matrix(uint64_t rows, uint64_t cols, DataType dtype,
+                                            std::complex<double> factor, bool conjugated) {
+    auto id = make_matrix(Structure::IDENTITY, dtype, rows, cols, "", {});
+    if (factor != 1.0) id->set_scalar(factor);
+    if (conjugated) id->set_conjugated(true);
+    return id;
 }
 
 uint64_t ObjectFactory::storage_bytes(uint64_t rows, uint64_t cols, DataType dtype, Structure mtype,

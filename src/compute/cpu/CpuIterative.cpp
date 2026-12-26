@@ -321,8 +321,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                     finite = std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
                 }
             }
-            std::vector<std::complex<double>> d(static_cast<size_t>(n));
-            if (finite) read_diagonal(a, d.data());
+            auto d = diagonal_values<std::complex<double>>(a);
             if (finite &&
                 std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
                     return std::isfinite(z.real()) && std::isfinite(z.imag());

@@ -72,8 +72,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
         debug_trace::set_last("matfn.identity");
         return out;
     }
-    std::vector<std::complex<double>> d(n);
-    read_diagonal(a, d.data());
+    auto d = diagonal_values<std::complex<double>>(a);
     const bool cplx = needs_complex(f, real, d);
     auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? promotion::resolve_complex(cd) : cd);
     auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
@@ -97,9 +96,7 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     std::unique_ptr<MatrixBase> widened;
     if (promotion::resolve_linalg(a.get_data_type()) != cd) widened = convert(a, cd, Keep::Structure);
     auto [w, v] = eigh(widened ? *widened : a);
-    const uint64_t n = a.rows();
-    std::vector<std::complex<double>> ev(n);
-    if (n > 0) read_rows(*as_row_matrix(*w), 0, 1, ev.data());
+    auto ev = vector_values<std::complex<double>>(*w);
     const bool cplx = needs_complex(f, true, ev);
     auto row = as_row_matrix(*w);
     if (cplx) row = convert(*row, promotion::resolve_complex(w->get_data_type()));

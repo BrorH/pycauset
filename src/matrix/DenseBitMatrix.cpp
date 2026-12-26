@@ -1,3 +1,4 @@
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -81,8 +82,8 @@ void DenseMatrix<bool>::fill(bool value) {
     set_conjugated(false);  // conj of real values is a no-op flag; the fill replaces them
     // Every stored word through the sink (core/Stored.hpp): a row's words past its last column
     // stay zero (padding to the end of the 64-byte row: kernels that count whole words rely on it).
-    const uint64_t words_per_row = stride_bytes_ / 8, used = (base_cols() + 63) / 64, tail = base_cols() % 64;
-    const uint64_t last = tail ? (uint64_t{1} << tail) - 1 : ~uint64_t{0};
+    const uint64_t words_per_row = stride_bytes_ / 8, used = (base_cols() + 63) / 64;
+    const uint64_t last = last_word_mask(base_cols());
     if (is_subview()) {  // (a window's own storage: not written whole)
         for (uint64_t i = 0; i < rows(); ++i)
             for (uint64_t j = 0; j < cols(); ++j) set(i, j, value);

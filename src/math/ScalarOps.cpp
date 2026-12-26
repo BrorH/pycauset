@@ -133,8 +133,7 @@ static pattern::Algebra algebra_of(ScalarOpKind op, const ScalarArg& s, const Ma
     if (op == ScalarOpKind::TrueDiv && c == 0.0) alg.conj = 0;
     if (op == ScalarOpKind::RTrueDiv && is_complex_dtype(a.get_data_type()) &&
         (a.get_structure() == Structure::HERMITIAN || a.get_structure() == Structure::SKEW_HERMITIAN)) {
-        std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-        read_diagonal(a, d.data());
+        auto d = diagonal_values<std::complex<double>>(a);
         if (std::any_of(d.begin(), d.end(), [](const std::complex<double>& z) { return z == 0.0; })) alg.conj = 0;
     }
     // x * bj and x / bj (b finite, not 0): f(conj z) = -conj f(z), so 1j * H is skew-Hermitian.
@@ -554,11 +553,8 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
                 real ? (op == ScalarOpKind::Mul ? std::complex<double>(v.real() * k.real(), k.imag() == 0.0 ? 0.0 : v.real() * k.imag())
                                                 : (k.imag() == 0.0 ? std::complex<double>(v.real() / k.real(), 0.0) : quotient()))
                      : op == ScalarOpKind::Mul ? scalar::multiply(v, k) : quotient();
-            if ((is_complex_dtype(out) || r.imag() == 0.0) && (real || (std::isfinite(r.real()) && std::isfinite(r.imag())))) {
-                auto res = ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::IDENTITY, "");
-                res->set_scalar(r);
-                return res;
-            }
+            if ((is_complex_dtype(out) || r.imag() == 0.0) && (real || (std::isfinite(r.real()) && std::isfinite(r.imag()))))
+                return identity_matrix(a.rows(), a.cols(), out, r);
         }
     }
 
