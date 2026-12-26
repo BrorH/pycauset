@@ -1270,7 +1270,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         temps += cpu::int_split_storage_bytes(m, k, n, mag(ra), mag(rb));
     }
     const uint64_t ram_strips = (rows + step - 1) / step;
-    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, a_file || want ? passes(ram_strips) : 1.0, false};
+    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, a_file || want ? passes(ram_strips) : 1.0};
     cost.n_routes = 1;
     // Past the memory A is read once and B once per strip of C's rows (the RAM route's strips, or
     // the tiled route's held strips at its work); one storage for both (A @ A.T): B's.
@@ -1299,12 +1299,12 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         cost.n_operands = 0;
         cost.routes[0].work_min = cost.routes[0].work_want = want + files;
         cost.routes[0].sweeps = nullptr;
-        cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0, true};
+        cost.routes[1] = core::Route{"ooc.panel_product", 0, 2 * ooc::kPanelBytes, temps, 1.0};
         cost.routes[1].arithmetic = cost.routes[0].arithmetic;
         cost.n_routes = 2;
     }
     if (e && want + files && step < m && k >= 2 && !thin) {
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + files + 2 * ooc::kPanelBytes, temps, 1.0, false};
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + files + 2 * ooc::kPanelBytes, temps, 1.0};
         // (B is read once per held strip of the work the plan grants.)
         cost.routes[1].passes_at = [=](uint64_t work) {
             const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,

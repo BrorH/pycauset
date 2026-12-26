@@ -720,11 +720,11 @@ core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     core::Cost c;
     c.op = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
-    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false, pages, file};
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, pages, file};
     c.n_routes = 1;
     if (file) {
         const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
-        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0, true};
+        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0};
         c.n_routes = 2;
     }
     return c;

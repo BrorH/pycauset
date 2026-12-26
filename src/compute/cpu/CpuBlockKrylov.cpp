@@ -576,7 +576,7 @@ core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op, const core::Op
     auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
     core::Cost c;
     c.op = op;
-    c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes, false};
+    c.routes[0] = core::Route{"block_krylov", bytes(in_ram + work), bytes(in_ram + work), 0, passes};
     // A, read once a block product: declared, so its residency is the plan's from the start (it
     // was settled by the first product's own plan, after the basis had taken its room).
     if (a && a->storage) c.operands = a, c.n_operands = 1;

@@ -73,7 +73,6 @@ struct Route {
     uint64_t work_min = 0, work_want = 0;  // working memory claimed for the call, bytes
     uint64_t temp_bytes = 0;               // storage the route may write out beside its result (a bound)
     double passes = 1.0;                   // reads of the operands' storage (the default sweeps)
-    bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
     // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
     // claim so that keeping those pages (budget::keep_resident) does not count it against them.
     const void* pages = nullptr;

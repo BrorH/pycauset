@@ -1697,8 +1697,7 @@ its line (and the matching cell of its chapter's adoption table).
 - **Results made before their plan.** `eig_topk`'s outputs (`Decompositions.cpp`, `eig_topk_compute`),
   and the block Krylov route's `build_for_passes` (`CpuBlockKrylov.cpp:469-471`).
   (`dense_product_sum`'s result is made under its first term's plan since the shared-layer audit.)
-- **Plan bookkeeping.** `Route::single_scan` is set and never read (`MemoryPlan.hpp:51`), so
-  `MEMORY_PLAN.md` §3.2's single-scan rule is not enforced; `file_room` and `resident_room` are
+- **Plan bookkeeping.** `file_room` and `resident_room` are
   drawn down independently from one reading (`MemoryPlan.cpp:199`, `:202`); a `Plan::step` claim
   is never given back to `resident_room` (`MemoryPlan.cpp:316-319`); any open `Destination` skips
   the result file's disk check (`MemoryPlan.cpp:188`).
