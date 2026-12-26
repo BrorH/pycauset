@@ -31,20 +31,6 @@ namespace pycauset::order {
 
 namespace {
 
-// Row i (first(i) = i + 1, nbits(i) bits from w) ORed into `abs` at absolute column positions;
-// padding bits masked.
-inline void row_to_absolute(const uint64_t* w, uint64_t i, uint64_t nbits, uint64_t* abs) {
-    const uint64_t s = i + 1, sw = s >> 6, sh = s & 63;
-    for (uint64_t p = 0; p * 64 < nbits; ++p) {
-        uint64_t v = w[p];
-        const uint64_t rest = nbits - p * 64;
-        v &= low_bits(rest);
-        if (!v) continue;
-        abs[sw + p] |= v << sh;
-        if (sh != 0) abs[sw + p + 1] |= v >> (64 - sh);
-    }
-}
-
 // The columns: column j's words at off[j] .. off[j] + ceil(j / 64), bit i for i precedes j.
 struct Columns {
     std::vector<uint64_t> off;
@@ -257,7 +243,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
                 const uint64_t nb = n - 1 - i;
                 if (!nb) continue;
                 uint64_t* a = abs.data() + (i - b0) * nw;
-                row_to_absolute(rows.words(i), i, nb, a);
+                or_bits(a, i + 1, rows.words(i), nb);  // (at absolute columns)
                 for (uint64_t q = (i + 1) >> 6; q < nw; ++q) any[q] |= a[q];
             }
             for (uint64_t q = (b0 + 1) >> 6; q * 64 < n; ++q) {

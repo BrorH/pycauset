@@ -1007,7 +1007,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 42 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 41 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
@@ -1033,7 +1033,6 @@ date.
 - `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
-- `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MapFamily.hpp`
@@ -1052,7 +1051,7 @@ date.
 - `src/math/ViewReadKernels.hpp`
 - `src/math/ZipFamily.hpp`
 
-**`dtype.bounds`**: integer results widened by value range (math/ValueBounds); 13 files outside its own.
+**`dtype.bounds`**: integer results widened by value range (math/ValueBounds); 14 files outside its own.
 
 - `src/bindings/operand.hpp`
 - `src/math/BinaryFunctions.cpp`
@@ -1066,6 +1065,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ScalarOps.cpp`
 - `src/math/Select.cpp`
+- `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 
 **`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 16 files outside its own.
@@ -1156,7 +1156,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 22 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 21 files outside its own.
 
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
@@ -1166,7 +1166,6 @@ date.
 - `src/compute/ooc/PanelProduct.cpp`
 - `src/compute/ooc/Panels.hpp`
 - `src/math/Decompositions.cpp`
-- `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`

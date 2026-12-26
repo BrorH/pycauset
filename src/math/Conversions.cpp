@@ -287,19 +287,7 @@ std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
     if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || m.is_subview() || m.rows() != m.cols() ||
         (dt != DataType::BIT && !is_signed_int_dtype(dt)))
         return nullptr;
-    const uint64_t n = m.rows();
-    auto v = diagonal_values<int64_t>(m);
-    debug_trace::set_last("diagonal_row");
-    if (dt == DataType::BIT) {
-        auto row = std::make_unique<DenseMatrix<bool>>(1, n, std::string());
-        row->fill(false);
-        for (uint64_t i = 0; i < n; ++i)
-            if (v[i] != 0) row->set(0, i, true);
-        return row;
-    }
-    auto row = std::make_unique<DenseMatrix<int64_t>>(1, n, std::string());
-    if (n) std::copy(v.begin(), v.end(), row->data(PYCAUSET_RAW));
-    return dt == DataType::INT64 ? std::unique_ptr<MatrixBase>(std::move(row)) : convert(*row, dt, Keep::Dense);
+    return as_row_matrix(*diagonal_of(m, 0));
 }
 
 std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {

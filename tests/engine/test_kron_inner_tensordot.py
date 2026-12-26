@@ -23,10 +23,11 @@ def test_kron_dtypes(dt):
     assert str(np.asarray(r).dtype) == str(np.kron(a, b).dtype)
 
 
-def test_kron_bool_rows_past_a_word():
+@pytest.mark.parametrize("q", [1, 17, 63, 64, 65, 128, 130])
+def test_kron_bool_rows_past_a_word(q):
     rng = np.random.default_rng(2)
     a = rng.integers(0, 2, (3, 5)).astype(bool)
-    b = rng.integers(0, 2, (4, 17)).astype(bool)  # 85 columns: a word and a part
+    b = rng.integers(0, 2, (4, q)).astype(bool)  # b's rows at every offset in a word, and past one
     np.testing.assert_array_equal(_np(pc.kron(pc.matrix(a), pc.matrix(b))), np.kron(a, b))
 
 
@@ -35,6 +36,13 @@ def test_kron_integers_widen_instead_of_wrapping():
     r = pc.kron(pc.matrix(a), pc.matrix(a))
     np.testing.assert_array_equal(_np(r), np.kron(a.astype(np.int64), a.astype(np.int64)))
     assert np.asarray(r).dtype == np.int16
+
+
+@pytest.mark.parametrize("q", [1, 3, 511, 513])
+def test_kron_half_rounds_once(q):
+    rng = np.random.default_rng(4)
+    a, b = rng.normal(size=(2, 3)).astype(np.float16), rng.normal(size=(2, q)).astype(np.float16)
+    np.testing.assert_array_equal(_np(pc.kron(pc.matrix(a), pc.matrix(b))), np.kron(a, b))
 
 
 def test_kron_past_64_bits_raises():

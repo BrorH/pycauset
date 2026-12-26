@@ -77,14 +77,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                         std::this_thread::yield();
                     }
                     // Row j's bit b is column j + 1 + b, bit b + s + 1 of row i.
-                    const uint64_t* rj = rows.row(j, back.get());
-                    const uint64_t t = s + 1, tw = t >> 6, th = t & 63, jw = (jb + 63) / 64;
-                    const uint64_t last = last_word_mask(jb);
-                    for (uint64_t p = 0; p < jw; ++p) {
-                        const uint64_t w = p + 1 == jw ? rj[p] & last : rj[p];
-                        acc[tw + p] |= w << th;
-                        if (th != 0) acc[tw + p + 1] |= w >> (64 - th);
-                    }
+                    or_bits(acc, s + 1, rows.row(j, back.get()), jb);
                 });
                 uint64_t* o = rows.get(i, 0, nw);
                 std::memcpy(o, acc, nw * 8);

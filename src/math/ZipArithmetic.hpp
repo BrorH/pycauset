@@ -7,11 +7,27 @@
 #include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/Compare.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset::detail {
 
 enum class Arith { Add, Sub, Mul, Div };
+
+// x op y in C, by the rulebook: integers wrap (NumPy), complex products and quotients are NumPy's.
+template <Arith O>
+struct ArithFn {
+    template <typename C>
+    static constexpr bool accepts = O != Arith::Div || rules::Rules<C>::is_float;
+    template <typename C>
+    PYCAUSET_SCALAR_INLINE C operator()(C x, C y) const {
+        using R = rules::Rules<C>;
+        if constexpr (O == Arith::Add) return R::add(x, y);
+        else if constexpr (O == Arith::Sub) return R::sub(x, y);
+        else if constexpr (O == Arith::Mul) return R::mul(x, y);
+        else return R::div(x, y);
+    }
+};
 
 // out = a op b, computed in `compute` (promotion::compute_dtype_for) and stored as out's dtype,
 // into out's class (created by the caller; structure::resolve_result_structure).

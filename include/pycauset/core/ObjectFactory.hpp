@@ -74,5 +74,12 @@ std::unique_ptr<MatrixBase> one_element(T value) {
     m->set(0, 0, value);
     return m;
 }
+// A vector of n values, f(i) each (an operand or a result made from values already in memory).
+template <typename T, typename F>
+std::unique_ptr<VectorBase> vector_of(uint64_t n, const F& f) {
+    auto out = std::make_unique<DenseVector<T>>(n, std::string());
+    for (uint64_t q = 0; q < n; ++q) out->set(q, f(q));  // (bool: packed bits)
+    return out;
+}
 
 }

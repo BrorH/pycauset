@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cmath>
 #include <complex>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -24,6 +23,7 @@
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
@@ -97,30 +97,6 @@ PYCAUSET_SCALAR_INLINE bool mirrors(Structure s, const W& x, const W& y, bool di
         if (s == Structure::SYMMETRIC) return numpy_isclose(u, v, t);
         if (s == Structure::ANTISYMMETRIC) return numpy_isclose(u, D(-v), t) && (!diag || numpy_isclose(u, D(0), t));
         return numpy_isclose(u, rules::Rules<D>::conj(v), t);
-    }
-}
-
-// Whether an antisymmetric matrix of a signed integer dtype W (one this file made: its stored
-// rows are W) stores W's most negative value, which has no negative (-(-128) is not an int8): the
-// class cannot hold it. Its strict upper rows read from storage, in parallel.
-template <typename W>
-bool stores_lowest(const MatrixBase& m) {
-    if constexpr (rules::Rules<W>::kind != rules::Kind::Signed) {
-        return false;
-    } else {
-        const uint64_t n = m.rows();
-        const values::Reader<W> r(m);
-        std::atomic<bool> found{false};
-        ParallelBlocks(n, n / 2 + 1, [&](size_t i0, size_t i1) {
-            const core::PoolScratch<W> buf(n);
-            unsigned hit = 0;  // no early exit: the loop vectorises
-            for (uint64_t i = i0; i < i1 && i + 1 < n; ++i) {
-                const W* row = r.segment(i, i + 1, n, buf.get());
-                for (uint64_t k = 0; k < n - i - 1; ++k) hit |= static_cast<unsigned>(row[k] == std::numeric_limits<W>::min());
-            }
-            if (hit) found.store(true, std::memory_order_relaxed);
-        });
-        return found.load();
     }
 }
 
@@ -249,10 +225,9 @@ std::pair<bool, bool> causal_values(const MatrixBase& a) {
 }  // namespace
 
 bool detail::antisymmetric_stores_lowest(const MatrixBase& m) {
-    bool r = false;
-    if (m.get_structure() == Structure::ANTISYMMETRIC && is_signed_int_dtype(m.get_data_type()))
-        with_compute_type(m, [&](auto tag) { r = stores_lowest<typename decltype(tag)::type>(m); });
-    return r;
+    if (m.get_structure() != Structure::ANTISYMMETRIC || !is_signed_int_dtype(m.get_data_type())) return false;
+    const auto r = int_range(m);
+    return r && r->lo <= dtype_range(m.get_data_type()).lo;
 }
 
 // The class holds s by construction, with no read: for every class when asked so (by_class),

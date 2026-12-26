@@ -4,6 +4,7 @@
 // the reductions along an axis (ReductionsAxis.cpp). Compiled into both units: everything here is
 // in an anonymous namespace (CLAUDE.md: a header compiled into several units).
 
+#include "pycauset/core/ObjectFactory.hpp"  // (vector_of)
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -1414,13 +1415,6 @@ struct Fixed {  // every line's accumulator the same
 template <typename C, typename Acc, typename Init = Fixed<Acc>>
 std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {
     return by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
-}
-
-template <typename T, typename F>
-std::unique_ptr<VectorBase> vector_of(uint64_t n, const F& f) {
-    auto out = std::make_unique<DenseVector<T>>(n, std::string());
-    for (uint64_t q = 0; q < n; ++q) out->set(q, f(q));  // (bool: packed bits)
-    return out;
 }
 
 }  // namespace

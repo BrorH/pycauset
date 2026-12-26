@@ -186,19 +186,13 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     auto x = vector_values<Z>(v);
     BitClosure<double> unit(cc->bits(), cc->sign(), 1.0, 0.0);
     auto pass = [&](auto part) {
-        auto xv = std::make_unique<DenseVector<double>>(n, std::string());
-        double* p = xv->data(PYCAUSET_RAW);
-        for (uint64_t i = 0; i < n; ++i) p[i] = part(x[i]);
-        auto y = matrix_vector_multiply(unit, *xv);  // the bit kernel (bit_unit 1)
-        return std::vector<double>(static_cast<DenseVector<double>&>(*y).data(PYCAUSET_READ), static_cast<DenseVector<double>&>(*y).data(PYCAUSET_READ) + n);
+        return vector_values<double>(*matrix_vector_multiply(unit, *vector_of<double>(n, [&](uint64_t i) { return part(x[i]); })));  // the bit kernel (bit_unit 1)
     };
     const auto yr = pass([](Z z) { return z.real(); });
     bool imag = false;
     for (const Z& z : x) imag |= z.imag() != 0.0;
     const auto yi = imag ? pass([](Z z) { return z.imag(); }) : std::vector<double>();
-    auto out = std::make_unique<DenseVector<Z>>(n, std::string());
-    Z* o = out->data(PYCAUSET_RAW);
-    for (uint64_t i = 0; i < n; ++i) o[i] = scalar::multiply(L, Z(yr[i], imag ? yi[i] : 0.0));
+    auto out = vector_of<Z>(n, [&](uint64_t i) { return scalar::multiply(L, Z(yr[i], imag ? yi[i] : 0.0)); });
     debug_trace::set_last("cpu.matvec.complex_closure");
     return out;
 }
@@ -257,15 +251,9 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     std::unique_ptr<VectorBase> yi;
     if (imag && !(yi = pass(im))) return nullptr;
     const uint64_t len = yr->size();
-    std::unique_ptr<MatrixBase> row;
-    if (cplx) {
-        auto w = std::make_unique<DenseMatrix<std::complex<double>>>(1, len, std::string());
-        for (uint64_t i = 0; i < len; ++i)
-            w->data(PYCAUSET_RAW)[i] = std::complex<double>(yr->get_element_as_double(i), yi ? yi->get_element_as_double(i) : 0.0);
-        row = std::move(w);
-    } else {
-        row = as_row_matrix(*yr);
-    }
+    auto row = as_row_matrix(cplx ? *vector_of<std::complex<double>>(len, [&](uint64_t i) {
+        return std::complex<double>(yr->get_element_as_double(i), yi ? yi->get_element_as_double(i) : 0.0);
+    }) : *yr);
     auto out = as_vector(rd == row->get_data_type() ? std::move(row) : convert(*row, rd));
     debug_trace::set_last(left ? "vecmat.bit_split" : "matvec.bit_split");
     return out;
@@ -556,10 +544,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     for (uint64_t k = 0; k < n; ++k)
         if (!std::isfinite(x[k])) bad.push_back(k);
     if (bad.empty()) return nullptr;
-    std::vector<double> xs = x;
-    for (uint64_t k : bad) xs[k] = 0.0;
-    auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
-    std::copy(xs.begin(), xs.end(), row->data(PYCAUSET_RAW));
+    const auto row = as_row_matrix(*vector_of<double>(n, [&](uint64_t k) { return std::isfinite(x[k]) ? x[k] : 0.0; }));
     // A float16 vector's finite part in float32, as NumPy's half products accumulate: in
     // float16 a finite term past its range is already -inf, and the vector's inf added to it
     // gives nan ([[1, 2]] uint8 @ [inf, -60000] float16: NumPy inf).
@@ -637,10 +622,9 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     // The parts in the vector's real precision (complex64: float32, exact), so each real product
     // follows the dtype rules a real vector of that precision does.
     auto part = [&](bool imag) -> std::unique_ptr<VectorBase> {
-        auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
-        for (uint64_t k = 0; k < n; ++k) row->data(PYCAUSET_RAW)[k] = imag ? x[k].imag() : x[k].real();
-        if (vd == DataType::COMPLEX64) return as_vector(convert(*row, promotion::resolve_real(vd)));
-        return as_vector(std::move(row));
+        auto p = vector_of<double>(n, [&](uint64_t k) { return imag ? x[k].imag() : x[k].real(); });
+        if (vd == DataType::COMPLEX64) return as_vector(convert(*as_row_matrix(*p), promotion::resolve_real(vd)));
+        return p;
     };
     const auto xr = part(false), xi = part(true);
     const auto yr = left ? vector_matrix_multiply(*xr, m) : matrix_vector_multiply(m, *xr);
@@ -649,13 +633,9 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     auto pr = vector_values<double>(*yr), pi = vector_values<double>(*yi);
     std::unique_ptr<VectorBase> out;
     if (rd == DataType::COMPLEX128) {
-        auto o = std::make_unique<DenseVector<std::complex<double>>>(ny, std::string());
-        for (uint64_t k = 0; k < ny; ++k) o->data(PYCAUSET_RAW)[k] = std::complex<double>(pr[k], pi[k]);
-        out = std::move(o);
+        out = vector_of<std::complex<double>>(ny, [&](uint64_t k) { return std::complex<double>(pr[k], pi[k]); });
     } else {  // complex64: float32 parts (the rules gave a float32 product), exact in float
-        auto o = std::make_unique<DenseVector<std::complex<float>>>(ny, std::string());
-        for (uint64_t k = 0; k < ny; ++k) o->data(PYCAUSET_RAW)[k] = std::complex<float>(static_cast<float>(pr[k]), static_cast<float>(pi[k]));
-        out = std::move(o);
+        out = vector_of<std::complex<float>>(ny, [&](uint64_t k) { return std::complex<float>(static_cast<float>(pr[k]), static_cast<float>(pi[k])); });
     }
     debug_trace::set_last("matvec.real_times_complex");
     return out;
