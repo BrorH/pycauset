@@ -1,0 +1,135 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b2d26d836148e111a53a042eaddbad9aef5d96fd",
+  "time": "2026-12-26T19:28:57+01:00",
+  "author_time": "2026-12-26T19:28:57+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge pull request #921 from BrorH/claude/drop-single-scan-17982915965571"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "5:eigvalsh_k4(S)",
+   "fullname": "residency::scorecard::5:eigvalsh_k4(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 12196413440,
+    "peak_bytes": 12248133632,
+    "written_bytes": 156,
+    "read_bytes": 0,
+    "device_written_bytes": 41381888,
+    "device_read_bytes": 11695933440,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "io_routes": {
+     "io.mapped: fits in memory": 136
+    },
+    "ledger": {
+     "read": 0,
+     "written": 0,
+     "mapped_read": 0,
+     "mapped_written": 0,
+     "routes": []
+    },
+    "account": {
+     "op": "eigenvalues",
+     "claimed": 221184000,
+     "grown": 1201680384,
+     "unaccounted": 980496384,
+     "unaccounted_resident": 309899264,
+     "tolerance": 67108864,
+     "within": false
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 79.85106629999791,
+    "max": 79.85106629999791,
+    "mean": 79.85106629999791,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 79.85106629999791,
+    "iqr": 0.0,
+    "q1": 79.85106629999791,
+    "q3": 79.85106629999791,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 79.85106629999791,
+    "hd15iqr": 79.85106629999791,
+    "ops": 0.01252331429417651,
+    "total": 79.85106629999791,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-26T18:57:33.023427+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\scratch\\r4",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "2400",
+  "--cases",
+  "scorecard",
+  "--n",
+  "54000",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_r2x\\python",
+  "--only",
+  "5:eigvalsh_k4(S)"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2x\\python",
+  "measured_commit": "b2d26d836148e111a53a042eaddbad9aef5d96fd",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 26870366208,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004848,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a54k.pycauset"
+  ],
+  "env": {
+   "PYCAUSET_GUARD_PID": "13196"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 99.894
+}

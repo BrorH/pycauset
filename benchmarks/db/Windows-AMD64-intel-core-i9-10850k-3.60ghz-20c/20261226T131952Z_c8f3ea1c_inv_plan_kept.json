@@ -1,0 +1,117 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c8f3ea1c6c17c18d09c07bb2ac40d2a237b2527d",
+  "time": "2026-12-26T12:39:17+01:00",
+  "author_time": "2026-12-26T12:39:17+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/pc-rows-day3-1798288756",
+  "subject": "PC rows 2026-12-26: planned vs measured scorecard (6 ops) and inv 54k on r2 e515f85e"
+ },
+ "benchmarks": [
+  {
+   "group": "inv_plan_kept",
+   "name": "inv(A)[n=48000,run=A,reserve=3221225472]",
+   "fullname": "inv_plan_kept::inv_plan_kept::inv(A)[n=48000,run=A,reserve=3221225472]",
+   "params": {
+    "n": 48000,
+    "run": "A",
+    "reserve": 3221225472
+   },
+   "param": "48000,A,3221225472",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_bytes": 39865852928,
+    "device_written_bytes": 37334240256,
+    "peak_wset_bytes": 21894815744,
+    "ledger_read_bytes": 0,
+    "ledger_written_bytes": 0,
+    "ledger": "[{\"key\": 2079622500352, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 0, \"size\": 0, \"mapped_read\": 18432000000, \"mapped_written\": 0, \"route\": \"\", \"name\": \"other (temp/factor)\"}, {\"key\": 2135556096064, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 18432000000, \"size\": 18432000000, \"mapped_read\": 0, \"mapped_written\": 18432000000, \"route\": \"\", \"name\": \"other (temp/factor)\"}]",
+    "preview": "{\"real room\": {\"refused\": false, \"work\": 3377299456, \"peak\": 21809299456, \"read\": 18432000000.0, \"write\": 18432000000.0, \"storages\": [{\"name\": \"operand\", \"kind\": \"operand\", \"bytes\": 18432000000, \"kept\": false, \"read\": 18432000000.0, \"write\": 0.0}, {\"name\": \"factor\", \"kind\": \"temp\", \"bytes\": 18432000000, \"kept\": true, \"read\": 0.0, \"write\": 0.0}, {\"name\": \"result\", \"kind\": \"result\", \"bytes\": 18432000000, \"kept\": false, \"read\": 0.0, \"write\": 18432000000.0}]}, \"2 matrices + 2 GiB\": {\"refused\": false, \"work\": 385417216, \"peak\": 37249417216, \"read\": 18432000000.0, \"write\": 0.0, \"storages\": [{\"name\": \"operand\", \"kind\": \"operand\", \"bytes\": 18432000000, \"kept\": false, \"read\": 18432000000.0, \"write\": 0.0}, {\"name\": \"factor\", \"kind\": \"temp\", \"bytes\": 18432000000, \"kept\": true, \"read\": 0.0, \"write\": 0.0}, {\"name\": \"result\", \"kind\": \"result\", \"bytes\": 18432000000, \"kept\": true, \"read\": 0.0, \"write\": 0.0}]}}",
+    "trace": "{\"op\": \"inv\", \"operands\": [{\"shape\": [48000, 48000], \"dtype\": \"float64\", \"storage\": \"file\", \"backing_file\": \"C:\\\\scratch\\\\r4\\\\a48k.pycauset\"}], \"kernels\": [\"ram.slab_lu\", \"ram.slab_solve\"], \"plan\": {\"op\": \"inverse\", \"route\": \"ram.slab_lu\", \"claim\": 21809299456, \"result_bytes\": 18432000000, \"passes\": 1.0, \"decision\": \"lu_factor: ram.slab_lu (work 17 MB, passes 1.00); inv: ooc.slab_solve (work 3.4 GB, passes 7.00); operand 18.4 GB streamed; factor 18.4 GB kept; result 18.4 GB streamed; predicted read 18.4 GB, written 18.4 GB, peak 21.8 GB, arithmetic 1.11e+14\"}, \"timestamp\": 1798291193.2500517}"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 703.0425985999991,
+    "max": 703.0425985999991,
+    "mean": 703.0425985999991,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 703.0425985999991,
+    "iqr": 0.0,
+    "q1": 703.0425985999991,
+    "q3": 703.0425985999991,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 703.0425985999991,
+    "hd15iqr": 703.0425985999991,
+    "ops": 0.0014223889163919026,
+    "total": 703.0425985999991,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-26T13:19:52.724526+00:00",
+ "version": "5.1.0",
+ "suite": "inv_plan_kept",
+ "argv": [
+  "pr914-89093ee3",
+  "A",
+  "C:\\scratch\\r4\\a48k.pycauset"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr914-89093ee3/runA",
+  "pycauset": "C:\\Users\\ireal\\Documents\\Projects\\pc_914\\python\\pycauset\\__init__.py",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "14328"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-1899-g89093ee3fd8a"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 703.757
+}
