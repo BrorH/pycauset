@@ -36,6 +36,7 @@ permissions:
   contents: read
   issues: write
   pull-requests: read
+  statuses: write  # (a workflow's own PR: the last step but one)
 
 jobs:
   guards:
@@ -104,6 +105,16 @@ jobs:
           else
             gh issue create --title "$title" --label layer-log --body-file body.md
           fi
+      - name: Report on a workflow's own PR
+        # GitHub does not count a workflow_dispatch run's check towards a required check (PR 932: both green,
+        # the merge refused), so the result is also this commit's status of the same name, as bror-signoff.yml's.
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'bot/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          STATE: ${{ steps.check.outputs.rc == '0' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh api "repos/${{ github.repository }}/statuses/$HEAD" -f state="$STATE" -f context="Layer guards" -f target_url="$RUN_URL" > /dev/null
       - name: Fail
         if: steps.check.outputs.rc != '0'
         run: exit 1
