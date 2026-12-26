@@ -1,4 +1,5 @@
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -237,13 +238,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     cost.op = "trace";
     cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes, .passes = 1.0};
     cost.bound_storage = false;
-    core::Operand operands[2];
-    for (const MatrixBase* x : {&l, &rt}) {
-        const auto mp = x->shared_mapper();
-        if (mp && !mp->is_pending()) operands[cost.n_operands++] = {mp.get(), mp->get_data_size()};
-    }
-    cost.operands = operands;
-    core::Plan plan(cost);
+    core::Plan plan = entry_plan({&l, &rt}, cost);
     std::vector<std::unique_ptr<MatrixBase>> scratch;
     if (pd != DataType::BIT)
         for (uint64_t t = 0; t < threads && (t + 1) * scratch_bytes <= plan.claimed(); ++t)

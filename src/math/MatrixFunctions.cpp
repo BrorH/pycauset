@@ -2,6 +2,7 @@
 // the result dtype and class from the operand's class; the work is the map family (a diagonal),
 // eigh (the symmetric family) or the kernels of compute/cpu/CpuMatrixFunctions.cpp (a triangle,
 // a strict one such as a causal matrix included; everything else).
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/MatrixFunctions.hpp"
 
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -120,7 +121,7 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
 // that will run on it (its RAM claimed for the call, held by `plan`; before anything is written:
 // CpuSolver.hpp).
 std::unique_ptr<MatrixBase> kernel_input(const MatrixBase& a, DataType dt, Fn f, core::Plan& plan) {
-    plan = core::Plan(cpu::lapack_cost(
+    plan = entry_plan({&a}, cpu::lapack_cost(
         f == Fn::Exp ? cpu::LapackWork::Expm : f == Fn::Sqrt ? cpu::LapackWork::Sqrtm : cpu::LapackWork::Logm, a.rows(),
         a.cols(), 0, dt));
     order::build_planned(a);  // a causal matrix of points builds its bits here (RelationMatrix.hpp)

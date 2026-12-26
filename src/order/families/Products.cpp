@@ -19,6 +19,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Families.hpp"
 #include "Sweeps.hpp"
@@ -237,7 +238,7 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
         cost.op = "the order layer's product";
         cost.routes[0] = core::Route{"order.rows_pass", 0, w == 1 ? uint64_t{1} << 30 : uint64_t{4} << 30};
         cost.bound_storage = false;  // the buffers only: the call's storage is its caller's to bound
-        plan = core::Plan(cost);
+        plan = entry_plan({}, cost);
         const double budget = double(plan.working());
         double bytes = 0.0;
         for (uint64_t p = 0; p < P; ++p) {
