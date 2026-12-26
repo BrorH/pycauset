@@ -1574,6 +1574,27 @@ void fill_rows_by(MaskBits& src, const uint64_t* off, const Row& row) {
     }
 }
 
+// Every set bit's position into its place in a result of `Width` numbers a position (`second`: the
+// pair's other half, or null), each mask row's slice through the shared writer: value(i, j, p, p2)
+// writes one.
+template <uint64_t Width, class Out, class Value>
+void write_positions(MaskBits& src, const uint64_t* off, Out& first, VectorBase* second, const Value& value) {
+    io::Stored a(first, /*whole=*/true);
+    std::optional<io::Stored> b;
+    if (second) b.emplace(*second, /*whole=*/true);
+    fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
+        if (q1 == q0) return;
+        const uint64_t at = q0 * Width, len = (q1 - q0) * Width;
+        int64_t* const p = a.rows<int64_t>().flat(at, len);
+        int64_t* const p2 = b ? b->rows<int64_t>().flat(at, len) : p;
+        fill([=](uint64_t q, uint64_t i, uint64_t j) { value(i, j, p + (q - q0) * Width, p2 + (q - q0) * Width); });
+        a.rows<int64_t>().put_flat(p, at, len);
+        if (b) b->rows<int64_t>().put_flat(p2, at, len);
+    });
+    a.finish();
+    if (b) b->finish();
+}
+
 // Pass 1 of every mask result: a popcount per row, then the prefix sum (each row's first
 // position) into off[0 .. rows]; the count is off[rows].
 void row_offsets(MaskBits& src, uint64_t* off) {
@@ -1620,35 +1641,17 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
     if (!any) return out;
     const auto nc = static_cast<int64_t>(src.cols());
     const auto s = [](uint64_t x) { return static_cast<int64_t>(x); };
-    // Each mask row's positions into its slice of the results, `width` numbers a position (a second
-    // result: the pair's other half), through the shared writer: value(i, j, p, p2) writes one.
-    const auto write = [&](auto& first, VectorBase* second, uint64_t width, const auto& value) {
-        io::Stored r(first, /*whole=*/true);
-        std::optional<io::Stored> r2;
-        if (second) r2.emplace(*second, /*whole=*/true);
-        fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
-            if (q1 == q0) return;
-            const uint64_t at = q0 * width, len = (q1 - q0) * width;
-            int64_t* const p = r.template rows<int64_t>().flat(at, len);
-            int64_t* const p2 = r2 ? r2->template rows<int64_t>().flat(at, len) : p;
-            fill([&](uint64_t q, uint64_t i, uint64_t j) { value(i, j, p + (q - q0) * width, p2 + (q - q0) * width); });
-            r.template rows<int64_t>().put_flat(p, at, len);
-            if (r2) r2->template rows<int64_t>().put_flat(p2, at, len);
-        });
-        r.finish();
-        if (r2) r2->finish();
-    };
     switch (form) {
         case IndexForm::Pairs:
-            write(*out.rows, out.cols.get(), 1, [&](uint64_t i, uint64_t j, int64_t* p, int64_t* p2) { *p = s(i), *p2 = s(j); });
+            write_positions<1>(src, off, *out.rows, out.cols.get(), [&](uint64_t i, uint64_t j, int64_t* p, int64_t* p2) { *p = s(i), *p2 = s(j); });
             break;
         case IndexForm::Argwhere:
-            write(*out.matrix, nullptr, 2, [&](uint64_t i, uint64_t j, int64_t* p, int64_t*) { p[0] = s(i), p[1] = s(j); });
+            write_positions<2>(src, off, *out.matrix, nullptr, [&](uint64_t i, uint64_t j, int64_t* p, int64_t*) { p[0] = s(i), p[1] = s(j); });
             break;
         default: {
-            const auto flat = [&](uint64_t i, uint64_t j, int64_t* p, int64_t*) { *p = s(i) * nc + s(j); };
-            if (form == IndexForm::Flat) write(*out.flat, nullptr, 1, flat);
-            else write(*out.matrix, nullptr, 1, flat);
+            const auto flat = [=](uint64_t i, uint64_t j, int64_t* p, int64_t*) { *p = s(i) * nc + s(j); };
+            if (form == IndexForm::Flat) write_positions<1>(src, off, *out.flat, nullptr, flat);
+            else write_positions<1>(src, off, *out.matrix, nullptr, flat);
         }
     }
     return out;
