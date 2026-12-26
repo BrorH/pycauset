@@ -85,11 +85,15 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
     written_mapped_ = create_new && filename_ != ":memory:" &&
                       pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
-    if (!heap_ && filename_ != ":memory:") pycauset::core::io_ledger::file_mapped(this, mapped_ptr_, data_size_);
+    if (!heap_ && filename_ != ":memory:") pycauset::core::io_ledger::file_mapped(mapped_ptr_, data_size_);
     if (create_new && filename_ != ":memory:") {
         files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
         pycauset::core::io_ledger::created(get_data(PYCAUSET_READ), data_size_);
     }
+}
+
+void pycauset::core::io_ledger::add_mapped_read_of(const MemoryMapper* storage, uint64_t bytes) {
+    mapped_read(storage->get_data(PYCAUSET_READ), std::min<uint64_t>(bytes, storage->get_data_size()));
 }
 
 std::atomic<uint64_t>& MemoryMapper::files_created_counter() {
@@ -522,8 +526,12 @@ void MemoryMapper::make_writable() {
     ro_view_ = base_ptr_;
     pycauset::core::write_behind_unregister(ro_view_);
     VirtualUnlock(ro_view_, map_size);  // (fails with ERROR_NOT_LOCKED, expected: the documented trim)
+    // (So the I/O ledger's: the old view's range, never taken back, cut a later file mapped over it
+    // in two, and the bytes past the cut were not counted.)
+    pycauset::core::io_ledger::file_unmapped(mapped_ptr_);
     base_ptr_ = view;
     mapped_ptr_ = static_cast<char*>(view) + adjustment;
+    pycauset::core::io_ledger::file_mapped(mapped_ptr_, data_size_);
     pycauset::core::write_behind_register(base_ptr_, map_size, false);
 #else
     if (mprotect(base_ptr_, map_size, PROT_READ | PROT_WRITE) != 0)
@@ -1108,7 +1116,7 @@ void MemoryMapper::open_file(bool create_new) {
 }
 
 void MemoryMapper::close_file() {
-    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(this, mapped_ptr_);
+    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(mapped_ptr_);
     if (heap_) {
         pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;
@@ -1452,7 +1460,7 @@ void MemoryMapper::open_read_handle() const {
 }
 
 void MemoryMapper::close_file() {
-    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(this, mapped_ptr_);
+    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(mapped_ptr_);
     if (heap_) {
         pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;
