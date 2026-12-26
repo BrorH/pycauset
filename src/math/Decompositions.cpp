@@ -32,6 +32,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -291,8 +292,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(PYCAUSET_READ), ft->is_file_backed(), *ft, m, n,
-                               cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, cls::expect<DenseMatrix<T>>(*l).data(PYCAUSET_RAW),
-                               l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u->is_file_backed());
+                               cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, *l, *u);
     });
     return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
@@ -944,18 +944,21 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
         const core::Plan plan = entry_plan("real_form", in, result_bytes_of<double>(n, n, Structure::ANTISYMMETRIC));
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
-        const access::Layout L = access::layout_of(*b);
+        io::Stored out(*b, /*whole=*/true);
+        auto w = out.rows<double>();
         std::vector<std::complex<double>> row(n);
         for (uint64_t i = 0; i < n; ++i) {
             read_rows(a, i, i + 1, row.data());
-            double* dst = reinterpret_cast<double*>(L.writable_row(i, PYCAUSET_RAW));  // dst[j - i] is (i, j)
-            dst[0] = 0.0;
+            double* dst = w.get(i, i, n, i);  // dst[j] is (i, j)
+            dst[i] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
                 const std::complex<double> z = row[j];
                 if (z.real() != 0.0 || !std::isfinite(z.imag())) return nullptr;
-                dst[j - i] = z.imag();
+                dst[j] = z.imag();
             }
+            w.put(dst, i, i, n, i);
         }
+        out.finish();
         return b;
     }
     const BitView::Cells cells = c->cells();  // complex128 cells: the stored values

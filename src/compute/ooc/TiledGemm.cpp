@@ -25,7 +25,8 @@ template <typename T>
 struct Side {
     const T* p;
     blas_int ld;
-    bool contiguous, file;
+    bool contiguous;
+    const MatrixBase* storage;  // (null: memory of no storage)
 
     const T* at(blas_int s0) const { return contiguous ? p + static_cast<size_t>(s0) * ld : p + s0; }
     // The strip [s0, s1) copied into `buf` in its stored layout, packed; its leading dimension.
@@ -36,7 +37,7 @@ struct Side {
         // A strided file strip's runs asked for first, their pages only: a fault's read-around
         // read the rest of each stored row (B's column strips of A @ A at n = 30,000 read the
         // whole 7.2 GB file each, 36 GB for 7.2).
-        core::runs_ahead(file && !contiguous, src, static_cast<int64_t>(ld) * static_cast<int64_t>(sizeof(T)),
+        core::runs_ahead(contiguous ? nullptr : storage, src, static_cast<int64_t>(ld) * static_cast<int64_t>(sizeof(T)),
                          static_cast<size_t>(len) * sizeof(T), 0, static_cast<size_t>(rows), [&](size_t k0, size_t k1) {
             ParallelFor(k0, k1, [&](size_t r) {
                 std::copy_n(src + r * static_cast<size_t>(ld), len, buf + r * static_cast<size_t>(len));
@@ -47,7 +48,7 @@ struct Side {
     // Its D strips' stored rows for the stored-rows source (a contiguous file's only: the
     // others' strips are columns of every stored row, read as they come).
     access::Layout rows(blas_int D, bool walked) const {
-        return io::pitched_rows(p, static_cast<uint64_t>(D), static_cast<uint64_t>(ld) * sizeof(T), file && contiguous && walked);
+        return io::pitched_rows(p, static_cast<uint64_t>(D), static_cast<uint64_t>(ld) * sizeof(T), contiguous && walked ? storage : nullptr);
     }
 };
 
@@ -76,7 +77,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 bool add) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
-    const Side<T> A{a, lda, a_rows, files.a_file}, B{b, ldb, !b_rows, files.b_file};
+    const Side<T> A{a, lda, a_rows, files.a}, B{b, ldb, !b_rows, files.b};
     // Hold the operand whose strip is strided (read once); A when both are alike, and always for
     // a Gram product (its lower triangle is copied from the strips done before).
     const bool hold_a = gram || !A.contiguous || B.contiguous;

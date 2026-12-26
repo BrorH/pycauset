@@ -128,6 +128,8 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered) {
     return r;
 }
 
+void copy_into(MemoryMapper& m, const MemoryMapper& src) { copy_into(m, src.get_data(PYCAUSET_READ), m.get_data_size()); }
+
 void copy_into(MemoryMapper& m, const void* src, size_t bytes) {
     if (bytes == 0) return;
     RangeWriter w(m, bytes == m.get_data_size());

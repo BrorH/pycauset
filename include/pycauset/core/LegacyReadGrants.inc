@@ -23,5 +23,4 @@
 "src/math/MatVec.cpp",
 "src/math/VectorProducts.cpp",
 "src/math/ViewReadKernels.hpp",
-"src/order/RelationMatrix.cpp",
 "src/order/StoredBits.cpp",

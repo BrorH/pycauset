@@ -17,6 +17,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -849,41 +850,43 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     if (reported) core::long_run_finish(started);
 }
 
-// Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (row-major, leading
-// dimension ld) from the factor's columns from j0 (column-major s, leading dimension m): each row
+// Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (the result's rows) from the factor's columns from j0 (column-major s, leading dimension m): each row
 // written across, in parallel blocks of rows (64 x 64 tiles were 20% slower at n = 1000).
 template <typename T, bool upper>
-void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, T* out, uint64_t rows, uint64_t ld) {
+void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, io::Rows<T>& out, uint64_t rows) {
     if (c1 <= j0) return;
     constexpr uint64_t B = 16;
-    ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [=](size_t rb) {
+    ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [=, &out](size_t rb) {
         for (uint64_t i = rb * B; i < std::min(rows, rb * B + B); ++i) {
-            T* o = out + i * ld;
+            T* o = out.get(i, j0, c1, 0);
             const T* x = s + i - j0 * m;  // x[j m] = F(i, j)
             for (uint64_t j = j0; j < c1; ++j) o[j] = upper ? (j >= i ? x[j * m] : T(0)) : (j < i ? x[j * m] : j == i ? T(1) : T(0));
+            out.put(o, i, j0, c1, 0);
         }
     });
 }
 
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, bool l_file,
-                    T* u, bool u_file) {
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+                    MatrixBase& u) {
     const uint64_t k = std::min(m, n), w = slab_columns(m, n, sizeof(T)), uc = chunk_columns(w);
     // F's columns a chunk at a time, whole (the stored-rows source's: past the memory read into its
     // two buffers, the one in use and the next).
     const access::Layout F = factor_rows(f, m, n, sizeof(T), f_file);
     ChunkPieces chunks;
     for (uint64_t j0 = 0; j0 < n; j0 += uc) chunks.add(j0, std::min(n, j0 + uc), 0, m);
+    io::Stored ls(l, /*whole=*/true, /*scattered=*/true), us(u, /*whole=*/true, /*scattered=*/true);  // (by columns)
+    auto lr = ls.rows<T>(), ur = us.rows<T>();
     walk(F, std::move(chunks.pieces), io::Passes::once, factor_route(fs, F), [&](const io::RowPiece& piece) {
         const uint64_t j0 = piece.r0, j1 = piece.r1;
         const T* s = reinterpret_cast<const T*>(piece.data);
         if (j0) core::long_run_check_interrupt();
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
-        unpack_rows<T, true>(s, m, j0, j1, u, k, n);
-        unpack_rows<T, false>(s, m, j0, std::min(j1, k), l, m, k);
+        unpack_rows<T, true>(s, m, j0, j1, ur, k);
+        unpack_rows<T, false>(s, m, j0, std::min(j1, k), lr, m);
     });
-    if (u_file) core::write_behind_account(u, k * n * sizeof(T));
-    if (l_file) core::write_behind_account(l, m * k * sizeof(T));
+    ls.finish();
+    us.finish();
     // Row i of L U is row perm[i] of A (the interchanges in order): A = L[p] U, p its inverse.
     std::vector<int64_t> perm(m);
     for (uint64_t i = 0; i < m; ++i) perm[i] = static_cast<int64_t>(i);
@@ -898,7 +901,7 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
     template void slab_lu_solve<T>(const T*, bool, const MatrixBase&, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
                                    int, bool, uint64_t, bool);                                         \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, const MatrixBase&, uint64_t, uint64_t); \
-    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, int64_t*, T*, bool, T*, bool);
+    template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, int64_t*, MatrixBase&, MatrixBase&);
 PYCAUSET_SLAB_LU(float)
 PYCAUSET_SLAB_LU(double)
 PYCAUSET_SLAB_LU(std::complex<float>)

@@ -572,7 +572,7 @@ private:
         // (catalog 551) kRunsAhead rows' runs. Without it a reduction of a dense file on Windows read
         // 1.6 GB/s, a product's panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
         if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
-            if (!a_.is_transposed() && typed.is_file_backed() && layout_.base) {
+            if (!a_.is_transposed() && layout_.file && layout_.base) {
                 if constexpr (std::is_same_v<Src, DenseMatrix<In>>)
                     runs_file_ = (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols();
                 ahead_ = runs_file_ ? core::kRunsAhead

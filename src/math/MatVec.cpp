@@ -3,6 +3,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -30,9 +31,8 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     const access::Layout S = access::layout_of(sb);
     const access::Layout B = access::packed_layout(*U, 0, U->data(PYCAUSET_READ), U->require_mapper()->get_data_size(), false);
     {
-        ParallelFor(0, n, [&](size_t i) {
+        io::write_each_row<uint64_t>(*U, n / 8, [&](uint64_t i, uint64_t* w) {
             const auto* r = reinterpret_cast<const uint8_t*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
-            auto* w = reinterpret_cast<uint64_t*>(B.writable_row(i, PYCAUSET_RAW));
             const uint64_t len = n - i;
             uint64_t k = 0, q = 0;
             for (; k + 64 <= len; k += 64, ++q) {  // 8 bytes to 8 bits by one multiply (Conversions.cpp)

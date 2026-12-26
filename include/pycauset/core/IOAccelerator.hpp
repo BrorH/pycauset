@@ -6,6 +6,8 @@
 #include <future>
 #include "pycauset/core/MemoryMapper.hpp"
 
+class PersistentObject;
+
 namespace pycauset {
 namespace core {
 
@@ -48,11 +50,15 @@ public:
 private:
     bool pushed_ = false;
 };
+namespace detail {
+bool in_file(const PersistentObject* storage);  // whether `storage` (null: none) is a mapped file
+}
 // f(k0, k1) over the runs [q0, q1) of such a walk (run k at p + k * stride) in chunks of
-// kRunsAhead, each chunk's runs asked for first when the storage is a mapped file (`file`).
+// kRunsAhead, each chunk's runs asked for first when `storage`, whose bytes they are, is a mapped
+// file (null: nothing is asked for).
 template <typename F>
-void runs_ahead(bool file, const void* p, int64_t stride, size_t bytes, size_t q0, size_t q1, F&& f) {
-    if (!file) return f(q0, q1);
+void runs_ahead(const PersistentObject* storage, const void* p, int64_t stride, size_t bytes, size_t q0, size_t q1, F&& f) {
+    if (!detail::in_file(storage)) return f(q0, q1);
     for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
         const size_t k1 = std::min(q1, k0 + kRunsAhead);
         read_soon_runs(static_cast<const char*>(p) + static_cast<int64_t>(k0) * stride, stride, bytes, k1 - k0);
@@ -61,8 +67,8 @@ void runs_ahead(bool file, const void* p, int64_t stride, size_t bytes, size_t q
 }
 // The same over runs at at(k) (a pointer for each k): each chunk's addresses gathered, then asked for.
 template <typename At, typename F>
-void runs_ahead_at(bool file, At&& at, size_t bytes, size_t q0, size_t q1, F&& f) {
-    if (!file) return f(q0, q1);
+void runs_ahead_at(const PersistentObject* storage, At&& at, size_t bytes, size_t q0, size_t q1, F&& f) {
+    if (!detail::in_file(storage)) return f(q0, q1);
     const char* starts[kRunsAhead];
     for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
         const size_t k1 = std::min(q1, k0 + kRunsAhead);
