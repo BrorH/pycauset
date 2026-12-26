@@ -88,7 +88,7 @@ def test_a_streamed_operand_gives_its_pages_back(tmp_path):
 def test_a_streamed_file_is_not_evicted_while_the_machine_has_memory():
     """A plan with no room streams its operand. Its pages were paged out after every product, so a
     solver read a 72 MB file from the disk at each of its products: tests/scale's arnoldi case took
-    over an hour of CI, some runs, instead of 10 s. They are only the first to reclaim now."""
+    over an hour of CI, some runs, instead of 10 s. They are left to the kernel now."""
 
     def device_read():
         with open("/proc/self/io") as f:

@@ -30,20 +30,24 @@ import json
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pycauset as pc
 
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
 from tests.engine._own_memory import own_memory_env
 
 MIB = 1 << 20
+ROOT = Path(__file__).resolve().parents[2]  # (the child imports tests.conftest)
 
 CHILD = textwrap.dedent(
     """
     import json, os, sys, time
     import pycauset as pc
+    from tests.conftest import pinned_room
     native = pc._native
     path, expr, kind = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -61,9 +65,11 @@ CHILD = textwrap.dedent(
 
     A = pc.load(path)
     # Past the memory, where the rule holds (in RAM a value that fits is mapped whole): the
-    # operand and the result do not fit under the limit.
-    room = int(os.environ.get("ROOM_MIB", "48")) * (1 << 20)
-    pc.set_memory_limit(native._memory_pressure()["process_private"] + room)
+    # operand and the result do not fit in the room. (Pinned. A limit over the private memory of
+    # this moment let the room grow when that memory fell: under ASan the operand then fit, was
+    # mapped whole, and the ledger rightly had none of its 70.6 MiB. For the process's life.)
+    pinned = pinned_room(int(os.environ.get("ROOM_MIB", "48")) * (1 << 20))
+    pinned.__enter__()
     if kind == "read" and sys.platform.startswith("linux"):
         fd = os.open(path, os.O_RDONLY)
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
@@ -95,7 +101,7 @@ def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dic
     p = tmp_path / "a.pycauset"
     pc.save(operand, p)
     env = dict(own_memory_env(), ROOM_MIB=str(room_mib))
-    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=env,
+    r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=env, cwd=ROOT,
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, (r.stdout + r.stderr)[-4000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
@@ -208,18 +214,14 @@ def test_the_ledger_counts_a_reported_mapped_write():
     operand's mapped reads, with no explicit count.)"""
     n = 3000
     a = pc.matrix(np.random.default_rng(0).standard_normal((n, n)) + n * np.eye(n), storage="disk")
-    limit = pc.get_memory_limit()
     slab = pc._native._set_slab_bytes(2 << 20)  # (the slab routes at this size: 2 MB slabs)
-    # (the limit counts the process's private memory: its resident set also holds the file pages
-    # earlier tests left, which in a whole suite made the room large enough for a result in RAM)
-    pc.set_memory_limit(pc._native._memory_pressure()["process_private"] + 100 * MIB)
     try:
-        slot = pc._native._io_ledger_start()
-        x = pc.inv(a)
-        x[0, 0]
-        entries = pc._native._io_ledger_stop(slot)
+        with pinned_room(100 * MIB):  # (the factor fits, the result does not)
+            slot = pc._native._io_ledger_start()
+            x = pc.inv(a)
+            x[0, 0]
+            entries = pc._native._io_ledger_stop(slot)
     finally:
-        pc.set_memory_limit(limit)
         pc._native._set_slab_bytes(slab)
     size = n * n * 8
     assert sum(e["mapped_written"] for e in entries) >= 0.9 * size, entries
