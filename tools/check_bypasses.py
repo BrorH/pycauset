@@ -101,11 +101,47 @@ def both(*finders: Finder) -> Finder:
 _DTYPES = "BIT|INT8|INT16|INT32|INT64|UINT8|UINT16|UINT32|UINT64|FLOAT16|FLOAT32|FLOAT64|COMPLEX64|COMPLEX128"
 
 
+_COMPARED = re.compile(r"(?:==|!=|\bcase)\s*$")
+_ELEMENT = r"(?:std::)?(?:bool|float|double|float16_t|u?int\d+_t|complex<\s*(?:float|double)\s*>)"
+_DTYPE_SPELT = re.compile(
+    rf"\bMatrixTraits<\s*{_ELEMENT}\s*>::data_type\b|\bint_dtype\(\s*(?:true|false)\s*,\s*\d+\s*\)"
+    r"|\bfloat_dtype\(\s*\d+\s*,\s*(?:true|false)\s*\)"
+)
+
+
 def dtype_named(code: str) -> Iterator[int]:
-    """A dtype written out as a value (a comparison is check_dispatch.py's dtype_tests, a case its switches)."""
+    """A dtype written out as a value (a comparison is check_dispatch.py's dtype_tests, a case its switches),
+    under its name or as a constant answer of the rulebook (MatrixTraits<double>::data_type, float_dtype(64, false))."""
+    spelt = (m.start() for m in _DTYPE_SPELT.finditer(code))
+    yield from (p for p in spelt if not _COMPARED.search(code, max(0, p - 80), p))
     for m in re.finditer(rf"\b(?:\w+::)+(?:{_DTYPES})\b|\busing\s+enum\b[^;]*\bDataType\b", code):
-        before, after = code[max(0, m.start() - 12) : m.start()].rstrip(), code[m.end() : m.end() + 8].lstrip()
-        if not (before.endswith(("==", "!=")) or re.search(r"\bcase$", before) or after.startswith(("==", "!="))):
+        after = code[m.end() : m.end() + 80].lstrip()  # (a comparison may be broken over two lines)
+        if not (_COMPARED.search(code, max(0, m.start() - 80), m.start()) or after.startswith(("==", "!="))):
+            yield m.start()
+
+
+_TYPED = r"(?:Dense|Triangular|Symmetric|Diagonal|Identity)(?:Matrix|Vector)<(?:[^<>;(){}]|<[^<>;(){}]*>)*>"
+
+
+def typed_storage(code: str) -> Iterator[int]:
+    """A matrix or vector class made on the stack or by new (make_unique is own_storage's)."""
+    return (p for p in made(_TYPED)(code) if not code.startswith("make_", p))
+
+
+def structure_named(code: str) -> Iterator[int]:
+    """A structure class compared or switched on through a variable (beside get_structure() itself it is
+    check_dispatch.py's structure_tests)."""
+    for m in re.finditer(r"[!=]=\s*(?:\w+::)*Structure::\w+|\bcase\s+(?:\w+::)*Structure::\w+", code):
+        if not re.search(r"get_structure\(\)\s*$", code[max(0, m.start() - 40) : m.start()]):
+            yield m.start()
+
+
+def large_sizes(code: str) -> Iterator[int]:
+    """A size of 1 MiB to 1 TiB written as one number of whole MiB: 0x10000000 or 268435456."""
+    for m in re.finditer(r"(?<![\w.])(0[xX][0-9a-fA-F']+|\d[\d']*)[uUlL]*(?![\w.])", code):
+        text = m.group(1).replace("'", "")
+        size = int(text, 16 if text[:2] in ("0x", "0X") else 10)
+        if 1 << 20 <= size <= 1 << 40 and size % (1 << 20) == 0:
             yield m.start()
 
 
@@ -249,6 +285,36 @@ def numpy_values(code: str) -> Iterator[int]:
             yield _at(node)
 
 
+# Ways to NumPy's values without its name: an exported operand, SciPy, a module by its name.
+_EXPORTS = {"export_to_numpy", "to_numpy", "__array__", "import_module", "__import__"}
+
+
+def numpy_by_another_name(code: str) -> Iterator[int]:
+    tree = ast.parse(code)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "scipy" for a in node.names):
+            yield _at(node)
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "scipy":
+            yield _at(node)
+        elif isinstance(node, ast.Call):
+            f = node.func
+            if (f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else "") in _EXPORTS:
+                yield _at(node)
+
+
+def python_element_loops(code: str) -> Iterator[int]:
+    """a[i, j] of two loop variables: an operation written element by element."""
+    for loop in ast.walk(ast.parse(code)):
+        if isinstance(loop, ast.For) and isinstance(loop.target, ast.Name):
+            for inner in ast.walk(loop):
+                if inner is not loop and isinstance(inner, ast.For) and isinstance(inner.target, ast.Name):
+                    both_names = {loop.target.id, inner.target.id}
+                    for x in ast.walk(inner):
+                        if isinstance(x, ast.Subscript) and isinstance(x.slice, ast.Tuple):
+                            if {e.id for e in x.slice.elts if isinstance(e, ast.Name)} == both_names:
+                                yield _at(x)
+
+
 def python_state(code: str) -> Iterator[int]:
     """A value kept between calls: a cache decorator, a weak dictionary, a module's global rebound."""
     for node in ast.walk(ast.parse(code)):
@@ -256,6 +322,17 @@ def python_state(code: str) -> Iterator[int]:
         if name in ("lru_cache", "cache", "cached_property", "WeakKeyDictionary", "WeakValueDictionary") or isinstance(
             node, ast.Global
         ):
+            yield _at(node)
+
+
+def python_containers(code: str) -> Iterator[int]:
+    """An empty dict, list or set of a module: something the calls fill."""
+    for node in ast.parse(code).body:
+        value = getattr(node, "value", None) if isinstance(node, ast.Assign | ast.AnnAssign) else None
+        empty = isinstance(value, ast.Dict) and not value.keys or isinstance(value, ast.List) and not value.elts
+        call = isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+        made = call and not value.args and not value.keywords
+        if empty or made and value.func.id in ("dict", "list", "set"):
             yield _at(node)
 
 
@@ -291,6 +368,58 @@ FAMILIES = (
 READER = ("math/Values.hpp", "math/ViewRead", "math/RawRows.hpp", "math/Access.hpp")
 DISPLAY = ("vis.py", "_internal/formatting.py", "_internal/export_guard.py", "_internal/api/plots.py")
 _CLASS = r"(?:\w+::)*(?:Dense|Triangular|Symmetric|Diagonal|Identity|Bit\w*|Block)(?:Bit)?(?:Matrix|Vector|Closure)\b"
+
+# src/core and include/pycauset/core hold the memory, I/O and thread layers. Their files are named one by one: a
+# routine put into core/ with a cache, a size or a heap block of its own is counted.
+CORE_SIZES = (
+    "core/BufferPool.cpp",
+    "core/Float16.hpp",
+    "core/IoLedger.cpp",
+    "core/LongRun.cpp",
+    "core/MemoryBudget.cpp",
+    "core/MemoryBudget.hpp",
+    "core/MemoryGovernor.cpp",
+    "core/MemoryMapper.cpp",
+    "core/MemoryPlan.cpp",
+    "core/MemoryPlan.hpp",
+    "core/ParallelUtils.cpp",
+    "core/ParallelUtils.hpp",
+    "core/RangeWriter.cpp",
+    "core/RangeWriter.hpp",
+    "core/ReadRoute.cpp",
+    "core/Stored.hpp",
+    "core/StoredRows.cpp",
+    "core/StoredRows.hpp",
+    "core/WriteBehind.cpp",
+)
+CORE_STATE = (
+    "core/BufferPool.cpp",
+    "core/DebugTrace.cpp",
+    "core/Destination.cpp",
+    "core/IOAccelerator.cpp",
+    "core/IoLedger.cpp",
+    "core/LongRun.cpp",
+    "core/MemoryBudget.cpp",
+    "core/MemoryGovernor.cpp",
+    "core/MemoryGovernor.hpp",
+    "core/MemoryMapper.cpp",
+    "core/MemoryMapper.hpp",
+    "core/MemoryPlan.cpp",
+    "core/ParallelUtils.cpp",
+    "core/ParallelUtils.hpp",
+    "core/PersistentObject.cpp",
+    "core/PersistentObject.hpp",
+    "core/ProcessState.cpp",
+    "core/RangeWriter.cpp",
+    "core/ReadGate.cpp",
+    "core/ReadRoute.cpp",
+    "core/StorageUtils.cpp",
+    "core/WriteBehind.cpp",
+)
+CORE_BLOCKS = (
+    "core/BufferPool.cpp",
+    "core/ReadGate.cpp",
+)
 
 RULES = (
     # Plans (LAYER_ENFORCEMENT.md §2.4, §4.9)
@@ -334,21 +463,44 @@ RULES = (
         "a result is made by its family (or pending_result), under the call's plan and with the class "
         "StructureResolver gives, not by this routine",
         rx(rf"\bObjectFactory::create_\w+|\bmake_(?:unique|shared)<\s*(?:const\s+)?{_CLASS}"),
-        ("core/ObjectFactory", *FAMILIES),
-        ("auto r = ObjectFactory::create_matrix(n, n, dt, st);", "auto r = std::make_unique<TriangularBitMatrix>(n);"),
+        ("core/ObjectFactory", "matrix/", *FAMILIES),  # (matrix/: a storage class copying itself)
+        (
+            "auto r = ObjectFactory::create_matrix(n, n, dt, st);",
+            "auto r = std::make_unique<TriangularBitMatrix>(n);",
+        ),
         ("auto r = map::run(a, f, dt);", "auto p = std::make_shared<ProductRecipe>();"),
+    ),
+    Rule(
+        "typed_storage",
+        "a result is made by its family (or pending_result), not as a DenseMatrix<double> on the stack or by new here: "
+        "its element type would be its dtype, decided by nobody's rule",
+        typed_storage,
+        ("core/ObjectFactory", "matrix/", "vector/", *FAMILIES),
+        (
+            "std::unique_ptr<DenseMatrix<double>> r(new DenseMatrix<double>(a.rows(), a.cols()));",
+            "DenseMatrix<double> r(a.rows(), a.cols());",
+        ),
+        ("auto r = map::run(a, f, dt);", "DenseMatrix<double> coordinates(const Points& p);"),
     ),
     Rule(
         "fixed_sizes",
         "how much memory a pass, panel or band takes is the plan's grant (Plan::working, Plan::step), "
         "not a constant of 1 MiB or more here",
-        rx(
-            r"\b(?:u?int64_t|size_t)\s*[{(]\s*\d+\s*[})]\s*<<\s*(?:2\d|30)\b|\b\d+[uUlL]*\s*<<\s*(?:2\d|30)\b"
-            r"|\b10(?:24|00)\s*\*\s*10(?:24|00)\b"
+        both(
+            large_sizes,
+            rx(
+                r"\b(?:u?int64_t|size_t)\s*[{(]\s*\d+\s*[})]\s*<<\s*(?:2\d|30)\b|\b\d+[uUlL]*\s*<<\s*(?:2\d|30)\b"
+                r"|\b10(?:24|00)\s*\*\s*10(?:24|00)\b"
+            ),
         ),
-        ("core/",),
-        ("constexpr uint64_t kPanel = uint64_t{64} << 20;", "const size_t band = 16 * 1024 * 1024;"),
-        ("const uint64_t band = plan.working();", "constexpr uint64_t kTile = 512;"),
+        CORE_SIZES,
+        (
+            "constexpr uint64_t kPanel = uint64_t{64} << 20;",
+            "const size_t band = 16 * 1024 * 1024;",
+            "constexpr uint64_t kBand = 0x10000000;",
+            "constexpr uint64_t kPanel = 268435456;",
+        ),
+        ("const uint64_t band = plan.working();", "constexpr uint64_t kTile = 512;", "const double tol = 1.0e-9;"),
     ),
     Rule(
         "os_memory",
@@ -377,16 +529,37 @@ RULES = (
             "math/Values.hpp",
             "math/ViewValue.hpp",
             "core/ClassQuestions.hpp",
+            # Tables that state which dtype a type has (NumPy's, C++'s), and the storage classes of one dtype.
+            "core/MatrixTraits.hpp",
+            "bindings/numpy_dtypes.hpp",
+            "matrix/BlockMatrix",
+            "matrix/DenseBitMatrix",
+            "matrix/TriangularBitMatrix",
+            "vector/DenseVector",
         ),
-        ("const DataType r = wide ? DataType::INT64 : a.get_data_type();", "using D = DataType; return D::BIT;"),
-        ("const DataType r = promotion::resolve_float(d);", "if (d == DataType::BIT) return;", "case DataType::INT8:"),
+        (
+            "const DataType r = wide ? DataType::INT64 : a.get_data_type();",
+            "using D = DataType; return D::BIT;",
+            "const DataType r = MatrixTraits<double>::data_type;",
+            "const DataType r = rules::int_dtype(true, 64);",
+            "const DataType r = rules::float_dtype(64, false);",
+        ),
+        (
+            "const DataType r = promotion::resolve_float(d);",
+            "if (d == DataType::BIT) return;",
+            "case DataType::INT8:",
+            "return resolve(op, a, b).result_dtype ==\n                       DataType::FLOAT64;",
+            "const DataType r = MatrixTraits<T>::data_type;",
+            "const DataType r = rules::int_dtype(to_signed, 64);",
+        ),
     ),
     Rule(
         "bit_words",
         "bits are packed, unpacked, counted and masked as 64-bit words by the shared bit pieces "
         "(math/RawRows.hpp, compute/cpu/Popcount.hpp, the value reader's bit words), not by hand here",
         rx(
-            r"\bpopcount(?:ll|64)?\s*\(|\bcount[lr]_zero\s*\(|(?:>>\s*6|/\s*64|%\s*64|&\s*63)(?![\w.])"
+            r"\b(?:__builtin_)?popcount(?:ll?|64)?\s*\(|\bcount[lr]_zero\s*\(|\b__builtin_c[tl]z(?:ll?)?\s*\("
+            r"|(?:>>\s*6|/\s*64|%\s*64|&\s*63)(?:[uU][lL]{0,2})?(?![\w.])"
             r"|\bstd::(?:vector<bool>|bitset)\b"
         ),
         (
@@ -398,7 +571,12 @@ RULES = (
             "order/Relation.hpp",
             "order/StoredBits",
         ),
-        ("out[j / 64] |= uint64_t{1} << (j & 63);", "n += std::popcount(w[k]);"),
+        (
+            "out[j / 64] |= uint64_t{1} << (j & 63);",
+            "n += std::popcount(w[k]);",
+            "n += __builtin_popcountll(w[k]);",
+            "for (uint64_t k = 0; k < bits / 64u; ++k) f(k);",
+        ),
         ("n += popcount_words(w, words);", "values::bit_words(a, r0, r1, out);"),
     ),
     # The operation families
@@ -410,9 +588,54 @@ RULES = (
             r"\b(?:ParallelFor|ParallelForRange|ParallelForFew|ParallelBlocks|ParallelBlockMap|ParallelCopy"
             r"|parallel_for_chunks)\s*[(<]|\bThreadPool::instance\b"
         ),
-        (*FAMILIES, "core/ParallelUtils"),
+        (*FAMILIES, "core/ParallelUtils", "math/ViewRead", "core/Stored", "core/RangeWriter", "core/PersistentObject"),
         ("ParallelFor(0, n, [&](size_t i) { out[i] = f(x[i]); });",),
         ("return map::run(a, Square{}, dt);",),
+    ),
+    Rule(
+        "element_loops",
+        "an operation's values are read and written by its family, a row or a tile at a time, not element by "
+        "element (get_element_as_double(i, j) in a loop)",
+        rx(r"\b(?:[gs]et_)?element_as_(?:double|complex)\s*\("),
+        ("matrix/", "vector/", *FAMILIES, *READER),
+        (
+            "for (i = 0; i < m; ++i) for (j = 0; j < n; ++j) s += a.get_element_as_double(i, j);",
+            "result.set_element_as_double(i, j, v);",
+        ),
+        ("return reduce::run(a, Sum{});",),
+    ),
+    Rule(
+        "structure_named",
+        "the class of a result and the route by class are StructureResolver's, Pattern's and the class questions' "
+        "to answer, not a Structure compared here",
+        structure_named,
+        (
+            "core/StructureResolver",
+            "math/Pattern",
+            "core/DTypeDispatch",
+            "core/ClassQuestions",
+            "core/Types.hpp",
+            "matrix/",
+            *FAMILIES,
+            *READER,
+        ),
+        (
+            "const auto s = a.get_structure(); if (s == Structure::TRIANGULAR) f(a);",
+            "switch (s) { case Structure::DIAGONAL: return 2; default: return 0; }",
+        ),
+        (
+            "const auto rs = structure::resolve_result_structure(f, a, b, dt);",
+            "if (a.get_structure() == Structure::DENSE) f(a);",
+        ),
+    ),
+    Rule(
+        "view_by_hand",
+        "a view's factor and conjugation are applied by the value reader (math/ViewValue.hpp's one definition), "
+        "not by get_scalar() and is_conjugated() here",
+        rx(r"(?:\.|->)(?:get_scalar|is_conjugated)\s*\("),
+        ("math/ViewValue.hpp", "matrix/", "vector/", *FAMILIES, *READER),
+        ("z = raw * a.get_scalar();", "return a.is_conjugated() ? std::conj(z) : z;"),
+        ("const auto v = view_value(x, k, c);", "values::Reader<double> r(a);"),
     ),
     Rule(
         "own_readers",
@@ -426,7 +649,7 @@ RULES = (
         "own_grids",
         "a block matrix is lowered onto its leaves by block::tilewise / block::matmul (math/BlockOps.hpp)",
         rx(r"\bblock::(?:grid_of|cut|mirrored_tiles)\b|\bBlockMatrix\b|\bget_block\s*\("),
-        ("math/BlockOps", "matrix/BlockMatrix"),
+        ("math/BlockOps", "matrix/BlockMatrix", "bindings/bind_block", "core/ClassQuestions.hpp", *READER),
         ("if (const auto* g = block::grid_of(a)) for (auto& t : g->leaves()) f(t);",),
         ("if (auto g = block::tilewise(a, f)) return g;",),
     ),
@@ -493,12 +716,14 @@ RULES = (
             r"^[ \t]*(?:static\s+)?(?:thread_local|mutable)\b(?!\s*\{)"
             r"|^[ \t]*static\s+(?!const\b|constexpr\b|inline\b)[\w:<>, *&]+?\s\w+\s*(?:;|=|\{(?!\n))"
             r"|^(?:inline\s+)?(?!return\b|using\b)[\w:]+(?:<[^;(){}]*>)?[ \t]+g_\w+\s*(?:;|=|\{)"
+            r"|^(?:namespace\s*\{\s*)?std::(?:unordered_)?(?:map|set|vector|list|deque)<[^;(){}]*>\s+(?!g_)\w+\s*;"
         ),
-        ("core/", "math/DerivedCache.hpp"),
+        (*CORE_STATE, "math/DerivedCache.hpp"),
         (
             "static std::map<Key, double> cache;",
             "    mutable std::optional<double> norm_;",
             "std::unordered_map<int, int> g_seen;",
+            "namespace { std::unordered_map<const void*, double> trace_cache; }",
         ),
         ("static constexpr int kN = 4;", 'return derived_cache::cached_when(true, m, "trace", f);'),
     ),
@@ -508,8 +733,20 @@ RULES = (
         "a rebound global",
         python_state,
         (),
-        ("@functools.lru_cache\ndef f(a): return a\n", "def f():\n    global _seen\n    _seen = 1\n"),
+        (
+            "@functools.lru_cache\ndef f(a): return a\n",
+            "def f():\n    global _seen\n    _seen = 1\n",
+        ),
         ("def f(a): return _native.trace(a)\n",),
+        python=True,
+    ),
+    Rule(
+        "py_containers",
+        "a value kept between calls lives in the engine's derived-value cache, not in a module's own dict, list or set",
+        python_containers,
+        (),
+        ("_seen = {}\ndef f(a):\n    _seen[id(a)] = 1\n", "_seen: set[int] = set()\n"),
+        ("NAMES = {'a': 1}\n", "def f():\n    out = []\n    return out\n"),
         python=True,
     ),
     Rule(
@@ -529,7 +766,7 @@ RULES = (
         "working memory that grows with the matrix is a core::PoolScratch, charged to the call's plan, "
         "not a heap block",
         heap_blocks,
-        ("core/",),
+        CORE_BLOCKS,
         (
             "std::vector<double> w(n * k);",
             "auto p = std::make_unique<double[]>(rows * cols);",
@@ -581,6 +818,22 @@ RULES = (
         DISPLAY,
         ("import numpy as np\nx = np.asarray(a)\n", "from numpy import array as arr\nx = arr(a)\n"),
         ("x = _import_operand(a)\n",),
+        python=True,
+    ),
+    Rule(
+        "numpy_unnamed",
+        "values are computed by the engine, not by SciPy, by the methods of an exported array or element by element "
+        "in a Python loop",
+        both(numpy_by_another_name, python_element_loops),
+        DISPLAY,
+        (
+            "import scipy.linalg as sl\ndef f(a):\n    return sl.expm(a)\n",
+            "def f(a):\n    return a.__array__().sum()\n",
+            "def f(a):\n    x = export_guard.export_to_numpy(a)\n    return x @ x\n",
+            "def f(a):\n    return import_module('numpy').linalg.inv(a)\n",
+            "def f(a):\n    for i in range(3):\n        for j in range(3):\n            s += a[i, j]\n",
+        ),
+        ("def f(a):\n    return _native.trace(a)\n",),
         python=True,
     ),
     Rule(

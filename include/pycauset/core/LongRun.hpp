@@ -143,6 +143,16 @@ void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 
+// How long a watched operation went without looking for Ctrl-C (tests/engine/test_watch_gap.py: a long
+// serial loop that never looks cannot be stopped, and its source does not show how long it runs).
+// Over the operations ended since the last reset: their seconds together, the longest stretch in one
+// between two looks (its start and end count as looks), and the name of the one that had it.
+struct WatchRecord {
+    const char* name = "";
+    double seconds = 0.0, longest_gap = 0.0;
+};
+WatchRecord watch_record(bool reset = false);
+
 // The GIL audit (tests, bug catalog 632): every engine call that does real work releases the GIL
 // and runs watched (the bindings' one adapter, without_gil / watched). A
 // binding that forgot it held the GIL, and Ctrl-C and the progress line, for the whole call

@@ -23,27 +23,41 @@
   ],
   "op.structure": [
     {"how": "ratchet", "bypass": "a per-operation structure rule (get_structure() compared or switched on outside the resolver)",
-     "counts": [["tools/dispatch_ratchet.json", "structure_tests"]]}
+     "counts": [["tools/dispatch_ratchet.json", "structure_tests"]]},
+    {"how": "ratchet", "bypass": "a structure taken into a variable, or switched on, and decided there",
+     "counts": [["tools/bypass_ratchet.json", "structure_named"]]}
   ],
   "op.map": [
     {"how": "ratchet", "bypass": "an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"], ["tools/bypass_ratchet.json", "typed_storage"]],
+     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"},
+    {"how": "ratchet", "bypass": "a loop over single elements (get_element_as_double), which needs no reader and no parallel loop",
+     "counts": [["tools/bypass_ratchet.json", "element_loops"]],
+     "next": "phase 4b, the operator table's family column: every public operation names the shared route it runs, and a test runs it"}
   ],
   "op.zip": [
     {"how": "ratchet", "bypass": "a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"], ["tools/bypass_ratchet.json", "typed_storage"]],
+     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"},
+    {"how": "ratchet", "bypass": "a loop over single elements (get_element_as_double), which needs no reader and no parallel loop",
+     "counts": [["tools/bypass_ratchet.json", "element_loops"]],
+     "next": "phase 4b, the operator table's family column: every public operation names the shared route it runs, and a test runs it"}
   ],
   "op.reduce": [
     {"how": "ratchet", "bypass": "a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"], ["tools/bypass_ratchet.json", "typed_storage"]],
+     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"},
+    {"how": "ratchet", "bypass": "a loop over single elements (get_element_as_double), which needs no reader and no parallel loop",
+     "counts": [["tools/bypass_ratchet.json", "element_loops"]],
+     "next": "phase 4b, the operator table's family column: every public operation names the shared route it runs, and a test runs it"}
   ],
   "op.scan": [
     {"how": "ratchet", "bypass": "a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"], ["tools/bypass_ratchet.json", "typed_storage"]],
+     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"},
+    {"how": "ratchet", "bypass": "a loop over single elements (get_element_as_double), which needs no reader and no parallel loop",
+     "counts": [["tools/bypass_ratchet.json", "element_loops"]],
+     "next": "phase 4b, the operator table's family column: every public operation names the shared route it runs, and a test runs it"}
   ],
   "op.grid": [
     {"how": "ratchet", "bypass": "a block-matrix operation that lowers its tiles itself",
@@ -53,7 +67,14 @@
   "read.values": [
     {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",
      "counts": [["tools/bypass_ratchet.json", "layout_bytes"]],
-     "next": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"}
+     "next": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"},
+    {"how": "ratchet", "bypass": "values read one element at a time through the virtual accessor",
+     "counts": [["tools/bypass_ratchet.json", "element_loops"]]}
+  ],
+  "read.view": [
+    {"how": "ratchet", "bypass": "a view's scalar or conjugation applied by hand instead of by the one view rule",
+     "counts": [["tools/bypass_ratchet.json", "view_by_hand"]],
+     "next": "with read.values, phase 1b: the readers hand out view values only"}
   ],
   "read.access": [
     {"how": "ratchet", "bypass": "stored offsets of a packed or windowed storage computed by hand",
@@ -77,7 +98,7 @@
     {"how": "ratchet", "bypass": "a memory or placement decision made below the entry",
      "counts": [["tools/memory_ratchet.json", "fit_questions"], ["tools/memory_ratchet.json", "placement_questions"], ["tools/memory_ratchet.json", "python_fit"]]},
     {"how": "ratchet", "bypass": "a plan made by hand, or storage made by the routine, outside the shared entry plan",
-     "counts": [["tools/bypass_ratchet.json", "own_plans"], ["tools/bypass_ratchet.json", "own_steps"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/bypass_ratchet.json", "own_plans"], ["tools/bypass_ratchet.json", "own_steps"], ["tools/bypass_ratchet.json", "own_storage"], ["tools/bypass_ratchet.json", "typed_storage"]],
      "next": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"},
     {"how": "ratchet", "bypass": "a call's cost or route written in the routine (core::Cost, core::Route), beside the entry plan's",
      "counts": [["tools/bypass_ratchet.json", "own_costs"]],
@@ -127,7 +148,7 @@
   ],
   "eval.derived": [
     {"how": "ratchet", "bypass": "a result kept between calls outside the derived-value cache",
-     "counts": [["tools/bypass_ratchet.json", "kept_state"], ["tools/bypass_ratchet.json", "py_kept_state"]],
+     "counts": [["tools/bypass_ratchet.json", "kept_state"], ["tools/bypass_ratchet.json", "py_kept_state"], ["tools/bypass_ratchet.json", "py_containers"]],
      "next": "phase 5: the syntax-tree checker tells a kept result from a setting or a counter"},
     {"how": "ratchet", "bypass": "a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers",
      "counts": [["tools/bypass_ratchet.json", "own_checks"]],
@@ -174,7 +195,10 @@
   "py.import_operand": [
     {"how": "ratchet", "bypass": "a public function that converts an array-like itself",
      "counts": [["tools/bypass_ratchet.json", "numpy_conversions"]],
-     "next": "phase 5: every public function's operands pass through ops._import_operand"}
+     "next": "phase 5: every public function's operands pass through ops._import_operand"},
+    {"how": "ratchet", "bypass": "NumPy reached without its name: an exported array's own methods, __array__, SciPy",
+     "counts": [["tools/bypass_ratchet.json", "numpy_unnamed"]],
+     "next": "phase 5: at zero, a rule instead of a count"}
   ],
   "py.native": [
     {"how": "none", "bypass": "none: calling the extension is how the package reaches the engine",
@@ -183,6 +207,9 @@
   "py.numpy_values": [
     {"how": "ratchet", "bypass": "values or dtypes computed with NumPy behind a PyCauset call",
      "counts": [["tools/bypass_ratchet.json", "numpy_values"]],
+     "next": "phase 5: at zero, a rule instead of a count"},
+    {"how": "ratchet", "bypass": "NumPy reached without its name: an exported array's own methods, __array__, SciPy",
+     "counts": [["tools/bypass_ratchet.json", "numpy_unnamed"]],
      "next": "phase 5: at zero, a rule instead of a count"}
   ]
 }

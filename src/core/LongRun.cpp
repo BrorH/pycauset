@@ -19,6 +19,7 @@
 #include <exception>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace pycauset::core {
 
@@ -56,6 +57,7 @@ struct OpState {
     std::atomic<double> work_total{-1.0};     // (report_work), < 0: none
     std::atomic<const char*> phase{nullptr};  // OperationPhase: shown after the name
     int64_t polled_ns = 0;                    // the last Ctrl-C check
+    int64_t seen_ns = 0, gap_ns = 0;          // the last look, the longest stretch without one (watch_record)
     bool shown = false;                       // the line is drawn
     Clock::time_point last_draw;
     // The line's fraction never goes back within a phase: a phase made of several loops drew each
@@ -80,7 +82,15 @@ void say(const char* text) {
     if (const NoticeReport notice = g_notice.load()) notice(text);
 }
 void watch(OpState& st, Clock::time_point now);  // below
+
+std::mutex g_watch_m;
+WatchRecord g_watch;  // (watch_record)
 }  // namespace
+
+WatchRecord watch_record(bool reset) {
+    std::lock_guard<std::mutex> lk(g_watch_m);
+    return reset ? std::exchange(g_watch, WatchRecord{}) : g_watch;
+}
 
 void TimeLeft::reset() {
     samples_.clear();
@@ -315,6 +325,8 @@ namespace {
 // the Ctrl-C check, from 5 s on the progress line, twice a second.
 void watch(OpState& st, Clock::time_point now) {
     const int64_t now_ns = ns_of(now);
+    st.gap_ns = std::max(st.gap_ns, now_ns - st.seen_ns);
+    st.seen_ns = now_ns;
     if (now_ns - st.polled_ns < kTickNs) return;
     st.polled_ns = now_ns;
     const double elapsed = std::chrono::duration<double>(now - st.start).count();
@@ -400,16 +412,23 @@ void run_watched(const std::function<void()>& work) {
     st.drawn_phase = t_phase;
     st.start = Clock::now();
     st.step_start_ns.store(ns_of(st.start));
-    st.polled_ns = ns_of(st.start);
+    st.polled_ns = st.seen_ns = ns_of(st.start);
     st.last_draw = st.start - std::chrono::seconds(1);
     struct End {
         OpState& st;
         ~End() {
             t_op = nullptr;
             t_watching = false;
+            const Clock::time_point now = Clock::now();
+            const double gap = static_cast<double>(std::max(st.gap_ns, ns_of(now) - st.seen_ns)) * 1e-9;
+            {
+                std::lock_guard<std::mutex> lk(g_watch_m);
+                g_watch.seconds += std::chrono::duration<double>(now - st.start).count();
+                if (gap > g_watch.longest_gap) g_watch.longest_gap = gap, g_watch.name = st.name;
+            }
             if (st.shown)
                 if (const ProgressReport report = g_report.load())
-                    report(st.name, 1.0, std::chrono::duration<double>(Clock::now() - st.start).count(), 0.0, true);
+                    report(st.name, 1.0, std::chrono::duration<double>(now - st.start).count(), 0.0, true);
         }
     } end{st};
     t_op = &st;

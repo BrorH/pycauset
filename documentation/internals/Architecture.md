@@ -1187,6 +1187,40 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipFamily.hpp`
 
+**`read.view`**: the one definition of a view's values: its factor and conjugation (math/ViewValue); 31 files outside its own.
+
+- `include/pycauset/core/ClassQuestions.hpp`
+- `include/pycauset/core/Stored.hpp`
+- `include/pycauset/math/DtypeRules.hpp`
+- `include/pycauset/matrix/BitClosureMatrix.hpp`
+- `include/pycauset/matrix/DenseMatrix.hpp`
+- `include/pycauset/matrix/DiagonalMatrix.hpp`
+- `include/pycauset/matrix/IdentityMatrix.hpp`
+- `include/pycauset/matrix/MatrixBase.hpp`
+- `include/pycauset/matrix/SymmetricMatrix.hpp`
+- `include/pycauset/matrix/TriangularMatrix.hpp`
+- `include/pycauset/vector/DenseVector.hpp`
+- `src/bindings/bind_vector.cpp`
+- `src/bindings/matrix_indexing.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuSolverMatvec.cpp`
+- `src/math/Compare.cpp`
+- `src/math/Decompositions.cpp`
+- `src/math/Determinant.cpp`
+- `src/math/Elementwise.cpp`
+- `src/math/LinearAlgebra.cpp`
+- `src/math/LinearAlgebraShared.hpp`
+- `src/math/MatVec.cpp`
+- `src/math/MatrixFunctions.cpp`
+- `src/math/ReduceFamily.hpp`
+- `src/math/Reductions.cpp`
+- `src/math/ScalarOps.cpp`
+- `src/math/Values.hpp`
+- `src/math/VectorProducts.cpp`
+- `src/math/ViewReadKernels.hpp`
+- `src/matrix/DenseBitMatrix.cpp`
+- `src/matrix/TriangularBitMatrix.cpp`
+
 **`read.access`**: the access planner: where a logical element is stored (math/Access); 29 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`

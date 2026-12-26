@@ -7,7 +7,7 @@
     "src/bindings/bind_order.cpp": 7,
     "src/bindings/matrix_indexing.cpp": 4,
     "src/bindings/numpy_import.hpp": 2,
-    "src/compute/cpu/CpuMatmul.cpp": 7,
+    "src/compute/cpu/CpuMatmul.cpp": 5,
     "src/compute/cpu/CpuSolver.cpp": 7,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/core/MemoryMapper.cpp": 3,
@@ -39,13 +39,24 @@
     "include/pycauset/math/LinearAlgebra.hpp": 3,
     "src/math/Conversions.cpp": 1
   },
-  "dtype_named": {
-    "include/pycauset/core/MatrixTraits.hpp": 14,
-    "src/bindings/numpy_dtypes.hpp": 14,
-    "src/matrix/BlockMatrix.cpp": 3,
-    "src/matrix/DenseBitMatrix.cpp": 5,
-    "src/matrix/TriangularBitMatrix.cpp": 5,
-    "src/vector/DenseVector.cpp": 3
+  "dtype_named": {},
+  "element_loops": {
+    "include/pycauset/core/ClassQuestions.hpp": 1,
+    "include/pycauset/math/DerivedAlgebra.hpp": 1,
+    "src/bindings/bind_vector.cpp": 3,
+    "src/bindings/matrix_indexing.cpp": 3,
+    "src/math/Compare.cpp": 1,
+    "src/math/Conversions.cpp": 2,
+    "src/math/Decompositions.cpp": 1,
+    "src/math/Elementwise.cpp": 3,
+    "src/math/LinearAlgebra.cpp": 6,
+    "src/math/LinearAlgebraShared.hpp": 1,
+    "src/math/MatVec.cpp": 6,
+    "src/math/Reductions.cpp": 6,
+    "src/math/Select.cpp": 2,
+    "src/math/StructureChecks.cpp": 3,
+    "src/math/ValueBounds.cpp": 1,
+    "src/math/VectorOps.cpp": 1
   },
   "fixed_sizes": {
     "include/pycauset/math/Access.hpp": 1,
@@ -177,6 +188,16 @@
     "python/pycauset/spacetime.py": 9,
     "python/pycauset/synthetic.py": 2
   },
+  "numpy_unnamed": {
+    "python/pycauset/__init__.py": 1,
+    "python/pycauset/_internal/api/build.py": 1,
+    "python/pycauset/_internal/api/io.py": 4,
+    "python/pycauset/_internal/api/methods.py": 2,
+    "python/pycauset/_internal/context.py": 1,
+    "python/pycauset/_internal/persistence.py": 1,
+    "python/pycauset/causet.py": 1,
+    "python/pycauset/spacetime.py": 1
+  },
   "numpy_values": {
     "python/pycauset/_internal/api/arithmetic.py": 2,
     "python/pycauset/_internal/api/build.py": 3,
@@ -237,8 +258,6 @@
     "src/math/ValueBounds.cpp": 1
   },
   "own_grids": {
-    "include/pycauset/core/ClassQuestions.hpp": 1,
-    "src/bindings/bind_block.cpp": 15,
     "src/bindings/bind_matrix.cpp": 2,
     "src/bindings/bindings_common.hpp": 1,
     "src/bindings/matrix_indexing.cpp": 5,
@@ -246,12 +265,9 @@
     "src/math/LinearAlgebra.cpp": 6,
     "src/math/MatVec.cpp": 3,
     "src/math/Reductions.cpp": 2,
-    "src/math/StructureChecks.cpp": 1,
-    "src/math/Values.hpp": 3,
-    "src/math/ViewReadKernels.hpp": 1
+    "src/math/StructureChecks.cpp": 1
   },
   "own_loops": {
-    "include/pycauset/core/Stored.hpp": 2,
     "include/pycauset/matrix/BitClosureMatrix.hpp": 2,
     "src/bindings/bind_matrix.cpp": 3,
     "src/bindings/matrix_indexing.cpp": 1,
@@ -272,8 +288,6 @@
     "src/compute/ooc/SlabLu.cpp": 9,
     "src/compute/ooc/TiledGemm.cpp": 1,
     "src/compute/ooc/TiledGemm.hpp": 2,
-    "src/core/PersistentObject.cpp": 1,
-    "src/core/RangeWriter.cpp": 2,
     "src/math/CausalMatrix.cpp": 1,
     "src/math/Conversions.cpp": 1,
     "src/math/Decompositions.cpp": 1,
@@ -286,7 +300,6 @@
     "src/math/StructureChecks.cpp": 5,
     "src/math/VectorOps.cpp": 1,
     "src/math/VectorProducts.cpp": 5,
-    "src/math/ViewReadKernels.hpp": 4,
     "src/order/EmbeddedPoints.cpp": 1,
     "src/order/RelationMatrix.cpp": 1,
     "src/order/families/Closure.cpp": 1,
@@ -343,9 +356,6 @@
   },
   "own_storage": {
     "include/pycauset/math/DerivedAlgebra.hpp": 1,
-    "include/pycauset/matrix/BitClosureMatrix.hpp": 8,
-    "include/pycauset/matrix/SymmetricMatrix.hpp": 2,
-    "include/pycauset/matrix/TriangularMatrix.hpp": 1,
     "src/bindings/bind_block.cpp": 1,
     "src/bindings/bind_core.cpp": 1,
     "src/bindings/bind_matrix.cpp": 4,
@@ -380,8 +390,6 @@
     "src/math/Values.hpp": 1,
     "src/math/VectorOps.cpp": 3,
     "src/math/VectorProducts.cpp": 8,
-    "src/matrix/DenseBitMatrix.cpp": 1,
-    "src/matrix/TriangularBitMatrix.cpp": 3,
     "src/order/RelationMatrix.cpp": 2,
     "src/order/families/Closure.cpp": 1,
     "src/order/families/Materialise.cpp": 1,
@@ -398,6 +406,10 @@
     "src/core/ReadRoute.cpp": 4,
     "src/core/WriteBehind.cpp": 1
   },
+  "py_containers": {
+    "python/pycauset/_internal/persistence.py": 1,
+    "python/pycauset/spacetime.py": 1
+  },
   "py_destinations": {
     "python/pycauset/_internal/api/reductions.py": 1,
     "python/pycauset/causet.py": 5
@@ -409,6 +421,38 @@
     "python/pycauset/_internal/matrix_api.py": 1,
     "python/pycauset/_internal/provenance.py": 1
   },
+  "structure_named": {
+    "include/pycauset/core/Stored.hpp": 4,
+    "include/pycauset/math/DerivedAlgebra.hpp": 8,
+    "src/bindings/bind_matrix.cpp": 9,
+    "src/bindings/matrix_indexing.cpp": 3,
+    "src/compute/cpu/CpuIterative.cpp": 5,
+    "src/compute/cpu/CpuMatmul.cpp": 12,
+    "src/compute/cpu/CpuMatvecPacked.cpp": 15,
+    "src/compute/cpu/CpuProductPanels.cpp": 2,
+    "src/compute/ooc/PanelProduct.cpp": 6,
+    "src/core/Destination.cpp": 6,
+    "src/core/ObjectFactory.cpp": 1,
+    "src/core/Stored.cpp": 7,
+    "src/math/BlockOps.cpp": 3,
+    "src/math/Conversions.cpp": 12,
+    "src/math/Decompositions.cpp": 32,
+    "src/math/Determinant.cpp": 4,
+    "src/math/Elementwise.cpp": 12,
+    "src/math/ElementwiseMath.cpp": 4,
+    "src/math/Gather.cpp": 6,
+    "src/math/LinearAlgebra.cpp": 35,
+    "src/math/LinearAlgebraShared.hpp": 1,
+    "src/math/MatVec.cpp": 16,
+    "src/math/MatrixFunctions.cpp": 5,
+    "src/math/StructureChecks.cpp": 14
+  },
+  "typed_storage": {
+    "src/compute/cpu/CpuIterative.cpp": 2,
+    "src/compute/cpu/CpuLinalg.cpp": 2,
+    "src/math/Gather.cpp": 2,
+    "src/math/MatVec.cpp": 3
+  },
   "unwatched_blas": {
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/compute/cpu/CpuIterative.cpp": 1,
@@ -419,5 +463,39 @@
     "src/compute/ooc/PanelProduct.cpp": 3,
     "src/compute/ooc/SlabLu.cpp": 13,
     "src/compute/ooc/TiledGemm.hpp": 2
+  },
+  "view_by_hand": {
+    "include/pycauset/core/ClassQuestions.hpp": 3,
+    "include/pycauset/math/DerivedAlgebra.hpp": 3,
+    "include/pycauset/math/DerivedCache.hpp": 2,
+    "src/bindings/bind_matrix.cpp": 8,
+    "src/bindings/bind_vector.cpp": 9,
+    "src/bindings/matrix_indexing.cpp": 11,
+    "src/compute/cpu/CpuIterative.cpp": 1,
+    "src/compute/cpu/CpuMatmul.cpp": 37,
+    "src/compute/cpu/CpuMatvecHalf.cpp": 4,
+    "src/compute/cpu/CpuMatvecPacked.cpp": 9,
+    "src/compute/cpu/CpuSolver.cpp": 2,
+    "src/compute/cpu/CpuSolverMatvec.cpp": 7,
+    "src/compute/ooc/PanelProduct.cpp": 14,
+    "src/core/Destination.cpp": 2,
+    "src/core/StructureResolver.cpp": 9,
+    "src/math/BlockOps.cpp": 2,
+    "src/math/Compare.cpp": 5,
+    "src/math/Conversions.cpp": 9,
+    "src/math/Decompositions.cpp": 9,
+    "src/math/Determinant.cpp": 2,
+    "src/math/Elementwise.cpp": 21,
+    "src/math/Gather.cpp": 20,
+    "src/math/LinearAlgebra.cpp": 38,
+    "src/math/LinearAlgebraShared.hpp": 9,
+    "src/math/MatVec.cpp": 45,
+    "src/math/MatrixFunctions.cpp": 4,
+    "src/math/Reductions.cpp": 16,
+    "src/math/ScalarOps.cpp": 7,
+    "src/math/StructureChecks.cpp": 2,
+    "src/math/ValueBounds.cpp": 3,
+    "src/math/VectorOps.cpp": 6,
+    "src/math/VectorProducts.cpp": 17
   }
 }

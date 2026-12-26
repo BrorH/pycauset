@@ -80,6 +80,10 @@ inline uint64_t pack_bytes(const bool* x, uint64_t m) {
     return v;
 }
 
+// The lowest n bits set (n >= 64: all), and the bits in use of the last word of a row of `bits` bits.
+inline uint64_t low_bits(uint64_t n) { return n >= 64 ? ~uint64_t{0} : (uint64_t{1} << n) - 1; }
+inline uint64_t last_word_mask(uint64_t bits) { return bits % 64 ? low_bits(bits % 64) : ~uint64_t{0}; }
+
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
 // where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`
@@ -220,7 +224,7 @@ inline uint64_t bits_from(const uint64_t* words, uint64_t nw, uint64_t first, ui
 inline void row_window(const uint64_t* words, uint64_t nw, uint64_t first, uint64_t c0, uint64_t width, uint64_t* out) {
     const uint64_t n = (width + 63) / 64;
     for (uint64_t q = 0; q < n; ++q) out[q] = bits_from(words, nw, first, c0 + 64 * q);
-    if (width % 64) out[n - 1] &= (uint64_t{1} << (width % 64)) - 1;
+    if (n) out[n - 1] &= last_word_mask(width);
 }
 
 // Rows [i0, i1) of a byte storage whose logical rows read its stored columns (a transposed

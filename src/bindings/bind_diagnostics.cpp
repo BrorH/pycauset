@@ -319,6 +319,16 @@ void bind_diagnostics(py::module_& m) {
         d["within_resident"] = r.within(true);
         return d;
     }, py::arg("worst") = false, py::arg("reset") = false);
+    // The longest stretch the watched operations since the last reset went without looking for Ctrl-C
+    // (core/LongRun.hpp, watch_record).
+    m.def("_watch_record", [](bool reset) {
+        const auto r = pycauset::core::watch_record(reset);
+        py::dict d;
+        d["name"] = r.name;
+        d["seconds"] = r.seconds;
+        d["longest_gap"] = r.longest_gap;
+        return d;
+    }, py::arg("reset") = false);
     m.def("_account_check", [](bool every) { pycauset::core::Plan::check_account(every); }, py::arg("every"));
     m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
         pycauset::core::Plan::Previewing preview(room);

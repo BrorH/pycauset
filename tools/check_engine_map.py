@@ -57,9 +57,12 @@ LAYERS: list[tuple[str, str, tuple[str, ...], str]] = [
      ("DTypeDispatch", "ClassQuestions"),
      r"\b(visit_dtype(_in)?|visit_matrix|cls::(as|expect)|with_reduce_compute|with_compute_type)\b"),
     ("dtype.bounds", "integer results widened by value range (math/ValueBounds)",
-     ("ValueBounds",), r"\b(bounded_int_dtype|int_range|pending_int_bound|uint64_with_signed_dtype)\b"),
+     ("ValueBounds",), r"\b(bounded_int_dtype|int_range|pending_int_bound|uint64_with_signed_dtype"
+     r"|fits_int64|exact_in_int64|exact_int_dtype"
+     r"|value_dtype)\b"),
     ("bits.words", "bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount)",
-     ("RawRows", "Popcount"), r"\b(popcount_\w+|unpack_bits|pack_bits|bit_words|lower_bits|row_window)\b"),
+     ("RawRows", "Popcount"), r"\b(popcount_\w+|unpack_bits|pack_bits|bit_words|lower_bits|low_bits"
+     r"|last_word_mask|row_window)\b"),
     ("op.structure", "the result's class from the operation's algebra (core/StructureResolver, math/Pattern)",
      ("StructureResolver", "Pattern"),
      r"\b(resolve_result_structure|resolve_product_structure|unary_result|class_under|result_class)\b"),
@@ -73,6 +76,8 @@ LAYERS: list[tuple[str, str, tuple[str, ...], str]] = [
      r"\bblock::(tilewise|matmul|cut|mirrored_tiles|grid_of)\b"),
     ("read.values", "the value reader and typed row readers (math/Values, math/ViewRead)",
      ("Values", "ViewRead", "ViewReadKernels"), r"\b(values::Reader|read_rows\s*<|read_rows\(|read_diagonal\()"),
+    ("read.view", "the one definition of a view's values: its factor and conjugation (math/ViewValue)",
+     ("ViewValue",), r"\b(view_values?|complex_view\w*|view_changes_zero|hermitian_diagonal|compose_factors)\s*[<(]"),
     ("read.access", "the access planner: where a logical element is stored (math/Access)", ("Access",),
      r"\baccess::(plan|read|bands|band_rows|layout_of|packed_layout|Layout|Region)\b"),
     ("read.stored_rows", "the one source of the next stored rows (core/StoredRows)", ("StoredRows",),
