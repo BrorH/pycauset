@@ -1,4 +1,6 @@
 // The element-wise entry of LinearAlgebra.hpp (add, subtract, multiply, divide of two matrices): rules, then the zip family.
+#include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
@@ -56,7 +58,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     if (cls::stored_diagonal(a)) return nullptr;
     // The cells in the bit +- bit result dtype (int8: 0 / 1 sums).
     const DataType r = promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
-                                          DataType::BIT, DataType::BIT).result_dtype;
+                                          a.get_data_type(), a.get_data_type()).result_dtype;
     const auto& bits = static_cast<const TriangularMatrix<bool>&>(a);  // (bit, triangular: the class)
     std::unique_ptr<BitClosureMatrix> out;
     if (r == DataType::INT8) out = std::make_unique<BitClosure<int8_t>>(bits, sign_op);
@@ -226,7 +228,7 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
         if (!past && any && hi_seen > static_cast<int128>(std::numeric_limits<int64_t>::max()) && lo_seen >= 0)
             to_signed = false;
     }
-    auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
+    auto out = ObjectFactory::create_matrix(rows, cols, rules::int_dtype(to_signed, 64), Structure::DENSE, "");
     const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
     const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
                                   : static_cast<int128>(std::numeric_limits<uint64_t>::max());
@@ -305,10 +307,10 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
     const uint64_t n = a.rows();
     const bool square_pair = n == a.cols() && b.rows() == n && b.cols() == n && n > 0 && !a.is_subview() && !b.is_subview();
     if (square_pair && (a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE) &&
-        structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, to_signed ? DataType::INT64 : DataType::UINT64).structure ==
+        structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, rules::int_dtype(to_signed, 64)).structure ==
             Structure::DIAGONAL) {
         auto diag_row = [n](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
-            const DataType dt = m.get_data_type() == DataType::UINT64 ? DataType::UINT64 : DataType::INT64;
+            const DataType dt = rules::int_dtype(m.get_data_type() != DataType::UINT64, 64);
             auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
             int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data(PYCAUSET_RAW))
                                                   : static_cast<DenseMatrix<int64_t>&>(*row).data(PYCAUSET_RAW);
@@ -344,15 +346,15 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         // Exact per element from the operands themselves (converting one operand to the other's
         // type could wrap it): int64 when the result's range fits it, otherwise uint64 when it is
         // non-negative; an element past the chosen type raises OverflowError.
-        const bool to_signed = bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0;
+        const bool to_signed = exact_in_int64(r);
         // Both operands and the result within int64 (uint64 values below 2^63): the operands in
         // int64, structure kept, so the structure rules apply (D * X, S + S, U + U are as structured with a uint64
         // operand as with an int64 one).
-        auto in64 = [](const IntRange& x) { return bounded_int_dtype(x, DataType::INT64).has_value(); };
         const bool structured = a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE;
-        if (structured && in64(*ra) && in64(*rb) && in64(r)) {
-            const auto wa = da == DataType::INT64 ? nullptr : widen(a, DataType::INT64);
-            const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
+        if (structured && fits_int64(*ra) && fits_int64(*rb) && fits_int64(r)) {
+            const DataType wide = promotion::resolve_exact(bop, da, db);
+            const auto wa = da == wide ? nullptr : widen(a, wide);
+            const auto wb = db == wide ? nullptr : widen(b, wide);
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b);
         }
         return checked_int64_structured(op, a, b, to_signed, name, r);

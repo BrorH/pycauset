@@ -98,7 +98,7 @@ std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, cons
     // The condition's truth value: a bool matrix as it is, else c != 0 (a NaN is true).
     std::unique_ptr<MatrixBase> truth;
     if (c.get_data_type() != DataType::BIT)
-        truth = compare(c, *ObjectFactory::create_matrix(1, 1, c.get_data_type(), Structure::DENSE, std::string()), CompareOp::Ne);
+        truth = nonzero(c);
     const MatrixBase& cond = truth ? *truth : c;
     const DataType r = common_dtype("where", {&x, &y});
 
@@ -119,11 +119,10 @@ std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, cons
         rs = structure::resolve_result_structure({.zero = zero, .negate = 1, .conj = true}, values, selectors, constant, r);
     }
 
-    const bool bits = r == DataType::BIT;
-    const DataType compute = bits ? DataType::INT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    const DataType compute = promotion::compute_dtype_for(promotion::resolve_int_loop(r), r, promotion::Compute::Arithmetic);
     return zip::run("where", std::array<const MatrixBase*, 3>{&cond, &x, &y}, r, rs,
                     [&](const std::array<const MatrixBase*, 3>& in, MatrixBase& out) {
-                        if (bits) zip::nary(in, out, compute, WhereFn<true>{}, "zip.where");
+                        if (r == DataType::BIT) zip::nary(in, out, compute, WhereFn<true>{}, "zip.where");
                         else zip::nary(in, out, compute, WhereFn<false>{}, "zip.where");
                     });
 }

@@ -1,4 +1,5 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -120,7 +121,7 @@ bool mm_path_count_pair(const MatrixBase& a, const MatrixBase& b) {
 // int32 up to n = 32,769 (VALUE_BOUNDS.md's example).
 DataType path_count_dtype(uint64_t n) {
     const int128 hi = n >= 2 ? static_cast<int128>(n) - 2 : 0;
-    return bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
+    return exact_int_dtype(IntRange{0, hi}, promotion::kCounted);
 }
 
 }  // namespace
@@ -285,16 +286,16 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     // The call's plan before its first matrix: the uint64 copy of a, the running power and the
     // product being made live together (three n x n uint64 storages), placed once by its claim.
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of(n, n, DataType::UINT64, Structure::DENSE));
+    const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of<uint64_t>(n, n, Structure::DENSE));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
     auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(PYCAUSET_READ); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
-        auto z = ObjectFactory::create_matrix(n, n, DataType::UINT64, Structure::DENSE, "");  // zeroed
-        capped_product(words(x), words(y), static_cast<DenseMatrix<uint64_t>&>(*z).data(PYCAUSET_RAW), n, upper);
+        auto z = std::make_unique<DenseMatrix<uint64_t>>(n, n, std::string());  // zeroed
+        capped_product(words(x), words(y), z->data(PYCAUSET_RAW), n, upper);
         return z;
     };
     // a's logical values (>= 0, below 2^64: exact in uint64) as plain dense storage.
-    std::shared_ptr<MatrixBase> base = convert(a, DataType::UINT64), result;
+    std::shared_ptr<MatrixBase> base = convert_to<uint64_t>(a), result;
     for (uint64_t m = e;;) {
         if (m & 1) result = result ? std::shared_ptr<MatrixBase>(product(*result, *base)) : base;
         m >>= 1;
@@ -311,9 +312,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
         hi = std::max(hi, x);
     }
     const DataType numpy_r = promotion::resolve(promotion::BinaryOp::Matmul, da, da).result_dtype;
-    const DataType dt = bounded_int_dtype(IntRange{int128{lo}, int128{hi}}, numpy_r)
-                            .value_or(u || hi > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) ? DataType::UINT64
-                                                                                                    : DataType::INT64);
+    const DataType dt = exact_int_dtype(IntRange{int128{lo}, int128{hi}}, numpy_r);
     auto out = convert(*result, dt);
     if (upper) return pack_as(*out, Structure::TRIANGULAR, cls::stored_diagonal(a));
     return out;
@@ -1375,7 +1374,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63); where
             // no 64-bit type holds it all, int64, whose exact accumulation raises past 64 bits.
             const DataType u = uint64_with_signed_dtype(*ra, *rb, sum);
-            const DataType t = u == DataType::UNKNOWN ? DataType::INT64 : u;
+            const DataType t = u == DataType::UNKNOWN ? promotion::resolve_exact(promotion::BinaryOp::Matmul, da, db) : u;
             auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
             if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t));
             // uint64 values of 2^63 or more with a signed operand: the uint64 rule (R1.md §8: uint64
@@ -1455,7 +1454,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             cpu::matmul(a, b, *res);
             return res;
         }
-        const core::Plan plan = route_plan(DataType::INT32, Structure::DENSE);
+        const core::Plan plan = route_plan(r, Structure::DENSE);
         auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
         // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
         // operand its transposed view, so the kernel sees one storage (a symmetric product over

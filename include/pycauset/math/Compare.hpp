@@ -14,5 +14,7 @@ enum class CompareOp { Eq, Ne, Lt, Le, Gt, Ge };
 // integers exactly (signed with unsigned too), an integer with a float in float64, complex
 // lexicographically (NumPy 2), NaN unequal to everything (`!=` true).
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op);
+// The truth values of m: m != 0 (a NaN is true).
+std::unique_ptr<MatrixBase> nonzero(const MatrixBase& m);
 
 }  // namespace pycauset

@@ -162,7 +162,7 @@ std::unique_ptr<MatrixBase> round_decimals(const MatrixBase& a, int decimals) {
     const pattern::Algebra alg{.zero = true, .parity = 1, .conj = 1};
     if (d == DataType::BIT) {  // NumPy: bool * 1.0 gives float16 for 0 decimals and no loop else
         if (decimals != 0) throw dtype_error("round: no loop for bool with decimals != 0");
-        return convert(a, DataType::FLOAT16, Keep::Structure);
+        return convert(a, promotion::resolve_float(d), Keep::Structure);
     }
     const double f = std::pow(10.0, decimals < 0 ? -decimals : decimals);
     if (is_int_dtype(d)) {
@@ -240,7 +240,8 @@ std::unique_ptr<MatrixBase> angle(const MatrixBase& a, bool deg) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return angle(x, deg); })) return g;
     const DataType d = a.get_data_type();
     // NumPy's arctan2(0, x) for real x (a Python 0: bool's is int64, so float64), arctan2(im, re).
-    const DataType r = is_complex_dtype(d) ? promotion::resolve_real(d) : d == DataType::BIT ? DataType::FLOAT64 : promotion::resolve_float(d);
+    const DataType r = is_complex_dtype(d) ? promotion::resolve_real(d)
+                                             : promotion::resolve_float(promotion::scalar_dtype(d, ScalarArg::from_int64(0), false));
     const DataType compute = promotion::compute_dtype_for(is_complex_dtype(d) ? d : r, d, promotion::Compute::Math);
     return half_or_not<AngleFn>(a, {.zero = true}, compute, r, "map.angle", deg);
 }
