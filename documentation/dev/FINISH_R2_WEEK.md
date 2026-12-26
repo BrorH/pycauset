@@ -203,6 +203,8 @@ measured side on Windows. In order:
    W-list), and a split per step inside a call.
 3. Then the byte fixes, each judged by those meters at real scale on the PC: first the shared
    reader releasing the pages of a Streamed operand it has read (MEMORY_PLAN.md §10).
+   The whole plan, every way a byte escapes the plan and the shared fix and gate for each, in
+   order: `design/PLAN_TRUE.md`.
 
 ## 5a. How a new issue gets slotted in (instead of redirecting the work)
 

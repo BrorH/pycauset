@@ -735,6 +735,8 @@ per step rather than promise a number.
 
 ## 10. Next: a plan that follows the machine during a call (R2, Bror 2026-12-25; not built)
 
+Steps 1 and 5, and the shared fixes that make the plan true before steps 2-4: PLAN_TRUE.md.
+
 Today a call's claim, route and block sizes are fixed when its governing plan is made (§3.2:
 "the call never re-decides halfway"), and the margin is the fixed reserve (min(10% RAM, 2 GiB)).
 Only the write-behind, `keep_resident` and each new storage's placement react during a call.
