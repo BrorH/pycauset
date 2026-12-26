@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../compute/cpu/Popcount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -35,7 +36,7 @@ inline void row_to_absolute(const uint64_t* w, uint64_t i, uint64_t nbits, uint6
     for (uint64_t p = 0; p * 64 < nbits; ++p) {
         uint64_t v = w[p];
         const uint64_t rest = nbits - p * 64;
-        if (rest < 64) v &= (uint64_t{1} << rest) - 1;
+        v &= low_bits(rest);
         if (!v) continue;
         abs[sw + p] |= v << sh;
         if (sh != 0) abs[sw + p + 1] |= v >> (64 - sh);
@@ -71,7 +72,7 @@ Columns columns_of(const Relation& m, const RowPass& pass) {
             const uint64_t bit = uint64_t{1} << (i & 63), word = i >> 6;
             for (uint64_t q = 0; q * 64 < nb; ++q) {
                 uint64_t v = w[q];
-                if (nb - q * 64 < 64) v &= (uint64_t{1} << (nb - q * 64)) - 1;
+                v &= low_bits(nb - q * 64);
                 while (v) {
                     const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(v));
                     v &= v - 1;
@@ -117,7 +118,7 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
         for (uint64_t q = 0; q * 64 < nbits; ++q) {
             uint64_t bits = row[q];
             const uint64_t rem = nbits - q * 64;
-            if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
+            bits &= low_bits(rem);
             while (bits) {
                 const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
                 bits &= bits - 1;
@@ -136,11 +137,11 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
                 lo = std::min(lo, sw), hi = std::max(hi, sw + np);
                 for (uint64_t p = 0; p <= np; ++p) {  // row j's word at absolute word sw + p
                     uint64_t w = p < np ? rj[p] : 0;
-                    if (p < np && jb - p * 64 < 64) w &= (uint64_t{1} << (jb - p * 64)) - 1;
+                    if (p < np && jb - p * 64 < 64) w &= low_bits(jb - p * 64);
                     uint64_t v = sh ? w << sh : w;
                     if (sh && p > 0) {
                         uint64_t prev = rj[p - 1];
-                        if (jb - (p - 1) * 64 < 64) prev &= (uint64_t{1} << (jb - (p - 1) * 64)) - 1;
+                        prev &= low_bits(jb - (p - 1) * 64);
                         v |= prev >> (64 - sh);
                     }
                     if (!v) continue;
@@ -155,7 +156,7 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
             uint64_t w = U[sw] >> sh;
             if (sh != 0) w |= U[sw + 1] << (64 - sh);
             const uint64_t rem = nbits - q * 64;
-            if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+            w &= low_bits(rem);
             if (w & ~row[q]) {
                 not_transitive.store(true, std::memory_order_relaxed);
                 return;
@@ -189,7 +190,7 @@ bool walk_is_cheaper(const Relation& m, const RowPass& pass, uint64_t kmax) {
             const uint64_t* w = rows.words(i);
             for (uint64_t q = 0; q * 64 < nb; ++q) {
                 uint64_t v = w[q];
-                if (nb - q * 64 < 64) v &= (uint64_t{1} << (nb - q * 64)) - 1;
+                v &= low_bits(nb - q * 64);
                 c += cpu_detail::popcount_word(v);
             }
         }

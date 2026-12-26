@@ -105,10 +105,8 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     // inf is inf + 0i: written out instead (convert's identity rule).
     if (is_complex_dtype(dt) && !is_complex_dtype(in) && (!std::isfinite(v.real()) || !std::isfinite(v.imag())))
         return nullptr;
-    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::IDENTITY, "");
-    out->set_scalar(v);
     debug_trace::set_last("convert.identity");
-    return out;
+    return identity_matrix(a.rows(), a.cols(), dt, v);
 }
 
 // a.astype(dt) into a float32 / float64 / complex dtype of a whole plain matrix (dense, a
@@ -265,8 +263,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         return convert(a, dt, Keep::Dense);
     }
     if (s == Structure::ANTISYMMETRIC) {
-        std::vector<std::complex<double>> d(n);
-        read_diagonal(a, d.data());
+        auto d = diagonal_values<std::complex<double>>(a);
         if (std::any_of(d.begin(), d.end(), [](const std::complex<double>& z) { return z != 0.0; }))
             throw std::invalid_argument("Diagonal of an antisymmetric matrix must be zero");
     }
@@ -285,8 +282,7 @@ std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
         (dt != DataType::BIT && !is_signed_int_dtype(dt)))
         return nullptr;
     const uint64_t n = m.rows();
-    std::vector<int64_t> v(n);
-    read_diagonal(m, v.data());
+    auto v = diagonal_values<int64_t>(m);
     debug_trace::set_last("diagonal_row");
     if (dt == DataType::BIT) {
         auto row = std::make_unique<DenseMatrix<bool>>(1, n, std::string());

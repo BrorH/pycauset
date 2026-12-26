@@ -24,10 +24,6 @@ public:
         const MatrixOptions& opts = {}
     );
 
-    // The rows x cols zero matrix of `dtype` with no storage: an identity scaled by 0 (a zero block;
-    // cls::zero_identity). Float, complex and integer dtypes: a bool identity holds no factor.
-    static std::unique_ptr<MatrixBase> create_zero(uint64_t rows, uint64_t cols, DataType dtype);
-
     // The bytes create_matrix's new storage has: the class's own size rule (its storage_bytes,
     // which its constructors use), its rows' padding included (a bit row's 64 bytes, a packed
     // row's 64 bits), for a plan made before the matrix is (math/EntryPlan.hpp).
@@ -65,5 +61,18 @@ public:
         std::complex<double> scalar = 1.0
     );
 };
+
+// The rows x cols identity of `dtype` scaled by `factor` (then conjugated). It has no storage, so no
+// plan places it. Factor 0 is the zero matrix (a zero block; cls::zero_identity): float, complex and
+// integer dtypes, a bool identity holds no factor.
+std::unique_ptr<MatrixBase> identity_matrix(uint64_t rows, uint64_t cols, DataType dtype,
+                                            std::complex<double> factor = 1.0, bool conjugated = false);
+// A 1 x 1 matrix of T's dtype holding `value`: a scalar where a matrix is expected.
+template <typename T>
+std::unique_ptr<MatrixBase> one_element(T value) {
+    auto m = std::make_unique<DenseMatrix<T>>(1, 1, std::string());
+    m->set(0, 0, value);
+    return m;
+}
 
 }

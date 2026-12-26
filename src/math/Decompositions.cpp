@@ -805,8 +805,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     }
     if (st == Structure::TRIANGULAR && !cls::stored_diagonal(a)) return singular();
     if (st == Structure::DIAGONAL && !a.is_subview()) {  // (a window of a diagonal need not be diagonal)
-        std::vector<std::complex<double>> d(n);
-        read_diagonal(a, d.data());
+        auto d = diagonal_values<std::complex<double>>(a);
         auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
         for (uint64_t i = 0; i < n; ++i) {
             if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
@@ -970,8 +969,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
 // factor w as a complex128 vector (the eigenvalues of a = factor B from B's: real_form).
 static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<double> factor) {
     const uint64_t k = w.size();
-    std::vector<std::complex<double>> x(k);
-    if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
+    auto x = vector_values<std::complex<double>>(w);
     auto out = std::make_unique<DenseVector<std::complex<double>>>(k, std::string());
     auto& d = *out;
     for (uint64_t i = 0; i < k; ++i) d.data(PYCAUSET_RAW)[i] = factor * x[i];
@@ -1102,7 +1100,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     if (!zero) return out;
     // Every value +0 (a pc.zeros block of a joined set): the zero matrix, held as an identity
     // scaled by 0 (no storage), so the solver's products and symmetry questions read nothing.
-    return ObjectFactory::create_zero(n, m, out->get_data_type());
+    return identity_matrix(n, m, out->get_data_type(), 0.0);
 }
 
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
@@ -1247,8 +1245,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     // values keep the general path (NumPy's SVD refuses them).
     if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
         (ord == "fro" || ord == "nuc" || ord == "2" || ord == "-2")) {
-        std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-        read_diagonal(a, d.data());
+        auto d = diagonal_values<std::complex<double>>(a);
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
@@ -1404,9 +1401,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         };
         if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) && !in.is_subview() &&
             all_finite()) {
-            const uint64_t n = in.rows();
-            std::vector<std::complex<double>> d(n);
-            read_diagonal(in, d.data());
+            auto d = diagonal_values<std::complex<double>>(in);
             if (diagonal_finite(d)) {
                 const DataType cdt = promotion::resolve_complex(promotion::resolve_linalg(in.get_data_type()));
                 if (auto w = derived_algebra::make_vector(cdt, d)) {

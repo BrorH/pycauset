@@ -156,7 +156,7 @@ make that layer unnecessary:
   and it is a structural zero all through, by one definition, `pattern::zero_result` (Pattern.hpp):
   a map or conversion with f(0) = 0 (`.real`, `.imag`, `astype`, a grid's `copy()`), a scalar
   product, an element-wise product and a matrix or vector product with it give the zero of the
-  result dtype (`ObjectFactory::create_zero`), 0 against inf / nan, not its hidden diagonal's
+  result dtype (`identity_matrix`), 0 against inf / nan, not its hidden diagonal's
   0 * inf. A bool one is stored bits (a bool identity holds no factor).
 - **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
   result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar

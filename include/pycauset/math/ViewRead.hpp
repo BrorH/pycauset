@@ -4,14 +4,18 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/vector/VectorBase.hpp"
 
 namespace pycauset::access {
 struct Bands;
 }
 
 namespace pycauset {
+
+std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);  // (VectorOps.hpp)
 
 // Typed readers of the logical values (the view rule: math/ViewValue.hpp). The logical value of
 // element (i, j) of any matrix is
@@ -70,6 +74,19 @@ void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
 // The main diagonal, min(rows, cols) entries.
 template <typename C>
 void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
+// The whole main diagonal, or a whole vector, in a buffer of its own.
+template <typename C>
+std::vector<C> diagonal_values(const MatrixBase& a) {
+    std::vector<C> d(diagonal_length(a.rows(), a.cols(), 0));
+    if (!d.empty()) read_diagonal(a, d.data());
+    return d;
+}
+template <typename C>
+std::vector<C> vector_values(const VectorBase& v) {
+    std::vector<C> x(v.size());
+    if (!x.empty()) read_rows(*as_row_matrix(v), 0, 1, x.data());
+    return x;
+}
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
     EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, C*); \

@@ -1208,12 +1208,9 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
             break;
         case S::SYMMETRIC: case S::ANTISYMMETRIC: case S::HERMITIAN: case S::SKEW_HERMITIAN: case S::DIAGONAL:
             break;
-        case S::IDENTITY: {
-            auto id = pycauset::ObjectFactory::create_matrix(r.length, r.length, mat.get_data_type(), S::IDENTITY);
-            id->set_scalar(mat.get_scalar());
-            id->set_conjugated(mat.is_conjugated());
-            return py::cast(std::shared_ptr<MatrixBase>(id.release()));
-        }
+        case S::IDENTITY:
+            return py::cast(std::shared_ptr<MatrixBase>(pycauset::identity_matrix(
+                r.length, r.length, mat.get_data_type(), mat.get_scalar(), mat.is_conjugated())));
         default:
             return std::nullopt;
     }

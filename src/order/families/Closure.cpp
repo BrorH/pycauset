@@ -11,6 +11,8 @@
 #include <thread>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -76,7 +78,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                     // Row j's bit b is column j + 1 + b, bit b + s + 1 of row i.
                     const uint64_t* rj = rows.row(j, back.get());
                     const uint64_t t = s + 1, tw = t >> 6, th = t & 63, jw = (jb + 63) / 64;
-                    const uint64_t last = (jb & 63) ? (uint64_t{1} << (jb & 63)) - 1 : ~uint64_t{0};
+                    const uint64_t last = last_word_mask(jb);
                     for (uint64_t p = 0; p < jw; ++p) {
                         const uint64_t w = p + 1 == jw ? rj[p] & last : rj[p];
                         acc[tw + p] |= w << th;
@@ -101,8 +103,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
 
 // Bits [0, nb) of a row: the mask of word q.
 inline uint64_t word_mask(uint64_t q, uint64_t nb) {
-    const uint64_t rem = nb - q * 64;
-    return rem < 64 ? (uint64_t{1} << rem) - 1 : ~uint64_t{0};
+    return low_bits(nb - q * 64);
 }
 
 // SplitMix64's output function (Steele, Lea, Flood 2014).

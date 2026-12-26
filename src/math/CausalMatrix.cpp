@@ -1,3 +1,4 @@
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
@@ -73,7 +74,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
     const uint64_t* x = d.data(PYCAUSET_READ);
     std::vector<uint32_t> r(n, 1);
     std::vector<uint64_t> cur(nw, ~uint64_t{0}), next(nw);
-    if (n % 64) cur[nw - 1] = (uint64_t{1} << (n % 64)) - 1;
+    if (n) cur[nw - 1] = last_word_mask(n);
     std::vector<uint64_t> members;
     for (uint32_t k = 1;; ++k) {
         members.clear();
@@ -158,7 +159,7 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
         const uint64_t* w = cur->words(v);
         for (uint64_t q = 0; q * 64 < nb; ++q) {
             uint64_t x = w[q];
-            if ((q + 1) * 64 > nb) x &= (uint64_t{1} << (nb - q * 64)) - 1;
+            if ((q + 1) * 64 > nb) x &= low_bits(nb - q * 64);
             while (x) {
                 f(f0 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
                 x &= x - 1;

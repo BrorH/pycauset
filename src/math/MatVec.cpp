@@ -83,8 +83,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
     if (!is_int_dtype(target)) return nullptr;
     const uint64_t n = v.size();
-    std::vector<int64_t> x(n);
-    read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<int64_t>(v);
     const bool ux = vd == DataType::UINT64;
     DenseVector<int64_t> lo(n, std::string()), hi(n, std::string());
     for (uint64_t j = 0; j < n; ++j) {
@@ -95,8 +94,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     auto pass = [&](const DenseVector<int64_t>& part) -> std::vector<int64_t> {
         auto y = bit_matvec_rule(m0, part, part.get_data_type());
         if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
-        std::vector<int64_t> out(y->size());
-        if (!out.empty()) read_rows(*as_row_matrix(*y), 0, 1, out.data());
+        auto out = vector_values<int64_t>(*y);
         return out;
     };
     const std::vector<int64_t> ylo = pass(lo), yhi = pass(hi);
@@ -184,8 +182,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     const Z L = view_value(cells.one, cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
     if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
     const uint64_t n = m.rows();
-    std::vector<Z> x(n);
-    if (n) read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<Z>(v);
     BitClosure<double> unit(cc->bits(), cc->sign(), 1.0, 0.0);
     auto pass = [&](auto part) {
         auto xv = std::make_unique<DenseVector<double>>(n, std::string());
@@ -377,8 +374,7 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
     if (!is_int_dtype(target)) return nullptr;
     const uint64_t rows = m.rows(), cols = m.cols();
-    std::vector<int64_t> x(cols);
-    read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<int64_t>(v);
     // uint64 elements are read as their bits in int64: taken back as unsigned.
     const bool ux = v.get_data_type() == DataType::UINT64, um = m.get_data_type() == DataType::UINT64;
     std::vector<int128> y(rows);
@@ -450,8 +446,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
             }
         }
     });
-    std::vector<int64_t> x(n);
-    read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<int64_t>(v);
     const bool ux = v.get_data_type() == DataType::UINT64;
     auto out = ObjectFactory::create_vector(n, target, Structure::VECTOR, "");
     // The products' bound from d's and x's ranges: inside the target, each product is stored
@@ -555,8 +550,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
         m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0))
         return nullptr;  // BLAS: NumPy's values already (a factor of either is applied after it: 0 * A @ inf would be 0)
     const uint64_t n = v.size();
-    std::vector<double> x(n);
-    read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<double>(v);
     std::vector<uint64_t> bad;
     for (uint64_t k = 0; k < n; ++k)
         if (!std::isfinite(x[k])) bad.push_back(k);
@@ -636,8 +630,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
         (rd != DataType::COMPLEX128 && rd != DataType::COMPLEX64))
         return nullptr;
     const uint64_t n = v.size();
-    std::vector<std::complex<double>> x(n);
-    read_rows(*as_row_matrix(v), 0, 1, x.data());
+    auto x = vector_values<std::complex<double>>(v);
     if (std::all_of(x.begin(), x.end(), [](const std::complex<double>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }))
         return nullptr;
     // The parts in the vector's real precision (complex64: float32, exact), so each real product
@@ -652,9 +645,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     const auto yr = left ? vector_matrix_multiply(*xr, m) : matrix_vector_multiply(m, *xr);
     const auto yi = left ? vector_matrix_multiply(*xi, m) : matrix_vector_multiply(m, *xi);
     const uint64_t ny = yr->size();
-    std::vector<double> pr(ny), pi(ny);
-    read_rows(*as_row_matrix(*yr), 0, 1, pr.data());
-    read_rows(*as_row_matrix(*yi), 0, 1, pi.data());
+    auto pr = vector_values<double>(*yr), pi = vector_values<double>(*yi);
     std::unique_ptr<VectorBase> out;
     if (rd == DataType::COMPLEX128) {
         auto o = std::make_unique<DenseVector<std::complex<double>>>(ny, std::string());

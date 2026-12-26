@@ -159,7 +159,7 @@ struct StructuralRule {
 // nan. Null where `a` is not one or `result` holds no factor (bool).
 inline std::unique_ptr<MatrixBase> zero_result(const MatrixBase& a, DataType result) {
     if (!rules::holds_factor(result) || !cls::zero_identity(a)) return nullptr;
-    return ObjectFactory::create_zero(a.rows(), a.cols(), result);
+    return identity_matrix(a.rows(), a.cols(), result, 0.0);
 }
 // The same for a product of two operands (`op`: a matmul, rows x cols; an element-wise product of
 // one shape), where either is the zero matrix: 0 against inf and nan in the other. Float and
@@ -169,7 +169,7 @@ inline std::unique_ptr<MatrixBase> zero_result(promotion::BinaryOp op, const Mat
     if (!cls::zero_identity(a, b)) return nullptr;
     const DataType r = promotion::resolve(op, a.get_data_type(), b.get_data_type()).result_dtype;
     if (rules::int_bits(r) != 0 || !rules::holds_factor(r)) return nullptr;
-    return ObjectFactory::create_zero(rows, cols, r);
+    return identity_matrix(rows, cols, r, 0.0);
 }
 
 }  // namespace pycauset::pattern

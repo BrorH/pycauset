@@ -213,7 +213,7 @@ flowchart LR
 | **Dtype: rulebook** | per-type answers inside kernels (kind, wide type, wrapping, complex order, isnan) | `math/DtypeRules.hpp` | `rules::Rules<T>`, `float_dtype`, `float_part_bits`, `compute_dtype` | [[internals/DType System|DType System]], `documentation/dev/Dtype Exceptions.md` |
 | **Dtype: value bounds** | an integer result widened by its operands' exact range: kept extremes, or measured on the operation's own read (`measured`, `ReadProbe`); a full reduction pass first where neither is there | `math/ValueBounds.hpp/.cpp`, `math/Reductions.hpp` | `int_range`, `bounded_int_dtype`, `pending_int_bound`, `widen`, `measured` | [[internals/DType System|DType System]] §5.1 |
 | **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
-| **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `values::bit_words`, `lower_bits`, `row_window`, `unpack_bits`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
+| **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `core/BitWords.hpp` (the masks), `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `low_bits`, `last_word_mask`, `values::bit_words`, `lower_bits`, `row_window`, `unpack_bits`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
 | **Operator: structure algebra** | the class of f(a), f(a, b), f(a, b, c), a @ b from the operation's declared algebra; O(1) zero results | `core/StructureResolver.hpp/.cpp`, `src/math/Pattern.hpp` | `resolve_result_structure`, `resolve_product_structure`, `pattern::unary_result`, `zero_result`, `class_under` | section 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]], `OPERATOR_LAYER.md` (why) |
 | **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `ScanFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `scan::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `SCAN_FAMILY.md` |
 | **Operator: value reader** | an operand's logical values in the compute type, a row segment, a block or a bit run at a time | `src/math/Values.hpp`, `Values*.cpp`, `math/ViewRead.hpp`, `src/math/ViewReadKernels.hpp`, `math/RawRows.hpp` | `values::Reader<C>`, `read_rows`, `read_diagonal`, `raw_rows` | the same chapter |
@@ -1155,7 +1155,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 29 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 24 files outside its own.
 
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
@@ -1165,8 +1165,6 @@ date.
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
 - `src/compute/ooc/Panels.hpp`
-- `src/core/StructureResolver.cpp`
-- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
@@ -1176,15 +1174,12 @@ date.
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
-- `src/math/MatrixFunctions.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
-- `src/math/ScalarOps.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ValueBounds.cpp`
 - `src/math/VectorOps.cpp`
-- `src/math/VectorProducts.cpp`
 - `src/math/ZipFamily.hpp`
 
 **`read.access`**: the access planner: where a logical element is stored (math/Access); 29 files outside its own.

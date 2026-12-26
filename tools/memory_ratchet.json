@@ -35,8 +35,6 @@
     "src/compute/cpu/CpuSolver.cpp": 3,
     "src/compute/cpu/CpuSolverMatvec.cpp": 5,
     "src/compute/ooc/PanelProduct.cpp": 3,
-    "src/math/BinaryFunctions.cpp": 2,
-    "src/math/Bitwise.cpp": 1,
     "src/math/Conversions.cpp": 2,
     "src/math/Decompositions.cpp": 18,
     "src/math/Elementwise.cpp": 4,
@@ -49,7 +47,7 @@
     "src/math/ReduceAccumulators.hpp": 3,
     "src/math/Reductions.cpp": 2,
     "src/math/VectorOps.cpp": 4,
-    "src/math/VectorProducts.cpp": 6,
+    "src/math/VectorProducts.cpp": 1,
     "src/math/ZipFamily.hpp": 1
   },
   "read_keys": {

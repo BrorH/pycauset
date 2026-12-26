@@ -142,12 +142,8 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
     // A principal window of a structured class is one of that class (a diagonal block of a
     // triangle is a triangle; of a causal matrix, a causal matrix).
     const bool principal = r0 == c0 && r1 == c1 && rows > 0;
-    if (principal && st == Structure::IDENTITY) {
-        auto id = ObjectFactory::create_matrix(rows, rows, m.get_data_type(), Structure::IDENTITY);
-        id->set_scalar(m.get_scalar());
-        id->set_conjugated(m.is_conjugated());
-        return shared(std::move(id));
-    }
+    if (principal && st == Structure::IDENTITY)
+        return shared(identity_matrix(rows, rows, m.get_data_type(), m.get_scalar(), m.is_conjugated()));
     std::vector<uint64_t> rs(rows);
     for (uint64_t i = 0; i < rows; ++i) rs[i] = r0 + i;
     std::unique_ptr<MatrixBase> dense = window_copy(m, rs, c0, cols);

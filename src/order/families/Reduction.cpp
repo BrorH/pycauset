@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
@@ -50,7 +51,7 @@ std::shared_ptr<const Edges> probe_links(const Relation& m) {
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
                 uint64_t bits = row[q];
                 const uint64_t rem = nbits - q * 64;
-                if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
+                bits &= low_bits(rem);
                 while (bits) {
                     const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
                     bits &= bits - 1;
@@ -114,7 +115,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
                 uint64_t bits = row[q];
                 const uint64_t rem = nbits - q * 64;
-                if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
+                bits &= low_bits(rem);
                 while (bits) {
                     const uint64_t t = static_cast<uint64_t>(std::countr_zero(bits));
                     bits &= bits - 1;
@@ -129,7 +130,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
                     for (uint64_t p = 0; p * 64 < jb; ++p) {
                         uint64_t w = rj[p];
                         const uint64_t r2 = jb - p * 64;
-                        if (r2 < 64) w &= (uint64_t{1} << r2) - 1;
+                        w &= low_bits(r2);
                         covered[sw + p] |= w << sh;
                         if (sh != 0) covered[sw + p + 1] |= w >> (64 - sh);
                     }
@@ -145,7 +146,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
                 uint64_t w = covered[sw] >> sh;
                 if (sh != 0) w |= covered[sw + 1] << (64 - sh);
                 const uint64_t rem = nbits - q * 64;
-                if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+                w &= low_bits(rem);
                 if (w & ~row[q]) {
                     not_transitive.store(true, std::memory_order_relaxed);
                     return;
