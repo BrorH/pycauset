@@ -988,7 +988,8 @@ Plan::~Plan() {
     // a prefetch called off) is a breach, recorded and logged; nothing else changes.
     if (s_ && !s_->watched.empty() && io_ledger::checking())
         for (const State::Watched& w : s_->watched) {
-            const uint64_t read = io_ledger::totals(w.data).read - w.before;
+            const uint64_t now = io_ledger::totals(w.data).read;  // (less than before: another file's, mapped there since)
+            const uint64_t read = now > w.before ? now - w.before : 0;
             const double allowed = (w.passes + 1.0) * static_cast<double>(w.bytes) + double(uint64_t{16} << 20);
             if (static_cast<double>(read) <= allowed) continue;
             char line[320];

@@ -65,12 +65,12 @@ inline void mapped_written(const void* at, uint64_t bytes) {
 }
 // Every file mapping's data range, kept whether or not the ledger is on (MemoryMapper: mapped,
 // unmapped), so that add_within finds the storage of any byte of it.
-void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes);
-void file_unmapped(const MemoryMapper* storage, const void* data);
+void file_mapped(const void* data, uint64_t bytes);
+void file_unmapped(const void* data);
 // The same for `bytes` of `storage` read through its mapping (the value reader's rows of a
 // file-backed storage, or of a window of it: it names the storage, not a byte of it; at most the
 // storage's bytes).
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t bytes);  // (IoLedger.cpp)
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t bytes);  // (MemoryMapper.cpp)
 inline void mapped_read_of(const MemoryMapper* storage, uint64_t bytes) {
     if (g_on.load(std::memory_order_relaxed) && storage && bytes) add_mapped_read_of(storage, bytes);
 }

@@ -478,8 +478,9 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    cap it (it caps what PyCauset allocates, not clean file pages), a claim made for the range's
    own pages (`budget::Pages`, `Route::pages`) is not counted against it, and a range that fits
    whole is kept whole, with no in-flight deduction (PR 408). Letting go is `core::read_done`
-   (MADV_PAGEOUT where a part is kept: MADV_COLD was not enough to protect it in a 512 MiB cgroup; MADV_COLD where
-   nothing is, so a machine with memory still finds the pages: catalog 859; Windows trims the working set), so
+   (Linux: MADV_PAGEOUT where a part is kept, MADV_COLD was not enough to protect it in a 512 MiB cgroup;
+   nothing where none is, so a machine with memory still finds the pages, and marking them cold only slowed
+   the next pass: catalogs 859, 861; Windows trims the working set), so
    each pass reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
    that stays in memory as one panel (`io::walk_of`, as every stored-rows walk); `?gemv` keeps its panels on every
    placement, its last bits depending on the row count.

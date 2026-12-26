@@ -38,7 +38,6 @@ std::unordered_map<const void*, Counts*> g_index;
 // Every file mapping's data range by its first byte (file_mapped), for add_within.
 std::mutex g_files_m;
 std::map<const char*, uint64_t> g_files;
-std::unordered_map<const MemoryMapper*, const char*> g_file_of;  // (the same mappings, by storage)
 std::deque<Counts> g_store;
 Window g_windows[kSlots];
 int g_open = 0;
@@ -101,30 +100,22 @@ void add_within(Kind k, const void* at, uint64_t bytes) {
     counts_of(storage).c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
 }
 
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t read) {
-    const char* data = nullptr;
-    uint64_t bytes = 0;
+void file_mapped(const void* data, uint64_t bytes) {
+    if (!data || !bytes) return;
     {
         std::lock_guard<std::mutex> lk(g_files_m);
-        const auto it = g_file_of.find(storage);
-        if (it == g_file_of.end()) return;  // (RAM storage: no file mapping)
-        data = it->second;
-        bytes = g_files[data];
+        g_files[static_cast<const char*>(data)] = bytes;
     }
-    add_within(Kind::mapped_read, data, std::min(read, bytes));
+    // A new file at an address an earlier one had: counts of its own. Sharing them, a 2 MiB file
+    // read twice was judged by the size of a larger file mapped there before, and passed.
+    if (!g_on.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lk(g_m);
+    g_index.erase(data);
 }
 
-void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes) {
-    if (!data || !bytes) return;
-    std::lock_guard<std::mutex> lk(g_files_m);
-    g_files[static_cast<const char*>(data)] = bytes;
-    g_file_of[storage] = static_cast<const char*>(data);
-}
-
-void file_unmapped(const MemoryMapper* storage, const void* data) {
+void file_unmapped(const void* data) {
     std::lock_guard<std::mutex> lk(g_files_m);
     g_files.erase(static_cast<const char*>(data));
-    g_file_of.erase(storage);
 }
 
 void routed(const void* storage, const char* reason) {

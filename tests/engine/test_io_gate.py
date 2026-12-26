@@ -13,6 +13,8 @@ A gate that stops biting fails here, not silently on the PC at full size.
 """
 from __future__ import annotations
 
+import gc
+
 import pycauset as pc
 from pycauset import _ledger as L
 
@@ -63,6 +65,33 @@ def test_planted_violation_is_caught(checking, kind, boundary, column):
         assert any(boundary in b and "planted" in b for b in got), (kind, got, str(m))
     problems = IO.judge(_Cell(), m)
     assert any(column in p for p in problems), (kind, problems, str(m))
+
+
+def test_a_violation_is_caught_at_an_address_a_larger_file_had(checking):
+    """The counts are kept by address. A file mapped where a larger one had been was judged by the
+    larger one's size: its double read passed the check (in whole-suite runs only), and a file under
+    the 1 MiB floor was judged at all. The larger file goes; a small one takes its place (gaps
+    higher up are filled first; Linux then puts it at the same address, at one side or another)."""
+    values = np.ones((N, N))
+
+    def small():
+        x = pc.matrix(values)
+        pc._native.materialize(x)
+        return x
+
+    with A.past_memory():
+        for side in (690, 700, 720):
+            held = [small() for _ in range(40)]
+            big = pc.matrix(np.ones((side, side)))
+            pc._native.materialize(big)
+            pc.sum(big)
+            del big
+            gc.collect()
+            held.append(small())
+            L.breaches()
+            pc._native._debug_io_plant("double_read", held[-1])
+            got = L.breaches()
+            assert any("read a storage of 2.0 MiB" in b for b in got), (side, got)
 
 
 def test_one_read_one_write_passes(checking):

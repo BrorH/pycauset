@@ -234,17 +234,18 @@ void ask_runs(At at, Len len, size_t count) {
 }  // namespace
 
 void read_done(const void* p, size_t bytes, bool evict) {
-    // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
-    // MADV_PAGEOUT (Linux 5.4) frees the clean pages at once; MADV_COLD only moves them to the
-    // inactive list, and in a 512 MiB cgroup the kernel still evicted the kept part first (0 of
-    // it in memory at each pass, against all of it with PAGEOUT: 151 GB read against 107).
+    // Paged out (MADV_PAGEOUT, Linux 5.4) only to protect a kept part. Else nothing: marked
+    // MADV_COLD instead, every page lost its accessed bit, and the next pass's reads each set it
+    // again (eigvals_arnoldi of a 72 MB file with no room: 13.8 s against 8.0), for no fewer reads
+    // with the memory short (a 648 MB file in a 400 MB cgroup: the same bytes; catalog 861).
     // (Never MADV_DONTNEED: a copy-on-write page of an opened file is nowhere else.)
+    if (!evict) return;
+#if defined(MADV_PAGEOUT)
+    // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
     const auto r = pages_inside(p, bytes);
-    if (!r.len) return;  // (a hint below: a failure only means plain LRU)
-#if defined(MADV_PAGEOUT) && defined(MADV_COLD)
-    madvise(r.addr, r.len, evict ? MADV_PAGEOUT : MADV_COLD);
+    if (r.len) madvise(r.addr, r.len, MADV_PAGEOUT);  // a hint: a failure only means plain LRU
 #else
-    (void)evict;
+    (void)p, (void)bytes;
 #endif
 }
 
