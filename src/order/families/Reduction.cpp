@@ -1,16 +1,17 @@
 // The reduction family (documentation/internals/Order Layer.md, "Families"): the links of a
 // transitively closed strict upper triangle (Families.hpp), rows on demand, as an edges relation.
 #include <atomic>
-#include <bit>
 #include <memory>
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "Sweeps.hpp"
 
 namespace pycauset::order {
@@ -48,18 +49,12 @@ std::shared_ptr<const Edges> probe_links(const Relation& m) {
             const uint64_t nbits = n - 1 - i, before = range.cols.size();
             found->clear();
             const uint64_t* row = nbits ? rows.words(i) : nullptr;
-            for (uint64_t q = 0; q * 64 < nbits; ++q) {
-                uint64_t bits = row[q];
-                const uint64_t rem = nbits - q * 64;
-                if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
-                while (bits) {
-                    const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    if (found->any_precedes(0, found->size(), j)) continue;
-                    range.cols.push_back(static_cast<uint32_t>(j));
-                    found->add(j);
-                }
-            }
+            for_each_bit(row, nbits, [&](uint64_t b) {
+                const uint64_t j = i + 1 + b;
+                if (found->any_precedes(0, found->size(), j)) return;
+                range.cols.push_back(static_cast<uint32_t>(j));
+                found->add(j);
+            });
             range.counts.push_back(static_cast<uint32_t>(range.cols.size() - before));
         }
         out.add(std::move(range));
@@ -113,30 +108,23 @@ std::shared_ptr<const Edges> links(const Relation& m) {
             }
             const uint64_t* row = rows.words(i);
             std::fill(covered.begin(), covered.end(), uint64_t{0});
-            for (uint64_t q = 0; q * 64 < nbits; ++q) {
-                uint64_t bits = row[q];
-                const uint64_t rem = nbits - q * 64;
-                if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
-                while (bits) {
-                    const uint64_t t = static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    const uint64_t j = i + 1 + q * 64 + t;
-                    if ((covered[j >> 6] >> (j & 63)) & 1ULL) continue;
-                    range.cols.push_back(static_cast<uint32_t>(j));  // (i, j) is a link (j increasing)
-                    // covered |= future(j): row j bit b is column j + 1 + b.
-                    const uint64_t jb = n - 1 - j;
-                    if (jb == 0) continue;
-                    const uint64_t* rj = futures->words(j);
-                    const uint64_t s = j + 1, sw = s >> 6, sh = s & 63;
-                    for (uint64_t p = 0; p * 64 < jb; ++p) {
-                        uint64_t w = rj[p];
-                        const uint64_t r2 = jb - p * 64;
-                        if (r2 < 64) w &= (uint64_t{1} << r2) - 1;
-                        covered[sw + p] |= w << sh;
-                        if (sh != 0) covered[sw + p + 1] |= w >> (64 - sh);
-                    }
+            for_each_bit(row, nbits, [&](uint64_t b) {
+                const uint64_t j = i + 1 + b;
+                if ((covered[j >> 6] >> (j & 63)) & 1ULL) return;
+                range.cols.push_back(static_cast<uint32_t>(j));  // (i, j) is a link (j increasing)
+                // covered |= future(j): row j bit b is column j + 1 + b.
+                const uint64_t jb = n - 1 - j;
+                if (jb == 0) return;
+                const uint64_t* rj = futures->words(j);
+                const uint64_t s = j + 1, sw = s >> 6, sh = s & 63;
+                for (uint64_t p = 0; p * 64 < jb; ++p) {
+                    uint64_t w = rj[p];
+                    const uint64_t r2 = jb - p * 64;
+                    w &= low_bits(r2);
+                    covered[sw + p] |= w << sh;
+                    if (sh != 0) covered[sw + p + 1] |= w >> (64 - sh);
                 }
-            }
+            });
             // Transitivity: a column of `covered` outside future(i) is a path i -> l -> j without
             // i -> j. Every non-transitive order shows one in some row: of the violations
             // i -> k -> j (no i -> j) take one with k - i least; k is a link of i (so j is
@@ -147,7 +135,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
                 uint64_t w = covered[sw] >> sh;
                 if (sh != 0) w |= covered[sw + 1] << (64 - sh);
                 const uint64_t rem = nbits - q * 64;
-                if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+                w &= low_bits(rem);
                 if (w & ~row[q]) {
                     not_transitive.store(true, std::memory_order_relaxed);
                     return;

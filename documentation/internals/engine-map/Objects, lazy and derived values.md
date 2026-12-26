@@ -23,7 +23,7 @@ flowchart TB
         types["Types.hpp: Structure, DataType"]
         traits["MatrixTraits: C++ type to DataType"]
         disp["DTypeDispatch: offered, ClassOf, make_matrix, open_matrix, adopt_matrix, visit_matrix"]
-        fac["ObjectFactory: create_matrix, create_zero, storage_bytes, clone_matrix"]
+        fac["ObjectFactory: create_matrix, identity_matrix, storage_bytes, clone_matrix"]
         cq["ClassQuestions: cls::as, expect, bit_view, typed_window, stored_diagonal"]
     end
     subgraph OBJ["Objects"]
@@ -194,7 +194,7 @@ classDiagram
 | Enums | `core/Types.hpp` | `Structure` (codes 0 to 11, 8 unused), `DataType` (14 dtypes, code 7 removed), the dtype name table, kind predicates, the storage tier | `dtype_name`, `is_*_dtype`, `is_storage_tier` | everything | none | [[internals/DType System|DType System]] |
 | Type traits | `core/MatrixTraits.hpp` | C++ element type to `DataType` | `MatrixTraits<T>::data_type` | classes, dispatch | none | Adding Types |
 | Catalogue and dispatch | `core/DTypeDispatch.hpp` | which (structure, dtype) pairs exist (`offered`), which class holds each (`ClassOf`), tag to class without RTTI | `offered`, `is_offered`, `make_matrix`, `open_matrix`, `adopt_matrix`, `visit_matrix`, `visit_dtype`, `visit_dtype_in`, `with_blas_data` | factory, bindings, persistence, entries | `cls::expect` | Adding Types |
-| Object factory | `core/ObjectFactory.hpp/.cpp` | new storage, zero blocks, a class's storage size for a plan | `create_matrix`, `create_zero`, `storage_bytes`, `clone_matrix`, `create_vector` | entries, kernels, `MatrixBase::clone`, `EntryPlan` | `make_matrix`, `adopt_matrix` | Adding Types |
+| Object factory | `core/ObjectFactory.hpp/.cpp` | new storage, zero blocks, a class's storage size for a plan | `create_matrix`, `identity_matrix`, `one_element`, `storage_bytes`, `clone_matrix`, `create_vector` | entries, kernels, `MatrixBase::clone`, `EntryPlan` | `make_matrix`, `adopt_matrix` | Adding Types |
 | Class questions | `core/ClassQuestions.hpp` | which class an object is, by tag | `cls::as`, `expect`, `bit_view`, `closure`, `typed_window`, `stored_diagonal`, `holds_structure` | entries, families, kernels | none | OPERATOR_LAYER.md |
 | Persistent object | `core/PersistentObject.hpp/.cpp` | the storage handle, view state, write gate (copy on write, fork, loaded files, version bump), placement of new storage, write policy | `ensure_unique`, `ensure_unique_whole`, `initialize_storage`, `adopt_storage`, `set_scalar` | every class, `Destination` | `MemoryMapper`, `core::Plan::place`, `ParallelCopy` | [[internals/Memory and Data|Memory and Data]] |
 | Matrix base | `matrix/MatrixBase.hpp`, `src/matrix/MatrixBase.cpp` | logical shape, window offsets, the clone helpers, element access | `view_clone`, `scaled_clone`, `transposed_clone`, `windowed_clone`, `get_element_as_*`, `as_bit_view` | everything | `ObjectFactory::clone_matrix`, `compose_factors` | Architecture.md |

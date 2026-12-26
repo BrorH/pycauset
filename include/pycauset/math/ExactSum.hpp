@@ -20,6 +20,7 @@
 // Values are finite: the products' entries hand the kernels finite values and add the non-finite
 // terms by NumPy's rule themselves (LinearAlgebra.cpp, the non-finite rule).
 #include <bit>
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include <cmath>
 #include <cstdint>
@@ -71,7 +72,7 @@ inline uint64_t bits_of(uint64_t m, int s, int a, int n) {
     if (lo >= 0) r = m >> lo;
     else if (-lo >= 64) return 0;
     else r = m << (-lo);
-    return r & ((uint64_t{1} << n) - 1);
+    return r & low_bits(n);
 }
 }  // namespace detail
 
@@ -212,7 +213,7 @@ inline bool any_below(const uint64_t* m, int n) {
     const int q = n / 64, r = n % 64;
     for (int k = 0; k < q && k < Exact::kWords; ++k)
         if (m[k]) return true;
-    return r && q < Exact::kWords && (m[q] & ((uint64_t{1} << r) - 1));
+    return r && q < Exact::kWords && (m[q] & low_bits(r));
 }
 }  // namespace detail
 
@@ -236,7 +237,7 @@ F round_to(const Exact& x) {
         r = F(0);  // below half of the smallest subnormal
     } else {
         const int width = top - keep + 1;  // <= kP
-        uint64_t q = detail::window(m, keep) & (width >= 64 ? ~uint64_t{0} : (uint64_t{1} << width) - 1);
+        uint64_t q = detail::window(m, keep) & low_bits(width);
         const bool half = (detail::window(m, keep - 1) & 1) != 0;
         const bool sticky = detail::any_below(m, keep - 1);
         if (half && (sticky || (q & 1))) ++q;

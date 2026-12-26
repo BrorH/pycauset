@@ -5,10 +5,12 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "Sweeps.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
@@ -116,7 +118,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             const uint64_t* r = b.words(i);
             auto word = [&](uint64_t t) {
                 uint64_t w = r[t];
-                if (nb - t * 64 < 64) w &= (uint64_t{1} << (nb - t * 64)) - 1;
+                w &= low_bits(nb - t * 64);
                 return w;
             };
             uint64_t w = q < nw ? word(q) << s : 0;
@@ -158,10 +160,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             for (uint64_t j = j0; j < j1; ++j) y[j] = 0;
             const uint64_t* pc = p + k * planes;
             for (uint64_t lv = 0; lv < planes; ++lv)
-                for (uint64_t w = pc[lv]; w; w &= w - 1) {
-                    const uint64_t j = j0 + static_cast<uint64_t>(std::countr_zero(w));
-                    if (j < j1) y[j] += int64_t{1} << lv;
-                }
+                for_each_bit(pc + lv, j1 - j0, [&](uint64_t b) { y[j0 + b] += int64_t{1} << lv; });
         }
         st = Counters{};
     };
@@ -200,6 +199,7 @@ uint64_t relation_count(const Relation& m) {
     if (n == 0) return 0;
     if (const SparseRows* s = m.sparse()) return s->edges();  // the lists' length
     const core::Plan plan = family_plan("relation_count", m, 0);
+    work::add(double(b.stored()), work::Route::order);  // (a stored pair each: core/WorkCount.hpp)
     if (const DominanceChart* ch = m.dominance()) {  // the sweep with x = 1: the futures' sizes
         const std::vector<int64_t> ones(n, 1);
         std::vector<int64_t> up(n);

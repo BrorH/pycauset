@@ -1,7 +1,6 @@
 // The ranks family (documentation/internals/Order Layer.md, "Families"): chain ranks of a strict
 // upper triangle in label order (Families.hpp). Integers: exact on every route.
 #include <algorithm>
-#include <bit>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -42,13 +41,8 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
         const uint64_t nw = (L.nbits(i) + 63) / 64;
         const uint32_t ri = r[i] + 1;
         for (uint64_t c = c0; c < c1; c += 64) {
-            uint64_t v = bits64_at(w, nw, c - i - 1);
-            if (c1 - c < 64) v &= (uint64_t{1} << (c1 - c)) - 1;
-            while (v) {
-                const uint64_t j = c + static_cast<uint64_t>(std::countr_zero(v));
-                if (r[j] < ri) r[j] = ri;
-                v &= v - 1;
-            }
+            const uint64_t v = bits64_at(w, nw, c - i - 1);
+            for_each_bit(&v, c1 - c < 64 ? c1 - c : 64, [&](uint64_t b) { r[c + b] = r[c + b] < ri ? ri : r[c + b]; });
         }
     };
     constexpr uint64_t kBlock = 256;

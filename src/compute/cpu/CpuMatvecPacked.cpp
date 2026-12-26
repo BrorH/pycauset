@@ -738,8 +738,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
 template <typename W>
 std::vector<W> read_x(const VectorBase& v, uint64_t n, uint64_t at) {
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
-    std::vector<Wide> xw(v.size());
-    read_rows(*as_row_matrix(v), 0, 1, xw.data());
+    auto xw = vector_values<Wide>(v);
     std::vector<W> x(n, W(0));
     for (uint64_t k = 0; k < xw.size(); ++k) x[at + k] = static_cast<W>(xw[k]);
     return x;
@@ -869,6 +868,7 @@ void packed_solve_t(const access::Layout& L, const MatrixBase& b, T* x, const st
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
     };
+    work::add(blas::units<T>(double(n) * double(n + 1) / 2 * double(k)), work::Route::product);  // (as the packed product's)
     // (X updated in place, then divided)
     io::dense_rows<T>(b, [&](uint64_t r0, uint64_t r1, const T* p) { std::copy(p, p + (r1 - r0) * k, x + r0 * k); });
     const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};

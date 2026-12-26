@@ -634,13 +634,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     if ((AQ.array() == 0.0).all()) {
         // Every start vector in A's null space: the zero matrix (every eigenvalue 0, exactly), or a
         // column j with a nonzero, whose e_j joins the first start vector (its product is that column).
-        std::vector<double> row(n);
-        uint64_t col = n;
-        for (uint64_t i = 0; i < n && col == n; ++i) {
-            read_rows(a, i, i + 1, row.data());
-            for (uint64_t j = 0; j < n; ++j)
-                if (row[j] != 0.0) { col = j; break; }
-        }
+        const uint64_t col = cpu_detail::nonzero_column(a);
         if (col == n) {
             // The zero matrix: every vector is an eigenvector (of 0); the first k unit vectors.
             if (vectors) {

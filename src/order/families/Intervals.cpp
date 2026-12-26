@@ -18,12 +18,14 @@
 #include <vector>
 
 #include "../../compute/cpu/Popcount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 
 namespace pycauset::order {
 
@@ -36,7 +38,7 @@ inline void row_to_absolute(const uint64_t* w, uint64_t i, uint64_t nbits, uint6
     for (uint64_t p = 0; p * 64 < nbits; ++p) {
         uint64_t v = w[p];
         const uint64_t rest = nbits - p * 64;
-        if (rest < 64) v &= (uint64_t{1} << rest) - 1;
+        v &= low_bits(rest);
         if (!v) continue;
         abs[sw + p] |= v << sh;
         if (sh != 0) abs[sw + p + 1] |= v >> (64 - sh);
@@ -68,17 +70,8 @@ Columns columns_of(const Relation& m, const RowPass& pass) {
             if ((i & 255) == 0) core::throw_if_stopped(stop);
             const uint64_t nb = n - 1 - i;
             if (!nb) continue;
-            const uint64_t* w = rows.words(i);
             const uint64_t bit = uint64_t{1} << (i & 63), word = i >> 6;
-            for (uint64_t q = 0; q * 64 < nb; ++q) {
-                uint64_t v = w[q];
-                if (nb - q * 64 < 64) v &= (uint64_t{1} << (nb - q * 64)) - 1;
-                while (v) {
-                    const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(v));
-                    v &= v - 1;
-                    c.bits[c.off[j] + word] |= bit;
-                }
-            }
+            for_each_bit(rows.words(i), nb, [&](uint64_t b) { c.bits[c.off[i + 1 + b] + word] |= bit; });
         }
     }, 4);
     return c;
@@ -115,48 +108,42 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
         const uint64_t nbits = n - 1 - i;
         const uint64_t* row = nbits ? rows.words(i) : nullptr;
         uint64_t lo = ~uint64_t{0}, hi = 0;  // the planes' words written for this row
-        for (uint64_t q = 0; q * 64 < nbits; ++q) {
-            uint64_t bits = row[q];
-            const uint64_t rem = nbits - q * 64;
-            if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
-            while (bits) {
-                const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                bits &= bits - 1;
-                if (bit(K, j)) continue;  // more than kmax
-                uint64_t size = 0;
-                while (size < kmax && bit(size + 1, j)) ++size;  // (plane k + 1 inside plane k)
-                ++hist[size];
-                if (size < layers) {
-                    ranges[size].cols.push_back(static_cast<uint32_t>(j));
-                    ++found[size];
-                }
-                const uint64_t jb = n - 1 - j;
-                if (jb == 0) continue;
-                const uint64_t* rj = futures->words(j);
-                const uint64_t s0 = j + 1, sw = s0 >> 6, sh = s0 & 63, np = (jb + 63) / 64;
-                lo = std::min(lo, sw), hi = std::max(hi, sw + np);
-                for (uint64_t p = 0; p <= np; ++p) {  // row j's word at absolute word sw + p
-                    uint64_t w = p < np ? rj[p] : 0;
-                    if (p < np && jb - p * 64 < 64) w &= (uint64_t{1} << (jb - p * 64)) - 1;
-                    uint64_t v = sh ? w << sh : w;
-                    if (sh && p > 0) {
-                        uint64_t prev = rj[p - 1];
-                        if (jb - (p - 1) * 64 < 64) prev &= (uint64_t{1} << (jb - (p - 1) * 64)) - 1;
-                        v |= prev >> (64 - sh);
-                    }
-                    if (!v) continue;
-                    uint64_t* const at = U + sw + p;
-                    for (uint64_t k = K; k > 1; --k) at[(k - 1) * nw] |= at[(k - 2) * nw] & v;
-                    at[0] |= v;
-                }
+        for_each_bit(row, nbits, [&](uint64_t b) {
+            const uint64_t j = i + 1 + b;
+            if (bit(K, j)) return;  // more than kmax
+            uint64_t size = 0;
+            while (size < kmax && bit(size + 1, j)) ++size;  // (plane k + 1 inside plane k)
+            ++hist[size];
+            if (size < layers) {
+                ranges[size].cols.push_back(static_cast<uint32_t>(j));
+                ++found[size];
             }
-        }
+            const uint64_t jb = n - 1 - j;
+            if (jb == 0) return;
+            const uint64_t* rj = futures->words(j);
+            const uint64_t s0 = j + 1, sw = s0 >> 6, sh = s0 & 63, np = (jb + 63) / 64;
+            lo = std::min(lo, sw), hi = std::max(hi, sw + np);
+            for (uint64_t p = 0; p <= np; ++p) {  // row j's word at absolute word sw + p
+                uint64_t w = p < np ? rj[p] : 0;
+                if (p < np && jb - p * 64 < 64) w &= low_bits(jb - p * 64);
+                uint64_t v = sh ? w << sh : w;
+                if (sh && p > 0) {
+                    uint64_t prev = rj[p - 1];
+                    prev &= low_bits(jb - (p - 1) * 64);
+                    v |= prev >> (64 - sh);
+                }
+                if (!v) continue;
+                uint64_t* const at = U + sw + p;
+                for (uint64_t k = K; k > 1; --k) at[(k - 1) * nw] |= at[(k - 2) * nw] & v;
+                at[0] |= v;
+            }
+        });
         for (uint64_t q = 0; q * 64 < nbits; ++q) {  // transitivity: plane 1 inside row i
             const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
             uint64_t w = U[sw] >> sh;
             if (sh != 0) w |= U[sw + 1] << (64 - sh);
             const uint64_t rem = nbits - q * 64;
-            if (rem < 64) w &= (uint64_t{1} << rem) - 1;
+            w &= low_bits(rem);
             if (w & ~row[q]) {
                 not_transitive.store(true, std::memory_order_relaxed);
                 return;
@@ -190,7 +177,7 @@ bool walk_is_cheaper(const Relation& m, const RowPass& pass, uint64_t kmax) {
             const uint64_t* w = rows.words(i);
             for (uint64_t q = 0; q * 64 < nb; ++q) {
                 uint64_t v = w[q];
-                if (nb - q * 64 < 64) v &= (uint64_t{1} << (nb - q * 64)) - 1;
+                v &= low_bits(nb - q * 64);
                 c += cpu_detail::popcount_word(v);
             }
         }

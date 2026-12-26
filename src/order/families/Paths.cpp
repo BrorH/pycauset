@@ -13,6 +13,7 @@
 #include <immintrin.h>
 #endif
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/LongRun.hpp"
@@ -20,6 +21,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 namespace pycauset::order {
@@ -34,7 +36,7 @@ using cpu_detail::cpu_has_avx2;
 inline void add_bits_walk(int32_t* dst, const uint64_t* w, uint64_t nbits) {
     for (uint64_t q = 0; q * 64 < nbits; ++q) {
         uint64_t bits = w[q];
-        if (nbits - q * 64 < 64) bits &= (uint64_t{1} << (nbits - q * 64)) - 1;
+        bits &= low_bits(nbits - q * 64);
         int32_t* d = dst + q * 64;
         while (bits) {
             ++d[std::countr_zero(bits)];
@@ -122,17 +124,10 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
             const uint64_t na = n - 1 - i;  // columns i + 1 .. n - 1
             if (na == 0) continue;
             std::fill(acc, acc + na, 0);
-            const uint64_t* aw = arows.words(i);
-            for (uint64_t q = 0; q * 64 < na; ++q) {
-                uint64_t bits = aw[q];
-                if (na - q * 64 < 64) bits &= (uint64_t{1} << (na - q * 64)) - 1;
-                while (bits) {
-                    const uint64_t k = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    if (k + 1 >= n) continue;  // row n - 1 of B is empty
-                    add_bits(acc + (k - i), brows->words(k), n - 1 - k);  // B's row k: columns k + 1 ..
-                }
-            }
+            for_each_bit(arows.words(i), na, [&](uint64_t b) {
+                const uint64_t k = i + 1 + b;
+                if (k + 1 < n) add_bits(acc + (k - i), brows->words(k), n - 1 - k);  // B's row k: columns k + 1 .. (n - 1: none)
+            });
             O* o = rows.get(i, i + 1, n, i + 1);
             for (uint64_t j = 0; j < na; ++j) o[i + 1 + j] = static_cast<O>(acc[j]);  // <= n - 2: fits the dtype chosen
             rows.put(o, i, i + 1, n, i + 1);

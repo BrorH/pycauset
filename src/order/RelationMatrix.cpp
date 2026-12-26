@@ -1,4 +1,5 @@
 // The causal matrix of a relation without stored bits: RelationMatrix.hpp.
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 
@@ -224,7 +225,7 @@ uint64_t bits_at(const uint64_t* w, uint64_t nbits, int64_t off) {
         if (q < 0 || static_cast<uint64_t>(q) * 64 >= nbits) return 0;
         uint64_t v = w[q];
         const uint64_t rest = nbits - static_cast<uint64_t>(q) * 64;
-        if (rest < 64) v &= (uint64_t{1} << rest) - 1;
+        v &= low_bits(rest);
         return v;
     };
     const int64_t q = off >= 0 ? off / 64 : -((-off + 63) / 64);

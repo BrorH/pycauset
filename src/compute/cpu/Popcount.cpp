@@ -4,6 +4,7 @@
 // Rapids core against 2.0 with POPCNT and 6-7 with VPOPCNTDQ (perf.md P1). tools/check_isa.py
 // keeps that call out of the built module.
 
+#include "pycauset/math/RawRows.hpp"
 #include "Popcount.hpp"
 
 #include <algorithm>
@@ -117,8 +118,6 @@ const Picks& picks() {
     return p;
 }
 
-inline uint64_t tail_mask(uint64_t nbits) { return (uint64_t{1} << (nbits % 64)) - 1; }
-
 }  // namespace
 
 uint64_t popcount_words(const uint64_t* w, uint64_t n) { return picks().words(w, nullptr, n); }
@@ -128,14 +127,14 @@ uint64_t popcount_and(const uint64_t* a, const uint64_t* b, uint64_t n) { return
 uint64_t popcount_bits(const uint64_t* w, uint64_t nbits) {
     const uint64_t full = nbits / 64;
     uint64_t c = picks().words(w, nullptr, full);
-    if (nbits % 64) c += popcount_word(w[full] & tail_mask(nbits));
+    if (nbits % 64) c += popcount_word(w[full] & last_word_mask(nbits));
     return c;
 }
 
 uint64_t popcount_and_bits(const uint64_t* a, const uint64_t* b, uint64_t nbits) {
     const uint64_t full = nbits / 64;
     uint64_t c = picks().ands(a, b, full);
-    if (nbits % 64) c += popcount_word(a[full] & b[full] & tail_mask(nbits));
+    if (nbits % 64) c += popcount_word(a[full] & b[full] & last_word_mask(nbits));
     return c;
 }
 

@@ -244,16 +244,9 @@ void bind_order(py::module_& m) {
             const auto r = order::relation_of(*c);
             py::array_t<bool> out(static_cast<py::ssize_t>(n));
             bool* y = out.mutable_data();
-            std::fill(y, y + n, false);
             {
                 py::gil_scoped_release nogil;
-                if (column) {
-                    for (uint64_t k = 0; k < i; ++k) y[k] = r->pair(k, i);
-                } else if (i + 1 < n) {
-                    const auto cur = r->cursor();
-                    const uint64_t* w = cur->words(i);
-                    for (uint64_t k = 0; k < n - i - 1; ++k) y[i + 1 + k] = (w[k / 64] >> (k % 64)) & 1u;
-                }
+                order::line(*r, i, column, y);
             }
             return out;
         },

@@ -1,11 +1,12 @@
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <complex>
 #include <cstring>
 #include <functional>
@@ -73,12 +74,11 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
     const uint64_t* x = d.data(PYCAUSET_READ);
     std::vector<uint32_t> r(n, 1);
     std::vector<uint64_t> cur(nw, ~uint64_t{0}), next(nw);
-    if (n % 64) cur[nw - 1] = (uint64_t{1} << (n % 64)) - 1;
+    if (n) cur[nw - 1] = last_word_mask(n);
     std::vector<uint64_t> members;
     for (uint32_t k = 1;; ++k) {
         members.clear();
-        for (uint64_t q = 0; q < nw; ++q)
-            for (uint64_t v = cur[q]; v; v &= v - 1) members.push_back(64 * q + static_cast<uint64_t>(std::countr_zero(v)));
+        for_each_bit(cur.data(), 64 * nw, [&](uint64_t i) { members.push_back(i); });
         const uint64_t width = std::max<uint64_t>(1, (nw + 63) / 64);
         std::atomic<bool> any{false};
         ParallelFor(0, (nw + width - 1) / width, [&](size_t b) {
@@ -90,10 +90,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
                 const uint64_t* __restrict xr = x + i * stride;
                 for (uint64_t q = q0; q < q1; ++q) z[q] |= xr[q];
             }
-            for (uint64_t q = q0; q < q1; ++q) {
-                for (uint64_t u = z[q]; u; u &= u - 1) r[64 * q + static_cast<uint64_t>(std::countr_zero(u))] = k + 1;
-                hit |= z[q] != 0;
-            }
+            for_each_bit(z + q0, 64 * (q1 - q0), [&](uint64_t j) { r[64 * q0 + j] = k + 1, hit = true; });
             if (hit) any = true;
         });
         if (!any) return r;
@@ -152,18 +149,11 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
     const order::BitRows& L = r->layout();
     const uint64_t n = b.rows();
     const auto cur = r->cursor();
+    work::add(double(L.stored()), work::Route::order);  // (a stored pair each: core/WorkCount.hpp)
     // Visits the successors of v (the set bits of row v): f(w).
     auto successors = [&](uint64_t v, auto&& f) {
         const uint64_t f0 = L.first(v), nb = L.nbits(v);
-        const uint64_t* w = cur->words(v);
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t x = w[q];
-            if ((q + 1) * 64 > nb) x &= (uint64_t{1} << (nb - q * 64)) - 1;
-            while (x) {
-                f(f0 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
-                x &= x - 1;
-            }
-        }
+        for_each_bit(cur->words(v), nb, [&](uint64_t b) { f(f0 + b); });
     };
     std::vector<uint64_t> indeg(n, 0);
     for (uint64_t v = 0; v < n; ++v)

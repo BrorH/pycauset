@@ -182,13 +182,7 @@ inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b,
     return IntPlan{dt, bounded_int_dtype(r, mixed ? dt : numpy_r) && holds(*ra) && holds(*rb)};
 }
 
-// The int64 buffer of a vector's values (uint64 values mod 2^64) and whether they are uint64.
-inline std::vector<int64_t> int_values(const VectorBase& v) {
-    std::vector<int64_t> x(v.size());
-    if (!x.empty()) read_rows(*as_row_matrix(v), 0, 1, x.data());
-    return x;
-}
-
+// Element i of a vector's int64 values (uint64 ones mod 2^64; `u`: they are uint64).
 inline int128 int_at(const std::vector<int64_t>& x, bool u, uint64_t i) {
     return u ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
 }
@@ -227,8 +221,7 @@ bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vec
     const uint64_t rows = x.rows(), cols = x.cols();
     if (rows == 0 || cols == 0) return true;
     if (rule.kind == StructuralRule::OffDiagonal) {
-        std::vector<W> d(std::min(rows, cols));
-        read_diagonal(x, d.data());
+        auto d = diagonal_values<W>(x);
         for (uint64_t i = 0; i < d.size(); ++i)
             if (!rules::Rules<W>::isfinite(d[i])) out.push_back({i, i, d[i]});
         return true;
@@ -322,7 +315,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // dtype rule int16 k I with a uint64 vector would raise "no integer dtype holds both" though
     // the values fit.
     if (int_factor && is_integer_or_bit(vd)) {
-        auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), md, Structure::IDENTITY, "");
+        auto plain = identity_matrix(m.rows(), m.cols(), md);
         const auto y = left ? vector_matrix_multiply(v, *plain) : matrix_vector_multiply(*plain, v);
         return as_vector(scalar_op(*as_row_matrix(*y), ScalarOpKind::Mul, arg));
     }
@@ -331,7 +324,7 @@ inline std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, co
     // dtype the product with the scaled vector would take that, float32 for int32 x and a float32
     // k I where NumPy gives float64.
     const DataType pd = (is_real_float_dtype(r) || is_complex_dtype(r)) ? r : md;
-    auto plain = ObjectFactory::create_matrix(m.rows(), m.cols(), pd, Structure::IDENTITY, "");
+    auto plain = identity_matrix(m.rows(), m.cols(), pd);
     const auto sv = as_vector(identity_scaled_operand(*as_row_matrix(v), arg, r));
     return left ? vector_matrix_multiply(*sv, *plain) : matrix_vector_multiply(*plain, *sv);
 }

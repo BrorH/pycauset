@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "MapFamily.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -117,11 +118,11 @@ inline uint64_t load_bits(const uint64_t* w, uint64_t b, uint64_t m) {
     const uint64_t q = b / 64, r = b % 64;
     uint64_t v = w[q] >> r;
     if (r && r + m > 64) v |= w[q + 1] << (64 - r);
-    return m == 64 ? v : v & ((uint64_t{1} << m) - 1);
+    return v & low_bits(m);
 }
 inline void store_bits(uint64_t* w, uint64_t b, uint64_t m, uint64_t v) {
     const uint64_t q = b / 64, r = b % 64;
-    const uint64_t mask = (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1) << r;
+    const uint64_t mask = low_bits(m) << r;
     w[q] = (w[q] & ~mask) | ((v << r) & mask);
 }
 

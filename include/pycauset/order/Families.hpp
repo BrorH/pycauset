@@ -116,6 +116,9 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers);
 // The sub-order on the elements idx (strictly increasing, so natural labelling is kept) as stored
 // bits: bit (a, b) of the result is bit (idx[a], idx[b]) of the relation.
 std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& m, const std::vector<uint64_t>& idx);
+// One element's line of a strict upper triangle as n bools: its future (row i) or its past (column i),
+// O(n), by one row or n pair tests (a representation without its bits builds none).
+void line(const Relation& m, uint64_t i, bool column, bool* y);
 
 // ---- closure (rows back to front): src/order/families/Closure.cpp ----------------------------------
 // The transitive closure of a strict upper triangle of direct relations (natural labelling), as

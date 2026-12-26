@@ -1,5 +1,6 @@
 // Products of two vectors (dot, cross) and the norms.
 #include "../compute/cpu/Popcount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -96,9 +97,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     // Every other dtype and view: the typed row reader over the 1 x n bridge, summed in fixed
     // blocks in parallel, added in block order (one thread summed 2^20 products: a scaled
     // float64 dot 8.1 ms, NumPy 0.17).
-    std::vector<double> x(a.size()), y(b.size());
-    read_rows(*as_row_matrix(a), 0, 1, x.data());
-    read_rows(*as_row_matrix(b), 0, 1, y.data());
+    auto x = vector_values<double>(a), y = vector_values<double>(b);
     debug_trace::set_last("cpu.dot.typed");
     constexpr uint64_t kBlock = uint64_t{1} << 14;
     const uint64_t n = x.size(), blocks = (n + kBlock - 1) / kBlock;
@@ -173,9 +172,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
         });
     }
     if (!done) {
-        std::vector<int64_t> x(n), y(n);
-        read_rows(*as_row_matrix(a), 0, 1, x.data());
-        read_rows(*as_row_matrix(b), 0, 1, y.data());
+        auto x = vector_values<int64_t>(a), y = vector_values<int64_t>(b);
         auto rd = [](const std::vector<int64_t>& v, bool u) {
             return [&v, u](uint64_t i) { return u ? int128{static_cast<uint64_t>(v[i])} : int128{v[i]}; };
         };
@@ -192,12 +189,11 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     IntRange tr{total, total};
     if (bounded_int_dtype(tr, target) != target) throw std::overflow_error(past);
     debug_trace::set_last("cpu.dot.int");
-    auto out = ObjectFactory::create_matrix(1, 1, target, Structure::DENSE, std::string());
-    visit_dtype(target, [&](auto tag) {
+    return visit_dtype(target, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW)[0] = static_cast<T>(total);
+        if constexpr (rules::Rules<T>::is_int) return one_element<T>(static_cast<T>(total));
+        else return nullptr;
     });
-    return out;
 }
 
 // Complex dot of two plain dense vectors of one complex dtype (complex64 / complex128; no factor,
@@ -213,14 +209,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         // A factor: each element through the view rule (dot_views).
         const auto z = dot_views<std::complex<double>>(a, b);
         if (!z) return nullptr;
-        if (r == DataType::COMPLEX128) {
-            auto res = std::make_unique<DenseMatrix<std::complex<double>>>(1, 1, std::string());
-            res->data(PYCAUSET_RAW)[0] = *z;
-            return res;
-        }
-        auto res = std::make_unique<DenseMatrix<std::complex<float>>>(1, 1, std::string());
-        res->data(PYCAUSET_RAW)[0] = std::complex<float>(*z);
-        return res;
+        return r == DataType::COMPLEX128 ? one_element(*z) : one_element(std::complex<float>(*z));
     }
     const bool ca = a.is_conjugated(), cb = b.is_conjugated();
     std::unique_ptr<MatrixBase> out;
@@ -259,9 +248,7 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
         double sr = 0.0, si = 0.0;
         for (uint64_t k = 0; k < blocks; ++k) { sr += re[k]; si += im[k]; }
         if (both_conj) si = -si;  // conj(x) . conj(y) = conj(x . y)
-        auto res = std::make_unique<DenseMatrix<C>>(1, 1, std::string());
-        res->data(PYCAUSET_RAW)[0] = C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si));
-        out = std::move(res);
+        out = one_element(C(static_cast<typename C::value_type>(sr), static_cast<typename C::value_type>(si)));
     };
     visit_dtype_in<std::complex<double>, std::complex<float>>(r, run);
     if (out) debug_trace::set_last("cpu.dot.complex");
@@ -282,9 +269,7 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     // case of matmul, 1 x n @ n x 1.
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
     if (r == DataType::FLOAT64 && a.get_scalar().imag() == 0.0 && b.get_scalar().imag() == 0.0) {
-        auto out = std::make_unique<DenseMatrix<double>>(1, 1, std::string());
-        out->set(0, 0, dot_real(a, b));
-        return out;
+        return one_element(dot_real(a, b));
     }
     const DataType da = a.get_data_type(), db = b.get_data_type();
     // Two bool vectors (packed bits, no factor): the count of common set bits, popcount(a & b)
@@ -305,11 +290,9 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
             });
             uint64_t count = 0;
             for (const uint64_t p : part) count += p;
-            if (tail) count += cpu_detail::popcount_word(wa[words] & wb[words] & ((uint64_t{1} << tail) - 1));
-            auto out = std::make_unique<DenseMatrix<int32_t>>(1, 1, std::string());
-            out->data(PYCAUSET_RAW)[0] = static_cast<int32_t>(count);
+            if (tail) count += cpu_detail::popcount_word(wa[words] & wb[words] & low_bits(tail));
             debug_trace::set_last("cpu.dot.bits");
-            return out;
+            return one_element(static_cast<int32_t>(count));
         }
     }
     if (is_int_dtype(r) && !(da == DataType::BIT && db == DataType::BIT) && a.size() > 0)
@@ -338,7 +321,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
     if (r == DataType::BIT) throw dtype_error("cross: not defined for bool vectors (NumPy's subtract rejects bool)");
     if (const auto plan = int_plan(a, b, r, [](IntRange x, IntRange y) { return range_sub(range_mul(x, y), range_mul(x, y)); })) {
         // Integers: three elements, each exactly in 128 bits (value bounds; no wrapping).
-        const auto x = int_values(a), y = int_values(b);
+        const auto x = vector_values<int64_t>(a), y = vector_values<int64_t>(b);
         const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
         auto out = ObjectFactory::create_matrix(1, 3, plan->dt, Structure::DENSE, "");
         debug_trace::set_last("cpu.cross.int");
