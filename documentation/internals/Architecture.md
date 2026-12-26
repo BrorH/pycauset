@@ -1311,9 +1311,10 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Restriction.cpp`
 
-**`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 3 files outside its own.
+**`write.private`**: a private writer reporting to the write-behind (to move onto the sink); 4 files outside its own.
 
 - `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`
 

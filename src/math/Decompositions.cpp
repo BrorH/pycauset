@@ -1,7 +1,6 @@
 // Factorisations, solvers, eigen problems, matrix norms and rank, pinv and compute_k: the LAPACK
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
-#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Access.hpp"
@@ -165,15 +164,6 @@ static std::unique_ptr<MatrixBase> as_triangle(std::unique_ptr<MatrixBase> f, bo
     return pack_as(*f->transpose(), Structure::TRIANGULAR, true)->transpose();
 }
 
-// The shared writer's sink for a result a slab kernel (ooc/SlabLu.hpp) writes into its file's
-// mapping: its mapped route, so the write-behind and the I/O ledger see each piece it puts (the
-// factor's slabs are read back by later slabs, and lu's fix-up writes L's rows twice: not the
-// explicit route's write-once stripes). None in memory.
-static std::unique_ptr<core::RangeWriter> slab_sink(MatrixBase& m) {
-    if (!m.is_file_backed()) return nullptr;
-    return std::make_unique<core::RangeWriter>(*m.require_mapper(), /*whole=*/false);
-}
-
 // Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
 // structure and view in the LAPACK dtype; L a lower triangle. Not positive definite: std::domain_error.
 std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
@@ -193,10 +183,8 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
             using T = typename decltype(tag)::type;
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
-            const auto out = slab_sink(*lt);
-            ooc::slab_cholesky<T>(a, L.writable_row(0, PYCAUSET_RAW) - L.offset(0), L.offsets, L.bytes, out.get(), *lt, n,
+            ooc::slab_cholesky<T>(a, L.writable_row(0, PYCAUSET_RAW) - L.offset(0), L.offsets, L.bytes, file, *lt, n,
                                   plan.working());
-            if (out) out->finish();
         });
         return lt->transpose();
     };
@@ -235,9 +223,7 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
         using T = typename decltype(tag)::type;
         // (working(): a nested plan covered by its caller's claim (an inverse's) has none of its
         // own; its groups are its route's want, not a slab at a time.)
-        const auto out = slab_sink(*f);
-        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_RAW), out.get(), *f, m, n, pv, plan.working(), rhs, want_l);
-        if (out) out->finish();
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_RAW), f_file, *f, m, n, pv, plan.working(), rhs, want_l);
     });
     return {std::move(f), std::move(piv)};
 }
@@ -304,12 +290,9 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data(PYCAUSET_RAW);
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto l_out = slab_sink(*l), u_out = slab_sink(*u);
         ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(PYCAUSET_READ), ft->is_file_backed(), *ft, m, n,
                                cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, cls::expect<DenseMatrix<T>>(*l).data(PYCAUSET_RAW),
-                               l_out.get(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u_out.get());
-        if (l_out) l_out->finish();
-        if (u_out) u_out->finish();
+                               l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u->is_file_backed());
     });
     return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
@@ -580,11 +563,9 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto out = slab_sink(*x);
         ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(PYCAUSET_READ), f_file, F, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
-                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), out.get(), trans, singular_raises, work,
+                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work,
                               own_order);
-        if (out) out->finish();
     });
     return b ? std::move(x) : x->transpose();  // (the inverse: X^T's rows written, X its transpose)
 }
@@ -710,10 +691,8 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
-                const auto out = slab_sink(*x);
                 ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_READ), f_file, *f, n, b.cols(),
-                                     cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), out.get(), work);
-                if (out) out->finish();
+                                     cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), work);
             });
             return x;
         }
@@ -900,8 +879,9 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
             if (cpu::symmetric_inverse(*y, rs == Structure::SYMMETRIC ? 0 : rs == Structure::HERMITIAN ? 1 : 2))
                 return pack_as(*y, rs, false);
         }
-        // (B the identity class: written out in dt by the solve's input, through the shared writer.)
-        x = solve(a, *make_matrix(Structure::IDENTITY, dt, n, n));
+        auto eye = make_matrix(Structure::DENSE, dt, n, n);
+        for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
+        x = solve(a, *eye);
     }
     if (rs == Structure::DENSE) return x;
     const bool skew = rs == Structure::ANTISYMMETRIC || rs == Structure::SKEW_HERMITIAN;

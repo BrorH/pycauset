@@ -35,9 +35,6 @@
 namespace pycauset {
 class MatrixBase;
 }
-namespace pycauset::core {
-class RangeWriter;
-}
 
 namespace pycauset::ooc {
 
@@ -109,11 +106,11 @@ uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work);
 // are not applied: no pass over L to read and write them back); U, the diagonal and `piv` as
 // always (what solve's backward pass, det and slogdet read).
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, const MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
+void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
                     const MatrixBase* rhs = nullptr, bool want_l = true);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
-// X (n x nrhs, row-major; a file when `x_out`, its sink: null in memory) from `b` (any class, dtype and view, read in T;
+// X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
 // null for the identity: the inverse). By blocks of X's columns (slab_columns of an n x nrhs
 // matrix), each two passes over the factor's slabs (half of it each); a file factor's blocks a
 // group at a time (solve_group of `work`, the plan's working memory: the group moves the reads
@@ -129,31 +126,31 @@ void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, const M
 // before the group's first column not read), and each of its columns is a whole row of x.
 template <typename T>
 void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   core::RangeWriter* x_out, int trans, bool singular_raises, uint64_t work, bool own_order = false);
+                   bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order = false);
 
 // X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
 // columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero
 // pivot raises (solve's LinAlgError).
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, core::RangeWriter* x_out, uint64_t work);
+void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work);
 
 // (`fs`: the factor's storage, f its data: a file's read on its read route past the memory, by the
 // stored-rows source, only the rows each chunk uses.)
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
-// and U (k x n), row-major (each a file when it has a sink), and p, the m row indices of
+// and U (k x n), row-major (each a file when its flag says so), and p, the m row indices of
 // A = L[p] U.
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, core::RangeWriter* l_out,
-                    T* u, core::RangeWriter* u_out);
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, bool l_file,
+                    T* u, bool u_file);
 
 // Cholesky A = L L^H (A's lower triangle read: NumPy's UPLO = 'L') of a slabbed n x n matrix
 // `a` (any class, dtype and view, read in T), left-looking by the same column slabs: each slab's
 // columns updated by every earlier slab's (?gemm), its diagonal block by ?potrf and the rows
 // below by ?trsm. L goes into the packed upper triangle L^T (row c at base + offsets[c]: L[c:, c];
-// `bytes` its size; a file when `out`, its sink: null in memory; `lt` its storage). Not positive definite: linalg_error, as the kernel.
+// `bytes` its size; a file when `file`; `lt` its storage). Not positive definite: linalg_error, as the kernel.
 // Past the memory by groups of slabs as the LU (`work`: the plan's claim).
 template <typename T>
-void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, core::RangeWriter* out, const MatrixBase& lt, uint64_t n,
+void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, bool file, const MatrixBase& lt, uint64_t n,
                    uint64_t work);
 // Its plan: the slab (past the memory a group of them) and two chunks of earlier ones in memory;
 // the result L^T placed by the room.

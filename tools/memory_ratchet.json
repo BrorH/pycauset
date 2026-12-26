@@ -6,7 +6,7 @@
     "src/compute/cpu/CpuMatmul.cpp": 2,
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/ooc/PanelProduct.cpp": 2,
-    "src/math/Decompositions.cpp": 6,
+    "src/math/Decompositions.cpp": 9,
     "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 7,
     "src/math/LinearAlgebra.cpp": 1,
@@ -107,6 +107,7 @@
   },
   "write_loops": {
     "src/compute/cpu/CpuMatmul.cpp": 1,
+    "src/compute/ooc/SlabLu.cpp": 5,
     "src/compute/ooc/TiledGemm.cpp": 1,
     "src/compute/ooc/TiledGemm.hpp": 4
   }

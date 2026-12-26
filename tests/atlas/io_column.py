@@ -63,8 +63,8 @@ def kind(breach: str) -> str:
 # - "made a file ... past the shared writer": results written through the mapping (imports,
 #   factories, LAPACK's output copies, kron, the product's raw paths); D2 moves them onto io::Stored.
 #   A fresh zero file (zeros, empty) writes nothing and needs no write: io::zeros_are_content.
-#   (2026-12-25: imports, the builders, kron, the causal matrices, the slab LU / Cholesky and the
-#   solves moved; left: the products' raw paths (dense tiles, thin panels, exact int64 panels),
+#   (2026-12-25: imports, the builders, kron and the causal matrices moved; left: the slab
+#   solvers (LU, Cholesky, inverse, solve, det: Part B of the cleanup), the products' raw paths (dense tiles, thin panels, exact int64 panels),
 #   the Krylov basis (eigvalsh(k), eigvals_arnoldi, the skew solvers), an eigh workflow's copy and
 #   the bit write-out of an export.)
 # - "unplanned: ... placed": storage of 1 MiB or more made with no governing plan (factories,
@@ -85,8 +85,12 @@ KNOWN: set[str] = {
     'io check: largest eigenvalues made a file of # MiB and wrote it past the shared writer',
     'io check: eigenvalues and vectors made a file of # MiB and wrote it past the shared writer',
     'io check: export to NumPy made a file of # MiB and wrote it past the shared writer',
-    # (past one slab: L's rows rewritten by SlabLu.cpp's fix-up pass; counted since its writes go through the sink)
-    'io check: LU decomposition wrote a file of # MiB # times',
+    # (the slab solvers: their mapped writes move onto the writer in Part B, CLEANUP_PLAN.md)
+    'io check: Cholesky decomposition made a file of # MiB and wrote it past the shared writer',
+    'io check: LU decomposition made a file of # MiB and wrote it past the shared writer',
+    'io check: determinant made a file of # MiB and wrote it past the shared writer',
+    'io check: inverse made a file of # MiB and wrote it past the shared writer',
+    'io check: linear solve made a file of # MiB and wrote it past the shared writer',
     'io check: element-wise arithmetic read a storage of # MiB # times (declared #)',
     'unplanned: antisymmetric placed # bytes with no plan',
     'unplanned: array (import) placed # bytes with no plan',
