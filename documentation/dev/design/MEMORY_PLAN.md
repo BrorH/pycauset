@@ -120,7 +120,6 @@ struct Route {
     const char* name;           // "ram.gemm", "ooc.tiled_gemm", "ooc.panel_product", ...
     uint64_t work_min, work_want;   // working memory, bytes
     double passes(uint64_t work);   // reads of the operands' storage, given the working memory
-    bool single_scan;           // reads every file front to back once: safe on a mapping
 };
 struct Cost { uint64_t result_bytes; Route routes[4]; int n_routes; };
 Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the result's place
@@ -130,8 +129,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
   (`require_lapack_ram`'s message, for everything). 471 and 472 become impossible by
   construction, not by a check placed early enough.
 - **The route.** When every operand and the result fit beside the working memory: the RAM
-  route, unchanged. Otherwise the route with the fewest passes at the granted claim. A RAM
-  kernel never runs over a file that does not fit unless its route says `single_scan`.
+  route, unchanged. Otherwise the route with the fewest passes at the granted claim.
 - **The result's place, with its use.** RAM when it fits the room left after the route's claim;
   a file otherwise; the given destination when there is one (a save's section, an `out=`, the
   operand of an in-place operator). Placement is still made once (kernels hold raw pointers,
@@ -432,8 +430,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 3. **The plan at the entry.** `Cost` / `Route` / `plan()`; the shared entries (ZipEntry.hpp, the
    map and reduce entries, MatVec, the LAPACK entries) declare costs; TempBudget and
    `require_lapack_ram` are deleted into it; `plan` in the trace. (471 kept, 472, 485 kept.)
-   *As built:* `core/MemoryPlan.hpp`: `Route` (work min / want, declared temporaries, passes,
-   `single_scan`; `passes` is a number for now, a function of the claim once step 4 has routes
+   *As built:* `core/MemoryPlan.hpp`: `Route` (work min / want, declared temporaries, passes;
+   `passes` is a number for now, a function of the claim once step 4 has routes
    that depend on it), `Cost` and `Plan`, an RAII object that picks the route, holds its claim and
    governs the storage created on its thread: a new storage is drawn from the outermost plan's
    claim first (so `budget::place_in_ram` puts it in RAM: `Plan::place(bytes)`, the one placement
@@ -461,7 +459,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    panel at a time). `matrix_block_width` is 4 for those classes as for the closure (528);
    `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
    Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
-   required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
+   required, two panels wanted). The block Krylov basis (472) is a Cost:
    one route, `block_krylov`, with V and W its declared temporaries (`krylov_bases`, `Cost::temps`:
    V read every pass and written once, W written a block an expansion, that block read back, and
    read whole only at a restart), each kept or put in a file by the plan beside A by the device

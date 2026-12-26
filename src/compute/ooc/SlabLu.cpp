@@ -107,7 +107,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, s
     // In memory: the factor is the result (in place), the reader's block of A beside it; only with
     // F in RAM (a file F needs the buffers of the route below, which it claims: catalog 676).
     const uint64_t reader = reader_bytes(m, n, elem);
-    c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0, false};
+    c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0};
     c.routes[0].result_in_ram = true;
     // Past it: a group of slabs (at least one), each group reading the earlier ones once; A once,
     // the fix-up (want_l: L put in LAPACK's row order) one more. It may take every slab in one
@@ -120,7 +120,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps, s
         return std::min(1.0, l_part) * earlier_slabs(slabs, slab_group(m, n, elem, work, false)) / static_cast<double>(slabs);
     };
     c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem, slabs), temps,
-                              1.0 + fixup + static_cast<double>(slabs - 1) / 2.0, false};
+                              1.0 + fixup + static_cast<double>(slabs - 1) / 2.0};
     c.routes[1].passes_at = [=](uint64_t work) { return 1.0 + fixup + earlier(work); };
     // The storages past the memory: each operand read once a group's columns at a time (rows of a
     // row-major operand in runs of the group's width, or of its columns where it has fewer:
@@ -166,8 +166,8 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     // (Route 0's passes: a slab at a time past the memory, P / 3, as the LU's.)
     const uint64_t work = slab_cholesky_work(n, elem);
     const uint64_t in_ram = work - chunk_buffer_columns(w, n) * n * elem;
-    c.routes[0] = core::Route{"ram.slab_cholesky", in_ram, in_ram, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
-    c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, (slabs + 1) / 2), 0, 2.0, false};
+    c.routes[0] = core::Route{"ram.slab_cholesky", in_ram, in_ram, 0, 1.0 + static_cast<double>(slabs) / 3.0};
+    c.routes[1] = core::Route{"ooc.slab_cholesky", work, slab_cholesky_work(n, elem, (slabs + 1) / 2), 0, 2.0};
     c.routes[1].passes_at = [=](uint64_t granted) {
         return 1.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(n, n, elem, granted, true)));
     };
@@ -210,9 +210,9 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
     // the memory once a group (its lower half forwards, its upper half backwards: an inverse at
     // n = 54,000 read its 23 GB factor about 95 times a block at a time, catalog 852), X written a
     // group's columns at a time. The plan weighs both by their bytes (sweeps).
-    c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 2.0, false};
+    c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 2.0};
     c.routes[1] = core::Route{"ooc.slab_solve", work, slab_solve_work(n, nrhs, elem, blocks), temps,
-                              1.0 + static_cast<double>(blocks), false};
+                              1.0 + static_cast<double>(blocks)};
     c.routes[1].passes_at = [=](uint64_t granted) {
         const uint64_t g = solve_group(n, nrhs, elem, granted);
         return 1.0 + static_cast<double>((blocks + g - 1) / g);
