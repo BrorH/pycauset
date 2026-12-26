@@ -63,7 +63,7 @@ def test_a_short_claim_is_decided_again(a_file, room_mb):
     assert np.allclose(np.asarray(x) @ values, np.eye(N), atol=1e-8)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows: there the pages count against the process (its working set)")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: the pages count against its working set")
 def test_a_streamed_operand_gives_its_pages_back(tmp_path):
     """MEMORY_PLAN.md §10.3.4: an operand the plan streams does not stay in the working set after the
     shared reader has copied its rows. (On Linux its pages stay in the system's cache, the first to
