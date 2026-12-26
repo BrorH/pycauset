@@ -330,8 +330,8 @@ void piece_runs(const Layout& L, const Region& g, const Piece& p, F&& f) {
     }
 }
 
-// A file's runs of mirror piece p of g asked for at once (piece_runs).
-inline void ask_mirror(const Layout& L, const Region& g, const Piece& p) {
+// A file's runs of piece p of g asked for at once (piece_runs).
+inline void ask_piece(const Layout& L, const Region& g, const Piece& p) {
     const char* starts[kWide];
     size_t sizes[kWide], count = 0;
     piece_runs(L, g, p, [&](uint64_t, const char* at, uint64_t bytes) {
@@ -371,7 +371,7 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
     const auto first = [&](uint64_t r) { return mirror_first(L, g, r); };
     const uint64_t w = p.r1 - p.r0;
-    if (L.file && ask) ask_mirror(L, g, p);
+    if (L.file && ask) ask_piece(L, g, p);
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
     // scratch row is written in runs (a column at a time down the rows ran at memory latency).

@@ -1,0 +1,308 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6547a160168388985cee01c471943e8b4b09118a",
+  "time": "2026-12-26T22:07:02+00:00",
+  "author_time": "2026-12-26T22:07:02+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "lanes-merge",
+  "subject": "The slab solves' X through io::Stored, a packed window's read-ahead through the shared runs; the I/O snapshot shrinks"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "lu_solve nrhs 1[n=6200]",
+   "fullname": "ab_solves::::lu_solve nrhs 1[n=6200]",
+   "params": {
+    "n": 6200
+   },
+   "param": "6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.018591144000311033,
+    "max": 0.02591860299980908,
+    "mean": 0.02268501466662403,
+    "stddev": 0.0025791120265729137,
+    "rounds": 9,
+    "median": 0.023852190000980045,
+    "iqr": 0.004218066000248655,
+    "q1": 0.019974478000222007,
+    "q3": 0.02419254400047066,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.018591144000311033,
+    "hd15iqr": 0.02591860299980908,
+    "ops": 44.08196400557229,
+    "total": 0.20416513199961628,
+    "iterations": 1,
+    "data": [
+     0.019660250000015367,
+     0.02419254400047066,
+     0.024657922000187682,
+     0.02591860299980908,
+     0.023852190000980045,
+     0.019974478000222007,
+     0.018591144000311033,
+     0.023856315998273203,
+     0.0234616849993472
+    ]
+   }
+  },
+  {
+   "group": null,
+   "name": "lu_solve nrhs 64[n=6200]",
+   "fullname": "ab_solves::::lu_solve nrhs 64[n=6200]",
+   "params": {
+    "n": 6200
+   },
+   "param": "6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04278882800099382,
+    "max": 0.07000975200026005,
+    "mean": 0.05680839385734414,
+    "stddev": 0.009785128915313794,
+    "rounds": 7,
+    "median": 0.059257445000184816,
+    "iqr": 0.009633480998672894,
+    "q1": 0.05158394250065612,
+    "q3": 0.061217423499329016,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.04278882800099382,
+    "hd15iqr": 0.07000975200026005,
+    "ops": 17.603032441141988,
+    "total": 0.39765875700140896,
+    "iterations": 1,
+    "data": [
+     0.059257445000184816,
+     0.05879717400057416,
+     0.07000975200026005,
+     0.06148224999924423,
+     0.04437071100073808,
+     0.0609525969994138,
+     0.04278882800099382
+    ]
+   }
+  },
+  {
+   "group": null,
+   "name": "inv[n=6200]",
+   "fullname": "ab_solves::::inv[n=6200]",
+   "params": {
+    "n": 6200
+   },
+   "param": "6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.8337050870013627,
+    "max": 3.8337050870013627,
+    "mean": 3.8337050870013627,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.8337050870013627,
+    "iqr": 0.0,
+    "q1": 3.8337050870013627,
+    "q3": 3.8337050870013627,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.8337050870013627,
+    "hd15iqr": 3.8337050870013627,
+    "ops": 0.26084426874425476,
+    "total": 3.8337050870013627,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "solve nrhs 64[n=6200]",
+   "fullname": "ab_solves::::solve nrhs 64[n=6200]",
+   "params": {
+    "n": 6200
+   },
+   "param": "6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.9285876550002286,
+    "max": 0.9285876550002286,
+    "mean": 0.9285876550002286,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.9285876550002286,
+    "iqr": 0.0,
+    "q1": 0.9285876550002286,
+    "q3": 0.9285876550002286,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.9285876550002286,
+    "hd15iqr": 0.9285876550002286,
+    "ops": 1.0769042584350896,
+    "total": 0.9285876550002286,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "symmetric window[n=6200]",
+   "fullname": "ab_solves::::symmetric window[n=6200]",
+   "params": {
+    "n": 6200
+   },
+   "param": "6200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010500150001462316,
+    "max": 0.002675910000107251,
+    "mean": 0.0013433537667272807,
+    "stddev": 0.00030150614585995817,
+    "rounds": 30,
+    "median": 0.0012677029999395018,
+    "iqr": 0.00016700375181244453,
+    "q1": 0.0012061987490596948,
+    "q3": 0.0013732025008721394,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0010500150001462316,
+    "hd15iqr": 0.0015066390005813446,
+    "ops": 744.4055503236727,
+    "total": 0.04030061300181842,
+    "iterations": 1,
+    "data": [
+     0.0019413129994063638,
+     0.0015066390005813446,
+     0.001411147000908386,
+     0.0013375679991440848,
+     0.0012538719984149793,
+     0.002675910000107251,
+     0.0014325669999379897,
+     0.0011202559999219375,
+     0.0012903360002383124,
+     0.0013581780003733002,
+     0.0014425600002141437,
+     0.0012618199998541968,
+     0.0012428680001903558,
+     0.0012735860000248067,
+     0.0012883609997516032,
+     0.0010500150001462316,
+     0.0012055489987687906,
+     0.0012081479999324074,
+     0.0012174559997220058,
+     0.0011716830013028812,
+     0.0012514890004240442,
+     0.0013718059999519028,
+     0.00119206999988819,
+     0.0012995029992453055,
+     0.0011190180011908524,
+     0.0014776910011278233,
+     0.0013736680011788849,
+     0.001151596999989124,
+     0.0012604519997694297,
+     0.0011134870001114905
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-26T22:07:24.969898+00:00",
+ "version": "5.1.0",
+ "suite": "ab_solves",
+ "argv": [
+  "loops",
+  "/home/user/pycauset"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "loops",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "/home/user/pycauset/benchmarks/db",
+   "PYCAUSET_GUARD_PID": "26055"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "6547a1601683"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 7.442
+}

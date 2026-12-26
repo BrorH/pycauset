@@ -1,0 +1,127 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "cbb096a3026d3f523d5bb586158cc3dc2e96bf99",
+  "time": "2026-12-26T21:26:17+00:00",
+  "author_time": "2026-12-26T21:26:17+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge remote-tracking branch 'origin/r2' into lanes-merge"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "inv past[n=6200,limit_mb=650]",
+   "fullname": "ab_solves::::inv past[n=6200,limit_mb=650]",
+   "params": {
+    "n": 6200,
+    "limit_mb": "650"
+   },
+   "param": "6200,650",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.0626441540007363,
+    "max": 5.06393124799979,
+    "mean": 3.865560689800259,
+    "stddev": 0.7745005457879193,
+    "rounds": 5,
+    "median": 3.9062171909990866,
+    "iqr": 0.6661655619991507,
+    "q1": 3.3144226470012654,
+    "q3": 3.980588209000416,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 3.0626441540007363,
+    "hd15iqr": 3.980588209000416,
+    "ops": 0.25869468370749393,
+    "total": 19.327803449001294,
+    "iterations": 1,
+    "data": [
+     3.9062171909990866,
+     3.0626441540007363,
+     3.3144226470012654,
+     3.980588209000416,
+     5.06393124799979
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-26T22:14:19.110664+00:00",
+ "version": "5.1.0",
+ "suite": "ab_solves",
+ "argv": [
+  "pr951",
+  "/tmp/wtold",
+  "past",
+  "650"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr951",
+  "mode": "past",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "/home/user/pycauset/benchmarks/db",
+   "PYCAUSET_GUARD_PID": "2889"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "cbb096a3026d"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 19.762
+}
