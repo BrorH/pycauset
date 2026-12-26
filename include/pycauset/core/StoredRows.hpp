@@ -407,6 +407,7 @@ void dense_rows(const MatrixBase& m, F&& f) {
     if (m.rows() == 0 || m.cols() == 0) return;
     const void* data = mp.get_data(PYCAUSET_READ);
     const access::Layout L = pitched_rows(data, m.rows(), mp.get_data_size() / m.rows(), &m);
+    if (!L.file) return f(uint64_t{0}, m.rows(), static_cast<const T*>(data));  // (nothing to read ahead of)
     const std::optional<Walk> walk = walk_of(m, data, 0, L.bytes);
     StoredRows(L, walk ? pieces_by_bytes(L, 0, m.rows(), 1, uint64_t{16} << 20) : Pieces{{0, m.rows()}}, Passes::once, {},
                walk ? walk->explicit_route() : nullptr)
