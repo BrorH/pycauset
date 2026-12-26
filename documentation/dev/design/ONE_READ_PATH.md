@@ -162,6 +162,27 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   separate gemv calls past 64 MB: 122 MB float64, 95 MB float32 and 488 MB float64 differed).
   test_ledger_equals_device's matvec case moved up (device = ledger).
 
+### State (2026-12-25, part 7: D2, results onto the writer)
+- **The suites' "made a file ... past the shared writer" kinds 24 -> 13** (KNOWN 53 -> 42). One
+  band writer (`io::write_rows`, Stored.hpp) now sizes its bands by the layout's bytes, so any
+  storage goes through it: a bool matrix's rows of words, a packed row (`io::write_each_row`, a
+  row at a time with its padding zeroed). On it: the one NumPy importer (`pc.matrix`,
+  `pc.vector`, every builder that imports: symmetric, hermitian, antisymmetric, causal matrix),
+  pack_as of bits (causal matrices from data), kron (each result row once, `io::Stored`), the
+  random bool matrices (dense and causal: their rows in the generator's order, `io::Bits`).
+- **zeros / empty** write nothing: `io::zeros_are_content` tells the ledger a new storage's zeros
+  are its whole content.
+- **The slab solvers stay** (LU, Cholesky, inverse, solve, det; SlabLu.cpp's write-behind reports):
+  passing their mapped writes through the sink's door uncovers LU's L written twice past one slab
+  (the later slabs' interchanges), which a proper move fixes only once the writer can hand a written
+  piece out again: Part B of the cleanup plan. The door-only version is kept as a patch for it
+  (project files, handoffs/shared-writer/slab-sinks-part-b.patch).
+- Left, each a raw path of its own: the slab solvers above, the dense product's tiles and thin
+  panels (gemm into C's mapping: "matrix product", "computing a lazy result", "vector-matrix
+  product"), the Krylov basis (eigvalsh(k), eigvals_arnoldi, the skew solvers), an eigh workflow's
+  copy, an export's bit write-out (Gather's bit sinks: the same family as flip / reshape / where on
+  bools in the column).
+
 A phase counts only when the I/O column's snapshot (documentation/dev/atlas/io.json.gz) loses
 its cells: the snapshot may only shrink (CI's `--ratchet`).
 
