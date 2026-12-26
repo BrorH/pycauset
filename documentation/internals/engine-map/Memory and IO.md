@@ -187,8 +187,8 @@ sequenceDiagram
 | `entry_plan`, `EntryPlan.cpp:45` | caller's | `rows` (0 / 0, 0, 1) | operands declared; `bound_storage` false; `result_file` | no working memory to read; bands claim their own through `Plan::step` (`Access.hpp:248`, `Gather.cpp:223`) |
 | `panel_cost`, `LinearAlgebra.cpp:1149` with `int_panel_route` (`CpuProductPanels.cpp:197`) | matmul | `ram.panels` (0 / panels' want, `kPanelBytes`, 1) | | yes: `panel_work` (`LinearAlgebra.cpp:1163, 1192`) into `int_product_panels` |
 | `panel_cost` with `panel_route` (`CpuProductPanels.cpp:203`), `LinearAlgebra.cpp:1602` | matmul (thin float) | `ram.panels` (0 / want, 64 MB, 1) | | no: `cpu::product_panels(a, b, *res)` takes no work (`:1604`); sizes its own |
-| `matmul_cost`, `LinearAlgebra.cpp:1213` (`:1608`, `:1644`) | matmul | `ram.gemm` (0 or `want` when thin and file / file bytes read, operand copies and int split buffers, strips formula); `ooc.panel_product` (0 / 128 MB, temps, 1, single_scan) when thin over a file; `ooc.tiled_gemm` (`tiled_gemm_min` / want + 128 MB, temps, `passes_at`) | no operands | part: `tiled_work` reads the route name and `claimed()` (`:1282-1285`) for the held strip only; the RAM route's grid is `gemm_grid` from shape; the thin route is chosen by shape, not by the route |
-| `matvec_cost`, `MatVec.cpp:710` (`:987`, `:1376`) | matrix @ vector, vector @ matrix | `ram.matvec` (file / file, twice the operands + 64 MB, 1, `pages`); `ooc.panel_product` (0 / 2 panels, same, 1, single_scan) | no operands | no: kernels size 16 / 64 MB pieces; StoredRows claims its own buffers |
+| `matmul_cost`, `LinearAlgebra.cpp:1213` (`:1608`, `:1644`) | matmul | `ram.gemm` (0 or `want` when thin and file / file bytes read, operand copies and int split buffers, strips formula); `ooc.panel_product` (0 / 128 MB, temps, 1) when thin over a file; `ooc.tiled_gemm` (`tiled_gemm_min` / want + 128 MB, temps, `passes_at`) | no operands | part: `tiled_work` reads the route name and `claimed()` (`:1282-1285`) for the held strip only; the RAM route's grid is `gemm_grid` from shape; the thin route is chosen by shape, not by the route |
+| `matvec_cost`, `MatVec.cpp:710` (`:987`, `:1376`) | matrix @ vector, vector @ matrix | `ram.matvec` (file / file, twice the operands + 64 MB, 1, `pages`); `ooc.panel_product` (0 / 2 panels, same, 1) | no operands | no: kernels size 16 / 64 MB pieces; StoredRows claims its own buffers |
 | `lapack_cost`, `CpuLinalg.cpp:148` | eigvalsh ... qr (table `:226`) | `ram.lapack` (need / need, 0, 1); `work_writing` for eigen, qr, svd | `bound_storage` false, why, hint | n/a (one route, in RAM); callers: `Decompositions.cpp:90, 523, 577, 633, 725, 833, 1464`, `MatrixFunctions.cpp:128`, `CpuIterative.cpp:401` |
 | `slab_lu_cost`, `SlabLu.cpp` (`Decompositions.cpp`: lu_factor, lu_factor_u, lu, solve, inv) | lu_factor (lu, solve, inv's factor part) | `ram.slab_lu` (reader / reader, temps, 1, `result_in_ram`); `ooc.slab_lu` (one slab group / half the slabs, temps, 3) | operands: A (solve past one slab: A and B, each with its columns: a slab's run of each past the memory, its rows once in memory); lu: `temps_written` | part: `plan.working()` sizes the slab group; route label from `f->is_file_backed()` |
 | `slab_cholesky_cost`, `SlabLu.cpp:106` (`Decompositions.cpp:197`) | cholesky | `ram.slab_cholesky` (work / work, 0, 1 + slabs / 3); `ooc.slab_cholesky` (work / half the slabs, 0, 2) | | part: `plan.claimed()` (`Decompositions.cpp:207`); route label from `lt->is_file_backed()` (`:200-201`) |
@@ -235,11 +235,6 @@ sequenceDiagram
   `resident_room` (`MemoryPlan.cpp:316-319`) and is not restored when the step plan ends
   (`~Plan`, `:224-227`, only handles governing plans). A call with many bands sees its later
   operand records classified against less room each time.
-- **`Route::single_scan` is dead.** Declared at `MemoryPlan.hpp:51`, set in route initializers
-  (`LinearAlgebra.cpp:1252,1264,1268`, `MatVec.cpp:723,727`, `SlabLu.cpp:93,98,115,116,130,131`,
-  `CpuBlockKrylov.cpp:442,443`, `CpuLinalg.cpp:248`), never read by `Plan` or anyone else. The
-  rule in `MEMORY_PLAN.md` §3.2, "A RAM kernel never runs over a file that does not fit unless its
-  route says `single_scan`", is not enforced anywhere.
 - **Which Cost fields have users.** `passes_at`: only `matmul_cost`'s tiled route
   (`LinearAlgebra.cpp:1270`). `result_in_ram`: only `ram.slab_lu` (`SlabLu.cpp:94`).
   `work_writing`: only `lapack_cost` (`CpuLinalg.cpp:249`). `Route::pages`: only `ram.matvec`

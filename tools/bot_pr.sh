@@ -10,14 +10,18 @@
 # opened with the workflow's GITHUB_TOKEN starts no pull_request workflow (GitHub's rule against
 # loops); pr-rules.yml and layer-guards.yml take `pr` as an input for this. Nothing is skipped: a
 # check that fails leaves the PR open and this script fails, so the run is red and the PR says why.
-# Needs GH_TOKEN and REPO, and the permissions contents: write, pull-requests: write, actions: write.
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests" (Settings >
+# Actions > General), GH_TOKEN and REPO, and the permissions contents: write, pull-requests: write, actions: write.
 set -euo pipefail
 branch=$1
 title=$2
 body="Opened by the workflow run ${RUN_URL:-(unknown)}: its own commit, landed through the required checks."
 sha=$(git rev-parse HEAD)
 git push -q -f origin "HEAD:refs/heads/$branch"
-pr=$(gh api "repos/$REPO/pulls" -f title="$title" -f head="$branch" -f base=r2 -f body="$body" --jq .number)
+pr=$(gh api "repos/$REPO/pulls" -f title="$title" -f head="$branch" -f base=r2 -f body="$body" --jq .number) || {
+    echo "::error::no PR for $branch: the commit is kept on that branch, not on r2. If the answer above is \"not permitted to create or approve pull requests\", turn on Settings > Actions > General > \"Allow GitHub Actions to create and approve pull requests\""
+    exit 1
+}
 echo "PR #$pr: $title"
 for wf in pr-rules.yml layer-guards.yml bror-signoff.yml; do
     gh workflow run "$wf" --repo "$REPO" --ref "$branch" -f pr="$pr"

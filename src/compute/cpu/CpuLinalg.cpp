@@ -245,7 +245,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
     // One route, in RAM: the copy, its workspace and the converted operands claimed for the call;
     // the outputs are placed (in RAM from the claim while they fit, else in files).
-    c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0, false};
+    c.routes[0] = core::Route{"ram.lapack", need, need, 0, 1.0};
     if (eigen || qr || svd) c.routes[0].work_writing = static_cast<uint64_t>(std::min(kept, bytes));
     c.bound_storage = false;
     c.why = "LAPACK works on the whole matrix in memory, with its workspace";
