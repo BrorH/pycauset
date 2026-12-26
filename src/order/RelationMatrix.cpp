@@ -117,7 +117,7 @@ core::Plan family_plan(const char* op, uint64_t result) {
     return entry_plan(op, std::span<const core::Operand>(), result, true);
 }
 
-uint64_t triangle_bytes(uint64_t n) { return result_bytes_of(n, n, DataType::BIT, Structure::TRIANGULAR); }
+uint64_t triangle_bytes(uint64_t n) { return result_bytes_of<bool>(n, n, Structure::TRIANGULAR); }
 
 std::vector<uint64_t> row_ranges(const RowPass& pass, const BitRows& b, uint64_t parts, double (*weight)(uint64_t, uint64_t)) {
     const uint64_t n = b.rows;

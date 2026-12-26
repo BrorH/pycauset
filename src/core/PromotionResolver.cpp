@@ -155,7 +155,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
             // narrowing where they prove less (C @ C by n).
             case BinaryOp::Add:
             case BinaryOp::Subtract:
-                return Decision{DataType::INT8, false, DataType::UNKNOWN};
+                return Decision{kCounted, false, DataType::UNKNOWN};
             case BinaryOp::Matmul:
             case BinaryOp::MatrixVectorMultiply:
             case BinaryOp::VectorMatrixMultiply:
@@ -168,6 +168,14 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     }
 
     throw std::invalid_argument("promotion::resolve: unsupported dtype combination");
+}
+
+DataType resolve_exact(BinaryOp op, DataType a, DataType b) {
+    return op != BinaryOp::Divide && uint64_with_signed(a, b) ? kInt : resolve(op, a, b).result_dtype;
+}
+
+DataType python_int_dtype(const ScalarArg& s) {
+    return s.negative || s.u <= static_cast<uint64_t>(INT64_MAX) ? kInt : DataType::UINT64;
 }
 
 // The dtype a scalar takes part as (one promotion rule for matrix (+) matrix
@@ -184,7 +192,7 @@ DataType scalar_dtype(DataType a, const ScalarArg& s, bool bounded) {
     if (s.strong) return s.strong_dtype;
     switch (s.kind) {
         case ScalarArg::Kind::Int:
-            return a == DataType::BIT ? (bounded ? DataType::INT8 : DataType::INT64) : a;
+            return a == DataType::BIT ? (bounded ? kCounted : kInt) : a;
         case ScalarArg::Kind::Float:
             return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), false) : a;
         case ScalarArg::Kind::Complex:
@@ -232,10 +240,7 @@ DataType resolve_binary_fn(FnRule rule, DataType da, DataType db) {
     const bool complex = is_complex_dtype(da) || is_complex_dtype(db);
     // Signed with uint64: no dtype of NumPy's holds both (its float64 rounds); as for `+`, the
     // values decide: int64 when both operands' values fit it (DType System.md §5.1).
-    const bool mixed = exact && uint64_with_signed(da, db);
-    auto promoted = [&](BinaryOp op) {
-        return mixed ? DataType::INT64 : resolve(op, da, db).result_dtype;
-    };
+    auto promoted = [&](BinaryOp op) { return resolve_exact(op, da, db); };
     switch (rule) {
         case FnRule::Division:
         case FnRule::Shift:
@@ -249,7 +254,7 @@ DataType resolve_binary_fn(FnRule rule, DataType da, DataType db) {
         case FnRule::Integer:
             if (!exact || (da == DataType::BIT && db == DataType::BIT)) return DataType::UNKNOWN;
             return promoted(BinaryOp::Add);
-        case FnRule::Logical: return DataType::BIT;
+        case FnRule::Logical: return kTruth;
         case FnRule::Float:
             if (complex) return DataType::UNKNOWN;
             // Two integers: the wider of the floats holding each (int8 with uint8 is float16);
@@ -268,6 +273,16 @@ DataType resolve_linalg(DataType a, DataType b) {
     return rules::float_dtype(single(a) && single(b) ? 32 : 64, is_complex_dtype(a) || is_complex_dtype(b));
 }
 
+DataType resolve_linalg_double(DataType d) { return rules::float_dtype(64, is_complex_dtype(d)); }
+
+DataType resolve_product_with_double(DataType d) {
+    return resolve(BinaryOp::MatrixVectorMultiply, d, DataType::FLOAT64).result_dtype;
+}
+
+DataType resolve_reduction(DataType d, bool complex) {
+    return (complex ? is_complex_dtype(d) : is_real_float_dtype(d)) ? d : rules::float_dtype(64, complex);
+}
+
 DataType resolve_real(DataType d) {
     return rules::float_part_bits(d) ? rules::float_dtype(rules::float_part_bits(d), false) : DataType::FLOAT64;
 }
@@ -276,7 +291,7 @@ DataType resolve_complex(DataType d) {
     return rules::float_part_bits(d) ? rules::float_dtype(rules::float_part_bits(d), true) : DataType::COMPLEX128;
 }
 
-DataType resolve_int_loop(DataType d) { return d == DataType::BIT ? DataType::INT8 : d; }
+DataType resolve_int_loop(DataType d) { return d == DataType::BIT ? kCounted : d; }
 
 DataType resolve_float(DataType d) {
     return is_integer_or_bit(d) ? rules::float_dtype(rules::float_bits_holding(d), false) : d;

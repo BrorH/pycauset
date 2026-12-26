@@ -92,7 +92,7 @@ static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& d
 struct DiagonalRule {
     std::vector<std::complex<double>> d;  // rounded to the LAPACK precision
     bool single = false;
-    DataType dt = DataType::FLOAT64;  // the LAPACK dtype
+    DataType dt = DataType::UNKNOWN;  // the LAPACK dtype (resolve_linalg)
 };
 static std::optional<DiagonalRule> diagonal_rule(const MatrixBase& a);
 // LAPACK's ?lapy3(x, y, 0): sqrt(x^2 + y^2) scaled by the larger magnitude (its own rounding).
@@ -215,8 +215,8 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
     const uint64_t m = a.rows(), n = a.cols() + (rhs ? rhs->cols() : 0);
     order::build_planned(a);
     auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
-    auto piv = ObjectFactory::create_vector(std::min(m, a.cols()), DataType::INT32, Structure::VECTOR, "");
-    int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW);
+    auto piv = std::make_unique<DenseVector<int32_t>>(std::min(m, a.cols()), std::string());
+    int32_t* pv = piv->data(PYCAUSET_RAW);
     const bool f_file = f->is_file_backed();
     debug_trace::set_last(f_file ? "ooc.slab_lu" : "ram.slab_lu");
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
@@ -256,7 +256,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
 {
     return cached_tuple<VectorBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
     const uint64_t m = a.rows();
-    auto p = ObjectFactory::create_vector(m, DataType::INT64, Structure::VECTOR, "");
+    auto p = ObjectFactory::create_vector(m, promotion::kInt, Structure::VECTOR, "");
     if (const auto r = diagonal_rule(a)) {
         // ?getrf pivots on the diagonal (each column's only nonzero; a zero column swaps nothing):
         // p = 0..n-1, L = I, U = A.
@@ -361,7 +361,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
 
 // A float32 / float64 vector of the given values (the real results of the diagonal rules).
 static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, bool single) {
-    return derived_algebra::make_vector(single ? DataType::FLOAT32 : DataType::FLOAT64, v);
+    return derived_algebra::make_vector(rules::float_dtype(single ? 32 : 64, false), v);
 }
 
 // Structure rule for the spectral functions of a diagonal or identity matrix (the dense route is
@@ -519,8 +519,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
         return svd_compute(*convert(a, want), full_matrices, compute_uv);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     const DataType dtype = a.get_data_type();
-    const DataType s_dtype = dtype == DataType::COMPLEX64 ? DataType::FLOAT32
-                           : dtype == DataType::COMPLEX128 ? DataType::FLOAT64 : dtype;
+    const DataType s_dtype = promotion::resolve_real(dtype);
     // NumPy shapes: U (m, m) and VT (n, n) when full_matrices, else (m, k) and (k, n).
     // Values only: U m x 0 and VT 0 x n tell the kernel (?gesdd job 'N').
     auto u = ObjectFactory::create_matrix(m, !compute_uv ? 0 : full_matrices ? m : k, dtype, Structure::DENSE, "");
@@ -610,8 +609,8 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
     const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu);
     // The positions through the shared reader (any integer dtype and view), as int64.
-    const auto row = convert(*as_row_matrix(piv), DataType::INT64);
-    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data(PYCAUSET_READ);
+    const auto row = convert_to<int64_t>(*as_row_matrix(piv));
+    const int64_t* pv = std::as_const(*row).data(PYCAUSET_READ);
     std::vector<int64_t> p(pv, pv + n);
     for (uint64_t i = 0; i < n; ++i)
         if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
@@ -943,7 +942,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
         const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
-        const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, n, DataType::FLOAT64, Structure::ANTISYMMETRIC));
+        const core::Plan plan = entry_plan("real_form", in, result_bytes_of<double>(n, n, Structure::ANTISYMMETRIC));
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
         const access::Layout L = access::layout_of(*b);
         std::vector<std::complex<double>> row(n);
@@ -973,8 +972,8 @@ static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<doub
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
-    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX128, Structure::VECTOR);
-    auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
+    auto out = std::make_unique<DenseVector<std::complex<double>>>(k, std::string());
+    auto& d = *out;
     for (uint64_t i = 0; i < k; ++i) d.data(PYCAUSET_RAW)[i] = factor * x[i];
     return out;
 }
@@ -1076,9 +1075,9 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     }
     const uint64_t n = a.rows(), m = a.cols();
     const MatrixBase* in[] = {&a};  // (as imaginary_closure_as_real's stored form)
-    const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, m, DataType::FLOAT64, Structure::DENSE));
-    auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
-    auto& d = cls::expect<DenseMatrix<double>>(*out);
+    const core::Plan plan = entry_plan("real_form", in, result_bytes_of<double>(n, m, Structure::DENSE));
+    auto out = std::make_unique<DenseMatrix<double>>(n, m, std::string());
+    auto& d = *out;
     std::vector<std::complex<double>> row(m);
     bool zero = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
@@ -1103,7 +1102,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
     if (!zero) return out;
     // Every value +0 (a pc.zeros block of a joined set): the zero matrix, held as an identity
     // scaled by 0 (no storage), so the solver's products and symmetry questions read nothing.
-    return ObjectFactory::create_zero(n, m, DataType::FLOAT64);
+    return ObjectFactory::create_zero(n, m, out->get_data_type());
 }
 
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
@@ -1219,8 +1218,8 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> skew_
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
     if (kk == 0)  // 0 x 0: empty
-        return std::make_pair(ObjectFactory::create_vector(0, DataType::COMPLEX128, Structure::VECTOR),
-                              vectors ? ObjectFactory::create_matrix(0, 0, DataType::COMPLEX128, Structure::DENSE)
+        return std::make_pair(std::make_unique<DenseVector<std::complex<double>>>(0, std::string()),
+                              vectors ? std::make_unique<DenseMatrix<std::complex<double>>>(0, 0, std::string())
                                       : nullptr);
     return eig_topk(a, kk, 0, kSkewTol, vectors, false, op);
 }

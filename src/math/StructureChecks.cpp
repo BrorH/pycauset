@@ -36,7 +36,7 @@ namespace {
 template <typename F>
 void with_compute_type(const MatrixBase& a, F&& f) {
     const DataType dt = a.get_data_type();
-    const DataType w = promotion::compute_dtype_for(dt == DataType::BIT ? DataType::UINT8 : dt, dt, promotion::Compute::Convert);
+    const DataType w = promotion::compute_dtype_for(dt == DataType::BIT ? promotion::kBoolByte : dt, dt, promotion::Compute::Convert);
     visit_dtype(w, [&](auto tag) {
         if constexpr (values::is_compute_v<typename decltype(tag)::type>) f(tag);
         else throw std::logic_error(std::string("no compute type for ") + dtype_name(dt));

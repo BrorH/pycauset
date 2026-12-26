@@ -7,6 +7,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -398,11 +399,12 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         // that reaches n comes here at any n): past RAM refused before the copy is written.
         const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
                                                        : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
+        const DataType dt = promotion::resolve_linalg_double(a.get_data_type());
         const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
-                                               skew ? DataType::COMPLEX128 : DataType::FLOAT64, {&a}));
-        auto plain = convert(a, DataType::FLOAT64);
+                                               skew ? promotion::resolve_complex(dt) : dt, {&a}));
+        const auto plain = convert_to<double>(a);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
-            static_cast<const DenseMatrix<double>&>(*plain).data(PYCAUSET_READ), n, n);
+            std::as_const(*plain).data(PYCAUSET_READ), n, n);
         // As the iterative solvers (their products are checked): Eigen would return nan values.
         if (!dense.allFinite()) throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
         const size_t nn = static_cast<size_t>(n);

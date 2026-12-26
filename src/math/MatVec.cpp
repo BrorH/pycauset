@@ -1,6 +1,7 @@
 // Matrix-vector and vector-matrix products and the block products of the solvers (the outer
 // product is a Kronecker product: Kron.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -92,7 +93,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
         hi.data(PYCAUSET_RAW)[j] = ux ? static_cast<int64_t>(bits >> 32) : (x[j] >> 32);  // floor: x = hi 2^32 + lo
     }
     auto pass = [&](const DenseVector<int64_t>& part) -> std::vector<int64_t> {
-        auto y = bit_matvec_rule(m0, part, DataType::INT64);
+        auto y = bit_matvec_rule(m0, part, part.get_data_type());
         if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
         std::vector<int64_t> out(y->size());
         if (!out.empty()) read_rows(*as_row_matrix(*y), 0, 1, out.data());
@@ -128,7 +129,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     // (n values), and the sums are taken in that.
     if (m0.get_data_type() == DataType::BIT && is_int_dtype(v.get_data_type()) && is_int_dtype(rd)) {
         const auto ra = int_range(m0), rb = int_range(v);
-        if (ra && rb && !bounded_int_dtype(range_scale(range_mul(*ra, *rb), m0.cols()), DataType::INT64)) {
+        if (ra && rb && !fits_int64(range_scale(range_mul(*ra, *rb), m0.cols()))) {
             // Sums that may pass int64: x = hi 2^32 + lo with lo in [0, 2^32) and |hi| <= 2^32,
             // whose bit-kernel sums stay in int64 (fewer than 2^31 columns), joined in 128 bits
             // and checked. Reading the rows as int64 for 128-bit sums is more than ten times
@@ -160,7 +161,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
                        rd == DataType::UINT8 || rd == DataType::UINT16 || rd == DataType::UINT32 ||
                        rd == DataType::FLOAT32 || rd == DataType::FLOAT64;
     if (rd_ok && bool_symmetric) {
-        packed = convert(m0, DataType::BIT, Keep::Dense);
+        packed = convert(m0, m0.get_data_type(), Keep::Dense);
         mp = packed.get();
     }
     const MatrixBase& m = *mp;
@@ -287,7 +288,7 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     if (!is_int_dtype(r)) return nullptr;
     const auto ra = int_range(m), rb = int_range(v);
     if (!ra || !rb) return nullptr;
-    if (!bounded_int_dtype(range_scale(range_mul(*ra, *rb), m.cols()), DataType::INT64)) return nullptr;
+    if (!fits_int64(range_scale(range_mul(*ra, *rb), m.cols()))) return nullptr;
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
     const uint64_t n = m.rows();
     auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());
@@ -570,7 +571,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     const DataType want = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     // (Only for a float16 result: with a wider matrix the vector's own dtype keeps the product's,
     // float64 with float64; in float32 it gives float32.)
-    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 && want == DataType::FLOAT16 ? DataType::FLOAT32 : vd));
+    const auto v0 = as_vector(convert(*row, vd == DataType::FLOAT16 && want == DataType::FLOAT16 ? rules::compute_dtype(vd) : vd));
     // The matrix's own non-finite values are 0 in the product too, and their terms added below:
     // a stored inf times the vector's zeroed entry is nan (diag([inf, 1]) @ [inf, 1] must not
     // give [nan, 1]; (2 * M) @ v of a dense M too).
@@ -644,7 +645,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     auto part = [&](bool imag) -> std::unique_ptr<VectorBase> {
         auto row = std::make_unique<DenseMatrix<double>>(1, n, std::string());
         for (uint64_t k = 0; k < n; ++k) row->data(PYCAUSET_RAW)[k] = imag ? x[k].imag() : x[k].real();
-        if (vd == DataType::COMPLEX64) return as_vector(convert(*row, DataType::FLOAT32));
+        if (vd == DataType::COMPLEX64) return as_vector(convert(*row, promotion::resolve_real(vd)));
         return as_vector(std::move(row));
     };
     const auto xr = part(false), xi = part(true);
@@ -924,13 +925,12 @@ std::unique_ptr<VectorBase> rows_product(const MatrixBase& m, const VectorBase& 
     // stored result's product).
     const bool int_rows = is_int_dtype(dt) && m.get_structure() != Structure::DENSE && v.get_data_type() == DataType::FLOAT64 &&
                           m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0) &&
-                          promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dt, DataType::FLOAT64).result_dtype ==
-                              DataType::FLOAT64;
+                          promotion::resolve_product_with_double(dt) == DataType::FLOAT64;
     if ((!lazy_float(dt) || v.get_data_type() != dt || (m.is_conjugated() && is_complex_dtype(dt))) && !int_rows) return nullptr;
     const auto src = elementwise_rows(m);
     if (!src) return nullptr;
     if (int_rows) {
-        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), DataType::FLOAT64, Structure::VECTOR);
+        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), v.get_data_type(), Structure::VECTOR);
         cpu::matrix_vector_multiply(left ? *m.transpose() : m, v, *out);
         return out;
     }
@@ -1134,7 +1134,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                 auto w = convert(m, m.get_data_type(), Keep::Structure);
                 return matrix_vector_multiply(factor_not_finite(*w) ? *write_out(m) : *w, v);
             }
-            auto wide = ObjectFactory::create_vector(m.rows(), DataType::FLOAT64, Structure::VECTOR);
+            auto wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd));
             debug_trace::set_last("cpu.matvec.rows_half");
@@ -1160,8 +1160,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 // outside that contract, column by column.
 static bool closure_product_rule(const MatrixBase& m) {
     return cls::lazy_closure(m) && !m.is_subview() &&
-           promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
-               DataType::FLOAT64 &&
+           promotion::resolve_product_with_double(m.get_data_type()) == DataType::FLOAT64 &&
            !view_leaves_range(m) && !factor_not_finite(m) && cpu::closure_product_ok(m);
 }
 
@@ -1195,8 +1194,7 @@ static bool stored_block_rule(const MatrixBase& m) {
            !factor_not_finite(m) &&
            // float64 products, or float32 storage's own (multiplied in float32 by the block product as by its matvec)
            [&] {
-               const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
-                                                     DataType::FLOAT64).result_dtype;
+               const DataType r = promotion::resolve_product_with_double(m.get_data_type());
                return is_blas_dtype(r) && !is_complex_dtype(r);
            }() &&
            cpu::block_product_ok(m);

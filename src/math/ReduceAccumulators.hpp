@@ -307,10 +307,9 @@ inline ReductionValue::Kind value_kind(const MatrixBase& m) {
 // float64 / complex128 where the kind is wider than the storage.
 inline DataType reduce_compute(const MatrixBase& m, ReductionValue::Kind k) {
     const DataType dt = m.get_data_type();
-    if (k == ReductionValue::Kind::Real && !is_real_float_dtype(dt)) return DataType::FLOAT64;
-    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX128;
-    if (k == ReductionValue::Kind::Int) return dt == DataType::BIT ? DataType::INT8 : dt;  // (read as stored)
-    return promotion::resolve_compare(dt, dt);
+    if (k == ReductionValue::Kind::Int) return promotion::resolve_int_loop(dt);  // (read as stored)
+    const DataType r = promotion::resolve_reduction(dt, k == ReductionValue::Kind::Complex);
+    return promotion::resolve_compare(r, r);
 }
 
 // A matrix whose transposition does not change the reduction is read as stored (its rows are the
@@ -464,7 +463,7 @@ struct RealSum {
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.r = s; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
+        return float_sums_vector(v, promotion::resolve_reduction(dt, false));
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
@@ -540,7 +539,7 @@ struct ComplexSum {
     Line line() const { return s; }
     void store(ReductionValue& out) const { out.c = s; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
+        return float_sums_vector(v, promotion::resolve_reduction(dt, true));
     }
     void values(const C* x, uint64_t len, Mirror m) {
         std::complex<double> v{};
@@ -1073,8 +1072,7 @@ struct FloatProd {
     static void put(ReductionValue& out, double v) { out.r = v; }
     static void put(ReductionValue& out, std::complex<double> v) { out.c = v; }
     static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, const char*, int) {
-        if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX128);
-        return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
+        return float_sums_vector(v, promotion::resolve_reduction(dt, R::is_complex));
     }
     // A part's product t of `count` elements e(0..len) (scanned only when t is not finite: for an
     // element that is not finite, and for a zero, which a running product that overflowed first

@@ -12,6 +12,7 @@
 #include "ZipArithmetic.hpp"
 #include "ZipEntry.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 
@@ -56,30 +57,13 @@ static std::optional<CastCells> cast_cells(const MatrixBase& m) {
     return r;
 }
 
-// The smallest dtype holding a 1 x 1 operand's value exactly (so int8 A >= 2 compares in int8,
-// float32 X < 0.5 in float32, and float32 X < 0.1 in float64).
-static DataType value_dtype(const MatrixBase& k) {
-    const DataType d = k.get_data_type();
-    const std::complex<double> z = k.get_element_as_complex(0, 0);
-    auto single = [](double v) { return static_cast<double>(static_cast<float>(v)) == v || std::isnan(v); };
-    if (is_complex_dtype(d)) return single(z.real()) && single(z.imag()) ? DataType::COMPLEX64 : d;
-    if (is_real_float_dtype(d)) return single(z.real()) ? DataType::FLOAT32 : d;
-    if (d == DataType::BIT || d == DataType::UINT64) return d;
-    if (const auto r = int_range(k)) {
-        if (r->lo >= -128 && r->hi <= 127) return DataType::INT8;
-        if (r->lo >= -32768 && r->hi <= 32767) return DataType::INT16;
-        if (r->lo >= std::numeric_limits<int32_t>::min() && r->hi <= std::numeric_limits<int32_t>::max()) return DataType::INT32;
-    }
-    return d;
-}
-
 // Two matrices (or a matrix and a 1 x 1 operand on the right), broadcast: the result's class,
 // the compute dtype, the zip family.
 static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
     // False on two zeros (!=, <, >): the operands' zero patterns stay; == and != commute.
     const structure::BinaryAlgebra f{.zero = op == CompareOp::Ne || op == CompareOp::Lt || op == CompareOp::Gt,
                                      .swap = op == CompareOp::Eq || op == CompareOp::Ne ? 1 : 0};
-    const auto rs = zip::result_class(f, a, b, DataType::BIT,
+    const auto rs = zip::result_class(f, a, b, promotion::kTruth,
                                       [op](const MatrixBase& x, const MatrixBase& y) { return compare(x, y, op); });
     const bool sb = b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1);
 
@@ -93,24 +77,21 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
         const MatrixBase& s = a_unsigned ? b : a;
         const auto ru = int_range(a_unsigned ? a : b), rg = int_range(s);
         if (!ru || !rg) throw std::logic_error("compare: an integer operand without a value range");
-        if (ru->hi <= std::numeric_limits<int64_t>::max()) {
-            compute = DataType::INT64;
-        } else if (rg->lo >= 0) {
-            compute = DataType::UINT64;
-        } else {
-            const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT64, Structure::DENSE, std::string());
+        compute = uint64_with_signed_dtype(*ru, *rg, *rg);
+        if (compute == DataType::UNKNOWN) {
+            const auto zero = scalar_operand(s.get_data_type(), ScalarArg::from_int64(0));
             // With s on the left: s < u, s <= u and s != u hold where s < 0; s > u, s >= u, s == u fail.
             const CompareOp sop = a_unsigned ? mirrored(op) : op;
             const bool holds = sop == CompareOp::Lt || sop == CompareOp::Le || sop == CompareOp::Ne;
-            const auto as_u = zip::run("compare", a, b, DataType::BIT, {},
-                                       [op](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
-                                           detail::zip_compare(op, x, y, out, DataType::UINT64);
+            const auto as_u = zip::run("compare", a, b, promotion::kTruth, {},
+                                       [op, wide = a_unsigned ? da : db](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+                                           detail::zip_compare(op, x, y, out, wide);
                                        });
             const auto sign = compare(s, *zero, holds ? CompareOp::Lt : CompareOp::Ge);
             return bitwise(*as_u, *sign, holds ? BitwiseOp::Or : BitwiseOp::And);
         }
     }
-    return zip::run("compare", a, b, DataType::BIT, rs,
+    return zip::run("compare", a, b, promotion::kTruth, rs,
                     [op, compute](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
                         detail::zip_compare(op, x, y, out, compute);
                     });
@@ -172,7 +153,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
             if (exact && t0 == tz) {
                 // The bits against 0: true where set (Ne), where clear (Eq), everywhere (Ge), nowhere (Lt).
                 const CompareOp bop = t1 == t0 ? (t1 ? CompareOp::Ge : CompareOp::Lt) : (t1 ? CompareOp::Ne : CompareOp::Eq);
-                const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT32, Structure::DENSE, std::string());
+                const auto zero = scalar_operand(ca->bits->get_data_type(), ScalarArg::from_int64(0));
                 if (a.is_transposed()) return compare(*ca->bits->transpose(), *zero, bop);
                 return compare(*ca->bits, *zero, bop);
             }
@@ -186,6 +167,10 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
             return compare(*pa, *pb, mirrored(op));
     }
     return compare_pair(a, b, op);
+}
+
+std::unique_ptr<MatrixBase> nonzero(const MatrixBase& m) {
+    return compare(m, *scalar_operand(m.get_data_type(), ScalarArg::from_int64(0)), CompareOp::Ne);
 }
 
 }  // namespace pycauset

@@ -2,6 +2,7 @@
 #include "../compute/cpu/Popcount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "Values.hpp"
 
@@ -130,7 +131,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     if (!ra || !rb) return nullptr;
     const uint64_t n = a.size();
     const DataType target = product_int_dtype(*ra, *rb, n, r);
-    const bool fits64 = bounded_int_dtype(range_scale(range_mul(*ra, *rb), n), DataType::INT64).has_value();
+    const bool fits64 = fits_int64(range_scale(range_mul(*ra, *rb), n));
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
     constexpr uint64_t kBlock = uint64_t{1} << 14;
     const uint64_t blocks = (n + kBlock - 1) / kBlock;
@@ -333,8 +334,7 @@ double norm(const MatrixBase& m) { return frobenius_norm(m); }
 std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase& b) {
     if (a.size() != 3 || b.size() != 3) throw std::invalid_argument("cross: vectors must have 3 elements");
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    const bool mixed = uint64_with_signed(da, db);
-    const DataType r = mixed ? DataType::INT64 : promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
+    const DataType r = promotion::resolve_exact(promotion::BinaryOp::ElementwiseMultiply, da, db);
     if (r == DataType::BIT) throw dtype_error("cross: not defined for bool vectors (NumPy's subtract rejects bool)");
     if (const auto plan = int_plan(a, b, r, [](IntRange x, IntRange y) { return range_sub(range_mul(x, y), range_mul(x, y)); })) {
         // Integers: three elements, each exactly in 128 bits (value bounds; no wrapping).
