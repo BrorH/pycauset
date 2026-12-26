@@ -176,6 +176,12 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
                     for sha in (merge_base, head))
         if was is not None and now is not None and now > was:
             grew.append(f"{path}: {name} rose from {was} to {now}: a bypass count only goes down")
+            continue
+        old_e, new_e = (None if (text := _at(sha, path)) is None else check_layers.entries(text, path, name)
+                        for sha in (merge_base, head))
+        added = sorted(k for k, n in (new_e or {}).items() if old_e is not None and n > old_e.get(k, 0))
+        if added:  # (the count did not rise, but an entry is new: one taken out, another let in)
+            grew.append(f"{path}: {name} gains {', '.join(added)}: a new entry in a list that only shrinks")
     floors = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
                      for f, n in lock.get("floors", ())})
     for path, name in floors:

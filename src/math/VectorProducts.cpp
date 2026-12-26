@@ -26,8 +26,8 @@ static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (!rules::Rules<T>::is_bool) {
-            const T* x = cls::expect<DenseVector<T>>(a).data();  // (vectors of dtype T: checked above)
-            const T* y = cls::expect<DenseVector<T>>(b).data();
+            const T* x = cls::expect<DenseVector<T>>(a).data(PYCAUSET_READ);  // (vectors of dtype T: checked above)
+            const T* y = cls::expect<DenseVector<T>>(b).data(PYCAUSET_READ);
             const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
             const bool ca = a.is_conjugated(), cb = b.is_conjugated();
             const uint64_t n = a.size();
@@ -357,8 +357,8 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
         using T = typename decltype(tag)::type;
         if constexpr (values::is_compute_v<T>) {
             using R = rules::Rules<T>;
-            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
-            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
+            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data(PYCAUSET_READ);
+            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data(PYCAUSET_READ);
             T* z = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
             // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
             const bool half = rules::float_part_bits(r) == 16;

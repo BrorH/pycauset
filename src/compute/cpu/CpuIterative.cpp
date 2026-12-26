@@ -402,7 +402,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
                                                skew ? DataType::COMPLEX128 : DataType::FLOAT64, {&a}));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
-            static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
+            static_cast<const DenseMatrix<double>&>(*plain).data(PYCAUSET_READ), n, n);
         // As the iterative solvers (their products are checked): Eigen would return nan values.
         if (!dense.allFinite()) throw std::runtime_error(std::string(op) + ": the matrix has an inf or nan element");
         const size_t nn = static_cast<size_t>(n);
@@ -420,8 +420,8 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
             } else {
                 eigvalsh(*plain, w);
             }
-            for (int64_t i = 0; i < n; ++i) vals.emplace_back(w.data()[i], 0.0);
-            const double* v = want ? V->data() : nullptr;
+            for (int64_t i = 0; i < n; ++i) vals.emplace_back(w.data(PYCAUSET_READ)[i], 0.0);
+            const double* v = want ? V->data(PYCAUSET_READ) : nullptr;
             finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         } else if (skew) {
             // -iA is Hermitian: its real eigenvalues mu give A's i mu, real parts 0. The spectrum is
@@ -465,8 +465,8 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
             } else {
                 eigvals(*plain, w);
             }
-            for (int64_t i = 0; i < n; ++i) vals.push_back(w.data()[i]);
-            const std::complex<double>* v = want ? V->data() : nullptr;
+            for (int64_t i = 0; i < n; ++i) vals.push_back(w.data(PYCAUSET_READ)[i]);
+            const std::complex<double>* v = want ? V->data(PYCAUSET_READ) : nullptr;
             finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         }
         return;

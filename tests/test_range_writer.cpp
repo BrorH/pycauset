@@ -94,7 +94,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         // Read back through the mapper's own view, which sees the explicit writes on every system
         // (a second open of the file, as an ifstream did, reads nothing on Windows while the
         // mapper holds it: every test failed there at that read, the checks below never reached).
-        const char* got = static_cast<const char*>(m.get_data());
+        const char* got = static_cast<const char*>(m.get_data(PYCAUSET_READ));
         ASSERT_NE(got, nullptr);
         std::vector<char> want(size, 0);
         for (const Piece& q : pieces)
@@ -199,7 +199,7 @@ TEST(RangeWriterBound, ASpilledStripeKeepsItsBytesOverResidentPages) {
         MemoryMapper m(file, size, 0, true);
         offset = m.get_offset();
         const uint64_t s1 = S - offset % S;  // data position of stripe 1
-        const volatile char* d = static_cast<const char*>(m.get_data());
+        const volatile char* d = static_cast<const char*>(m.get_data(PYCAUSET_READ));
         char seen = 0;
         for (uint64_t pos = 0; pos < s1; pos += 4096) seen = static_cast<char>(seen | d[pos]);  // stripe 0 resident, zeros
         ASSERT_EQ(seen, 0);

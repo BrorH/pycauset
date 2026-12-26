@@ -61,7 +61,7 @@ bool DenseVector<bool>::get(uint64_t i) const {
     uint64_t word_index = i / 64;
     uint64_t bit_index = i % 64;
 
-    const uint64_t* ptr = data();
+    const uint64_t* ptr = data(PYCAUSET_READ);
     return (ptr[word_index] >> bit_index) & 1ULL;
 }
 

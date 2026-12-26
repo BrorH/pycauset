@@ -61,7 +61,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
                 // Dense storage (windows, transposes): straight from it, no copy of the rows (an
                 // operand-sized buffer costs its page faults: 8 MB, ~3 ms).
                 const uint64_t bc = m.base_cols();
-                const In* base = m.data() + m.row_offset() * bc + m.col_offset();
+                const In* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset();
                 const bool tr = m.is_transposed();
                 const uint64_t spans = std::clamp<uint64_t>(cols >> 14, 1, 64), span = (cols + spans - 1) / spans;
                 ParallelFor(0, (i1 - i0) * spans, [&](size_t t) {
@@ -167,7 +167,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     };
     if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
         const uint64_t bc = typed.base_cols();
-        const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
+        const In* base = typed.data(PYCAUSET_READ) + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
         const In* first = base + (tr ? c0 * bc + r0 : r0 * bc + c0);  // element i at first[i * (bc + 1)]
         core::runs_ahead(a.is_file_backed(), first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
@@ -232,7 +232,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         // Stored values on the main diagonal, structural zeros (by the view rule) off it (get()
         // is virtual: a float16 diagonal's trace was 11 us at n = 1024, NumPy 4.8).
         if (r0 == c0) {
-            const In* d = typed.data() + r0;
+            const In* d = typed.data(PYCAUSET_READ) + r0;
             for (uint64_t i = 0; i < n; ++i) emit(i, d[i]);
             flush();
         } else {
@@ -276,7 +276,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         // Bit storage: each bit read from its word (get() per bit, out of line and bounds-checked,
         // was ~15 ns each: diagonal of a 1024 bool matrix 30 us, NumPy 2.8). Not subviews
         // (typed_readable); a transpose swaps the stored index.
-        const char* base = reinterpret_cast<const char*>(typed.data());
+        const char* base = reinterpret_cast<const char*>(typed.data(PYCAUSET_READ));
         const bool tr = typed.is_transposed();
         const W one = logical_of<W>(true, s, conj), zero = logical_of<W>(false, s, conj);
         const W pick[2] = {zero, one};  // by the bit (a select per element mispredicts on random bits)

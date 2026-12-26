@@ -119,7 +119,7 @@ void bind_diagnostics(py::module_& m) {
     m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
               const auto mapper = a.shared_mapper();
               if (!mapper || mapper->is_heap()) return uint64_t{0};
-              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+              return pycauset::core::resident_bytes(*mapper);
           },
           py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
     // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
@@ -132,7 +132,7 @@ void bind_diagnostics(py::module_& m) {
     m.def("_write_behind_set_keep", [](const pycauset::MatrixBase& a, uint64_t bytes) {
         const auto mapper = a.shared_mapper();
         if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
-        pycauset::core::write_behind_set_keep(mapper->get_data(), bytes);
+        pycauset::core::write_behind_set_keep(*mapper, bytes);
     }, py::arg("a"), py::arg("bytes"));
     m.def("_budget_figures", []() {
         namespace b = pycauset::core::budget;
@@ -172,8 +172,8 @@ void bind_diagnostics(py::module_& m) {
             }
             gov.forget_reading();
             d["before"] = gov.read_pressure().process_file_resident;
-            if (keep) core::write_behind_set_keep(mapper->get_data(), keep);
-            d["kept"] = core::resident_part(mapper->get_data(), mapper->get_data_size());
+            if (keep) core::write_behind_set_keep(*mapper, keep);
+            d["kept"] = core::resident_part(*mapper);
             if (what == "release_resident") core::write_behind_release_resident();
             else core::write_behind_flush_now();
             gov.forget_reading();
@@ -284,7 +284,7 @@ void bind_diagnostics(py::module_& m) {
             // (A file's mapping too, for the I/O ledger: its explicit reads do not fault, its mapped
             // reads do; tests/engine/io_ledger.py adds the two.)
             if (!mp->is_heap() && !files) throw py::value_error("_debug_read_gate_start: RAM storage only");
-            regions.push_back({mp->get_data(), mp->get_data_size()});
+            regions.push_back({mp->get_data(PYCAUSET_READ), mp->get_data_size()});
         }
         pycauset::core::read_gate::start(regions, window, cap);
     }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
@@ -469,7 +469,7 @@ void bind_diagnostics(py::module_& m) {
         else return py::none();
         const ::MemoryMapper* mp = o->require_mapper();
         if (mp->is_pending()) return py::none();  // (never computed to be named)
-        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data()), static_cast<uint64_t>(mp->get_data_size()));
+        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data(PYCAUSET_READ)), static_cast<uint64_t>(mp->get_data_size()));
     }, py::arg("obj"));
     m.def("_debug_read_gate_stop", []() {
         const auto c = pycauset::core::read_gate::stop();

@@ -2,6 +2,7 @@
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include <string>
 
@@ -795,5 +796,11 @@ bool write_behind_give_back() {
     pass_locked(s, true, true, true);
     return true;
 }
+
+void write_behind_set_keep(const ::MemoryMapper& m, uint64_t bytes) {
+    write_behind_set_keep(m.get_data(PYCAUSET_READ), bytes);
+}
+uint64_t resident_part(const ::MemoryMapper& m) { return resident_part(m.get_data(PYCAUSET_READ), m.get_data_size()); }
+uint64_t resident_bytes(const ::MemoryMapper& m) { return resident_bytes(m.get_data(PYCAUSET_READ), m.get_data_size()); }
 
 }  // namespace pycauset::core

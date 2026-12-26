@@ -329,7 +329,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
         } else if constexpr (rules::Rules<T>::is_bool) {
             // Bit storage (no windows: get() of the bit classes does not apply them).
             if (m.is_subview()) return false;
-            const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data());
+            const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data(PYCAUSET_READ));
             if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits) {
                 auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + r * m.stride_bytes()); };
                 if (!m.is_transposed()) {
@@ -361,7 +361,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             // Windows too: get() reads storage (row_offset + i, col_offset + j), swapped when
             // transposed.
             const uint64_t bc = m.base_cols();
-            const T* base = m.data() + m.row_offset() * bc + m.col_offset();
+            const T* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
                 // A window's runs of a file: their pages only (core::read_soon_runs).
                 core::runs_ahead(cols < bc && m.is_file_backed(), base, static_cast<int64_t>(bc * sizeof(T)), cols * sizeof(T),
@@ -376,7 +376,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
         } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
             if (m.get_structure() != Structure::DIAGONAL || m.is_subview()) return false;
             std::fill(dst, dst + nr * cols, T(0));
-            const T* d = m.data();
+            const T* d = m.data(PYCAUSET_READ);
             for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = d[i];
             return true;
         } else {

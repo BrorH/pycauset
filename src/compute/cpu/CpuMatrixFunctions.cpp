@@ -280,12 +280,12 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     if (n == 0) return;
     if (n == 1) {  // scipy's expm of a 1 x 1 matrix: exp of its value (inf, 0 for -inf; Pade gave nan)
         debug_trace::set_last("cpu.expm.scalar");
-        O.data(PYCAUSET_RAW)[0] = std::exp(A.data()[0]);
+        O.data(PYCAUSET_RAW)[0] = std::exp(A.data(PYCAUSET_READ)[0]);
         return;
     }
     Powers<T> p;
     p.n = n;
-    p.a.assign(A.data(), A.data() + n * n);
+    p.a.assign(A.data(PYCAUSET_READ), A.data(PYCAUSET_READ) + n * n);
     // The original diagonal and superdiagonal (Fragment 2.1 for a triangle).
     std::vector<std::complex<double>> diag(n), super(n > 0 ? n - 1 : 0);
     for (int64_t i = 0; i < n; ++i) diag[i] = rules::Rules<T>::to_complex(p.a[i * n + i]);
@@ -768,7 +768,7 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     debug_trace::set_last(log ? (upper ? "cpu.logm.triangular" : "cpu.logm.schur")
                               : (upper ? "cpu.sqrtm.triangular" : "cpu.sqrtm.schur"));
     std::vector<T> t(nn);
-    transpose_copy(A.data(), t.data(), n);
+    transpose_copy(A.data(PYCAUSET_READ), t.data(), n);
     std::vector<T> z, w(n);
     std::vector<R> wi(n, R(0));
     if (!upper) {
