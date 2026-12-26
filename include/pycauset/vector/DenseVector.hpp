@@ -64,6 +64,14 @@ public:
         data(PYCAUSET_RAW)[i] = value;
     }
 
+    // Every element i = f(i), in order.
+    template <typename F>
+    void fill(const F& f) {
+        ensure_unique();  // (once: set() asks at every element)
+        T* const p = data(PYCAUSET_RAW);
+        for (uint64_t i = 0; i < n_; ++i) p[i] = f(i);
+    }
+
     T get(uint64_t i) const {
         if (i >= n_) throw std::out_of_range("Index out of bounds");
         return data(PYCAUSET_READ)[i];
@@ -102,6 +110,10 @@ public:
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
     void set(uint64_t i, bool value);
+    template <typename F>
+    void fill(const F& f) {
+        for (uint64_t i = 0; i < n_; ++i) set(i, f(i));
+    }
     bool get(uint64_t i) const;
     double element_as_double(uint64_t i) const override;
 
