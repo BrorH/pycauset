@@ -47,7 +47,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         return;
     }
     const BitRows& b = *all;  // every row in place
-    work::add(double(b.stored()), work::Kind::kernels);  // (a stored pair each: core/WorkCount.hpp)
+    work::add(double(b.stored()), work::Route::order);  // (a stored pair each: core/WorkCount.hpp)
     const uint64_t xwords = (nx + 63) / 64;
     if (!transposed) {
         // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets

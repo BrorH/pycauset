@@ -28,8 +28,10 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
   .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
   (yellow) until Bror himself signs off in a review at its head commit (SIGNOFF.md). Without an exception
   that status is green. A bypass that is not declared this way does not compile, or fails a check.
-The `layer-guards` label is the maintainer's to give: a thread asks for it with its reason, it does
-not add it.
+The `layer-guards` label is the maintainer's to give: a thread asks for it with its reason. It counts
+only when the maintainer set it by hand (by_hand): an agent acts under his account, but through the
+Claude GitHub App, which GitHub writes in the label's event (`performed_via_github_app`). The workflows
+save the PR's events and name the file in PYCAUSET_LABEL_EVENTS; with no events the label does not count.
 
 Benchmark database (BENCHMARKS.md, "The database"):
 * it is append-only: a PR adds run files under benchmarks/db/, never changes or removes one;
@@ -60,9 +62,18 @@ DB = "benchmarks/db"
 NUMBERS = ("BENCHMARKS.md", "documentation/dev/atlas/TIMING")  # files whose numbers come from runs
 NO_RUN = "no-benchmark-run"
 RECORDERS = ("tests/atlas/timing.py", "tools/speed_gate.py")  # besides benchmarks/*.py
-GUARDS_LABEL = "layer-guards"
+GUARDS_LABEL = "layer-guards"  # (counts only when the maintainer set it by hand)
+MAINTAINER = "BrorH"
 SIGNOFF_PHRASE = "I sign off on these exceptions"  # (an approving review by the maintainer at the head commit, with it)
 LAYERS_TABLE = "tools/layers.json"
+
+
+def by_hand(labels: set[str], events: list[dict]) -> set[str]:
+    """`labels` without `layer-guards` when the maintainer did not set it by hand: the last event that
+    set it is his and went through no GitHub App (an agent's goes through Claude's)."""
+    last = next((e for e in reversed(events) if e.get("event") == "labeled" and e["label"]["name"] == GUARDS_LABEL), {})
+    hand = (last.get("actor") or {}).get("login") == MAINTAINER and not last.get("performed_via_github_app")
+    return labels if hand else labels - {GUARDS_LABEL}
 
 
 def delta(base: str, head: str) -> tuple[int, int]:
@@ -146,7 +157,8 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
     guards = [p for p in changed if any(p.startswith(g) if g.endswith("/") else p == g for g in check_layers.GUARDS)]
     if guards and GUARDS_LABEL not in labels:
         msgs.append(f"this PR changes the layers' guards ({', '.join(guards)}): they change only with the label "
-                    f"`{GUARDS_LABEL}`, which the maintainer gives (LAYER_ENFORCEMENT.md, Guarding the guards). Say in "
+                    f"`{GUARDS_LABEL}`, which the maintainer sets by hand (one an agent sets does not "
+                    f"count; LAYER_ENFORCEMENT.md, Guarding the guards). Say in "
                     f"the description what changes and why, and ask for it")
     old, new = _table_at(merge_base), _table_at(head)
     grew = []
@@ -255,6 +267,10 @@ def main() -> int:
     ap.add_argument("--only", default="", choices=("", "layers", "signoff"))
     args = ap.parse_args()
     labels = {s.strip() for s in args.labels.split(",") if s.strip()}
+    events = os.environ.get("PYCAUSET_LABEL_EVENTS")
+    given, labels = labels, by_hand(labels, json.loads(Path(events).read_text()) if events else [])
+    if given - labels:
+        print(f"the label `{GUARDS_LABEL}` does not count: {MAINTAINER} did not set it by hand")
     layers, grew = layer_rules(args.base, args.head, labels)
     if args.only == "signoff":  # (the report for Bror, empty when there is no exception; exit 0 either way)
         print(signoff_report(grew) if grew else "", end="")  # (empty means empty: the workflow tests it)

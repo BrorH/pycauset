@@ -503,14 +503,14 @@ void lanes_product(const Relation& rel, bool gather, bool scatter, const int64_t
     if (const DominanceChart* ch = rel.dominance())  // the sweeps: O(n w log n), the same sums
         if (dominance_sums(rel, *ch, x, w, gather ? up : nullptr, scatter ? down : nullptr)) {
             const double n = double(std::max(rel.rows(), rel.cols()));
-            return work::add(sides * lanes * n * std::max(1.0, std::ceil(std::log2(n))), work::Kind::kernels);
+            return work::add(sides * lanes * n * std::max(1.0, std::ceil(std::log2(n))), work::Route::order);
         }
     if (const SparseRows* s = rel.sparse()) {  // the lists: O(edges w)
-        work::add(sides * lanes * double(s->edges()), work::Kind::kernels);
+        work::add(sides * lanes * double(s->edges()), work::Route::order);
         return sparse_sums(*s, scatter ? rel.sparse_transposed() : nullptr, x, w, gather ? up : nullptr,
                            scatter ? down : nullptr);
     }
-    work::add(sides * lanes * double(rel.layout().stored()), work::Kind::kernels);
+    work::add(sides * lanes * double(rel.layout().stored()), work::Route::order);
     if (const BitRows* b = rel.resident()) {
         if (!parallel_size(rel)) return serial_product(*b, gather, scatter, x, w, up, down);
         if (gather != scatter && w <= 2 && b->cols < kRowPassCols && tables_pay(*b)) {
