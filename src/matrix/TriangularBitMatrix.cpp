@@ -1,4 +1,5 @@
 #include <cstring>
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -192,17 +193,18 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     std::mt19937_64 gen(used);
     set_seed(used);
 
-    // Writes rows through the storage's own mapping. Shared file pages are written back by the
-    // kernel, so no windowed mapping is needed.
-    char* const base = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
+    // Row by row in order (the generator's sequence), each row's words once through the shared
+    // writer: a fresh file past the memory gets explicit writes of whole stripes.
     const uint64_t n = rows();
     const bool half = density == 0.5;  // fair coins 64 at a time; p = 0.50005 is not 0.5
     std::bernoulli_distribution dist(density);
+    io::Stored out(*this, /*whole=*/true);
+    io::Bits bits = out.bits();
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t row_len = (n - 1) - i;
         if (row_len == 0) continue;
         const uint64_t words = (row_len + 63) / 64;
-        uint64_t* row = reinterpret_cast<uint64_t*>(base + get_row_offset(i));
+        uint64_t* row = bits.get(i, 0, words);
         if (half) {
             // Density one half: every bit an independent fair coin, 64 at a time.
             for (uint64_t w = 0; w < words; ++w) row[w] = gen();
@@ -216,7 +218,9 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
                 }
             }
         }
+        bits.put(row, i, 0, words);
     }
+    out.finish();
 }
 
 std::unique_ptr<MatrixBase> TriangularMatrix<bool>::multiply_scalar(double factor) const {

@@ -1,3 +1,4 @@
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -175,16 +176,23 @@ void DenseMatrix<bool>::fill_random(double density, std::optional<uint64_t> seed
         this->set_seed(s);
     }
 
+    // Row by row in the generator's order, each row's words once through the shared writer.
     std::bernoulli_distribution d(density);
     const uint64_t r = rows();
     const uint64_t c = cols();
+    if (r == 0 || c == 0) return;
+    ensure_unique();
+    io::Stored out(*this, /*whole=*/true);
+    io::Bits bits = out.bits();
+    const uint64_t words = (c + 63) / 64;
     for (uint64_t i = 0; i < r; ++i) {
-        for (uint64_t j = 0; j < c; ++j) {
-            if (d(gen)) {
-                set(i, j, true);
-            }
-        }
+        uint64_t* row = bits.get(i, 0, words);
+        std::fill(row, row + words, uint64_t{0});
+        for (uint64_t j = 0; j < c; ++j)
+            if (d(gen)) row[j / 64] |= uint64_t{1} << (j % 64);
+        bits.put(row, i, 0, words);
     }
+    out.finish();
 }
 
 

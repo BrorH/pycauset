@@ -22,7 +22,6 @@
 "src/math/Decompositions.cpp",
 "src/math/Elementwise.cpp",
 "src/math/Gather.cpp",
-"src/math/Kron.cpp",
 "src/math/LinearAlgebra.cpp",
 "src/math/LinearAlgebraShared.hpp",
 "src/math/MapFamily.hpp",
