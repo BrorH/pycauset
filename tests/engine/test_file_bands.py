@@ -104,7 +104,9 @@ def test_a_file_s_bands_hold_a_page_of_each_row_with_no_room():
     file, ram = _in_file(lambda: pc.matrix(b)), _in_ram(lambda: pc.matrix(b))
     floor = f"access.bands: a file's, floor {8192 * n * 2}"
     for m, machine, tall in ((file, None, True), (file, 120 << 20, False), (ram, None, False)):
-        nat._set_file_pages_override(0 if machine else 1 << 30)  # (past the memory: 1 GB of PyCauset's pages)
+        # (Past the memory: 1 GB of PyCauset's pages; else the operand's own. The process's figure has its
+        # libraries' code in it: past 393 MB of file pages the bound under test does not bind.)
+        nat._set_file_pages_override(n * n if machine else 1 << 30)
         with pinned_room(0):
             if machine:
                 margin = nat._get_ram_safety_margin()
