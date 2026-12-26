@@ -1790,10 +1790,11 @@ def main(argv=None) -> int:
                 # it moved through mappings; the device's figures above less these are the system's own.
                 extra["ledger"] = last["ledger"]
             if last.get("account") and last["account"].get("samples"):
-                # The memory account's check (MEMORY_PLAN.md §10 step 1): the worst governing plan's
+                # The memory account's check (MEMORY_PLAN.md §10.2): the worst governing plan's
                 # claim against the private memory it took (Windows commit and private working set).
-                a = last["account"]
-                extra["account"] = {k: a[k] for k in ("op", "claimed", "grown", "unaccounted",
+                # (Not `a`: that is the arguments, read again by the next case: a.only.)
+                acct = last["account"]
+                extra["account"] = {k: acct[k] for k in ("op", "claimed", "grown", "unaccounted",
                                                       "unaccounted_resident", "tolerance", "within")}
             if limit:
                 extra["memory_limit_bytes"] = limit

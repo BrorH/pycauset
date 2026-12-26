@@ -410,6 +410,8 @@ def _allocate_like(shape: Any, kind: str, dtype: Any, kwargs: dict[str, Any]) ->
     out = _matrix_api.allocate(shape, dtype, storage=storage, max_in_ram_bytes=limit)
     if kind == "ones":
         out.fill(1)
+    elif kind in ("zeros", "empty"):  # (written whole as it is made: the I/O check's writer counts it so)
+        _native._zeros_are_content(out)
     return out
 
 

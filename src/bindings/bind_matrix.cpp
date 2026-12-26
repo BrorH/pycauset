@@ -1,3 +1,4 @@
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -549,6 +550,9 @@ void bind_matrix_classes(py::module_& m) {
             return false;
         })
         .def_readonly("taken", &DestinationScope::taken);
+    // pc.zeros / pc.empty: the new object's zeros are its content (io::zeros_are_content).
+    m.def("_zeros_are_content", [](const MatrixBase& made) { pycauset::io::zeros_are_content(made); }, py::arg("made"));
+    m.def("_zeros_are_content", [](const VectorBase& made) { pycauset::io::zeros_are_content(made); }, py::arg("made"));
     m.def("_assign", [](MatrixBase& dest, const MatrixBase& r, bool taken) { return pycauset::core::assign(dest, r, taken); },
           py::arg("dest"), py::arg("result"), py::arg("taken"), "Internal: dest takes the result's storage and view (False: it cannot).");
     m.def("_assign", [](VectorBase& dest, const VectorBase& r, bool) { return pycauset::core::assign(dest, r); },

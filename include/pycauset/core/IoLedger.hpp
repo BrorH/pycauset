@@ -67,11 +67,12 @@ inline void mapped_written(const void* at, uint64_t bytes) {
 // unmapped), so that add_within finds the storage of any byte of it.
 void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes);
 void file_unmapped(const MemoryMapper* storage, const void* data);
-// The same for `part` of `of` equal parts of `storage` read through its mapping (the value
-// reader's rows of a file-backed storage: it names the storage, not a byte of it).
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of);  // (IoLedger.cpp)
-inline void mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
-    if (g_on.load(std::memory_order_relaxed) && storage && of) add_mapped_read_of(storage, part, of);
+// The same for `bytes` of `storage` read through its mapping (the value reader's rows of a
+// file-backed storage, or of a window of it: it names the storage, not a byte of it; at most the
+// storage's bytes).
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t bytes);  // (IoLedger.cpp)
+inline void mapped_read_of(const MemoryMapper* storage, uint64_t bytes) {
+    if (g_on.load(std::memory_order_relaxed) && storage && bytes) add_mapped_read_of(storage, bytes);
 }
 // The read route chosen for a storage, and why (ReadRoute::reason: a string literal).
 void routed(const void* storage, const char* reason);
@@ -108,7 +109,8 @@ std::vector<std::string> take_seen();
 // the strict default unless a plan of the call declared more for it (declare):
 //   read     at most (passes + SLACK) x its bytes, passes 1 when nothing declared it;
 //   put      at most (1 + SLACK) x the size of a file the call made;
-//   a file of 1 MiB or more the call made with nothing put for it: written past the shared writer.
+//   a file of 1 MiB or more the call made with nothing put for it: written past the shared writer
+//   (not judged for a call an exception ended: it may have stopped before its first write).
 // A breach is recorded (take_breaches; the test suites fail on one) and logged; nothing else
 // changes. Reads through a mapping are page faults and are invisible here: the stored-rows source
 // is the one read path (documentation/dev/design/ONE_READ_PATH.md), and the atlas's I/O column

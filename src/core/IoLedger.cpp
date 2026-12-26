@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <memory>
 #include <deque>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <set>
@@ -100,7 +101,7 @@ void add_within(Kind k, const void* at, uint64_t bytes) {
     counts_of(storage).c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
 }
 
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t read) {
     const char* data = nullptr;
     uint64_t bytes = 0;
     {
@@ -110,7 +111,7 @@ void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of)
         data = it->second;
         bytes = g_files[data];
     }
-    add_within(Kind::mapped_read, data, bytes / of * part);
+    add_within(Kind::mapped_read, data, std::min(read, bytes));
 }
 
 void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes) {
@@ -225,6 +226,7 @@ struct Call {
     };
     std::vector<Declared> declared;
     uint64_t plan = 0;
+    const int exceptions = std::uncaught_exceptions();
 };
 thread_local Call* t_call = nullptr;
 constexpr double kSlack = 0.15;
@@ -264,6 +266,8 @@ void call_end() noexcept {
     if (!c) return;
     t_call = nullptr;
     const std::unique_ptr<Call> owned(c);
+    // Stopped (Ctrl-C, an error) before its first write, a call has put nothing for a file it made.
+    const bool stopped = std::uncaught_exceptions() > c->exceptions;
     try {
         for (const Entry& e : stop(c->slot)) {
             char line[360];
@@ -279,10 +283,11 @@ void call_end() noexcept {
                 std::snprintf(line, sizeof line, "io check: %s read a storage of %.1f MiB %.2f times (%s %.2f)", c->op,
                               mib(e.size), static_cast<double>(e.read) / static_cast<double>(e.size),
                               declared ? "declared" : "undeclared: allowed", passes);
-            else if (e.created >= kSmall && e.put == 0)
-                std::snprintf(line, sizeof line, "io check: %s made a file of %.1f MiB and wrote it past the shared writer",
-                              c->op, mib(e.created));
-            else if (e.created >= kSmall && static_cast<double>(e.put) > (1.0 + kSlack) * static_cast<double>(e.created) + extra(e.created))
+            else if (e.created >= kSmall && e.put == 0) {
+                if (!stopped)
+                    std::snprintf(line, sizeof line, "io check: %s made a file of %.1f MiB and wrote it past the shared writer",
+                                  c->op, mib(e.created));
+            } else if (e.created >= kSmall && static_cast<double>(e.put) > (1.0 + kSlack) * static_cast<double>(e.created) + extra(e.created))
                 std::snprintf(line, sizeof line, "io check: %s wrote a file of %.1f MiB %.2f times", c->op, mib(e.created),
                               static_cast<double>(e.put) / static_cast<double>(e.created));
             if (line[0]) breach(line);
