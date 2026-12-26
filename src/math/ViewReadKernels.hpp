@@ -104,11 +104,11 @@ void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows
 }
 
 // Rows [i0, i1) just read: given back where the governing plan streams their file
-// (io::let_go_streamed_rows; packed rows, and dense rows of any window).
+// (io::let_go_streamed_rows; packed rows, and dense rows of any window: rows_as reads a window
+// without a layout, of bits or packed rows, through the virtual accessor before this).
 template <typename Src>
 void let_go_streamed_rows(const Src& m, uint64_t i0, uint64_t i1) {
     if constexpr (requires { access::layout_of(m); }) {
-        if (m.is_subview() && !cls::typed_window(m)) return;  // (a window of bit rows has no layout)
         if (const auto mp = m.shared_mapper(); mp && !m.is_transposed())
             if (const access::Layout L = access::layout_of(m); L.file) io::let_go_streamed_rows(L, *mp, i0, i1);
     }
