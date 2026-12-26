@@ -37,7 +37,7 @@ MathFn map_of(Fn f) { return f == Fn::Exp ? MathFn::Exp : f == Fn::Sqrt ? MathFn
 // The dtype f computes in: NumPy's LAPACK dtype (scipy's rule for expm and sqrtm), double
 // precision for logm (scipy's logm returns float64 / complex128 for every input).
 DataType compute_dtype(Fn f, DataType in) {
-    return promotion::resolve_linalg(in, f == Fn::Log ? DataType::FLOAT64 : in);
+    return f == Fn::Log ? promotion::resolve_linalg_double(in) : promotion::resolve_linalg(in);
 }
 
 // What the eigenvalues `ev` of a real (`real`) operand ask of f: a complex result (a negative

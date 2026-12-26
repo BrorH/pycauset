@@ -10,6 +10,7 @@
 #include "../compute/cpu/Popcount.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -1599,7 +1600,7 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
     // Pass 2: the results, exactly sized (every element written below), then each row's slice.
     auto vec = [&]() {
         UninitializedStorage u;
-        return ObjectFactory::create_vector(out.count, DataType::INT64, Structure::VECTOR);
+        return ObjectFactory::create_vector(out.count, promotion::kInt, Structure::VECTOR);
     };
     auto data = [](VectorBase& v) { return cls::expect<DenseVector<int64_t>>(v).data(PYCAUSET_RAW); };
     const bool any = out.count > 0;
@@ -1614,7 +1615,7 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
     } else {
         {
             UninitializedStorage u;
-            out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, DataType::INT64,
+            out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, promotion::kInt,
                                                       Structure::DENSE);
         }
         if (any) a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data(PYCAUSET_RAW);
