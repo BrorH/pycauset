@@ -22,7 +22,7 @@ counted = pc._native._work_counted
 def work_of(fn, kind=""):
     before = counted(kind)
     out = fn()
-    return counted(kind) - before, out
+    return round(counted(kind) - before, 3), out  # (a running sum of doubles: 2249999.99999997)
 
 
 def dense(n, dtype="float64", seed=0):

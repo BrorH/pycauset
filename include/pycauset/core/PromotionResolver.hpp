@@ -33,6 +33,19 @@ struct Decision {
 // (ValueBounds.hpp: an integer result widened as far as its exact range needs, never wrapping).
 Decision resolve(BinaryOp op, DataType a, DataType b);
 
+// The dtypes the engine's own answers have, whatever the operands':
+inline constexpr DataType kTruth = DataType::BIT;    // a comparison's, a predicate's, a logical function's
+inline constexpr DataType kInt = DataType::INT64;    // NumPy's default integer: positions, indices, a count, a Python int
+inline constexpr DataType kCounted = DataType::INT8;     // bool taking part in arithmetic (0 / 1), before value bounds
+inline constexpr DataType kBoolByte = DataType::UINT8;   // bool read as 0 / 1 bytes
+
+// resolve, where signed with uint64 is int64: no dtype holds both, the values decide (ValueBounds.hpp:
+// uint64_with_signed_dtype), and an element past the chosen type raises.
+DataType resolve_exact(BinaryOp op, DataType a, DataType b);
+
+// The 64-bit integer dtype holding a Python int's value (int64, uint64 from 2^63).
+DataType python_int_dtype(const ScalarArg& s);
+
 // The dtype of a scalar operand s against a matrix of dtype a: a NumPy scalar (strong) its own, a
 // Python one (weak) the matrix's kind (NEP 50; a Python int with a bool matrix is int8, widened
 // by its value after; int64 where nothing widens it, `bounded` false).
@@ -55,6 +68,11 @@ DataType resolve_float(DataType d);
 // (complex64 when nothing needs double precision).
 DataType resolve_linalg(DataType a, DataType b);
 inline DataType resolve_linalg(DataType a) { return resolve_linalg(a, a); }
+// The same in double precision whatever the operand (logm, as scipy's: float64 / complex128).
+DataType resolve_linalg_double(DataType d);
+
+// The dtype of M @ v for M of dtype d and a float64 v (the block solvers' products).
+DataType resolve_product_with_double(DataType d);
 
 // The real dtype of d's values (a norm, a variance, abs / real / imag of complex, a Hermitian
 // matrix's eigenvalues): a float's or complex's part dtype (complex64: float32), float64 for
@@ -65,6 +83,10 @@ DataType resolve_real(DataType d);
 // a real matrix function): complex stays, float16 / float32 in complex64 (NumPy has no half
 // precision complex), float64, integers and bool in complex128.
 DataType resolve_complex(DataType d);
+
+// The float dtype a reduction of the real (or complex) kind works in: d itself where it is of that
+// kind, else float64 (complex128).
+DataType resolve_reduction(DataType d, bool complex);
 
 // The dtype an integer loop of NumPy's runs in for an operand dtype d (reciprocal, square,
 // conjugate, power, the divisions and shifts): NumPy has no bool loop for these, so bool counts in

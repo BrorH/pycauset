@@ -144,7 +144,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     const core::Plan plan = entry_plan("map", in, result_bytes_of(rows, n, out_dt, st));
     MatrixOptions opts;
     opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
-    work::add(double(pattern::stored_count(st, opts.has_diagonal, rows, n)), work::Kind::kernels);  // (the loop's values)
+    work::add(double(pattern::stored_count(st, opts.has_diagonal, rows, n)), work::Route::map);  // (the loop's values)
     values::Reader<C> reader(a);
     constexpr bool kHalf = rules::Rules<Out>::is_half;
     constexpr bool kCopy = std::is_same_v<F, Identity>;

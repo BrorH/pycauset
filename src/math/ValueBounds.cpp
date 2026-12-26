@@ -2,6 +2,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -165,9 +167,26 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     return std::nullopt;
 }
 
+bool fits_int64(IntRange r) { return bounded_int_dtype(r, DataType::INT64).has_value(); }
+
+DataType exact_int_dtype(IntRange r, DataType floor) {
+    return bounded_int_dtype(r, floor).value_or(rules::int_dtype(past64_signed(r, floor), 64));
+}
+
+DataType value_dtype(const MatrixBase& k) {
+    const DataType d = k.get_data_type();
+    const std::complex<double> z = k.get_element_as_complex(0, 0);
+    auto single = [](double v) { return static_cast<double>(static_cast<float>(v)) == v || std::isnan(v); };
+    if (rules::float_part_bits(d)) return single(z.real()) && single(z.imag()) ? rules::float_dtype(32, is_complex_dtype(d)) : d;
+    // (uint64 stays: narrowed to a signed dtype no dtype would hold it with another uint64 operand.)
+    if (!is_int_dtype(d) || uint64_with_signed(d, DataType::INT8)) return d;
+    const auto r = int_range(k);
+    const auto w = r ? bounded_int_dtype(*r, DataType::INT8) : std::nullopt;
+    return w && rules::int_bits(*w) < 64 ? *w : d;
+}
+
 DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound) {
-    const auto in64 = [](IntRange x) { return bounded_int_dtype(x, DataType::INT64).has_value(); };
-    if (in64(a) && in64(b) && in64(bound)) return DataType::INT64;
+    if (fits_int64(a) && fits_int64(b) && fits_int64(bound)) return DataType::INT64;
     return bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
 }
 

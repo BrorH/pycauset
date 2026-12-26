@@ -235,7 +235,10 @@ void StoredRows::let_go(size_t p, uint64_t keep) const {
     if (!layout_.file || keep == UINT64_MAX) return;
     const auto [b0, b1] = span_of(p);
     const uint64_t from = pieces_.backward ? b0 : std::max(b0, keep), to = pieces_.backward ? std::min(b1, keep) : b1;
-    if (to > from) core::read_done(layout_.base + (from - layout_.origin), to - from);
+    if (to <= from) return;
+    const auto& s = pieces_.starts;  // (evicted only to protect a kept part of the walk)
+    const bool part = pieces_.backward ? keep < end_of(s.front(), s.back()) : keep > begin_of(s.front());
+    core::read_done(layout_.base + (from - layout_.origin), to - from, part);
 }
 
 }  // namespace pycauset::io

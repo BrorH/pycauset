@@ -53,10 +53,10 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
                                      .unit = op != BitwiseOp::And};
     if (zip::runs_transposed(a, b, f.absorbs)) return bitwise(*a.transpose(), *b.transpose(), op)->transpose();
 
-    const bool bits = da == DataType::BIT && db == DataType::BIT;
-    const DataType r = bits ? DataType::BIT : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
+    // (The products' rule: two integers' common dtype, bool with bool bool.)
+    const DataType r = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     const auto rs = zip::result_class(f, a, b, r, [op](const MatrixBase& x, const MatrixBase& y) { return bitwise(x, y, op); });
-    const DataType compute = bits ? DataType::INT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    const DataType compute = promotion::compute_dtype_for(promotion::resolve_int_loop(r), r, promotion::Compute::Arithmetic);
     return zip::run("bitwise ops", a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         detail::zip_bitwise(op, x, y, out, compute);
     });

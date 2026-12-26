@@ -65,6 +65,21 @@ inline bool past64_signed(IntRange r, DataType floor) {
     return r.lo < 0 || (!is_unsigned_int_dtype(floor) && r.hi <= static_cast<int128>(INT64_MAX));
 }
 
+// Whether int64 holds every value of r.
+bool fits_int64(IntRange r);
+
+// Of int64 and uint64, whether a result of range r (uint64 with a signed operand) is computed in
+// int64: when it fits, or needs a sign.
+inline bool exact_in_int64(IntRange r) { return fits_int64(r) || r.lo < 0; }
+
+// The bounds-chosen dtype, and past 64 bits the 64-bit type the result is computed exactly in
+// (an element that leaves it raises OverflowError).
+DataType exact_int_dtype(IntRange r, DataType floor);
+
+// The smallest dtype holding a 1 x 1 operand's value exactly (so int8 A >= 2 compares in int8,
+// float32 X < 0.5 in float32, and float32 X < 0.1 in float64).
+DataType value_dtype(const MatrixBase& k);
+
 // m's values in the wider integer dtype dt, structure kept (an identity stays one), its
 // extremes carried over (no second scan).
 std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt);

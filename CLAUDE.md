@@ -63,7 +63,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   one-case solutions are not. Before writing, find the shared piece that already does it and
   extend it in its most general form, moving the old sites onto it in the same PR. A PR that grows
   src/ + include/ by more than 150 net lines says in its description which shared piece it
-  extends (or why none fits) and carries the `net-positive-ok` label. Memory and disk decisions
+  extends (or why none fits) and carries the `net-positive-ok` label. A public operation names in
+  `core/Operators.inc` the shared routes that work its values, and `tests/engine/test_operation_routes.py`
+  runs it to check: a loop of its own fails. Memory and disk decisions
   (budget questions, read hints, raw writes) outside core/ are ratcheted per file by
   `tools/check_memory.py`: route new ones through the plan, the stored-rows source or the sink.
   A PR that adds an engine file or grows the engine past 60 lines changes its page under

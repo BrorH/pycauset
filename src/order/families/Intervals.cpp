@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../compute/cpu/Popcount.hpp"
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -211,6 +212,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
     if (n < 2) kmax = 0;
     // The rows (and the columns made from them, or the walk's rows on demand): about two reads.
     const core::Plan plan = family_plan("intervals", m, 0, 2.0);
+    work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     IntervalCounts out;
     out.abundances.assign(kmax + 1, 0);
     std::vector<std::unique_ptr<EdgesBuilder>> builders;

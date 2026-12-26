@@ -147,8 +147,7 @@ DataType result_dtype(const FnInfo& fi, DataType da, DataType db) {
 std::unique_ptr<MatrixBase> as_bits(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
     auto truth = [](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
         if (m.get_data_type() == DataType::BIT) return nullptr;
-        return compare(m, *ObjectFactory::create_matrix(1, 1, m.get_data_type(), Structure::DENSE, std::string()),
-                       CompareOp::Ne);
+        return nonzero(m);
     };
     std::unique_ptr<MatrixBase> ta, tb;
     {
@@ -221,7 +220,7 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
     // (A Python int of ldexp's: an integer whatever the other operand, NumPy's loop for it.)
     const bool integer = f && info(*f).rule == Rule::Ldexp && (s.kind == ScalarArg::Kind::Int || s.beyond_64_bits) &&
                          !is_complex_dtype(a);  // (complex: NumPy's TypeError, no loop, first)
-    const DataType ad = integer ? DataType::INT64 : a;
+    const DataType ad = integer ? promotion::kInt : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
     // (A float function's result is not widened by the value: a Python int with a bool matrix is

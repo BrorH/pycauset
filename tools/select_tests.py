@@ -39,7 +39,8 @@ ENGINE = "tests/engine"
 NOTHING = ["documentation/*", "overrides/*", "benchmarks/db/*", "mkdocs.yml", "requirements-docs.txt", "*.md"]
 
 # Always run with a narrowed selection: cheap, and they touch every layer once.
-SMOKE = ["test_api_surface.py", "test_conformance.py", "test_invariants.py"]
+SMOKE = ["test_api_surface.py", "test_conformance.py", "test_invariants.py",
+         "test_operator_table.py", "test_operation_routes.py"]  # (a new operation may be Python only)
 
 # The behaviour that differs between Linux and Windows (files, mapping, page protection, the
 # heap, threads, fork / spawn): what the Windows job runs for a broad engine change.
