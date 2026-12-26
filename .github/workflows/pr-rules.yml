@@ -49,7 +49,7 @@ jobs:
           gh api "repos/$REPO/pulls/$N" > pr.json
           {
             echo "number=$N"
-            jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)", "url=\(.html_url)", "fork=\(.head.repo.fork)", "labels=\([.labels[].name] | join(","))"' pr.json
+            jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)", "url=\(.html_url)", "fork=\(.head.repo.fork)", "own=\(.user.login == "github-actions[bot]" and .head.ref == env.GITHUB_REF_NAME)", "labels=\([.labels[].name] | join(","))"' pr.json
             echo "title<<PYCAUSET_EOF"; jq -r .title pr.json; echo "PYCAUSET_EOF"
           } >> "$GITHUB_OUTPUT"
           # Who set each label, and through which app: `layer-guards` counts only when the maintainer set it
@@ -101,7 +101,8 @@ jobs:
       - name: Report on a workflow's own PR
         # GitHub does not count a workflow_dispatch run's check towards a required check (PR 932: both green,
         # the merge refused), so the result is also this commit's status of the same name, as bror-signoff.yml's.
-        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'bot/')
+        # `own`: a PR github-actions[bot] opened, from the branch this run is on; never another PR's commit.
+        if: github.event_name == 'workflow_dispatch' && steps.pr.outputs.own == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ steps.pr.outputs.head }}
