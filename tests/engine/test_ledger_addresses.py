@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import gc
 
-import numpy as np
-
 import pycauset as pc
 from pycauset import _ledger as L
+
+import numpy as np
+
 from tests.atlas import atlas as A
 from tests.engine.test_io_gate import N, checking  # noqa: F401  (the fixture)
 
