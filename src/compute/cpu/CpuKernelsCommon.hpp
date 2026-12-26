@@ -55,6 +55,9 @@ namespace pycauset::cpu_detail {
     // The one order of top-k values (eigh / eig with k, eigvals_skew, eig_skew): |value|
     // descending, ties (kTopkTie) by the larger real part, then the larger imaginary part.
     std::vector<size_t> topk_order(const std::vector<std::complex<double>>& vals);
+    // The first column of a that holds a nonzero (a.cols(): the zero matrix), by one read of a: a start
+    // vector in a's null space gets its unit vector added.
+    uint64_t nonzero_column(const MatrixBase& a);
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::TopkKind kind, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");

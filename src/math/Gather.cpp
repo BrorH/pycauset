@@ -1539,15 +1539,7 @@ private:
 // of the row loop only.
 template <class Put>
 void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const Put& put) {
-    const uint64_t nw = (r.bits + 63) / 64;
-    for (uint64_t q = 0; q < nw; ++q) {
-        uint64_t v = r.w[q];
-        if (q + 1 == nw) v &= last_word_mask(r.bits);
-        while (v) {
-            put(k++, i, r.first + 64 * q + static_cast<uint64_t>(std::countr_zero(v)));
-            v &= v - 1;
-        }
-    }
+    for_each_bit(r.w, r.bits, [&](uint64_t b) { put(k++, i, r.first + b); });
 }
 
 // Every mask row's set bits, by rows: row(q0, q1, fill) for each row, its set bits the result's
@@ -1576,6 +1568,7 @@ void fill_rows(MaskBits& src, const uint64_t* off, const Put& put) {
 // position) into off[0 .. rows]; the count is off[rows].
 void row_offsets(MaskBits& src, uint64_t* off) {
     const uint64_t nr = src.rows(), band = src.band();
+    work::add(double(nr) * double(src.cols()), work::Route::gather);  // (the mask's elements: core/WorkCount.hpp)
     off[0] = 0;
     for (uint64_t i0 = 0; i0 < nr; i0 += band) {
         const uint64_t i1 = std::min(nr, i0 + band);

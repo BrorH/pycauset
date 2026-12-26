@@ -486,6 +486,14 @@ struct Transposed {
 };
 
 // The reduction of every logical element of a (a matrix the value reader reads), from `init`.
+// `init` over n values already read (a diagonal).
+template <typename C, typename Acc>
+Acc of_values(const C* x, uint64_t n, Acc init) {
+    work::add(double(n), work::Route::reduce);
+    if (n) init.values(x, n, Mirror::None);
+    return init;
+}
+
 template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();

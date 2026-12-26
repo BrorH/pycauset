@@ -21,6 +21,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
 namespace pycauset::order {
@@ -123,17 +124,10 @@ void path_counts(const Relation& a, const Relation& b, TriangularMatrix<O>& out)
             const uint64_t na = n - 1 - i;  // columns i + 1 .. n - 1
             if (na == 0) continue;
             std::fill(acc, acc + na, 0);
-            const uint64_t* aw = arows.words(i);
-            for (uint64_t q = 0; q * 64 < na; ++q) {
-                uint64_t bits = aw[q];
-                bits &= low_bits(na - q * 64);
-                while (bits) {
-                    const uint64_t k = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                    bits &= bits - 1;
-                    if (k + 1 >= n) continue;  // row n - 1 of B is empty
-                    add_bits(acc + (k - i), brows->words(k), n - 1 - k);  // B's row k: columns k + 1 ..
-                }
-            }
+            for_each_bit(arows.words(i), na, [&](uint64_t b) {
+                const uint64_t k = i + 1 + b;
+                if (k + 1 < n) add_bits(acc + (k - i), brows->words(k), n - 1 - k);  // B's row k: columns k + 1 .. (n - 1: none)
+            });
             O* o = rows.get(i, i + 1, n, i + 1);
             for (uint64_t j = 0; j < na; ++j) o[i + 1 + j] = static_cast<O>(acc[j]);  // <= n - 2: fits the dtype chosen
             rows.put(o, i, i + 1, n, i + 1);

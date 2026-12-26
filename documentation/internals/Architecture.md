@@ -858,7 +858,7 @@ chapter); the chapters name each file again where it plugs in.
 | `MatVec.cpp` | matrix-vector, vector-matrix and block products; the closure block product |
 | `VectorProducts.cpp` | dot, cross, norms |
 | `VectorOps.hpp` / `VectorOps.cpp` | vector arithmetic through the matrix machinery; `diagonal` |
-| `Kron.cpp` | `kron`, `outer` (`outer_product` is a `kron` of a column and a row) |
+| `Kron.cpp` | `kron`; `outer_product`, the zip family's broadcast product of a column and a row |
 | `Decompositions.cpp` | solve, inverse, factorizations, eigen problems, norms, rank, pinv |
 | `Determinant.hpp` / `Determinant.cpp` | det, slogdet |
 | `MatrixFunctions.hpp` / `MatrixFunctions.cpp` | expm, sqrtm, logm |
@@ -1068,7 +1068,7 @@ date.
 - `src/math/Select.cpp`
 - `src/math/VectorProducts.cpp`
 
-**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 15 files outside its own.
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 16 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
@@ -1085,6 +1085,7 @@ date.
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
 - `src/order/families/Products.cpp`
+- `src/order/families/Restriction.cpp`
 
 **`op.structure`**: the result's class from the operation's algebra (core/StructureResolver, math/Pattern); 11 files outside its own.
 
@@ -1155,9 +1156,8 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 24 files outside its own.
+**`read.values`**: the value reader and typed row readers (math/Values, math/ViewRead); 22 files outside its own.
 
-- `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
@@ -1178,7 +1178,6 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
-- `src/math/ValueBounds.cpp`
 - `src/math/VectorOps.cpp`
 - `src/math/ZipFamily.hpp`
 
@@ -1749,8 +1748,8 @@ its line (and the matching cell of its chapter's adoption table).
   read-ahead jobs with no bound on reads in flight (`ReadRoute.cpp:117-149`, `:353`; Windows is
   bounded to 24, `:47`).
 - **Scalar order reads.** `EmbeddedPoints::pair` allocates two `std::vector`s per call
-  (`EmbeddedPoints.cpp:36-46`); `_order_line` answers a column by n pair tests in the binding
-  (`bind_order.cpp:245-256`).
+  (`EmbeddedPoints.cpp:36-46`); `_order_line` answers a column by n pair tests
+  (`order::line`, `Restriction.cpp`).
 
 ### Writes
 

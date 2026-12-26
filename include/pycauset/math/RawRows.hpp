@@ -153,6 +153,12 @@ void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* _
         select_by_bytes(u, m, v0, v1, out + k0);
     }
 }
+// f(k) for each set bit k of words' first nbits bits, in order (the padding past them is not read).
+template <typename F>
+PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t nbits, F&& f) {
+    for (uint64_t q = 0; q * 64 < nbits; ++q)
+        for (uint64_t v = words[q] & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
+}
 // A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
 // masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
 inline void transpose_bits64(uint64_t* a) {

@@ -1,6 +1,7 @@
 // The restriction family (documentation/internals/Order Layer.md, "Families"): the sub-order on a
 // subset of the elements, as stored bits (Families.hpp). Points restrict as points (the subset of
 // the points: CausalSet.restrict), so this is the route of every other representation.
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 
 namespace pycauset::order {
 
@@ -53,6 +55,19 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
     }, 16);
     res.finish();
     return out;
+}
+
+void line(const Relation& r, uint64_t i, bool column, bool* y) {
+    const uint64_t n = r.rows(), len = column ? i : n - i - 1;
+    work::add(double(len), work::Route::order);  // (a pair each: core/WorkCount.hpp)
+    std::fill(y, y + n, false);
+    if (column) {
+        for (uint64_t k = 0; k < len; ++k) y[k] = r.pair(k, i);
+    } else if (len) {
+        const auto cur = r.cursor();
+        const uint64_t* w = cur->words(i);
+        unpack_bits(w, 0, len, y + i + 1);
+    }
 }
 
 }  // namespace pycauset::order

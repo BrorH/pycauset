@@ -114,11 +114,12 @@ def _order_bits(data, context: str):
     if len(M.shape) != 2 or M.shape[0] != M.shape[1]:
         raise ValueError(f"{context}: a causal matrix must be square, got shape {tuple(M.shape)}")
     n = int(M.shape[0])
-    if _native._causal_input_check(M)[0]:
+    nonbinary, lower = _native._causal_input_check(M)
+    if nonbinary:
         raise ValueError(f"{context}: a causal matrix holds 0 and 1 only (1: related), this one other values "
                          f"(pc.causal_matrix(data) takes the non-zeros as relations)")
     B = M if M.dtype == "bool" else (M != 0)
-    diagonal = int(_pc.trace(B))
+    diagonal = int(_pc.trace(B)) if lower else 0  # (lower: an entry set on or below the diagonal)
     if diagonal:
         from ._internal.warnings import PyCausetWarning, warn
 
@@ -768,25 +769,16 @@ class CausalSet:
 
     def is_chain(self, elements) -> bool:
         """True if every pair of the (distinct) `elements` is comparable."""
-        elements = self._distinct(elements)
-        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
-        for a in range(len(elements)):
-            for b in range(a + 1, len(elements)):
-                i, j = elements[a], elements[b]
-                if not (C[i, j] or C[j, i]):
-                    return False
-        return True
+        k = len(elements := self._distinct(elements))
+        return self._relations_among(elements) == k * (k - 1) // 2
 
     def is_antichain(self, elements) -> bool:
         """True if no pair of the (distinct) `elements` is comparable."""
-        elements = self._distinct(elements)
-        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
-        for a in range(len(elements)):
-            for b in range(a + 1, len(elements)):
-                i, j = elements[a], elements[b]
-                if C[i, j] or C[j, i]:
-                    return False
-        return True
+        return self._relations_among(self._distinct(elements)) == 0
+
+    def _relations_among(self, elements) -> int:
+        """How many pairs of the distinct `elements` are related."""
+        return int(_native.sum(self.restrict(elements)._matrix)) if len(elements) > 1 else 0
 
     def longest_chain(self):
         """A longest causal chain (indices, in order); its length is the poset's height.

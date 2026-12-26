@@ -1223,11 +1223,9 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
     if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
-    std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {
         for (uint64_t i = 0; i < n; ++i) xv.data(PYCAUSET_RAW)[i] = x[i * w + c];
-        const auto out = matrix_vector_multiply(m, xv);
-        read_rows(*as_row_matrix(*out), 0, 1, col.data());
+        const auto col = vector_values<double>(*matrix_vector_multiply(m, xv));
         for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
     }
 }

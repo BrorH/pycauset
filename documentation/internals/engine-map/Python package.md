@@ -180,7 +180,7 @@ flowchart TB
     cset --> ln["past, future, interval: _order_line, NumPy positions"]
     cset --> rf["relation_fraction: sum"]
     cset --> pj["pauli_jordan: C - C.T or links"]
-    cset --> ch["is_chain, is_antichain: Python loop of C[i, j]"]
+    cset --> ch["is_chain, is_antichain: the relations of restrict(elements), counted"]
     cset --> mv["Coordinates writes: _inside (NumPy), _moved_matrix"]
     cset --> pl["vis: C[list][:, list] export, argwhere of links"]
 ```
@@ -414,7 +414,7 @@ and the six warning classes (`__init__.py:268-286`, `:300-317`).
 | `longest_chain()` | `:791` | `_longest_chain` (`bind_math.cpp:53`) | `longest_chain` (`CausalMatrix.cpp:117`), ranks again | **no** |
 | `past(x)`, `future(x)`, `interval(x, y)` | `:719-732` (`np.flatnonzero`, NumPy AND) | `_order_line` | `order::relation_of`, `pair`, cursor | no |
 | `restrict(elements)` | `:734` | points: `_EmbeddedPoints` of the rows; else `_restrict_bits` | `order::restriction` (`Restriction.cpp`) | n/a |
-| `is_chain`, `is_antichain` | `:769-789`, a Python loop of `C[i, j] or C[j, i]` | element reads | `TriangularBitMatrix` pair test | n/a |
+| `is_chain`, `is_antichain` | the relation count of `restrict(elements)` | `_restrict_bits` or the chosen points, then `_native.sum` | the restriction and counts families | n/a |
 | `relation_fraction()` | `:816` | `sum` | `sum` -> `relation_count` | sum: yes |
 | `myrheim_meyer_dimension()` | `:830`, bisection in Python | `sum` | as above | via sum |
 | `pauli_jordan(d, density)` | `:616` -> `construct._pauli_jordan_of` | `C - C.T`, `* 0.5j`, or links | Elementwise.cpp, ScalarOps.cpp | links yes |
@@ -703,7 +703,7 @@ Python orchestration over engine calls (no NumPy value) is allowed; these routin
   `_payload_check`, `_derived_cache_export / import(_objects)` are written in
   `src/bindings/bind_persistence.cpp`, not in an engine file: the save payload's read route
   (`choose_read_route`), its `io::Stored` sink and its `LongRun` ticks live in the binding.
-- `_order_line` (`bind_order.cpp:238-260`) reads a past by `r->pair(k, i)` per element and a future from the cursor's words.
+- `_order_line` (`order::line`, `Restriction.cpp`) reads a past by `r->pair(k, i)` per element and a future from the cursor's words.
 
 ## Adoption
 
@@ -754,7 +754,7 @@ engine entry's row in its chapter.
 | `save_npy`, `save_npz` | `dtype=` by NumPy on export | n/a | n/a | yes | `_write_payload`: no | no: 64 MiB panels | part: payload sink, else Python file writes | no | yes | no |
 | `to_numpy`, `__array__`, `tolist` | NumPy table, `dtype=` by `astype` after export | n/a | n/a | yes (typed reader) | yes (`require_export`) | n/a | NumPy array | n/a | yes (`to_numpy`, `tolist`); `__array__` by the binding | computes a pending result |
 | `CausalSet(matrix)` validation (`causet.py:35-151`) | yes | n/a | no: composed (`trace`, `M & M.T`, `M @ M > 0`, `& ~M`, `sum`, bisection) | yes; plus one exported row | per call | yes | n/a | no: an n x n int triangle (`M @ M`) | yes | no |
-| `CausalSet.is_chain`, `is_antichain` (`:769-789`) | n/a | n/a | no: Python loop | no: element reads | no | n/a | n/a | n/a | yes | no |
+| `CausalSet.is_chain`, `is_antichain` | n/a | n/a | yes: restriction, counts | yes | no | n/a | n/a | n/a | yes | no |
 | `CausalSet.layers` (`:804`) | n/a | n/a | part: ranks family, then NumPy groups | yes | no | own | n/a | no: NumPy arrays | yes | **no** |
 | `CausalSet.longest_chain` (`:791`) | n/a | n/a | part: ranks then a walk (`CausalMatrix.cpp:117`) | yes | no | own | n/a | `std::vector` | yes | **no** |
 | `CausalSet.past`, `future`, `interval` (`:709-732`) | n/a | n/a | part: `_order_line`; AND and positions in NumPy | part: past by n pair tests (`bind_order.cpp:251`) | no | n/a | n/a | no: n-bool NumPy lines | yes | no |

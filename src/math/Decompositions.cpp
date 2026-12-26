@@ -1385,23 +1385,15 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         // n = 384, NumPy 0.5-0.9.)
         const bool int_values = is_integer_or_bit(in.get_data_type());
         auto finite = [](std::complex<double> z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); };
-        auto all_finite = [&]() {
-            if (!finite(f)) return false;
-            if (int_values || st != Structure::TRIANGULAR) return true;
-            const uint64_t rows = in.rows(), cols = in.cols();
-            std::vector<std::complex<double>> buf(cols);
-            for (uint64_t i = 0; i < rows; ++i) {
-                read_rows(in, i, i + 1, buf.data());
-                for (const auto& z : buf)
-                    if (!finite(z)) return false;
-            }
-            return true;
+        auto in_range = [&]() {  // (kept with the storage: one read a version; none for bits)
+            const auto s = stored_magnitudes(in, true);
+            return !s || (!s->nonfinite && !view_leaves_range(in, *s));
         };
         auto diagonal_finite = [&](const std::vector<std::complex<double>>& d) {
             return int_values || std::all_of(d.begin(), d.end(), finite);
         };
         if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) && !in.is_subview() &&
-            all_finite()) {
+            finite(f) && (int_values || st != Structure::TRIANGULAR || in_range())) {
             auto d = diagonal_values<std::complex<double>>(in);
             if (diagonal_finite(d)) {
                 const DataType cdt = promotion::resolve_complex(promotion::resolve_linalg(in.get_data_type()));

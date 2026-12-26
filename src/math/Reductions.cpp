@@ -314,57 +314,20 @@ static ReductionValue trace_compute(const MatrixBase& m) {
     return trace_eager(m);
 }
 
+// The diagonal by the typed reader, added by the family's sum (exact for integers; uint64 values do
+// not fit int64).
 static ReductionValue trace_eager(const MatrixBase& m) {
-    const uint64_t n = std::min(m.rows(), m.cols());
-    const DataType dt = m.get_data_type();
-    const std::complex<double> f = m.get_scalar();
-    const bool int_like = dt != DataType::BIT && !is_real_float_dtype(dt) && !is_complex_dtype(dt);
     ReductionValue out;
-    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op
-        (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
-        out.kind = ReductionValue::Kind::Int;
-        // Signed / narrow storage: the typed diagonal reader (exact: integer storage times an
-        // integer factor wraps in the storage type, as below) and a plain sum. Per-element get()
-        // took 8 us at n = 1024 (NumPy 2.2). uint64 values do not fit its int64.
-        if ((int_like && dt != DataType::UINT64) || dt == DataType::BIT) {  // bits: 0 / 1
-            auto d = diagonal_values<int64_t>(m);
-            const bool narrow = dt != DataType::INT64 && n < (uint64_t{1} << 31);  // no int64 overflow
-            if (narrow) {
-                int64_t acc = 0;
-                for (const int64_t x : d) acc += x;
-                out.i = acc;
-            } else {
-                int128 acc = 0;  // n values below 2^63 in magnitude: no int128 overflow
-                for (const int64_t x : d) acc += x;
-                out.i = acc;
-            }
-            return out;
-        }
-        // uint64: the same reader in uint64 (the view's integer factor wraps there), summed in int128.
-        auto d = diagonal_values<uint64_t>(m);
-        int128 acc = 0;
-        for (const uint64_t x : d) acc += static_cast<int128>(x);
-        out.i = acc;
-        return out;
-    }
-    // Real or complex: the typed diagonal reader.
-    auto diag_sum = [&](auto zero) {
+    out.kind = value_kind(m);
+    const auto add = [&](auto zero) {
         using W = decltype(zero);
-        auto d = diagonal_values<W>(m);
-        // Four accumulators (one serialised on the add's latency: ~1.5 us of a 1024 trace).
-        W acc = zero, a1 = zero, a2 = zero, a3 = zero;
-        uint64_t i = 0;
-        for (; i + 4 <= n; i += 4) { acc += d[i]; a1 += d[i + 1]; a2 += d[i + 2]; a3 += d[i + 3]; }
-        for (; i < n; ++i) acc += d[i];
-        return (acc + a1) + (a2 + a3);
+        const auto d = diagonal_values<W>(m);
+        reduce::of_values(d.data(), d.size(), SumOf<W>{}).store(out);
     };
-    if (is_complex_dtype(dt) || f.imag() != 0.0) {
-        out.kind = ReductionValue::Kind::Complex;
-        out.c = diag_sum(std::complex<double>(0.0, 0.0));
-        return out;
-    }
-    out.kind = ReductionValue::Kind::Real;
-    out.r = diag_sum(0.0);
+    if (out.kind == ReductionValue::Kind::Complex) add(std::complex<double>{});
+    else if (out.kind == ReductionValue::Kind::Real) add(0.0);
+    else if (m.get_data_type() == DataType::UINT64) add(uint64_t{0});
+    else add(int64_t{0});
     return out;
 }
 
