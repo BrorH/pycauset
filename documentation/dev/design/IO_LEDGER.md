@@ -97,7 +97,9 @@ has one, so an operation added later is covered without opting in. Under the che
 a ledger window, and when it ends every storage it touched is held to the strict default:
 
 - read at most (passes + 0.15) x its bytes, passes 1 unless a plan of the call declared more for
-  it (`Cost::operands`; `io_ledger::declare`);
+  it (`Cost::operands`; `io_ledger::declare`): the call's outermost plans one after another add
+  up (a structure check's pass, then a solver's sixteen), a nested plan's passes are within its
+  outer plan's (`io_ledger::plan_begin`);
 - a file it made written at most 1.15 x its size through the shared writer;
 - a file of 1 MiB or more it made with nothing put through the writer: a raw write.
 

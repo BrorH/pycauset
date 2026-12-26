@@ -160,7 +160,16 @@ namespace {
 struct Call {
     int slot = -1;
     const char* op = nullptr;
-    std::vector<std::pair<const void*, double>> declared;
+    // Each storage's declared passes: the sum over the call's outermost plans, one after another
+    // (a structure check's pass, then a solver's sixteen), each the most of its own nested plans
+    // (a part's passes are its whole plan's).
+    struct Declared {
+        const void* storage;
+        double settled, current;
+        uint64_t plan;
+    };
+    std::vector<Declared> declared;
+    uint64_t plan = 0;
 };
 thread_local Call* t_call = nullptr;
 constexpr double kSlack = 0.15;
@@ -180,11 +189,18 @@ void call_begin(const char* operation) noexcept {
     }
 }
 
+void plan_begin() noexcept {
+    if (Call* c = t_call) ++c->plan;
+}
+
 void declare(const void* storage, double passes) {
     if (Call* c = t_call) {
         for (auto& d : c->declared)
-            if (d.first == storage) return void(d.second = std::max(d.second, passes));
-        c->declared.emplace_back(storage, passes);
+            if (d.storage == storage) {
+                if (d.plan != c->plan) d.settled += std::exchange(d.current, 0.0), d.plan = c->plan;
+                return void(d.current = std::max(d.current, passes));
+            }
+        c->declared.push_back({storage, 0.0, passes, c->plan});
     }
 }
 
@@ -200,7 +216,7 @@ void call_end() noexcept {
             double passes = 1.0;
             bool declared = false;
             for (const auto& d : c->declared)
-                if (d.first == e.storage) passes = d.second, declared = true;
+                if (d.storage == e.storage) passes = d.settled + d.current, declared = true;
             const auto mib = [](uint64_t b) { return static_cast<double>(b) / double(1 << 20); };
             // (Sector rounding and a prefetch called off: at most kSector, at most a SLACK share.)
             const auto extra = [](uint64_t b) { return std::min(double(kSector), kSlack * static_cast<double>(b)); };

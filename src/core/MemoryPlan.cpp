@@ -780,6 +780,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         }
     }
     if (io_ledger::checking()) {
+        if (!outer) io_ledger::plan_begin();
         s.passes = s.route.passes;
         for (size_t i = 0; i < model.stores.size(); ++i) {
             const Store_& st = model.stores[i];
