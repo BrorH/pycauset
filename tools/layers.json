@@ -28,27 +28,29 @@
   "op.map": [
     {"how": "ratchet", "bypass": "an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"},
+    {"how": "ratchet", "bypass": "a public operation (of any family) whose values are worked by a loop of its own, in C++ or in Python. Held by running it, not by reading its source: its row names its shared routes, and tests/engine/test_operation_routes.py measures that those routes, no other, did the work on all of the operand. Counted: the rows that name no route",
+     "counts": [["include/pycauset/core/Operators.inc", "unrouted"], ["include/pycauset/core/Operators.inc", "moves"]]}
   ],
   "op.zip": [
     {"how": "ratchet", "bypass": "a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.reduce": [
     {"how": "ratchet", "bypass": "a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.scan": [
     {"how": "ratchet", "bypass": "a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.grid": [
     {"how": "ratchet", "bypass": "a block-matrix operation that lowers its tiles itself",
      "counts": [["tools/bypass_ratchet.json", "own_grids"]],
-     "next": "phase 4: the operator registry names each public operation's family, and the completeness test fails on one without"}
+     "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "read.values": [
     {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",

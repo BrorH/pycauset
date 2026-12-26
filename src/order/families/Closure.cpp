@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -120,6 +121,7 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("closure: a strict upper triangle (natural labelling) only");
     const core::Plan plan = family_plan("closure", m, triangle_bytes(L.rows));
+    work::add(double(L.stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     return close_rows(L.rows, [&m] {
         std::shared_ptr<RowCursor> cur = m.cursor();  // one per thread
         return [cur](uint64_t i, const uint64_t* acc, uint64_t nb, auto&& visit) {
@@ -135,6 +137,7 @@ std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& m) {
 std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64_t key) {
     if (!(p >= 0.0 && p <= 1.0)) throw std::invalid_argument("percolation: p must be in [0, 1]");
     const core::Plan plan = family_plan("percolation", triangle_bytes(n));
+    work::add(double(n) * double(n > 0 ? n - 1 : 0) / 2, work::Route::order);  // (a pair each: core/WorkCount.hpp)
     // Pair (i, j) is direct when draw < threshold: probability threshold / 2^64 (p exactly when
     // p >= 2^-11, else p rounded down to a multiple of 2^-64), integer arithmetic only, so a seed
     // gives the same set on every machine. p = 1 relates every pair.

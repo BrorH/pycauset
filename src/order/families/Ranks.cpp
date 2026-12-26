@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/order/Families.hpp"
@@ -26,6 +27,7 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     std::vector<uint32_t> r(n, 1);
     if (n == 0) return r;
     const core::Plan plan = family_plan("chain_ranks", m, 0);
+    work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     if (const DominanceChart* ch = m.dominance())  // the chart's sweeps (Sweeps.cpp), the same ranks
         if (dominance_ranks(m, *ch, r.data())) return r;
     if (const SparseRows* s = m.sparse()) {  // the lists in label order: O(edges), the same pushes

@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import check_layers  # noqa: E402
+import check_pr_rules  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs the repository's git history")
 
@@ -36,7 +37,7 @@ def planted(tmp_path, path: str, text: str) -> str:
     blob = git("hash-object", "-w", "--stdin", data=text)
     env = {"GIT_INDEX_FILE": str(tmp_path / "index")}
     git("read-tree", "HEAD", env=env)
-    git("update-index", "--cacheinfo", f"100644,{blob},{path}", env=env)
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
     tree = git("write-tree", env=env)
     return git("commit-tree", tree, "-p", "HEAD", "-m", "planted exception", env={
         "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
@@ -84,8 +85,6 @@ def test_a_swapped_entry_asks_for_bror(tmp_path):
     assert "planted: a breach let in" in out
 
 
-import check_pr_rules  # noqa: E402
-
 PHRASE = check_pr_rules.SIGNOFF_PHRASE
 
 
@@ -120,3 +119,24 @@ def test_a_raised_bypass_count_and_a_layer_without_a_block_ask_for_bror(tmp_path
     table["run.threads"] = [{"how": "none", "bypass": "none", "reason": "planted: nothing to see here at all"}]
     out = report("HEAD", planted(tmp_path, "tools/layers.json", json.dumps(table))).decode()
     assert "run.threads: declared to need no block" in out and "run.threads: a ratchet lock was removed" in out
+
+
+# --- the label `layer-guards` counts only by the maintainer's hand (check_pr_rules.by_hand) ----------------
+
+
+def label_event(name: str = "layer-guards", login: str = "BrorH", app: str | None = None) -> dict:
+    return {"event": "labeled", "label": {"name": name}, "actor": {"login": login},
+            "performed_via_github_app": {"slug": app} if app else None}
+
+
+@pytest.mark.parametrize("events,counts", [
+    ([], False),
+    ([label_event()], True),
+    ([label_event(app="claude")], False),
+    ([label_event(), label_event(app="claude")], False),  # (the last one to set it)
+    ([label_event(app="claude"), label_event()], True),
+    ([label_event(login="someone")], False),
+])
+def test_the_guards_label_counts_only_by_the_maintainers_hand(events, counts):
+    given = {"layer-guards", "docs-unchanged"}
+    assert check_pr_rules.by_hand(given, events) == (given if counts else {"docs-unchanged"})

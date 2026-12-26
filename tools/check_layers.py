@@ -64,6 +64,8 @@ GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.
           ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml", ".github/workflows/bror-signoff.yml",
           "tests/engine/test_signoff.py",
           "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py",
+          # Every public operation runs through the shared routes its row names (§4.9).
+          "tests/engine/test_operation_routes.py",
           # The plan's preview held to the class bound (§4.4), and scratch held to the plan's claims (§2.3).
           "tests/engine/test_plan_grid.py", "tests/engine/test_scratch_meter.py",
           # The class bound and the work counter (§4.2, §4.9), and the tests that hold the engine to them.
@@ -108,10 +110,8 @@ def total(text: str, file: str, name: str) -> int | None:
         v = data[name]
         return sum(v.values()) if isinstance(v, dict) else int(v)
     if file.endswith(".inc"):  # the operator table: its rows that say more than the default
-        rows = operator_rows(text)
-        if name == "reads":
-            return sum(1 for _, _, reads, _ in rows if reads != "Once")
-        return sum(1 for *_, exempt in rows if exempt) if name == "exempt" else None
+        listed = entries(text, file, name)
+        return None if listed is None else len(listed)
     for node in ast.parse(text).body:
         targets = (node.targets if isinstance(node, ast.Assign)
                    else [node.target] if isinstance(node, ast.AnnAssign) else [])
@@ -125,9 +125,13 @@ def total(text: str, file: str, name: str) -> int | None:
     return None
 
 
-def operator_rows(text: str) -> list[tuple[str, str, str, str]]:
-    """core/Operators.inc's rows: (label, tier, reads, exempt)."""
-    return re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*"([^"]*)"\)\s*$', text, re.M)
+ROUTES = {"Library", "Map", "Zip", "Reduce", "Scan", "Gather", "Products", "Order"}  # (core/Operators.hpp, Routes)
+
+
+def operator_rows(text: str) -> list[tuple[str, str, str, str, str]]:
+    """core/Operators.inc's rows: (label, tier, reads, routes, exempt). A row from before the routes
+    column (an older commit's table) has the routes ""."""
+    return re.findall(r'^ROW\("([^"]*)",\s*(\w+),\s*([^,]+?),\s*(?:([^,"]+?),\s*)?"([^"]*)"\)\s*$', text, re.M)
 
 
 def entries(text: str, file: str, name: str) -> dict[str, int] | None:
@@ -141,7 +145,11 @@ def entries(text: str, file: str, name: str) -> dict[str, int] | None:
     if file.endswith(".inc"):
         rows = operator_rows(text)
         if name == "reads":
-            return {f"{label} ({reads})": 1 for label, _, reads, _ in rows if reads != "Once"}
+            return {f"{label} ({reads})": 1 for label, _, reads, *_ in rows if reads != "Once"}
+        if name in ("unrouted", "moves"):
+            if not any(routes for *_, routes, _ in rows):
+                return None  # (a table from before the routes column)
+            return {label: 1 for label, *_, routes, exempt in rows if routes == name.capitalize() and not exempt}
         return {label: 1 for label, *_, exempt in rows if exempt} if name == "exempt" else None
     for node in ast.parse(text).body:
         targets = (node.targets if isinstance(node, ast.Assign)
@@ -158,7 +166,7 @@ def members(text: str, file: str, name: str) -> set[str] | None:
     """The set `name` in `text`, the contents of `file` (None: not there): a set that only grows
     (a lock's "floors"). The operator table's "core": the labels of its core tier."""
     if file.endswith(".inc") and name == "core":
-        return {label for label, tier, _, _ in operator_rows(text) if tier == "Core"}
+        return {label for label, tier, *_ in operator_rows(text) if tier == "Core"}
     return None
 
 
@@ -183,14 +191,18 @@ def operator_errors() -> list[str]:
     if labels != sorted(set(labels)):
         out.append(f"{where}: rows sorted by label, each label once")
     if len(rows) != sum(1 for line in text.splitlines() if line.startswith("ROW(")):
-        out.append(f'{where}: a row this check cannot read (one ROW("label", tier, reads, "exempt") a line)')
-    for label, tier, reads, exempt in rows:
+        out.append(f'{where}: a row this check cannot read (one ROW("label", tier, reads, routes, "exempt") a line)')
+    for label, tier, reads, routes, exempt in rows:
         if tier not in ("Core", "Rest"):
             out.append(f"{where}: {label}: unknown tier {tier!r}")
         if tier == "Core" and exempt:
             out.append(f"{where}: {label}: of the core tier and exempt from the meter: one or the other")
         if not set(reads.replace(" ", "").split("|")) <= {"Once", "Product", "Factor", "Iterative"}:
             out.append(f"{where}: {label}: unknown read class in {reads!r}")
+        named = set(routes.replace(" ", "").split("|"))
+        if named - ROUTES and routes not in ("Unrouted", "Moves"):
+            out.append(f"{where}: {label}: unknown route in {routes!r} (one or more of {', '.join(sorted(ROUTES))}, or "
+                       f"Unrouted or Moves alone)")
         if exempt and reads != "Once":
             out.append(f"{where}: {label}: exempt from the meter and given a read class: one or the other")
     engine = engine_labels()

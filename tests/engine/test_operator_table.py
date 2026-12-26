@@ -16,8 +16,8 @@ import numpy as np
 
 native = pc._native
 ROWS = native._operators()
-TABLE = {label: (reads, exempt) for label, _, reads, exempt in ROWS}
-CORE = {label for label, core, _, _ in ROWS if core}
+TABLE = {label: (reads, exempt) for label, _, reads, _, exempt in ROWS}
+CORE = {label for label, core, _, _, _ in ROWS if core}
 
 # The labels the engine itself gives operators and exports (core::OperationName in src/): held equal
 # to the sources by tools/check_layers.py, which also requires a row for each.

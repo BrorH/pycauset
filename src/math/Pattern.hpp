@@ -108,9 +108,10 @@ inline bool has_diagonal(const MatrixBase& m) {
 }
 
 // A family's loop over m's stored values (the result it writes, or the operand it reduces),
-// counted as it is handed out: one unit a value (core/WorkCount.hpp, kernels).
-inline void count_loop(const MatrixBase& m) {
-    work::add(double(stored_count(m.get_structure(), has_diagonal(m), m.rows(), m.cols())), work::Kind::kernels);
+// counted as it is handed out: one unit a value, under
+// the family's route (core/WorkCount.hpp).
+inline void count_loop(const MatrixBase& m, work::Route route) {
+    work::add(double(stored_count(m.get_structure(), has_diagonal(m), m.rows(), m.cols())), route);
 }
 
 // Where m's structural zeros are (ViewValue.hpp's structural-zero rule: 0 times anything is 0): a

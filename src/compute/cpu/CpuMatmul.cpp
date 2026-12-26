@@ -356,7 +356,7 @@ namespace {
         // Policy: never silently wrap, never silently widen output storage. A product of two
         // 64-bit values always fits in 128 bits; the sum is checked; the result must fit T.
         if constexpr (rules::Rules<T>::is_int) {
-            work::add(double(m) * double(n) * double(k), work::Kind::kernels);  // (the 128-bit sums: WorkCount.hpp)
+            work::add(double(m) * double(n) * double(k), work::Route::product);  // (the 128-bit sums: WorkCount.hpp)
             size_t block_size = 64;
             const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
             const int128 hi = static_cast<int128>((std::numeric_limits<T>::max)());
@@ -421,7 +421,7 @@ namespace {
 
         // Scalar loop: only complex operands with a transposed result get here (float / double
         // return from the BLAS path, integers from their own block above).
-        work::add(blas::units<T>(double(m) * double(n) * double(k)), work::Kind::kernels);
+        work::add(blas::units<T>(double(m) * double(n) * double(k)), work::Route::product);
         for (uint64_t i = 0; i < m; ++i) {
             for (uint64_t j = 0; j < n; ++j) {
                 c_data[idx_c(i, j)] = static_cast<T>(0);
@@ -771,7 +771,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     // causal powers).
     auto run = [&]<typename Acc, bool Checked>() {
         // (Row i's terms: a_ik times B's row k past its first column, k >= i: n^3 / 6 in all.)
-        work::add(double(n) * double(n + 1) * double(n + 2) / 6, work::Kind::kernels);
+        work::add(double(n) * double(n + 1) * double(n + 2) / 6, work::Route::product);
         auto* axpy = pick_row_axpy<Acc, T>();
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t k0 = La.first(i);
@@ -851,7 +851,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     auto* C = &cls::expect<DenseMatrix<T>>(result);
     if (C->is_transposed()) throw std::invalid_argument("matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
-    work::add(blas::units<T>(double(A->rows()) * double(A->cols()) * double(B->cols())), work::Kind::kernels);
+    work::add(blas::units<T>(double(A->rows()) * double(A->cols()) * double(B->cols())), work::Route::product);
     using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact
     const uint64_t m = A->rows(), k = A->cols(), n = B->cols();
     const bool a_packed = !A->is_transposed();
@@ -932,7 +932,7 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     auto* B = &cls::expect<DenseMatrix<bool>>(b);
     auto* C = &cls::expect<DenseMatrix<int32_t>>(result);
     debug_trace::set_last("cpu.matmul.bitbit_popcount");
-    work::add(double(A->rows()) * double(A->cols()) * double(B->cols()), work::Kind::kernels);  // (a pair a bit)
+    work::add(double(A->rows()) * double(A->cols()) * double(B->cols()), work::Route::product);  // (a pair a bit)
     // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal
     // triangle out once for both). The product is symmetric and its rows are dot products of one
     // set of packed rows: M's rows for M M^T (no copy at all), M's columns for M^T M (one bit

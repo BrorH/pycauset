@@ -165,17 +165,38 @@ label of a public function, method or operator: `core::OperationName`,
 Python (`_native._operators()`), so the boundary check, the meter and the tests use one table.
 
 Built (phase 4a):
-- **The row**: `ROW(label, tier, reads, exempt)`. `tier` is how closely the cost is held (§4.9);
-  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `exempt` says
+- **The row**: `ROW(label, tier, reads, routes, exempt)`. `tier` is how closely the cost is held (§4.9);
+  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `routes` is the
+  shared loops that work its values (below); `exempt` says
   why no measured case is required of it (drawing, a space's geometry). 229 rows: 30 of the core
   tier, 31 with a class, 12 exempt.
-- **The default is the strictest, and the only one free to write.** `ROW("x", Once, "")` needs
-  nothing. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
+- **The default is the strictest, and the only one free to write.** `ROW("x", Rest, Once, Map, "")` needs
+  only its routes. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
   with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a class is defined, is a guard file.
 - **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
   package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
   names the engine gives in C++ to rows as well. A new public function fails CI until it has a
   row, so it is under the default from its first commit.
+- **The routes, measured** (`tests/engine/test_operation_routes.py`, a guard file). Counting forbidden
+  text in the sources cannot stop a one-off: `pc.rms` as a serial C++ loop over single elements and
+  `pc.spread` as a Python loop passed every check and all 11,633 engine tests (26 December). So the
+  operation is run instead. The shared loops and the BLAS / LAPACK door count the values they are
+  handed, by route (`core/WorkCount.hpp`: library, map, zip, reduce, scan, gather, product, order).
+  One case per row runs the operation on float64 (or its natural dtype) operands of order 96, nothing
+  cached or lazy, and the test requires: the case calls the operation it is filed under (the name at the
+  call boundary); the routes that did work are exactly the row's; together they were handed at least a
+  triangle of the operand (a token call does not pass); no more than 8 lines of single elements were
+  asked for. An operation with no case fails. With the two one-offs planted again, both fail: without a
+  case, with a case and a claimed `Reduce`, and as `Unrouted` they raise a count, which waits for Bror.
+- **Two words for no route**, both counted and both only going up with the sign-off: `Moves`, the
+  operation computes nothing from its operand's values (it makes, copies, stores or names data; 28
+  rows), and `Unrouted`, its values are worked by a loop of its own. The `Unrouted` rows are the work list
+  (14 on 26 December): argwhere, flatnonzero, nonzero, trace, outer product, triangular solve, natural
+  labelling, interval, past, future, is chain, is antichain, relation fraction, Myrheim-Meyer dimension.
+- **What the routes do not show**: one case is one dtype and structure, so a loop of its own taken
+  for another dtype alone is not seen (the text counts of `check_bypasses.py` still look for it); extra
+  work beside a full pass of the shared loop is seen only when it asks for single elements; and that a
+  route is the right one, or well made, is a reviewer's question.
 - **One operation, one name.** Building the table found that a ufunc called through NumPy
   reported NumPy's spelling (`floor_divide`) beside the Python layer's label (`floor divide`).
   The bindings now give the label (`OperationNamedAsNumpy`).
@@ -552,7 +573,7 @@ n = 20,000: x4.5), not k^3. The complexity gate (`tests/engine/test_work_count.p
 solves to n^3 and the skew solver to n k^2 at CI scale.
 
 **Built** (2026-12-25, later): the engine's own work, as the counter's second kind (`kernels`;
-`_native._work_counted("library" | "kernels" | "")`), each piece of arithmetic counted once, where
+`_native._work_counted("library" | "kernels" | "")`; since 26 December by shared route, §3), each piece of arithmetic counted once, where
 it is done. The families count the values their loop walks (`pattern::count_loop`: map, zip and
 its n-ary form, scan, reduce with its row and column lines, and every gather through
 `gather_plan`). The operator applications that reach no library count by their route in the one
@@ -705,8 +726,10 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   own copy. Changing it changes a guard file, which the base tools report. The stronger form is
   that file on main with `pull_request_target` allowed for it.
 - **Both sign-offs are the maintainer's** (the `layer-guards` label; the approval of SIGNOFF.md). Every use of the label is written to the issue "Layer guards: labels
-  used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
-  label: the rule and the log are what holds this.)
+  used". The label counts only when he set it by hand:
+  threads act under his account, but through the Claude GitHub App, which GitHub records in the
+  label's event (`performed_via_github_app`; `check_pr_rules.by_hand`). A label set with a token of his
+  own, from his own machine, looks like his hand: that is left to the rule and the log.
 - Still to ask of the maintainer: make "R2 rules" and "Layer guards" required status checks on
   the branch, so GitHub itself refuses a merge while either is red.
 
@@ -720,6 +743,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 | 2 | the factories take the call's plan (§2.4) | next |
 | 3 | `ResultDType` (§2.4) | with the dtype table |
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
+| 4b' | the routes column, measured: every operation runs through the shared loops its row names (§3) | **built** |
 | 4 | the meter reading the table; the next columns (§3, §4.1, §4.2) | with the meter's owner |
 | 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
 | 4c | the grid and regime-coverage tests (§4.4) | the class bound **built**; the grid after 4 and 4b |
@@ -763,7 +787,7 @@ that evidence.
 Every shared layer, how it is locked and what is left. Generated: `python tools/check_layers.py --update`.
 
 <!-- layers:scorecard:begin (generated by tools/check_layers.py --update; do not edit) -->
-31 shared layers: 3 locked by a key, 34 by a ratchet, 3 trackers, 2 with nothing to block, **2 locks still open**.
+31 shared layers: 3 locked by a key, 35 by a ratchet, 3 trackers, 2 with nothing to block, **2 locks still open**.
 
 | layer | what it is | going around it | stopped by | left |
 |---|---|---|---|---|
@@ -772,11 +796,12 @@ Every shared layer, how it is locked and what is left. Generated: `python tools/
 | `dtype.bounds` | integer results widened by value range (math/ValueBounds) | an integer result's dtype widened by a rule of the routine's own, which names the wider DataType | ratchet: counted, only goes down. Next: phase 3, with dtype.promotion: the bounded dtype is part of the ResultDType the resolver makes | dtype_named 166 |
 | `bits.words` | bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount) | bits packed, unpacked, counted or masked by hand (word and shift arithmetic, a popcount, std::vector<bool>) outside the shared bit pieces | ratchet: counted, only goes down. Next: the bit loops of Gather.cpp and the order families move onto RawRows.hpp and Popcount.hpp; whether a result is bits or bytes is its dtype (BIT), held by dtype.promotion | bit_words 245 |
 | `op.structure` | the result's class from the operation's algebra (core/StructureResolver, math/Pattern) | a per-operation structure rule (get_structure() compared or switched on outside the resolver) | ratchet: counted, only goes down | structure_tests 198 |
-| `op.map` | the map family (math/MapFamily) | an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 223 |
-| `op.zip` | the zip family (math/ZipFamily, math/ZipEntry) | a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 223 |
-| `op.reduce` | the reduce family (math/ReduceFamily) | a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 223 |
-| `op.scan` | the scan family (math/ScanFamily) | a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 223 |
-| `op.grid` | block-matrix grids lowered onto leaves (math/BlockOps) | a block-matrix operation that lowers its tiles itself | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_grids 42 |
+| `op.map` | the map family (math/MapFamily) | an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family | own_loops 169, own_readers 107, own_storage 223 |
+| `op.map` | the map family (math/MapFamily) | a public operation (of any family) whose values are worked by a loop of its own, in C++ or in Python. Held by running it, not by reading its source: its row names its shared routes, and tests/engine/test_operation_routes.py measures that those routes, no other, did the work on all of the operand. Counted: the rows that name no route | ratchet: counted, only goes down | unrouted 14, moves 28 |
+| `op.zip` | the zip family (math/ZipFamily, math/ZipEntry) | a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family | own_loops 169, own_readers 107, own_storage 223 |
+| `op.reduce` | the reduce family (math/ReduceFamily) | a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family | own_loops 169, own_readers 107, own_storage 223 |
+| `op.scan` | the scan family (math/ScanFamily) | a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family | own_loops 169, own_readers 107, own_storage 223 |
+| `op.grid` | block-matrix grids lowered onto leaves (math/BlockOps) | a block-matrix operation that lowers its tiles itself | ratchet: counted, only goes down. Next: a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family | own_grids 42 |
 | `read.values` | the value reader and typed row readers (math/Values, math/ViewRead) | a kernel reads values through the storage's own pointer with the view rule re-derived | ratchet: counted, only goes down. Next: phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder | layout_bytes 48 |
 | `read.access` | the access planner: where a logical element is stored (math/Access) | stored offsets of a packed or windowed storage computed by hand | ratchet: counted, only goes down | packed_offsets 6, dense_origin 20 |
 | `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a private read loop with I/O hints of its own, or file I/O outside core | ratchet: counted, only goes down | read_loops 14, raw_io 0 |

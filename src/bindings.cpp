@@ -245,24 +245,40 @@ PYBIND11_MODULE(_pycauset, m) {
             py::list reads;
             for (size_t b = 0; b < std::size(pycauset::ops::kReadsNames); ++b)
                 if (r.reads & (1u << b)) reads.append(py::str(std::string(pycauset::ops::kReadsNames[b])));
+            py::list routes;
+            for (int b = 0; b < pycauset::work::kRoutes; ++b)
+                if (r.routes & (1u << b)) routes.append(py::str(std::string(pycauset::work::kRouteNames[b])));
+            if (r.routes & pycauset::ops::Moves) routes.append(py::str("moves"));
             out.append(py::make_tuple(py::str(std::string(r.label)), r.tier == pycauset::ops::Tier::Core, py::tuple(reads),
-                                      py::str(std::string(r.exempt))));
+                                      py::tuple(routes), py::str(std::string(r.exempt))));
         }
         return out;
-    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, exempt): "
+    }, "Internal: the table of public operations (core/Operators.hpp), a list of (label, core, reads, routes, exempt): "
        "the name the call boundary reports, whether it is of the core tier, the read classes its cost may "
-       "contain beyond once ('product', 'factor', 'iterative'), and why no measured case is required of it "
+       "contain beyond once ('product', 'factor', 'iterative'), the shared routes that do its work "
+       "(_work_routes; 'moves': it computes no value; none: a loop of its own), and why no measured case is required of it "
        "('' when one is).");
-    m.def("_work_counted", [](const std::string& kind) {
-        if (kind.empty()) return pycauset::work::total();
-        if (kind == "library") return pycauset::work::of(pycauset::work::Kind::library);
-        if (kind == "kernels") return pycauset::work::of(pycauset::work::Kind::kernels);
-        throw std::invalid_argument("_work_counted: kind is '', 'library' or 'kernels'");
-    }, py::arg("kind") = "",
-          "Internal: the work units this process has counted so far (core/WorkCount.hpp): 'library', the "
-          "multiply-adds of every BLAS / LAPACK call (4 per complex one); 'kernels', the engine's own loops "
-          "(a family's elements, an operator application's stored pairs or values times its vectors); '' both. "
-          "A meter takes the difference over a call.");
+    m.def("_work_counted", [](const std::string& route) {
+        namespace work = pycauset::work;
+        if (route.empty()) return work::total();
+        if (route == "kernels") {  // (summed, not total minus library: the library's units would round them)
+            double units = 0.0;
+            for (int r = 0; r < work::kRoutes; ++r)
+                if (static_cast<work::Route>(r) != work::Route::library) units += work::of(static_cast<work::Route>(r));
+            return units;
+        }
+        for (int r = 0; r < work::kRoutes; ++r)
+            if (route == work::kRouteNames[r]) return work::of(static_cast<work::Route>(r));
+        throw std::invalid_argument("_work_counted: no route " + route);
+    }, py::arg("route") = "",
+          "Internal: the work units this process has counted so far (core/WorkCount.hpp): over every route, "
+          "over the engine's own loops ('kernels'), or of one route ('library', 'map', 'zip', 'reduce', "
+          "'scan', 'gather', 'product', 'order').");
+    m.def("_work_routes", []() {
+        py::list out;
+        for (const auto name : pycauset::work::kRouteNames) out.append(py::str(std::string(name)));
+        return out;
+    }, "Internal: the names of the shared routes work is counted under (core/WorkCount.hpp).");
     m.def("_bound", [](const std::vector<std::string>& reads, const std::vector<uint64_t>& operands, uint64_t result,
                        uint64_t room, uint64_t result_rows, uint64_t factor, uint64_t applied, uint64_t blocks, uint64_t work) {
         uint8_t bits = 0;
