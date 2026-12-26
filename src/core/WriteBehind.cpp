@@ -1,5 +1,6 @@
 // Write-behind for file-mapped storage: see include/pycauset/core/WriteBehind.hpp.
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -527,6 +528,7 @@ bool write_behind_tracks(const void* p) {
 }
 
 void write_behind_account(const void* p, uint64_t bytes) {
+    io_ledger::mapped_written(p, bytes);  // (the I/O ledger: bytes written through a file's mapping)
     // Reported in steps per thread: one atomic add per step, not per row. The step is a quarter
     // of the budget shared by the threads (1-32 MB): bytes a thread has not reported yet are
     // invisible to the budget, so with fixed 32 MB steps 20 threads hid 640 MB and a sprinkle

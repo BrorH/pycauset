@@ -748,6 +748,21 @@ misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its pl
    both systems over a set of past-memory calls, `measured <= claimed + max(64 MB, 3%)`, and the
    same column in the PC scorecard. First term to attribute: OpenBLAS's per-thread buffers
    (committed whole on Windows; `lapack_cost` counts 32 MiB, the slab costs nothing).
+   *Built (2026-12-25):* `Plan::last_account` (`_native._plan_account`). While a governing plan
+   lives, one sampler thread reads the process's private memory every 5 ms (and at the plan's
+   start and end) beside `budget::claims()` and the pool's kept blocks; per sample, the private
+   growth less the pool's growth past the claims' growth is memory the account does not hold, and
+   the record keeps its largest value over the call, for the commit figure and the resident one.
+   Watched: plans whose claim or result is 64 MiB or more, and every plan under
+   `_account_check(True)` / `PYCAUSET_ACCOUNT_CHECK=1`. The gate is
+   `tests/engine/test_memory_account.py` (18 calls in memory, 13 past it, on both runners), and
+   `benchmarks/residency.py` records the worst plan's figures of each run (`account`).
+   Attributed on the PC (4000 x 4000, 20 threads): the gap is commit charge, not RAM. The private
+   working set stays near the pool while the private bytes are 1.5 GB above it: OpenBLAS's
+   per-thread buffers, about 23 MB a thread committed at the first level-3 call and 17 MB at the
+   first factorization, with NumPy's own copy of OpenBLAS adding 32 MiB a thread at import.
+   Next: the engine's copy counted as a standing hold of the commit room (Windows), replacing
+   `lapack_cost`'s 32 MiB.
 2. **Nothing grows against a running plan.** While a plan governs, the write-behind's resident
    parts may shrink but not regrow past what the plan gave them; memory the pool lent but that is
    not yet resident stays owed (§3.1's `owed()`), not dropped at lending.
@@ -759,6 +774,17 @@ misses 1.35 GB (6%) on Windows; on Linux at n = 12,000 `inv` stayed under its pl
 4. **A margin that follows the machine.** The reserve plus a term from the last minute of readings
    (how fast available falls, the other programs' share), one function in MemoryBudget.cpp read by
    every placement and renewal.
+
+5. **The shared reader lets go of what it streamed (queued after the meters).** On Windows nothing
+   in the read path releases a mapped operand's pages: the shared reader copies from the mapping
+   (`read_block`, `read_rows_into`, `runs_ahead`) and only the write-behind's passes give the
+   pages back. With its hints off, the 54k `inv` held 13 GB of the operand's pages on top of 15 GB
+   private, available fell to 0.6 GB and every thread waited on page faults (the "inv freeze on
+   Windows" thread's dump; Linux reclaims such pages itself, so the cloud does not show it). The
+   fix: where the governing plan marks an operand Streamed, the reader releases the runs it has
+   read (`read_done`, skipping what a plan holds: `Plan::held`), or reads it explicitly, so no
+   release depends on the write-behind. Likely part of the Windows byte excess and of the mapped
+   pages the account does not see. Judged by step 1's check and the Windows ledger; one PC run.
 
 Heat and power stay the firmware's: the engine reads no sensors (catalog 857). Analysis and data:
 the project files' `analysis/pc-freeze-2026-12-25/` (FINDINGS.md, DESIGN-dynamic-memory.md).

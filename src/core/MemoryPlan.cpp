@@ -8,6 +8,7 @@
 #include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
@@ -15,6 +16,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <thread>
 #include <atomic>
 #include <cstring>
 #include <cstdio>
@@ -26,7 +31,13 @@
 
 namespace pycauset::core {
 
+struct AccountWatch;
+
 struct Plan::State {
+    // The memory account's check of a governing plan (last_account): ended by ~State, while the
+    // claim is still held (a member destroyed after the body), and also when the constructor throws.
+    AccountWatch* account = nullptr;
+    ~State();
     // The governing plan's scratch tally; a step's claim, the tally it counts in (allowance).
     ScratchTally* scratch = nullptr;
     ScratchTally* step_of = nullptr;
@@ -82,6 +93,136 @@ struct Plan::State {
     uint64_t part_work = 0;    // (its work)
     const State* parent = nullptr;  // (the governing plan whose decision it took)
 };
+
+// The memory account's check (Plan::last_account): one sampler thread reads the process's private
+// memory while governing plans live, and raises each live plan's figures.
+struct AccountWatch {
+    Plan::AccountRecord r;
+    ProcessPrivate start;
+    uint64_t claims0 = 0, pool0 = 0;
+};
+
+namespace {
+struct Sampler {
+    std::mutex m;
+    std::condition_variable wake;
+    std::vector<AccountWatch*> watches;
+    bool started = false;
+    Plan::AccountRecord last, worst;
+};
+Sampler& sampler() {
+    static Sampler* s = new Sampler;  // (never destroyed: the detached thread reads it to the end)
+    return *s;
+}
+std::atomic<int> g_account_every{-1};  // -1: not read yet (PYCAUSET_ACCOUNT_CHECK)
+
+bool account_every() {
+    int v = g_account_every.load(std::memory_order_relaxed);
+    if (v < 0) {
+        const char* e = std::getenv("PYCAUSET_ACCOUNT_CHECK");
+        v = e && *e && *e != '0' ? 1 : 0;
+        int expected = -1;
+        g_account_every.compare_exchange_strong(expected, v, std::memory_order_relaxed);
+        v = g_account_every.load(std::memory_order_relaxed);
+    }
+    return v == 1;
+}
+
+uint64_t growth(uint64_t now, uint64_t was, int64_t pool_growth) {
+    const int64_t g = static_cast<int64_t>(now) - static_cast<int64_t>(was) - pool_growth;
+    return g > 0 ? static_cast<uint64_t>(g) : 0;
+}
+
+// One reading for every live watch (the sampler's mutex held). The pool's kept blocks are the
+// engine's: grown, they are memory a call freed into the pool; fallen, a block lent again (to a
+// claim, which counts it).
+void sample(Sampler& s) {
+    const ProcessPrivate p = read_process_private();
+    const uint64_t claims = budget::claims(), pool = pool_held();
+    for (AccountWatch* w : s.watches) {
+        const uint64_t c = claims - std::min(claims, w->claims0);
+        const int64_t dp = static_cast<int64_t>(pool) - static_cast<int64_t>(w->pool0);
+        const uint64_t g = growth(p.committed, w->start.committed, dp), r = growth(p.resident, w->start.resident, dp);
+        Plan::AccountRecord& a = w->r;
+        a.claimed = std::max(a.claimed, c);
+        a.grown = std::max(a.grown, g);
+        a.unaccounted = std::max(a.unaccounted, g - std::min(g, c));
+        a.unaccounted_resident = std::max(a.unaccounted_resident, r - std::min(r, c));
+        ++a.samples;
+    }
+}
+
+void run_sampler(Sampler& s) {
+    Plan::serve_only();
+    std::unique_lock<std::mutex> lk(s.m);
+    for (;;) {
+        s.wake.wait(lk, [&] { return !s.watches.empty(); });
+        s.wake.wait_for(lk, std::chrono::milliseconds(5));
+        if (!s.watches.empty()) sample(s);
+    }
+}
+
+// (`own`: the plan's own claim, made before the watch begins: the claims' start leaves it out)
+AccountWatch* watch_begin(const char* op, uint64_t own) {
+    auto* w = new AccountWatch;
+    w->r.op = op ? op : "";
+    Sampler& s = sampler();
+    std::lock_guard<std::mutex> lk(s.m);
+    w->start = read_process_private();
+    w->claims0 = budget::claims() - std::min(budget::claims(), own);
+    w->pool0 = pool_held();
+    s.watches.push_back(w);
+    if (!s.started) {
+        s.started = true;
+        std::thread([&s] { run_sampler(s); }).detach();
+    }
+    s.wake.notify_all();
+    return w;
+}
+
+int64_t past_tolerance(const Plan::AccountRecord& r) {
+    return static_cast<int64_t>(r.unaccounted) - static_cast<int64_t>(r.tolerance());
+}
+
+void watch_end(AccountWatch* w) {
+    Plan::AccountRecord r;
+    {
+        Sampler& s = sampler();
+        std::lock_guard<std::mutex> lk(s.m);
+        sample(s);  // (the end: the claim still held, the result in it)
+        s.watches.erase(std::find(s.watches.begin(), s.watches.end(), w));
+        r = w->r;
+        s.last = r;
+        if (s.worst.op.empty() || past_tolerance(r) > past_tolerance(s.worst)) s.worst = r;
+    }
+    delete w;
+    if (!r.within() && debug_trace::logging()) {
+        char line[320];
+        std::snprintf(line, sizeof line,
+                      "account check: %s took %llu bytes of private memory past its claims (claimed %llu, grown %llu, "
+                      "resident past them %llu; tolerance %llu)",
+                      r.op.c_str(), static_cast<unsigned long long>(r.unaccounted),
+                      static_cast<unsigned long long>(r.claimed), static_cast<unsigned long long>(r.grown),
+                      static_cast<unsigned long long>(r.unaccounted_resident),
+                      static_cast<unsigned long long>(r.tolerance()));
+        debug_trace::log_only(line);
+    }
+}
+}  // namespace
+
+Plan::State::~State() {
+    if (account) watch_end(account);
+}
+
+Plan::AccountRecord Plan::last_account(bool worst, bool reset) {
+    Sampler& s = sampler();
+    std::lock_guard<std::mutex> lk(s.m);
+    AccountRecord r = worst ? s.worst : s.last;
+    if (reset) s.last = s.worst = {};
+    return r;
+}
+
+void Plan::check_account(bool every) { g_account_every.store(every ? 1 : 0, std::memory_order_relaxed); }
 
 namespace {
 // Per thread: an operation is planned on the thread that called it; its pool workers carry it for
@@ -758,6 +899,9 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         s.scratch->moved();
         s.governing_before = t_governing;
         t_governing = &s;
+        constexpr uint64_t kWatched = uint64_t{64} << 20;
+        if (!t_preview && (account_every() || want >= kWatched || cost.result_bytes >= kWatched))
+            s.account = watch_begin(s.op, claimed());
         s.resident_room = room > claimed() ? room - claimed() : 0;
     }
     // The operands' records, as the decision placed them; the kept ones draw its room. A nested

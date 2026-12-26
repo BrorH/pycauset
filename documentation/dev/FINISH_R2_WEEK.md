@@ -178,6 +178,32 @@ not only in a hand-off.
 a live view copies the whole storage [write]; (c) 487, a transposed scaled integer copy written
 out first [blocks]. Each a separate PR with old-vs-new numbers.
 
+### The meters first (2026-12-25, renewed focus to 2026-12-31)
+
+The engine's own accounts must match what each system measures, on Linux and on Windows, before
+any further memory or byte fix is judged. Until then a fix's "planned against measured" has no
+measured side on Windows. In order:
+
+1. **The memory account checks itself** (MEMORY_PLAN.md §10 step 1): every governing plan's claims
+   against the process's private memory (Windows commit and private working set, Linux RssAnon),
+   gated in CI on both runners and recorded by `residency.py`. The first gap it names is
+   OpenBLAS's per-thread buffers, committed on Windows: a standing hold of the commit room.
+2. **The I/O ledger counts on Windows**: the PC's 54k `inv` read 47.5 GB and wrote 52.4 GB with the
+   ledger at 0, because every read and write went through the mapping (0 bytes of ReadFile and
+   WriteFile). The ledger records each storage's read route and why, counts what the engine asked
+   for through the shared reader and writer, and splits the measured side into the engine's
+   traffic and the system's own (mapped write-back, page faults), per step, on both systems.
+   *Built (2026-12-26):* the ledger counts `mapped_read` (bytes the shared reader and the value
+   reader hand out of a file's mapping) and `mapped_written` (bytes written into one and reported
+   to the write-behind), and records each storage's read route with its reason;
+   `residency.py` records those totals beside the device's with every run. On Linux the same
+   inverse was 0 explicit, 72 MB mapped read and 72 MB mapped written, matching the device
+   (tests/engine/test_ledger_equals_device.py). Still open: why the PC's reads took the mapping
+   (the next PC run's `routes` says), the writers that report nothing (a product's result: the
+   W-list), and a split per step inside a call.
+3. Then the byte fixes, each judged by those meters at real scale on the PC: first the shared
+   reader releasing the pages of a Streamed operand it has read (MEMORY_PLAN.md §10).
+
 ## 5a. How a new issue gets slotted in (instead of redirecting the work)
 
 When you (or a thread) raise a new issue during the week:

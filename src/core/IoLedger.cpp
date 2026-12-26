@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <memory>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <set>
 #include <unordered_map>
@@ -22,8 +23,9 @@ namespace {
 // the window in that slot that last recorded it.
 constexpr int kSlots = 8;
 struct Counts {
-    std::atomic<uint64_t> c[4] = {};
+    std::atomic<uint64_t> c[kKinds] = {};
     std::atomic<uint64_t> size{0};
+    std::atomic<const char*> route{""};
     uint64_t seen[kSlots] = {};
 };
 struct Window {
@@ -32,6 +34,10 @@ struct Window {
 };
 std::mutex g_m;
 std::unordered_map<const void*, Counts*> g_index;
+// Every file mapping's data range by its first byte (file_mapped), for add_within.
+std::mutex g_files_m;
+std::map<const char*, uint64_t> g_files;
+std::unordered_map<const MemoryMapper*, const char*> g_file_of;  // (the same mappings, by storage)
 std::deque<Counts> g_store;
 Window g_windows[kSlots];
 int g_open = 0;
@@ -45,7 +51,8 @@ bool env_check() {
 }
 
 Entry entry_of(const void* s, const Counts& c) {
-    return Entry{s, c.c[0].load(), c.c[1].load(), c.c[2].load(), c.c[3].load(), c.size.load()};
+    return Entry{s,         c.c[0].load(), c.c[1].load(), c.c[2].load(), c.c[3].load(),
+                 c.c[4].load(), c.c[5].load(), c.size.load(), c.route.load()};
 }
 
 struct Init {
@@ -76,6 +83,53 @@ void add(Kind k, const void* storage, uint64_t bytes) {
     Counts& c = counts_of(storage);
     c.c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
     if (k == Kind::created && c.size.load(std::memory_order_relaxed) < bytes) c.size.store(bytes);
+}
+
+void add_within(Kind k, const void* at, uint64_t bytes) {
+    const auto* p = static_cast<const char*>(at);
+    const char* storage = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_files_m);
+        auto it = g_files.upper_bound(p);
+        if (it == g_files.begin()) return;
+        --it;
+        if (p >= it->first + it->second) return;
+        storage = it->first;
+    }
+    std::lock_guard<std::mutex> lk(g_m);
+    counts_of(storage).c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
+}
+
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
+    const char* data = nullptr;
+    uint64_t bytes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_files_m);
+        const auto it = g_file_of.find(storage);
+        if (it == g_file_of.end()) return;  // (RAM storage: no file mapping)
+        data = it->second;
+        bytes = g_files[data];
+    }
+    add_within(Kind::mapped_read, data, bytes / of * part);
+}
+
+void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes) {
+    if (!data || !bytes) return;
+    std::lock_guard<std::mutex> lk(g_files_m);
+    g_files[static_cast<const char*>(data)] = bytes;
+    g_file_of[storage] = static_cast<const char*>(data);
+}
+
+void file_unmapped(const MemoryMapper* storage, const void* data) {
+    std::lock_guard<std::mutex> lk(g_files_m);
+    g_files.erase(static_cast<const char*>(data));
+    g_file_of.erase(storage);
+}
+
+void routed(const void* storage, const char* reason) {
+    if (!g_on.load(std::memory_order_relaxed) || !storage) return;
+    std::lock_guard<std::mutex> lk(g_m);
+    counts_of(storage).route.store(reason, std::memory_order_relaxed);
 }
 
 void sized(const void* storage, uint64_t bytes) {
@@ -110,7 +164,8 @@ std::vector<Entry> stop(int slot) {
     for (const auto& [c, before] : w.touched) {
         Entry e = entry_of(before.storage, *c);
         e.read -= before.read, e.put -= before.put, e.written -= before.written, e.created -= before.created;
-        if (e.read || e.put || e.written || e.created) out.push_back(e);
+        e.mapped_read -= before.mapped_read, e.mapped_written -= before.mapped_written;
+        if (e.read || e.put || e.written || e.created || e.mapped_read || e.mapped_written) out.push_back(e);
     }
     if (g_open == 0 && !g_check) {  // nothing counts any more: forget the storages
         g_on = false;

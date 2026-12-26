@@ -17,6 +17,7 @@
 // caller's claim when that covers it. The user's storage made inside a call (a lazy result
 // realized) is not the call's: Plan::Outside.
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -294,6 +295,31 @@ public:
         uint64_t claimed = 0, peak = 0, over = 0, unplanned = 0;
     };
     static ScratchRecord last_scratch(bool reset_unplanned = false);
+    // The memory account checked against the machine (MEMORY_PLAN.md §10 step 1). While a
+    // governing plan lives, the process's private memory (MemoryGovernor.hpp's ProcessPrivate:
+    // Windows commit charge and private working set, Linux RssAnon) is sampled every 5 ms, at its
+    // start and at its end, beside the engine's claims (budget::claims: the call's plan, its steps,
+    // its nested plans and any other claim) and the buffer pool's kept blocks. Per sample, the
+    // private memory's growth since the plan began, less the pool's growth, is what the call
+    // took; past the claims' growth it is memory the account does not hold. The record keeps the
+    // largest of each over the call. Watched: every governing plan whose claim or result is
+    // 64 MiB or more (a few microseconds a call), and every one once check_account(true) is set
+    // (the tests' gate; env PYCAUSET_ACCOUNT_CHECK=1). Records only: nothing is decided by it.
+    struct AccountRecord {
+        std::string op;
+        uint64_t claimed = 0;      // the most the claims stood above their start
+        uint64_t grown = 0;        // the most the committed private memory grew (the pool's growth off)
+        uint64_t unaccounted = 0;  // the most it stood past the claims' growth at one sample
+        uint64_t unaccounted_resident = 0;  // the same for the resident private memory
+        uint64_t samples = 0;
+        // The gate: measured <= claimed + max(64 MiB, 3%) (§10 step 1).
+        uint64_t tolerance() const { return std::max<uint64_t>(uint64_t{64} << 20, claimed / 100 * 3); }
+        bool within(bool resident = false) const { return (resident ? unaccounted_resident : unaccounted) <= tolerance(); }
+    };
+    // The last watched plan's record; `worst`: of the records since the last reset, the one
+    // furthest past its tolerance (committed figure), or the largest one within it. A reset forgets both.
+    static AccountRecord last_account(bool worst = false, bool reset = false);
+    static void check_account(bool every);
     // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
     // (budget::keep_resident), asked once per call: under the governing plan the first answer for
     // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
