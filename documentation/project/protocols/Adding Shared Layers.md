@@ -61,7 +61,6 @@ Every line is held by a tool, named in the last column. A PR that leaves one out
 | Its probe at run time, for "uses it in part" | `core/IoLedger.hpp` | the meter in CI runs every registered operation |
 | **Every routine that fits is moved onto it in the same PR.** One that is not is on the legacy list, with the reason in the PR | the routines | the legacy list only shrinks |
 | Its box, its column in the adoption table, the generated wiring | `documentation/internals/Architecture.md` | `check_engine_map.py` |
-| The scorecard, regenerated | `LAYER_ENFORCEMENT.md` | `check_layers.py --update` |
 
 The order of work that keeps the build green: the door first, then the key on the ingredient
 with every existing user on the legacy list (the build passes, nothing has changed), then the

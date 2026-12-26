@@ -471,7 +471,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     {
         const double wr = double(wr1 - wr0), wc = double(wc1 - wc0);
         const double stored = std::min(wr * wc, (wr * wc + std::min(wr, wc)) / 2);
-        work::add(blas::units<W>(stored * double(w) * (gather && scatter ? 2.0 : 1.0)), work::Kind::kernels);
+        work::add(blas::units<W>(stored * double(w) * (gather && scatter ? 2.0 : 1.0)), work::Route::product);
     }
     const MemoryMapper* mp = src ? nullptr : m.require_mapper();
     // The stored rows (math/Access.hpp; made rows: each panel's L is the layout rebased to them).

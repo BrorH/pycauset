@@ -55,6 +55,10 @@ jobs:
             jq -r '"base=\(.base.sha)", "base_ref=\(.base.ref)", "head=\(.head.sha)", "url=\(.html_url)", "fork=\(.head.repo.fork)", "labels=\([.labels[].name] | join(","))"' pr.json
             echo "title<<PYCAUSET_EOF"; jq -r .title pr.json; echo "PYCAUSET_EOF"
           } >> "$GITHUB_OUTPUT"
+          # Who set each label, and through which app: `layer-guards` counts only when the maintainer set it
+          # by hand (check_pr_rules.by_hand).
+          gh api --paginate "repos/$REPO/issues/$N/events?per_page=100" | jq -s 'add' > "$RUNNER_TEMP/label_events.json"
+          echo "PYCAUSET_LABEL_EVENTS=$RUNNER_TEMP/label_events.json" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4  # the base branch: its tools judge the PR
         with:
           ref: ${{ steps.pr.outputs.base_ref }}

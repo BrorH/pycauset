@@ -77,7 +77,7 @@ def test_the_union_of_classes_is_the_largest_of_theirs():
 
 
 def test_every_class_of_the_operator_table_has_a_bound():
-    names = {c for _, _, reads, _ in pc._native._operators() for c in reads}
+    names = {c for _, _, reads, *_ in pc._native._operators() for c in reads}
     for c in names:
         bound([c], [GB], GB, GB)
 
