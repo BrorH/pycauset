@@ -134,7 +134,7 @@ std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::c
 // Spectra's init() starts from v = A v0 / ||A v0|| (v0 its fixed-seed random vector) without a
 // guard: for the zero matrix that is 0 / 0, every Ritz value is nan and the solver raises
 // ("TridiagEigen: eigen decomposition failed"). The first product is checked; only when it is
-// exactly zero is `a` read, once. All zero: returns false (every eigenvalue is 0, exactly).
+// exactly zero is `a` read, row by row. All zero: returns false (every eigenvalue is 0, exactly).
 // Otherwise a column j holding a nonzero gives the start v0 + e_j, whose product A v0 + A e_j
 // = A e_j is that column: not zero.
 template <class Solver>
@@ -158,8 +158,14 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
 
 
 uint64_t cpu_detail::nonzero_column(const MatrixBase& a) {
-    const auto some = reduce_axis(a, "any", 0);
-    return contains(*some, false) ? arg_extreme(*some, true) : a.cols();
+    const uint64_t m = a.rows(), n = a.cols();
+    std::vector<double> row(n);
+    for (uint64_t i = 0; i < m; ++i) {
+        read_rows(a, i, i + 1, row.data());
+        for (uint64_t j = 0; j < n; ++j)
+            if (row[j] != 0.0) return j;
+    }
+    return n;
 }
 
 // The one order of top-k values (CpuKernelsCommon.hpp): |value| descending; values whose

@@ -395,8 +395,8 @@ sequenceDiagram
   `past` / `future` / `interval` (`flatnonzero`, `:719-732`), `_move`'s relabelling (`argsort`,
   `:970`), `_poset_string` builds an n x n NumPy bool matrix (`:244`), `synthetic._closed` builds
   CSR with `np.unique` / `bincount` (`synthetic.py:59-68`), `validate_causal_matrix` takes a
-  non-PyCauset input through `np.asarray` (`causet.py:52`). `is_chain` / `is_antichain` count
-  the relations of `restrict(elements)`.
+  non-PyCauset input through `np.asarray` (`causet.py:52`). `is_chain` / `is_antichain` loop over
+  `C[i, j]` element reads, one binding call each (`causet.py:769-789`).
 
 ## Adoption
 
@@ -435,7 +435,7 @@ layer; "part" = some of it; "no" = local; "n/a" = not applicable.
 | save of a point set (`_points_matrix`, payload) | n/a | n/a | n/a | no | n/a | no: `DenseMatrix::set` per value (`bind_order.cpp:326`) | n/a | no | part: links saved as `E`, intervals not |
 | `validate_causal_matrix` | part: `M @ M` int32 path counts | no: generic ops | no: `bit_triangular_kernel` reads `stored_row` (bypass) | no | n/a | n/a | `std::vector<int32_t>` per thread | yes | no: builds the bits of a pending input |
 | `C @ C`, `C @ C.T` | part | no: outside the families | no: `access::layout_of` stored rows | no | own (256 chunks) | raw `writable_row` | `std::vector` | yes | no: builds bits of points and edges |
-| `is_chain`, `is_antichain` | n/a | yes: restriction, then counts | yes | no | n/a | n/a | n/a | no | yes (no bits) |
+| `is_chain`, `is_antichain` | n/a | no | no: k^2 element reads from Python | no | n/a | n/a | n/a | no | yes (no bits) |
 
 ## Key call paths
 
