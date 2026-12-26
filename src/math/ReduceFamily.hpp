@@ -72,6 +72,7 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
@@ -108,7 +109,7 @@ inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
     const uint64_t r = b % 64;
     if (r) {
         const uint64_t m = std::min<uint64_t>(len, 64 - r);
-        c += cpu_detail::popcount_word((p[0] >> r) & (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1));
+        c += cpu_detail::popcount_word((p[0] >> r) & low_bits(m));
         len -= m;
         ++p;
     }
@@ -120,7 +121,7 @@ inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
 // are seen).
 inline void bits_seen(const uint64_t* w, uint64_t b, uint64_t len, bool& one, bool& zero) {
     const auto partial = [&](uint64_t q, uint64_t r, uint64_t m) {  // m bits of word q from bit r
-        const uint64_t mask = m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1, v = (w[q] >> r) & mask;
+        const uint64_t mask = low_bits(m), v = (w[q] >> r) & mask;
         one = one || v != 0;
         zero = zero || v != mask;
     };
@@ -185,7 +186,7 @@ inline uint64_t first_bit(const uint64_t* w, uint64_t b, uint64_t len, bool one)
     const uint64_t flip = one ? 0 : ~uint64_t{0};
     for (uint64_t k = 0; k < len;) {
         const uint64_t q = (b + k) / 64, r = (b + k) % 64, m = std::min<uint64_t>(len - k, 64 - r);
-        const uint64_t mask = m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1, v = ((w[q] ^ flip) >> r) & mask;
+        const uint64_t mask = low_bits(m), v = ((w[q] ^ flip) >> r) & mask;
         if (v) return k + static_cast<uint64_t>(std::countr_zero(v));
         k += m;
     }
@@ -1036,7 +1037,7 @@ bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h
         if (pair < 0 && p.mode == zip::Mode::Bits) pair = static_cast<int>(r);
     }
     v0 = pair < 0 ? pc.p[0].value : pc.p[pair].run.v0, v1 = pair < 0 ? pc.p[0].value : pc.p[pair].run.v1;
-    const uint64_t mask = w == 64 ? ~uint64_t{0} : (uint64_t{1} << w) - 1;
+    const uint64_t mask = low_bits(w);
     for (uint64_t r = 0; r < 64; ++r) {
         if (r >= h) { rows[r] = 0; continue; }
         const zip::Piece<C>& p = pc.p[r];
@@ -1259,7 +1260,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 continue;
             }
             for (uint64_t b0 = r0; b0 < r1; b0 += 64) {
-                const uint64_t h = std::min<uint64_t>(64, r1 - b0), all = h == 64 ? ~uint64_t{0} : (uint64_t{1} << h) - 1;
+                const uint64_t h = std::min<uint64_t>(64, r1 - b0), all = low_bits(h);
                 std::fill(cache.set, cache.set + 64, false);
                 for (uint64_t c0 = j0; c0 < j1; c0 += 64) {
                     const uint64_t wc = std::min<uint64_t>(64, j1 - c0);

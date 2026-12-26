@@ -3,6 +3,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/IoLedger.hpp"
 
@@ -537,7 +538,7 @@ uint64_t clear_pages(std::vector<uint64_t>& bits, uint64_t p0, uint64_t p1, bool
     uint64_t clear = 0;
     while (p0 < p1) {
         const uint64_t w = p0 / 64, b = p0 % 64, n = std::min<uint64_t>(64 - b, p1 - p0);
-        const uint64_t m = (n == 64 ? ~uint64_t{0} : ((uint64_t{1} << n) - 1)) << b;
+        const uint64_t m = pycauset::low_bits(n) << b;
         clear += pycauset::cpu_detail::popcount_word(~bits[w] & m);
         if (mark) bits[w] |= m;
         p0 += n;

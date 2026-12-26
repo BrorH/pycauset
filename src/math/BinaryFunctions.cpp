@@ -232,22 +232,18 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
         if (!w) throw std::overflow_error("Python integer out of bounds for int64 / uint64");
         d = *w;
     }
-    auto m = ObjectFactory::create_matrix(1, 1, d, Structure::DENSE, std::string());
-    visit_dtype(d, [&](auto tag) {
+    return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         using R = rules::Rules<T>;
         if constexpr (R::is_bool) {
-            static_cast<DenseMatrix<bool>&>(*m).set(0, 0, s.as_complex() != std::complex<double>(0.0, 0.0));
+            return one_element<bool>(s.as_complex() != std::complex<double>(0.0, 0.0));
         } else if constexpr (R::is_int) {
-            T v{};
-            if (s.kind == ScalarArg::Kind::Int) v = s.negative ? static_cast<T>(s.i) : static_cast<T>(s.u);
-            else v = static_cast<T>(s.as_complex().real());
-            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = v;
+            if (s.kind == ScalarArg::Kind::Int) return one_element<T>(s.negative ? static_cast<T>(s.i) : static_cast<T>(s.u));
+            return one_element<T>(static_cast<T>(s.as_complex().real()));
         } else {
-            static_cast<DenseMatrix<T>&>(*m).data(PYCAUSET_RAW)[0] = R::from_complex(s.as_complex());
+            return one_element<T>(R::from_complex(s.as_complex()));
         }
     });
-    return m;
 }
 
 }  // namespace pycauset

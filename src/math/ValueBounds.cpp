@@ -245,11 +245,8 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
         // 2^53, the factor is a double).
         std::vector<int64_t> row(m.cols());
         read_rows(m, 0, 1, row.data());
-        if (row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
-            auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
-            id->set_scalar(static_cast<double>(row[0]));
-            return id;
-        }
+        if (row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53))
+            return identity_matrix(m.rows(), m.cols(), dt, static_cast<double>(row[0]));
     }
     // A closure C +- C^T or a cast view k * C over causal bits (unmaterialized, an integer factor):
     // the same bits with its cell values (the factor applied, exact: they are values of the

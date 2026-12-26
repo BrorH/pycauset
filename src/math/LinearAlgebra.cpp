@@ -877,8 +877,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             if (a.cols() >= std::min(a.rows(), b.cols())) return matmul_now(a, b);
             // Narrower: the first k diagonal places hold the composed factor, every other place is
             // a structural zero on both sides, so 0 whatever the factor (inf too).
-            const auto pa = ObjectFactory::create_matrix(a.rows(), a.cols(), a.get_data_type(), Structure::IDENTITY, "");
-            const auto pb = ObjectFactory::create_matrix(b.rows(), b.cols(), b.get_data_type(), Structure::IDENTITY, "");
+            const auto pa = identity_matrix(a.rows(), a.cols(), a.get_data_type());
+            const auto pb = identity_matrix(b.rows(), b.cols(), b.get_data_type());
             const auto prod = dispatch_matmul(*pa, *pb);
             if (is_integer_or_bit(prod->get_data_type()) && int_factors_compose_inexact(identity_factor(a), identity_factor(b)))
                 return scalar_op(*scalar_op(*prod, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(identity_factor(a).real()))),
@@ -1094,8 +1094,7 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     const uint64_t xc = X.cols();
     const uint64_t rows_out = left ? std::min(m, nd) : m;  // the rows of X read
     const uint64_t cols_out = left ? n : std::min(nd, n);  // the columns written
-    std::vector<W> d(nd);
-    read_diagonal(D, d.data());
+    auto d = diagonal_values<W>(D);
     for (auto& v : d) v = diag_round_to(v, c);
     const IntRange lim = dtype_range(r);
     const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
@@ -1412,13 +1411,11 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         // where the operand holds 0.0999755859375.
         const std::complex<double> fa = identity_factor(a), fb = identity_factor(b);
         if (is_integer_or_bit(r) && int_factors_compose_inexact(fa, fb)) {
-            const auto plain = ObjectFactory::create_matrix(m, n, r, Structure::IDENTITY, "");
+            const auto plain = identity_matrix(m, n, r);
             return scalar_op(*scalar_op(*plain, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fa.real()))),
                              ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fb.real())));
         }
-        auto res = ObjectFactory::create_matrix(m, n, rt, Structure::IDENTITY);
-        res->set_scalar(compose_factors(fa, fb));
-        return res;
+        return identity_matrix(m, n, rt, compose_factors(fa, fb));
     }
     auto identity_times = [&](const MatrixBase& id, const MatrixBase& other) {
         // The identity's element as it reads (a scaled single-precision view rounds its value to
@@ -1528,9 +1525,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             });
         };
         if (mm_int(r)) {
-            std::vector<int64_t> x(m), y(m);
-            read_diagonal(a, x.data());
-            read_diagonal(b, y.data());
+            auto x = diagonal_values<int64_t>(a), y = diagonal_values<int64_t>(b);
             const bool u64 = r == DataType::UINT64;
             // Compared exactly, in 128 bits (as doubles, 2**63, one past INT64_MAX, passed the
             // check and wrapped).
@@ -1550,16 +1545,12 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             write([&]<typename E>(uint64_t i) { return diag_elem_from_int<E>(p[i]); });
             return res;
         } else if (is_complex_dtype(r)) {
-            std::vector<std::complex<double>> x(m), y(m);
-            read_diagonal(a, x.data());
-            read_diagonal(b, y.data());
+            auto x = diagonal_values<std::complex<double>>(a), y = diagonal_values<std::complex<double>>(b);
             debug_trace::set_last("cpu.matmul.diagonal");
             write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(x[i] * y[i]); });
             return res;
         } else {
-            std::vector<double> x(m), y(m);
-            read_diagonal(a, x.data());
-            read_diagonal(b, y.data());
+            auto x = diagonal_values<double>(a), y = diagonal_values<double>(b);
             debug_trace::set_last("cpu.matmul.diagonal");
             write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(std::complex<double>(x[i] * y[i], 0.0)); });
             return res;
@@ -1585,8 +1576,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             auto stored = [&](uint64_t i, uint64_t j) { return lower ? (hd ? j <= i : j < i) : (hd ? j >= i : j > i); };
             auto run = [&](auto wtag) -> bool {
                 using W = typename decltype(wtag)::type;
-                std::vector<W> d(m);
-                read_diagonal(D, d.data());
+                auto d = diagonal_values<W>(D);
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
                 std::vector<W> rows(std::min(block, m) * n);
                 const IntRange lim = dtype_range(r);

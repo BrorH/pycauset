@@ -738,8 +738,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
 template <typename W>
 std::vector<W> read_x(const VectorBase& v, uint64_t n, uint64_t at) {
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
-    std::vector<Wide> xw(v.size());
-    read_rows(*as_row_matrix(v), 0, 1, xw.data());
+    auto xw = vector_values<Wide>(v);
     std::vector<W> x(n, W(0));
     for (uint64_t k = 0; k < xw.size(); ++k) x[at + k] = static_cast<W>(xw[k]);
     return x;

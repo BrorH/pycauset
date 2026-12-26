@@ -328,8 +328,7 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     if (rounded && m.get_structure() != Structure::DENSE) return false;
     const double s = rounded ? 1.0 : m.get_scalar().real();
     const uint64_t rows = m.rows(), cols = m.cols();
-    std::vector<double> xw(cols);
-    read_rows(*as_row_matrix(v), 0, 1, xw.data());
+    auto xw = vector_values<double>(v);
     std::vector<float> x(cols);
     for (uint64_t k = 0; k < cols; ++k) x[k] = static_cast<float>(xw[k]);
     bool readable = false, ok = true;

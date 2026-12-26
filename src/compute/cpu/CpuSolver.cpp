@@ -2,6 +2,7 @@
 // solvers (svd, solve, lstsq, triangular solve and inverse, factorizations, eigen): CpuLinalg.cpp;
 // matmul and the iterative eigen solvers: CpuMatmul.cpp and CpuIterative.cpp; element-wise
 // + - * / in the zip family (math/ZipFamily.hpp).
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
@@ -129,13 +130,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
                     uint64_t word = row_ptr[w];
                     if (word == 0) continue;
 
-                    if (w == num_words - 1) {
-                        const uint64_t bits_in_last_word = (max_bit_index % 64) + 1;
-                        if (bits_in_last_word < 64) {
-                            const uint64_t mask = (1ULL << bits_in_last_word) - 1;
-                            word &= mask;
-                        }
-                    }
+                    if (w == num_words - 1) word &= last_word_mask(max_bit_index + 1);
 
                     while (word != 0) {
                         const int bit = std::countr_zero(word);

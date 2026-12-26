@@ -68,11 +68,11 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     require_bitwise_dtype(d, "~ (bitwise not)");
     // ~a is a ^ (all ones): True for bool, -1 (two's complement) or the largest value for an
     // integer dtype. The zip family's words for bits, its rows for the rest.
-    auto ones = ObjectFactory::create_matrix(1, 1, d, Structure::DENSE, std::string());
-    visit_dtype(d, [&](auto tag) {
+    const auto ones = visit_dtype(d, [](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_bool) static_cast<DenseMatrix<bool>&>(*ones).set(0, 0, true);
-        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data(PYCAUSET_RAW)[0] = static_cast<T>(~T(0));
+        if constexpr (rules::Rules<T>::is_bool) return one_element<bool>(true);
+        else if constexpr (rules::Rules<T>::is_int) return one_element<T>(static_cast<T>(~T(0)));
+        else return nullptr;  // (refused above)
     });
     return bitwise(a, *ones, BitwiseOp::Xor);
 }

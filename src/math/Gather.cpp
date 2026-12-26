@@ -8,6 +8,7 @@
 // large one; a scatter keeps it: Gather.hpp). Loops are scheduled by ParallelBlocks (on the
 // calling thread below 2^17 elements).
 #include "../compute/cpu/Popcount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -766,7 +767,7 @@ struct BitSink {
         }
     }
     void or_at(uint64_t b, uint64_t v, uint64_t n) const {
-        if (n < 64) v &= (uint64_t{1} << n) - 1;
+        v &= low_bits(n);
         if (!v) return;
         const uint64_t s = b & 63;
         std::atomic_ref<uint64_t>(words[b >> 6]).fetch_or(v << s, std::memory_order_relaxed);
@@ -1541,7 +1542,7 @@ void fill_row(const MaskBits::Row& r, uint64_t i, uint64_t k, const Put& put) {
     const uint64_t nw = (r.bits + 63) / 64;
     for (uint64_t q = 0; q < nw; ++q) {
         uint64_t v = r.w[q];
-        if (q + 1 == nw && (r.bits & 63)) v &= (uint64_t{1} << (r.bits & 63)) - 1;
+        if (q + 1 == nw) v &= last_word_mask(r.bits);
         while (v) {
             put(k++, i, r.first + 64 * q + static_cast<uint64_t>(std::countr_zero(v)));
             v &= v - 1;
@@ -1700,7 +1701,7 @@ std::unique_ptr<VectorBase> masked(const MatrixBase& a, const Mask& mask, uint64
 void fill_bit_run(uint64_t* w, uint64_t bit, uint64_t n, bool x) {
     while (n > 0) {
         const uint64_t off = bit & 63, take = std::min<uint64_t>(64 - off, n);
-        const uint64_t mask = (take == 64 ? ~uint64_t{0} : ((uint64_t{1} << take) - 1)) << off;
+        const uint64_t mask = low_bits(take) << off;
         uint64_t& word = w[bit >> 6];
         word = x ? (word | mask) : (word & ~mask);
         bit += take;
@@ -1715,7 +1716,7 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
         const uint64_t so = sbit & 63;
         uint64_t x = src[sbit >> 6] >> so;
         if (so != 0 && so + take > 64) x |= src[(sbit >> 6) + 1] << (64 - so);
-        const uint64_t low = take == 64 ? ~uint64_t{0} : ((uint64_t{1} << take) - 1);
+        const uint64_t low = low_bits(take);
         uint64_t& word = dst[bit >> 6];
         word = (word & ~(low << off)) | ((x & low) << off);
         bit += take;

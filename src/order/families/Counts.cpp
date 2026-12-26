@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -116,7 +117,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             const uint64_t* r = b.words(i);
             auto word = [&](uint64_t t) {
                 uint64_t w = r[t];
-                if (nb - t * 64 < 64) w &= (uint64_t{1} << (nb - t * 64)) - 1;
+                w &= low_bits(nb - t * 64);
                 return w;
             };
             uint64_t w = q < nw ? word(q) << s : 0;
