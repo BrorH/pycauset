@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/Stored.hpp"
@@ -22,6 +23,7 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
         throw std::logic_error("materialise: a strict upper triangle (natural labelling) only");
     const uint64_t n = L.rows;
     const core::Plan plan = family_plan("materialise", m, triangle_bytes(n));
+    work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
     if (n < 2) return out;
     // Through the result's stored-data object (core/Stored.hpp): whole rows, each byte once

@@ -130,9 +130,9 @@ inline bool factor_not_finite(const MatrixBase& m) {
 // meet the structural zeros as 0 * inf. Null: nothing to round.
 inline std::unique_ptr<MatrixBase> single_operand(const MatrixBase& m, DataType result) {
     const DataType d = m.get_data_type();
-    if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, DataType::FLOAT32, Keep::Structure);
+    if (result == DataType::FLOAT32 && d == DataType::FLOAT64) return convert(m, result, Keep::Structure);
     if (result == DataType::COMPLEX64 && (d == DataType::FLOAT64 || d == DataType::COMPLEX128))
-        return convert(m, d == DataType::FLOAT64 ? DataType::FLOAT32 : DataType::COMPLEX64, Keep::Structure);
+        return convert(m, d == DataType::FLOAT64 ? promotion::resolve_real(result) : result, Keep::Structure);
     return nullptr;
 }
 
@@ -153,9 +153,7 @@ inline bool int_factors_compose_inexact(std::complex<double> s, std::complex<dou
 // int64 / uint64 (where the exact accumulation raises on an actual overflow). One rule for
 // matmul and dot.
 inline DataType product_int_dtype(const IntRange& ra, const IntRange& rb, uint64_t k, DataType r) {
-    const IntRange sum = range_scale(range_mul(ra, rb), k);
-    if (const auto dt = bounded_int_dtype(sum, r)) return *dt;
-    return past64_signed(sum, r) ? DataType::INT64 : DataType::UINT64;
+    return exact_int_dtype(range_scale(range_mul(ra, rb), k), r);
 }
 
 
@@ -179,12 +177,9 @@ inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b,
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return std::nullopt;
     const IntRange r = interval(*ra, *rb);
-    std::optional<DataType> dt;
-    if (mixed) dt = bounded_int_dtype(r, DataType::INT64) ? DataType::INT64 : (r.lo >= 0 ? bounded_int_dtype(r, DataType::UINT64) : std::nullopt);
-    else dt = bounded_int_dtype(r, numpy_r);
-    if (!dt) return IntPlan{past64_signed(r, mixed ? DataType::UINT64 : numpy_r) ? DataType::INT64 : DataType::UINT64, false};
-    auto holds = [&](const IntRange& x) { return bounded_int_dtype(x, *dt) == *dt; };
-    return IntPlan{*dt, holds(*ra) && holds(*rb)};
+    const DataType dt = mixed ? rules::int_dtype(exact_in_int64(r), 64) : exact_int_dtype(r, numpy_r);
+    auto holds = [&](const IntRange& x) { return bounded_int_dtype(x, dt) == dt; };
+    return IntPlan{dt, bounded_int_dtype(r, mixed ? dt : numpy_r) && holds(*ra) && holds(*rb)};
 }
 
 // The int64 buffer of a vector's values (uint64 values mod 2^64) and whether they are uint64.

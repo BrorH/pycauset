@@ -66,7 +66,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         // The values as dense bit words (the reader's bit write-out, RawRows.hpp), under the
         // call's plan (the result's place and disk room, decided before it is made).
         const MatrixBase* in[] = {&a};
-        const core::Plan plan = entry_plan("convert", in, result_bytes_of(rows, cols, DataType::BIT, Structure::DENSE));
+        const core::Plan plan = entry_plan("convert", in, result_bytes_of<bool>(rows, cols, Structure::DENSE));
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());  // zeroed
         values::bit_words(a, *out);
         return out;
@@ -158,7 +158,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (a.get_structure() == Structure::IDENTITY && !a.is_subview() && !is_complex_dtype(a.get_data_type())) {
         const std::complex<double> f = a.is_conjugated() ? std::conj(a.get_scalar()) : a.get_scalar();
         if (f.imag() == 0.0 && !std::isfinite(f.real()) && (a.rows() != a.cols() || is_complex_dtype(dt))) {
-            auto plain = ObjectFactory::create_matrix(a.rows(), a.cols(), DataType::FLOAT64, Structure::DENSE, "");
+            auto plain = std::make_unique<DenseMatrix<double>>(a.rows(), a.cols(), std::string());
             const double d = a.rows() > 0 && a.cols() > 0 ? a.get_element_as_double(0, 0) : 0.0;
             for (uint64_t i = 0; i < std::min(a.rows(), a.cols()); ++i) plain->set_element_as_double(i, i, d);
             debug_trace::set_last("convert.identity_nonfinite");
@@ -202,14 +202,14 @@ std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
 // rows), the bytes of a symmetric or a diagonal matrix unpacked.
 static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, bool has_diagonal) {
     const MatrixBase* in[] = {&a};
-    const core::Plan plan = entry_plan("pack_as", in, result_bytes_of(a.rows(), a.cols(), DataType::BIT, s));
+    const core::Plan plan = entry_plan("pack_as", in, result_bytes_of<bool>(a.rows(), a.cols(), s));
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = static_cast<const DenseMatrix<bool>&>(copy ? *copy : a);
     const uint64_t n = a.rows(), stride = d.stride_bytes() / 8, nw = (n + 63) / 64;
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
-    auto out = make_matrix(s, DataType::BIT, n, n, "", opts);
+    auto out = make_matrix(s, promotion::kTruth, n, n, "", opts);
     const uint64_t* w = d.data(PYCAUSET_READ);
     auto* t = s == Structure::TRIANGULAR ? &static_cast<TriangularMatrix<bool>&>(*out) : nullptr;
     const access::Layout L = t ? access::layout_of(*t) : access::Layout{};

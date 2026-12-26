@@ -80,15 +80,16 @@ uint64_t broadcast_axis(const std::vector<const MatrixBase*>& ops, bool rows) {
 // leaves of one operation can differ: a signed leaf beside a uint64 one whose values all fit int64
 // is the operation's int64 on the whole matrix (no dtype holds int64 and uint64 in general).
 DataType result_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
-    const bool has_signed = std::any_of(leaves.begin(), leaves.end(), [](const auto& l) {
+    const auto with_sign = std::find_if(leaves.begin(), leaves.end(), [](const auto& l) {
         return is_signed_int_dtype(l->get_data_type());
     });
     // (a uint64 leaf's values are scanned only beside a signed one)
     std::vector<DataType> dts;
     for (const auto& l : leaves) {
-        const bool fits = has_signed && l->get_data_type() == DataType::UINT64 &&
+        const DataType d = l->get_data_type();
+        const bool fits = with_sign != leaves.end() && d == DataType::UINT64 &&
                           (l->rows() * l->cols() == 0 || extremes(*l).hi.i <= static_cast<int128>(INT64_MAX));
-        dts.push_back(fits ? DataType::INT64 : l->get_data_type());
+        dts.push_back(fits ? promotion::resolve_exact(promotion::BinaryOp::Add, d, (*with_sign)->get_data_type()) : d);
     }
     return promote_dtypes(dts);
 }

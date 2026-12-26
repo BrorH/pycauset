@@ -167,8 +167,8 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
             if (view_only) return map::two_valued(a, alg, k, out, f, "scalar.view");
             return dense ? map::dense(a, k, out, f, "scalar.map") : map::unary(a, alg, k, out, f, "scalar.map");
         };
-        if (compute == DataType::COMPLEX64) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
-        return go(DataType::FLOAT64, RealTimesComplex<double>{scalar_as<std::complex<double>>(s)});
+        if (compute == DataType::COMPLEX64) return go(promotion::resolve_real(compute), RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
+        return go(promotion::resolve_real(compute), RealTimesComplex<double>{scalar_as<std::complex<double>>(s)});
     }
     if (conversion && view_only) return nullptr;  // (a cast is written out)
     if (conversion) {
@@ -259,7 +259,7 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
                                 : static_cast<int128>(std::numeric_limits<uint64_t>::max());
     if (a.rows() * a.cols() > 0 && (range.lo < lo || range.hi > hi))
         throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    return run_exact(a, to_signed ? DataType::INT64 : DataType::UINT64, op, int_arg(k));
+    return run_exact(a, rules::int_dtype(to_signed, 64), op, int_arg(k));
 }
 
 // nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
@@ -412,7 +412,7 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
     const std::complex<double> f = a.get_scalar();
     if (a.get_data_type() == DataType::FLOAT16 && f.imag() == 0.0 && std::signbit(f.real()) && std::isfinite(f.real()) &&
         a.get_structure() != Structure::DENSE && a.get_structure() != Structure::IDENTITY && !a.is_subview()) {
-        auto w = convert_operand(*a.multiply_scalar(-1.0), DataType::FLOAT32, Keep::Structure);
+        auto w = convert_operand(*a.multiply_scalar(-1.0), rules::compute_dtype(a.get_data_type()), Keep::Structure);
         w->set_scalar(-1.0);
         return w;
     }
@@ -425,7 +425,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     // uint64 with a signed NumPy integer (or a signed matrix with np.uint64): NumPy has no integer
     // dtype for both; PyCauset computes exactly in int64.
     const bool mixed64 = int_arith && s.strong && uint64_with_signed(in, s.strong_dtype);
-    DataType target = mixed64 ? DataType::INT64 : promotion::resolve_scalar(op, in, s);
+    DataType target = mixed64 ? promotion::resolve_exact(promotion::BinaryOp::Add, in, s.strong_dtype) : promotion::resolve_scalar(op, in, s);
     bool bounded = false;  // target holds every value of the exact result
     std::unique_ptr<MatrixBase> kept;  // (NumPy's dtype first, measured: bounded_scalar's rule)
     if (int_arith && is_int_dtype(target)) {
@@ -437,14 +437,12 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
             // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
             // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
             if (ra->hi > kInt64Top || rk->hi > kInt64Top || r.hi > kInt64Top || r.lo < std::numeric_limits<int64_t>::min()) {
-                const bool to_signed = mixed64 ? (bounded_int_dtype(r, DataType::INT64).has_value() || r.lo < 0)
-                                               : past64_signed(r, target);
+                const bool to_signed = mixed64 ? exact_in_int64(r) : past64_signed(r, target);
                 return checked_int64_scalar(a, op, rk->lo, to_signed, r);
             }
             if (!mixed64) {
                 // No dtype from `target` up holds r (a negative range from uint64): int64 does.
-                const auto dt = bounded_int_dtype(r, target);
-                target = dt ? *dt : DataType::INT64;
+                target = exact_int_dtype(r, target);
             }
             bounded = true;
             if (kept && kept->get_data_type() == target) return kept;
@@ -520,7 +518,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, Scalar
     // bool * bool scalar (the only bool result): a copy of the bits or all False.
     if (out == DataType::BIT) {
         if (s.as_complex() != std::complex<double>(0.0, 0.0)) return bitwise(a, a, BitwiseOp::And);
-        return ObjectFactory::create_matrix(a.rows(), a.cols(), DataType::BIT, Structure::DENSE, "");
+        return ObjectFactory::create_matrix(a.rows(), a.cols(), out, Structure::DENSE, "");
     }
 
     // A rectangular identity times (or over a finite non-zero) scalar of another dtype: the
@@ -642,8 +640,7 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         DataType target = a.get_data_type();
         if (const auto ra = int_range(a)) {
             if (ra->hi > kInt64Top) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
-            const auto dt = bounded_int_dtype(range_neg(*ra), target);
-            target = dt ? *dt : DataType::INT64;  // (-x of uint64 values below 2^63)
+            target = exact_int_dtype(range_neg(*ra), target);  // (-x of uint64 values below 2^63)
             if (a.get_structure() != Structure::IDENTITY)
                 return run_exact(a, target, ScalarOpKind::Mul, ScalarArg::from_int64(-1));
         }

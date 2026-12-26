@@ -140,7 +140,7 @@ only a layer may hold takes a key (`core/Keys.hpp`): a writable pointer into sto
 `data(PYCAUSET_RAW)`, which compiles in the storage classes, in core and in the files of a legacy
 list that only shrinks (`core/LegacyRawGrants.inc`). `tools/layers.json` says for every layer of
 this page how it is locked; `tools/check_layers.py` holds that table to the code, and the
-scorecard in LAYER_ENFORCEMENT.md shows which layers are locked by a key, which by a count that
+scorecard that `tools/check_layers.py` prints shows which layers are locked by a key, which by a count that
 only goes down, and which still have an open lock. The counts for what no key can lock (a plan, a
 dtype, a loop, a thread or a cache of a routine's own) are `tools/check_bypasses.py`'s: every layer
 has one, a key, or a reason why it needs none.
@@ -317,7 +317,7 @@ progress ticks), **Lazy** (deferred or cached).
 | Routine group (chapter) | Dtype | Class | Kernel | Reads | Plan | Sizes | Writes | Progress | Lazy |
 |---|---|---|---|---|---|---|---|---|---|
 | `+ - * /` ([[internals/engine-map/Element-wise, reductions and shapes|EW]]) | part: local ladders | part: O(1) shortcuts first | zip | yes (band walk: StoredRows past the memory) | yes (`entry_plan`) | own (bands: `access::bands` step) | yes (NaN patch of `*` raw) | yes (pool) | yes: `lazy_zip`, extremes kept |
-| comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: `value_dtype`, own `result_dtype` table, `common_dtype` | part | zip | yes (band walk) | yes | own | yes | yes | no |
+| comparisons, bitwise, binary functions, `where`, `clip` (EW) | part: own `result_dtype` table, `common_dtype` | part | zip | yes (band walk) | yes | own | yes | yes | no |
 | element-wise math, scalar ops, powers, `astype` (EW) | yes (+ bounds) | part: local `algebra_of`, `imag` of real dense | map | yes (band walk; tiles path still the mapping) | yes (`"map"`); none for bool casts, `pack_as` to bits | own | yes (bool casts, `pack_as` bits raw) | yes | `abs`, casts pending; factor views |
 | whole reductions (EW) | yes | n/a | reduce | yes (flat route through StoredRows) | yes (`"reduce"`) | own | n/a | yes | `sum`, `trace` cached; others not |
 | axis reductions (EW) | yes | n/a | reduce (`each_row`, `each_column`) | yes (band walk on the row parts) | **no** | own | raw (`vector_of`) | yes | pending product: Python `ones @ A` |
@@ -784,9 +784,9 @@ chapter); the chapters name each file again where it plugs in.
 |---|---|
 | `Types.hpp` | `DataType`, `Structure`, the enums every layer shares |
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
-| `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
+| `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once, the shared routes that work its values (held by `tests/engine/test_operation_routes.py`) and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
-| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), two kinds: `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); `kernels`, the engine's own loops (a family's values, `pattern::count_loop`; the order layer's products in `lanes_product`, the packed and half matvecs: the iterative solvers' operator applications); exported as `_native._work_counted(kind)` |
+| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), one count per shared route (`work::Route`): `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); the engine's own loops under `map`, `zip`, `reduce`, `scan` (`pattern::count_loop`), `gather`, `product` (the bit and integer products, the packed and half matvecs) and `order` (the order layer's families), together `kernels`; exported as `_native._work_counted(route)` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |
@@ -970,23 +970,28 @@ date.
 
 <!-- engine-map:wiring:begin (generated by tools/check_engine_map.py --update; do not edit) -->
 
-**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 29 files outside its own.
+**`dtype.promotion`**: result and compute dtypes (core/PromotionResolver); 34 files outside its own.
 
+- `include/pycauset/math/DerivedAlgebra.hpp`
 - `src/bindings/bind_core.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/bindings/operand.hpp`
 - `src/bindings/scalar_args.hpp`
+- `src/compute/cpu/CpuIterative.cpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Bitwise.cpp`
 - `src/math/BlockOps.cpp`
 - `src/math/Compare.cpp`
+- `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/ElementwiseMath.cpp`
 - `src/math/ElementwiseParams.cpp`
+- `src/math/ElementwisePredicates.cpp`
+- `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
@@ -1606,11 +1611,11 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Dtype layer
 
-- **Local result-dtype rules.** The integer-bounds composition (resolve, then `int_range`, then
-  `bounded_int_dtype`, then uint64 / int64 by sign) is still written per entry: Elementwise
-  `bounded_elementwise`, `kron_dtype` (`Kron.cpp:49`), `binary_function`, ScalarOps, `int_plan`,
-  `cross` (`VectorProducts.cpp`), MatVec; Compare's narrowed compute dtype (`value_dtype`,
-  `Compare.cpp:61-74`); `common_dtype` of `where` / `clip` (`Select.cpp:84`).
+- **Local result-dtype rules.** No routine writes a dtype out (`dtype_named`): the picks are
+  ValueBounds' (`exact_int_dtype`, `exact_in_int64`, `uint64_with_signed_dtype`, `value_dtype`) and
+  promotion's. The order of the steps (resolve, `int_range`, the pick, which kernel) is still each
+  entry's: Elementwise `bounded_elementwise`, `kron_dtype`, `binary_function`, ScalarOps, `int_plan`;
+  and `common_dtype` of `where` / `clip` (`Select.cpp:84`).
 - **Two grid-dtype rules.** `promote_dtypes` / `block_dtype` at construction
   (`BlockMatrix.cpp:48-59`) and `result_dtype` with a uint64 leaf scan for results
   (`BlockOps.cpp:82-94`).

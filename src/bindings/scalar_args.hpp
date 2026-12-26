@@ -50,7 +50,7 @@ inline bool to_scalar_arg(const py::handle& obj, pycauset::ScalarArg& out) {
     if (PyBool_Check(p)) {
         out = pycauset::ScalarArg::from_int64(p == Py_True ? 1 : 0);
         out.strong = true;
-        out.strong_dtype = pycauset::DataType::BIT;
+        out.strong_dtype = pycauset::promotion::kTruth;
         return true;
     }
     if (PyLong_Check(p)) { out = scalar_arg_from_pyint(obj); return true; }

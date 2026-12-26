@@ -101,6 +101,14 @@ def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dic
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+def _written(tmp_path, expr: str) -> dict:
+    """One call's writes. The volume's counter (Windows) has every other program's writes in it
+    (14 MB in one CI run), and they only add: the least of three runs there."""
+    operand = _operand()
+    runs = 3 if sys.platform == "win32" else 1
+    return min((_measure(tmp_path, operand, expr, "write") for _ in range(runs)), key=lambda m: m["device_written"])
+
+
 def _agree(measured: float, ledger: float, size: float) -> bool:
     # Within 5% of the operand's size and 4 MiB: the file's header, metadata and sector rounding.
     return abs(measured - ledger) <= max(4 * MIB, 0.05 * size)
@@ -142,7 +150,8 @@ def test_bytes_read_are_the_ledgers(tmp_path, expr):
 
 
 WRITES = [
-    pytest.param("A + A", id="add"),
+    # (made here: A + A is lazy, and unread it wrote nothing: 0 equalled 0)
+    pytest.param("native.materialize(A + A)", id="add"),
     # Written through the mapping past RAM: the device wrote the result, the ledger 0 bytes.
     pytest.param("native.materialize(A @ A)", id="matmul", marks=_mapped("the result's 69 MiB, ledger 0")),
 ]
@@ -153,8 +162,9 @@ WRITES = [
 def test_bytes_written_are_the_ledgers(tmp_path, expr):
     if not sys.platform.startswith("linux"):
         pytest.importorskip("psutil")
-    m = _measure(tmp_path, _operand(), expr, "write")
+    m = _written(tmp_path, expr)
     size = N * N * 8
+    assert m["ledger_written"] + m["mapped_written"] + m["device_written"] >= 0.5 * size, m  # (it wrote its result)
     assert _agree(m["device_written"], m["ledger_written"], size), m
 
 
@@ -187,7 +197,7 @@ def test_the_ledger_sees_mapped_reads(tmp_path, expr):
 def test_the_ledger_sees_mapped_writes(tmp_path, expr):
     if not sys.platform.startswith("linux"):
         pytest.importorskip("psutil")
-    m = _measure(tmp_path, _operand(), expr, "write")
+    m = _written(tmp_path, expr)
     size = N * N * 8
     assert _agree(m["device_written"], m["ledger_written"] + m["mapped_written"], size), m
 

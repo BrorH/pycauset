@@ -458,7 +458,7 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
             // Read in the operand's own dtype (an unsigned one too: uint64 past 2^63 has no sign
             // bit), bool as int8 and half precision as single.
             return detail::map_predicate(a, f, algebra_of(f),
-                                         d == DataType::BIT ? DataType::INT8 : is_int_dtype(d) ? d : rules::compute_dtype(d));
+                                         is_integer_or_bit(d) ? promotion::resolve_int_loop(d) : rules::compute_dtype(d));
         case MathFn::Square: {
             // NumPy's square of bool is int8, and x * x = x for 0 and 1: the operand's values in int8
             // (one pass, the call's result: it takes an out=).

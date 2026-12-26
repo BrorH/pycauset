@@ -9,6 +9,7 @@
 #include <string>
 
 #include "MapFamily.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 
@@ -70,7 +71,7 @@ std::unique_ptr<MatrixBase> with_predicate(MathFn f, G&& g) {
 }  // namespace
 
 std::unique_ptr<MatrixBase> map_predicate(const MatrixBase& a, MathFn f, pattern::Algebra alg, DataType compute) {
-    return with_predicate(f, [&](auto fn) { return map::unary(a, alg, compute, DataType::BIT, fn, "map.predicate"); });
+    return with_predicate(f, [&](auto fn) { return map::unary(a, alg, compute, promotion::kTruth, fn, "map.predicate"); });
 }
 
 }  // namespace pycauset::detail

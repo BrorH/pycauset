@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/WorkCount.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
@@ -81,6 +82,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
     const BitRows& L = m.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("links: a strict upper triangle (natural labelling) only");
+    work::add(double(m.layout().stored()), work::Route::order);  // (a pair each: core/WorkCount.hpp)
     if (auto e = links_without_rows(m)) return e;
     if (auto e = links_by_probe(m)) return e;  // rows on demand from points: never their whole rows
     // The rows in order and the links' rows on demand: the stored bits read about twice.
