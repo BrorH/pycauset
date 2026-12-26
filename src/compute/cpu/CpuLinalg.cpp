@@ -25,7 +25,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -592,18 +591,15 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
                 bool singular_raises) {
     const T* fa = cls::expect<DenseMatrix<T>>(f).data(PYCAUSET_READ);
     const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
     if (singular_raises)
         for (uint64_t j = 0; j < n; ++j)
             if (fa[j * n + j] == T(0))
                 throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    // Solved in a buffer of B's (the plan's: lapack_cost's right-hand sides), X written from it.
-    const core::PoolScratch<T> xb(n * nrhs);  // (X solved here, then written through the sink)
-    T* xp = xb.get();
     std::copy(bp, bp + n * nrhs, xp);
-    const auto out = [&] { write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { std::copy(xp + i0 * nrhs, xp + i1 * nrhs, dst); }); };
-    if (n == 0 || nrhs == 0) return out();
+    if (n == 0 || nrhs == 0) return;
     constexpr bool cplx = rules::Rules<T>::is_complex;
     auto conjugate = [&] {
         for (uint64_t i = 0; i < n * nrhs; ++i) xp[i] = rules::Rules<T>::conj(xp[i]);
@@ -616,14 +612,13 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
         for (uint64_t j = 0; j < n; ++j) swap_row(j);
         trsm_rows<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
         trsm_rows<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
-        return out();
+        return;
     }
     if (cplx && trans == 2) conjugate();
     trsm_rows<T>(CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
     trsm_rows<T>(CblasLower, CblasNoTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
     for (uint64_t j = n; j-- > 0;) swap_row(j);
     if (cplx && trans == 2) conjugate();
-    out();
 }
 
 // X = A^-1 B for A = L L^H (lower: C's lower triangle is L) or A = U^H U (C's upper triangle is
@@ -635,17 +630,14 @@ template <typename T>
 void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
     const T* fa = cls::expect<DenseMatrix<T>>(c).data(PYCAUSET_READ);
     const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
+    T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.cho_solve");
     const uint64_t n = c.rows(), nrhs = b.cols();
-    const core::PoolScratch<T> xb(n * nrhs);  // (as lu_solve_t's)
-    T* xp = xb.get();
     std::copy(bp, bp + n * nrhs, xp);
-    if (n != 0 && nrhs != 0) {
-        const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
-        trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
-        trsm_rows<T>(uplo, lower ? CblasConjTrans : CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
-    }
-    write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { std::copy(xp + i0 * nrhs, xp + i1 * nrhs, dst); });
+    if (n == 0 || nrhs == 0) return;
+    const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
+    trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(uplo, lower ? CblasConjTrans : CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
 }
 }  // namespace
 
