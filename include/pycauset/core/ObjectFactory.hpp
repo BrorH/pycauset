@@ -78,7 +78,12 @@ std::unique_ptr<MatrixBase> one_element(T value) {
 template <typename T, typename F>
 std::unique_ptr<VectorBase> vector_of(uint64_t n, const F& f) {
     auto out = std::make_unique<DenseVector<T>>(n, std::string());
-    for (uint64_t q = 0; q < n; ++q) out->set(q, f(q));  // (bool: packed bits)
+    if constexpr (std::is_same_v<T, bool>) {
+        for (uint64_t q = 0; q < n; ++q) out->set(q, f(q));  // (packed bits)
+    } else {  // (its own new storage: set() asks at every element whether it is shared)
+        T* const p = out->data(PYCAUSET_RAW);
+        for (uint64_t q = 0; q < n; ++q) p[q] = f(q);
+    }
     return out;
 }
 
