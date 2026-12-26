@@ -141,7 +141,9 @@ only a layer may hold takes a key (`core/Keys.hpp`): a writable pointer into sto
 list that only shrinks (`core/LegacyRawGrants.inc`). `tools/layers.json` says for every layer of
 this page how it is locked; `tools/check_layers.py` holds that table to the code, and the
 scorecard in LAYER_ENFORCEMENT.md shows which layers are locked by a key, which by a count that
-only goes down, and which are still open.
+only goes down, and which still have an open lock. The counts for what no key can lock (a plan, a
+dtype, a loop, a thread or a cache of a routine's own) are `tools/check_bypasses.py`'s: every layer
+has one, a key, or a reason why it needs none.
 
 ```mermaid
 flowchart LR
@@ -150,6 +152,7 @@ flowchart LR
         rules["DtypeRules: per-type answers for kernels"]
         vb["ValueBounds and measured: widen integers by exact range"]
         disp["DTypeDispatch and ClassQuestions: tag to C++ type, no RTTI"]
+        bits["RawRows and Popcount: bits as 64-bit words"]
     end
     subgraph OP["Operator layer"]
         sres["StructureResolver and Pattern: result class from the algebra"]
@@ -210,6 +213,7 @@ flowchart LR
 | **Dtype: rulebook** | per-type answers inside kernels (kind, wide type, wrapping, complex order, isnan) | `math/DtypeRules.hpp` | `rules::Rules<T>`, `float_dtype`, `float_part_bits`, `compute_dtype` | [[internals/DType System|DType System]], `documentation/dev/Dtype Exceptions.md` |
 | **Dtype: value bounds** | an integer result widened by its operands' exact range: kept extremes, or measured on the operation's own read (`measured`, `ReadProbe`); a full reduction pass first where neither is there | `math/ValueBounds.hpp/.cpp`, `math/Reductions.hpp` | `int_range`, `bounded_int_dtype`, `pending_int_bound`, `widen`, `measured` | [[internals/DType System|DType System]] §5.1 |
 | **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
+| **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `values::bit_words`, `lower_bits`, `row_window`, `unpack_bits`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
 | **Operator: structure algebra** | the class of f(a), f(a, b), f(a, b, c), a @ b from the operation's declared algebra; O(1) zero results | `core/StructureResolver.hpp/.cpp`, `src/math/Pattern.hpp` | `resolve_result_structure`, `resolve_product_structure`, `pattern::unary_result`, `zero_result`, `class_under` | section 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]], `OPERATOR_LAYER.md` (why) |
 | **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `ScanFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `scan::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `SCAN_FAMILY.md` |
 | **Operator: value reader** | an operand's logical values in the compute type, a row segment, a block or a bit run at a time | `src/math/Values.hpp`, `Values*.cpp`, `math/ViewRead.hpp`, `src/math/ViewReadKernels.hpp`, `math/RawRows.hpp` | `values::Reader<C>`, `read_rows`, `read_diagonal`, `raw_rows` | the same chapter |
@@ -229,7 +233,8 @@ compared or switched on directly, not a switch on a local copy), `tools/check_me
 figure, private read or write loop or raw I/O outside core; per-file ratchet; it cannot see writes
 through `data()` or `writable_row()`), `tools/check_engine_map.py` (the map), the atlas and its
 read gate (`tests/atlas`, `core/ReadGate.hpp`: how often each cell reads its operands; coverage in
-section 6, "Verification").
+section 6, "Verification"), and `tools/check_layers.py` with `tools/check_bypasses.py` (every layer
+blocked: no new place that goes around one).
 
 ## 3. An operation end to end
 
@@ -1057,6 +1062,24 @@ date.
 - `src/math/ScalarOps.cpp`
 - `src/math/Select.cpp`
 - `src/math/VectorProducts.cpp`
+
+**`bits.words`**: bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount); 15 files outside its own.
+
+- `src/bindings/bind_matrix.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
+- `src/core/MemoryMapper.cpp`
+- `src/math/Conversions.cpp`
+- `src/math/Gather.cpp`
+- `src/math/MapFamily.hpp`
+- `src/math/ReduceFamily.hpp`
+- `src/math/ScanFamily.hpp`
+- `src/math/Values.hpp`
+- `src/math/VectorProducts.cpp`
+- `src/math/ZipEntry.hpp`
+- `src/math/ZipFamily.hpp`
+- `src/order/families/Counts.cpp`
+- `src/order/families/Intervals.cpp`
+- `src/order/families/Products.cpp`
 
 **`op.structure`**: the result's class from the operation's algebra (core/StructureResolver, math/Pattern); 11 files outside its own.
 

@@ -363,7 +363,7 @@ flowchart LR
 | workflow | trigger | gates |
 |---|---|---|
 | `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards on Linux); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
-| `pr-rules.yml` | PR (also labeled / unlabeled, edited) | `check_dispatch`, `check_memory`, `check_pr_rules`, `catalog.py check`; opens a `rule-violation` issue |
+| `pr-rules.yml` | PR (also labeled / unlabeled, edited) | `check_dispatch`, `check_memory`, `check_layers` (with `check_bypasses`: no new way around a shared layer), `check_pr_rules`, `catalog.py check`; opens a `rule-violation` issue |
 | `batch-bench.yml` | push to `r2` (runs when 5 or more commits since the last `ci-batch` run), dispatch | the whole `ci.yml` and `asan.yml`, `speed_gate.py` (instruction counts, limit 1.10), `parity`, `causal`, `bit_products`, `benchmarks/massive.py` in a 1 GB cgroup; commits the runs to `benchmarks/db`; issues `batch-ci-failure`, `benchmark-regression` |
 | `asan.yml` | push to `main` (code only), `workflow_call`, PR changing itself | ASan + UBSan build (`-O2 -g1`), `pytest_shards.py 4` with `OPENBLAS_NUM_THREADS=2` |
 | `fuzz.yml` | nightly 02:17, dispatch, PR changing the harness | `tests.fuzz.fuzz` (60 min), `tests.fuzz.expr` (20 min), `linalg_proof --quick`, the `timed` tests (retried once); files `fuzz` issues |
