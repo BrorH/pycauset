@@ -326,7 +326,7 @@ progress ticks), **Lazy** (deferred or cached).
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
-| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | raw | part | `C @ C` pending |
+| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader; the factor by StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
@@ -1289,18 +1289,26 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 20 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 28 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_persistence.cpp`
+- `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
+- `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuLinalg.cpp`
+- `src/compute/cpu/CpuMatmul.cpp`
+- `src/compute/cpu/CpuMatrixFunctions.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
+- `src/compute/ooc/SlabLu.cpp`
 - `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
+- `src/math/Decompositions.cpp`
+- `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
 - `src/math/Kron.cpp`
+- `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/ZipFamily.hpp`
@@ -1422,7 +1430,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 51 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 50 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/matrix/BitClosureMatrix.hpp`
@@ -1430,7 +1438,6 @@ date.
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
-- `src/compute/cpu/CpuIterative.cpp`
 - `src/compute/cpu/CpuKernelsCommon.hpp`
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
@@ -1757,27 +1764,24 @@ its line (and the matching cell of its chapter's adoption table).
   (`TiledGemm.cpp:96`, `TiledGemm.hpp:61-164`), the slab LU and solves
   (`SlabLu.cpp:233`, `:562`, `:690`, `:733`) report to the write-behind themselves.
 - **Raw result writes are counted and frozen.** Every writable storage pointer is taken with
-  `PYCAUSET_RAW`: 161 uses in the 33 files of `core/LegacyRawGrants.inc` (`raw_keys` in
+  `PYCAUSET_RAW`: 125 uses in the 29 files of `core/LegacyRawGrants.inc` (`raw_keys` in
   `tools/memory_ratchet.json`). No other file compiles with one, and a listed file's count only
   goes down. The entries below are that list's work.
-- **Raw result writes in the kernels.** `kron` / `outer` (`Kron.cpp:168`), `int_matmul_exact`
-  (`LinearAlgebra.cpp:153`), the diagonal products (`:1116`, `:1544`), the bit and triangular
-  products and split DGEMM (`CpuMatmul.cpp:212`, `:573`, `:740`, `:790`, `:853`, `:984`, `:1024`),
-  the dense solves and inverses (`CpuLinalg.cpp:423`, `:602`, `:641`, `:713-714`, `:795`, `:818`),
-  `expm` / `sqrtm` / `logm` (`CpuMatrixFunctions.cpp:417`, `:799`, `:822`, `:831`), the Krylov
-  basis (`CpuBlockKrylov.cpp:180`, `:396-398`), top-k eigenvectors (`CpuIterative.cpp:281-284`),
-  `pinv`'s factors (`Decompositions.cpp:1483-1488`), `compute_k` (`CpuSolver.cpp:106`, `:158`).
+- **Raw result writes in the kernels.** The popcount products (`CpuMatmul.cpp`: `bit_rows_product`,
+  `bit_triangular_kernel`, `bit_x_bit`), the dense product into its result, the solves and inverses
+  that LAPACK or BLAS rewrites in place (`CpuLinalg.cpp`), the back-transforms of `sqrtm` / `logm`
+  (`CpuMatrixFunctions.cpp`), the Krylov basis (`CpuBlockKrylov.cpp`), `pinv`'s factors
+  (`Decompositions.cpp`), `compute_k`'s fallback (`CpuSolver.cpp`). They rewrite, add into or read
+  back what they wrote, which the sink does not offer yet.
   `check_memory.py`'s `write_loops` ratchet cannot see writes through `data()` or `writable_row()`.
 - **Raw writes in the operator layer.** A mirrored bool zip result's lower half
   (`ZipFamily.hpp:862-866`), Gather's bit results (`Gather.cpp:319`, `:435`, `:1016`, `:1126`,
   `:1342`), the band zeroing of `triu` / `tril` after the sink wrote (`Gather.cpp:2033-2052`), the
   bool cast (`Conversions.cpp:68-70`), `pack_as` to bits (`Conversions.cpp:197-224`), the `*` NaN
-  patch (`Elementwise.cpp:485-506`), the checked int64 path (`Elementwise.cpp:240`, `:313`).
-- **Raw writes in the bindings.** NumPy import into a possibly file-backed object
-  (`numpy_import.hpp:204-220`), the binding's `gather` (`write_chunk`,
-  `matrix_indexing.cpp:1118-1138`), assignment arrays (`:512-521`), `_norm_axis`
-  (`bind_core.cpp:122-123`), the derived edges (`bind_persistence.cpp:233-237`), the `save_npy`
-  fallback (`:486`), `_points_matrix` by element `set` (`bind_order.cpp:319-329`).
+  patch (`Elementwise.cpp:485-506`), the checked int64 path of diagonals (`Elementwise.cpp`).
+- **Raw writes in the bindings.** NumPy import of a bool vector (`numpy_import.hpp`), the bits of
+  the binding's `gather` (`write_bits`, `matrix_indexing.cpp`), `_norm_axis`
+  (`bind_core.cpp:122-123`), `_points_matrix` by element `set` (`bind_order.cpp:319-329`).
 - **Bit views materialize outside the layers.** `materialize_in_place` makes the packed class by
   `std::make_unique` and writes rows raw on `ParallelFor` with no plan or tick
   (`BitClosureMatrix.hpp:280-316`, `:456-487`); `materialized_copy` is a serial `set` loop

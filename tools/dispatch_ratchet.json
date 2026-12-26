@@ -118,7 +118,7 @@
     "src/math/Gather.cpp": 6,
     "src/math/LinearAlgebra.cpp": 25,
     "src/math/LinearAlgebraShared.hpp": 3,
-    "src/math/MapFamily.hpp": 6,
+    "src/math/MapFamily.hpp": 3,
     "src/math/MatVec.cpp": 22,
     "src/math/MatrixFunctions.cpp": 1,
     "src/math/Pattern.hpp": 2,

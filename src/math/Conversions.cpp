@@ -257,7 +257,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
-            core::copy_into(*out->require_mapper(), a.require_mapper()->get_data(PYCAUSET_READ), bytes);
+            core::copy_into(*out->require_mapper(), *a.require_mapper());
             return out;
         }
     }

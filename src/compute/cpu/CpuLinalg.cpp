@@ -8,6 +8,7 @@
 // Anything else is a contract violation and throws.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"  // dense_rows
 #include "pycauset/math/Access.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
@@ -60,11 +61,11 @@ using cpu_detail::require_blas_dims;
 }
 
 // Rows [i0, i1) of dst = src^T (dst cols x rows, row-major; src rows x cols, row-major), row i
-// at dst + (i - i0) * rows, conjugated when Conj: a row-major buffer copied column-major for
+// at dst + (i - i0) * ld (ld >= rows), conjugated when Conj: a row-major buffer copied column-major for
 // LAPACK, or a column-major result read back (the eigenvectors of A from those of A^T). 64 x 64
 // tiles: the element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
 template <bool Conj, typename T>
-void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1, T* dst) {
+void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1, T* dst, size_t ld) {
     constexpr size_t B = 64;
     for (size_t t0 = i0; t0 < i1; t0 += B) {
         const size_t t1 = std::min(i1, t0 + B);
@@ -73,21 +74,37 @@ void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1
             for (size_t i = t0; i < t1; ++i)
                 for (size_t j = j0; j < j1; ++j) {
                     const T v = src[j * cols + i];
-                    if constexpr (Conj) dst[(i - i0) * rows + j] = rules::Rules<T>::conj(v);
-                    else dst[(i - i0) * rows + j] = v;
+                    if constexpr (Conj) dst[(i - i0) * ld + j] = rules::Rules<T>::conj(v);
+                    else dst[(i - i0) * ld + j] = v;
                 }
         }
     }
 }
 
-// All of dst = src^T, 64-row tiles of dst in parallel (into the kernels' own buffers).
 template <bool Conj, typename T>
-void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
+void transpose_rows(const T* src, size_t rows, size_t cols, size_t i0, size_t i1, T* dst) {
+    transpose_rows<Conj, T>(src, rows, cols, i0, i1, dst, rows);
+}
+
+// All of dst = src^T (rows ld apart), 64-row tiles of dst in parallel (into the kernels' own buffers).
+template <bool Conj, typename T>
+void transpose_into(const T* src, size_t rows, size_t cols, T* dst, size_t ld) {
     constexpr size_t B = 64;
     ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
         const size_t i0 = bi * B;
-        transpose_rows<Conj, T>(src, rows, cols, i0, std::min(cols, i0 + B), dst + i0 * rows);
+        transpose_rows<Conj, T>(src, rows, cols, i0, std::min(cols, i0 + B), dst + i0 * ld, ld);
     });
+}
+
+// A plain dense operand of T read once (io::dense_rows) into a kernel's own memory: column-major
+// (columns ld >= its rows apart), or as stored.
+template <typename T>
+void copy_columns(const MatrixBase& in, T* dst, size_t ld) {
+    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* p) { transpose_into<false, T>(p, r1 - r0, in.cols(), dst + r0, ld); });
+}
+template <typename T>
+void copy_rows(const MatrixBase& in, T* dst) {
+    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* p) { std::copy(p, p + (r1 - r0) * in.cols(), dst + r0 * in.cols()); });
 }
 
 // The kernels' input, a plain dense matrix of T (with_lapack_input checked it), copied into a
@@ -95,13 +112,15 @@ void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
 // claimed by the entry's plan (lapack_cost).
 template <typename T>
 void copy_input(const MatrixBase& in, std::vector<T>& buf, bool column_major = false) {
-    const auto& m = cls::expect<DenseMatrix<T>>(in);
+    (void)cls::expect<DenseMatrix<T>>(in);
     if (!column_major) {
-        buf.assign(m.data(PYCAUSET_READ), m.data(PYCAUSET_READ) + in.rows() * in.cols());
+        buf.clear();
+        buf.reserve(in.rows() * in.cols());
+        io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* p) { buf.insert(buf.end(), p, p + (r1 - r0) * in.cols()); });
         return;
     }
     buf.resize(in.rows() * in.cols());
-    transpose_into<false, T>(m.data(PYCAUSET_READ), in.rows(), in.cols(), buf.data());
+    copy_columns<T>(in, buf.data(), in.rows());
 }
 
 // The outputs the entry made for the input's type (cls::expect throws for another class).
@@ -330,7 +349,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
         // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
         // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
         if (v) {
-            transpose_into<false, T>(vr.data(), static_cast<size_t>(n), static_cast<size_t>(n), a.data());
+            transpose_into<false, T>(vr.data(), static_cast<size_t>(n), static_cast<size_t>(n), a.data(), static_cast<size_t>(n));
             std::vector<T>().swap(vr);
             write_rows<C>(*v, [&](uint64_t i0, uint64_t i1, C* dst) {
                 for (uint64_t r = i0; r < i1; ++r) {
@@ -368,7 +387,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
     const lapack_int w = std::max(n, qc);
     std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
-    transpose_into<false, T>(cls::expect<DenseMatrix<T>>(in).data(PYCAUSET_READ), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
+    copy_columns<T>(in, c.data(), static_cast<size_t>(m));
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.qr.geqrf");
@@ -409,11 +428,10 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 // by slabs with the same kernel (compute/ooc/SlabLu.hpp).
 template <typename T>
 void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
-    const T* a = cls::expect<DenseMatrix<T>>(in).data(PYCAUSET_READ);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     T* c = out_matrix<T>(f).data(PYCAUSET_RAW);
-    transpose_into<false, T>(a, static_cast<size_t>(m), static_cast<size_t>(n), c);
+    copy_columns<T>(in, c, static_cast<size_t>(m));
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
     debug_trace::set_last("cpu.lu_factor");
     if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
@@ -590,7 +608,6 @@ template <typename T>
 void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
                 bool singular_raises) {
     const T* fa = cls::expect<DenseMatrix<T>>(f).data(PYCAUSET_READ);
-    const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
     T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
@@ -598,7 +615,7 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
         for (uint64_t j = 0; j < n; ++j)
             if (fa[j * n + j] == T(0))
                 throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
-    std::copy(bp, bp + n * nrhs, xp);
+    copy_rows<T>(b, xp);
     if (n == 0 || nrhs == 0) return;
     constexpr bool cplx = rules::Rules<T>::is_complex;
     auto conjugate = [&] {
@@ -629,11 +646,10 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
 template <typename T>
 void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
     const T* fa = cls::expect<DenseMatrix<T>>(c).data(PYCAUSET_READ);
-    const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
     T* xp = out_matrix<T>(x).data(PYCAUSET_RAW);
     debug_trace::set_last("cpu.cho_solve");
     const uint64_t n = c.rows(), nrhs = b.cols();
-    std::copy(bp, bp + n * nrhs, xp);
+    copy_rows<T>(b, xp);
     if (n == 0 || nrhs == 0) return;
     const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
     trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
@@ -649,8 +665,6 @@ namespace {
 template <typename T>
 bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     using R = real_of_t<T>;
-    auto* A = &cls::expect<DenseMatrix<T>>(a);
-    auto* B = &cls::expect<DenseMatrix<T>>(b);
     debug_trace::set_last("cpu.lstsq.gelsd");
     const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
     if (m == 0 || n == 0 || k == 0) {
@@ -659,11 +673,8 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     }
     const uint64_t ldb = std::max(m, n);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
-    const T* ap = A->data(PYCAUSET_READ);
-    const T* bp = B->data(PYCAUSET_READ);
-    transpose_into<false, T>(ap, m, n, ac.data());
-    for (uint64_t i = 0; i < m; ++i)
-        for (uint64_t c = 0; c < k; ++c) bc[c * ldb + i] = bp[i * k + c];
+    copy_columns<T>(a, ac.data(), m);
+    copy_columns<T>(b, bc.data(), ldb);
     // A non-finite A: ?lascl rejects it through xerbla (stderr) and NumPy raises; refused first
     // with NumPy's message. A non-finite b NumPy solves (nan results): passed on (it raised).
     require_finite(ac.data(), ac.size(), "SVD did not converge in Linear Least Squares");
@@ -694,7 +705,6 @@ namespace {
 template <typename T>
 bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
     auto* A = &cls::expect<DenseMatrix<T>>(a);
-    auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* X = &cls::expect<DenseMatrix<T>>(x);
     debug_trace::set_last("cpu.solve.trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
@@ -702,7 +712,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     for (uint64_t i = 0; i < n; ++i)
         if (ap[i * n + i] == T(0)) throw pycauset::linalg_error("Singular matrix");
     T* xp = X->data(PYCAUSET_RAW);
-    std::copy(B->data(PYCAUSET_READ), B->data(PYCAUSET_READ) + n * nrhs, xp);
+    copy_rows<T>(b, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
     trsm_rows<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);

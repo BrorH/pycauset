@@ -9,6 +9,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -105,8 +106,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         const lapack_int info = cpu::blocking(cpu::Work::Triangular, blas::units<double>(blas::cost::trtri(ln)),
                                               [&] { return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln); });
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
-        ParallelFor(0, n, [&](size_t i) {
-            double* k = reinterpret_cast<double*>(Lk.writable_row(i, PYCAUSET_RAW));
+        io::write_each_row<double>(*K, n, [&](uint64_t i, double* k) {
             const double* r = m + i * n;
             for (uint64_t j = i + 1; j < n; ++j) k[j - i - 1] = -a * r[j];
         });

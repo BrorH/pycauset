@@ -120,6 +120,7 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole, bool scattered = fals
 // its pages at once, and written explicitly they were read back (review of PR 646 on Linux: +13%
 // to disk, 0.95 GiB read back), so it stays a ParallelCopy through the mapping.
 void copy_into(MemoryMapper& m, const void* src, size_t bytes);
+void copy_into(MemoryMapper& m, const MemoryMapper& src);  // (all of m's bytes, from the first of src's)
 
 class RangeWriter {
 public:

@@ -138,9 +138,8 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
         return;
     }
     const uint64_t run = sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0;  // a window: its runs of each row
-    const bool file = storage && storage->is_file_backed();
     // The route asked once (walk_of: explicit, or a file read by pieces; else none).
-    const std::optional<io::Walk> walk = file ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
+    const std::optional<io::Walk> walk = storage ? io::walk_of(*storage, a, 0, sr * row_bytes) : std::nullopt;
     // Untransposed y = S x: NumPy's one ?gemv's row blocks (gemv_row_blocks), in pieces of whole
     // blocks, so the bits are NumPy's at any size and a file under 512 MB still reads its pieces
     // explicitly (64 MB panels were past the walk's eighth: read through the mapping).
@@ -148,7 +147,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     const uint64_t cap = gemv_piece_cap(blocks && walk, sr * row_bytes);
     const std::vector<uint64_t> starts = blocks ? gemv_row_blocks(sr, sc, true, gemv_block_rows(sc, row_bytes, cap)) : std::vector<uint64_t>{};
     const GemvPieces g = blocks ? gemv_pieces(starts, row_bytes, cap) : GemvPieces{};
-    io::StoredRows(io::pitched_rows(a, sr, row_bytes, file), {blocks ? g.rows : row_panels(sr, row_bytes), run},
+    io::StoredRows(io::pitched_rows(a, sr, row_bytes, storage), {blocks ? g.rows : row_panels(sr, row_bytes), run},
                    io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const T* p = reinterpret_cast<const T*>(q.data);
@@ -317,7 +316,7 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
     std::vector<uint64_t> stored(starts.size());
     for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
-    io::StoredRows(io::pitched_rows(lo, m, pb, src.is_file_backed()), {std::move(stored), span * sizeof(T), !up},
+    io::StoredRows(io::pitched_rows(lo, m, pb, &src), {std::move(stored), span * sizeof(T), !up},
                    io::Passes::again)
         .for_each([&](const io::RowPiece& q) { up ? compute(q.r0, q.r1) : compute(m - q.r1, m - q.r0); });
 }

@@ -1,4 +1,5 @@
 #include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"  // dense_rows
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -198,11 +199,11 @@ py::object export_numpy(const MatrixBase& mat) {
     if (dt == DataType::BIT) {
         py::array_t<bool> out(shape);
         bool* dst = out.mutable_data();
-        const auto& b = static_cast<const DenseMatrix<bool>&>(src);
-        const uint64_t* words = b.data(PYCAUSET_READ);
-        const uint64_t stride = b.stride_bytes() / 8;
+        const uint64_t stride = static_cast<const DenseMatrix<bool>&>(src).stride_bytes() / 8;
         without_gil(n_elements, [&] {
-            pycauset::ParallelFor(0, rows, [&](size_t i) { pycauset::unpack_bits(words + i * stride, 0, cols, dst + i * cols); });
+            pycauset::io::dense_rows<uint64_t>(src, [&](uint64_t r0, uint64_t r1, const uint64_t* words) {
+                pycauset::ParallelFor(r0, r1, [&](size_t i) { pycauset::unpack_bits(words + (i - r0) * stride, 0, cols, dst + i * cols); });
+            });
         });
         return out;
     }
@@ -219,8 +220,11 @@ py::object export_numpy(const MatrixBase& mat) {
         return py::array(py::dtype(np_dt->name), shape, data, owner);
     }
     py::array out(py::dtype(np_dt->name), shape);
-    const void* data = src.require_mapper()->get_data(PYCAUSET_READ);
-    export_copy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()), rows * cols);
+    char* const to = static_cast<char*>(out.mutable_data());
+    const size_t row_bytes = static_cast<size_t>(cols) * static_cast<size_t>(out.itemsize());
+    pycauset::io::dense_rows<char>(src, [&](uint64_t r0, uint64_t r1, const char* p) {
+        export_copy(to + r0 * row_bytes, p, (r1 - r0) * row_bytes, (r1 - r0) * cols);
+    });
     return out;
 }
 

@@ -168,7 +168,7 @@ sequenceDiagram
 | PageRange | `core/PageRange.hpp` | page-aligned ranges for hints and drops | `pages_covering`, `pages_inside` | IO hints, WriteBehind | | |
 | IO hints (IOAccelerator) | `core/IOAccelerator.hpp/.cpp` | OS read hints on any range; the asked-band scope; resident-byte probes. The class itself: `_io_prefetch` / `_io_discard` only | `read_soon`, `read_soon_runs`, `runs_ahead`, `AskedScope`, `read_done`, `resident_bytes`, `any_resident`, `IOAccelerator::prefetch` | StoredRows, Access, RawRows, ViewRead, Values, Gather, TiledGemm, SlabLu, budget | madvise, PrefetchVirtualMemory, mincore | Out of Core "Hints" |
 | ReadRoute | `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp` | per operand per call: explicit (pread / ReadFile) or mapped, with the reason; the Cursor's reads | `choose_read_route`, `set_explicit_reads`, `explicit_read_min_bytes`, `StoredRows::Cursor::get/prefetch` | StoredRows, walk_of, StoredBits, ReduceFamily, Elementwise, bind_persistence | Plan::of, MemoryMapper handles and flush, BufferPool aligned blocks, `read_ahead` | `EXPLICIT_READS.md`, Out of Core "Explicit reads" |
-| StoredRows | `core/StoredRows.hpp`, `src/core/StoredRows.cpp` | a walk over stored rows: pieces, read-ahead, let go, kept part, explicit buffers' claim; made rows for pending element-wise operands | `StoredRows(layout, pieces, passes, made, route)`, `for_each`, `together`, `reached`, `walk_of`, `explicit_route`, `pieces_by_bytes`, `ask_band`, `dense_file_rows` | panel product, matvecs, map and reduce families, element-wise made rows, gathers, tiled GEMM, StoredBits, save and load | Cursor, Plan::keep, IO hints, budget::Claim | `EXPLICIT_IO.md`, `EXPLICIT_READS.md` |
+| StoredRows | `core/StoredRows.hpp`, `src/core/StoredRows.cpp` | a walk over stored rows: pieces, read-ahead, let go, kept part, explicit buffers' claim; made rows for pending element-wise operands | `StoredRows(layout, pieces, passes, made, route)`, `for_each`, `together`, `reached`, `walk_of`, `explicit_route`, `pieces_by_bytes`, `ask_band`, `dense_file_rows`, `dense_rows` (a whole dense operand copied out: the LAPACK inputs, right-hand sides, bool export) | panel product, matvecs, map and reduce families, element-wise made rows, gathers, tiled GEMM, StoredBits, save and load | Cursor, Plan::keep, IO hints, budget::Claim | `EXPLICIT_IO.md`, `EXPLICIT_READS.md` |
 | ReadGate | `core/ReadGate.hpp`, `src/core/ReadGate.cpp` | test only: page protection and a FIFO window that counts reads | `start`, `stop`, `covers` | tests/atlas/reads.py through `bind_diagnostics.cpp:201-216`; Plan::of | mprotect / VirtualProtect | `ACCESS_PLANNER.md` §2 |
 | AccessCounter | `core/AccessCounter.hpp`, state in `ProcessState.cpp` | counts per-element virtual accessor calls (the atlas's "generic") | `access_counter::hit` | MatrixBase / VectorBase element accessors | | Testing & Benchmarks |
 | io::Stored | `core/Stored.hpp`, `src/core/Stored.cpp` | the one writer object per storage per call: pieces, padding, structural diagonal, rectangles, held rows | `Stored`, `write`, `done`, `finish`, `rows<T>`, `bits`, `held_rows`, `write_rows`, `write_whole`, `fill_whole` | families, gathers, LAPACK outputs, integer panels, order writers, save payload, bit fills | RangeWriter, access::layout_of, Plan::step | `EXPLICIT_IO.md`, Out of Core "Explicit writes" |
@@ -392,7 +392,7 @@ sequenceDiagram
   - Order layer: `Relation::cursor()` raw words (`StoredBits.cpp:114`), used in order walks
     `Intervals.cpp:66,107,180,248`, `Reduction.cpp:40` (in order) and `:94` (random),
     `Restriction.cpp:33`, `Closure.cpp:122` (random), `Edges.cpp:140`, `EmbeddedPoints.cpp:158`,
-    `RelationMatrix.cpp:38,167,220`, `CausalMatrix.cpp:151` (natural labelling),
+    `RelationMatrix.cpp:38,167,220` and `moved_matrix`'s old rows, `CausalMatrix.cpp:151` (natural labelling),
     `bind_order.cpp:253`; `StoredBits.cpp:31` builds the bit layout from `get_data()`.
   - Products: `CpuMatmul.cpp:708,714` (triangular GEMM unpack), `:773,780` (`triangular_kernel`,
     B's rows re-read per row of A), `:803`, `:989,999` (`bit_x_bit`); BLAS on the mapped operands
@@ -410,7 +410,7 @@ sequenceDiagram
   - Element-wise: `Elementwise.cpp:708,734,761` (made rows' inputs and the zip's bit route).
   - Copies and export: `core::copy_into`'s source pointer (`RangeWriter.cpp:130-150`), its callers
     `Conversions.cpp:246` and `bind_matrix.cpp:857`; `copy_storage_now` (`PersistentObject.cpp:138`);
-    NumPy export (`bind_matrix.cpp:188, 216, 221`), `bind_matrix.cpp:809` (bit export),
+    NumPy export of a causal matrix and of values (`bind_matrix.cpp`), `bind_matrix.cpp:809` (bit export),
     `bind_order.cpp:498`, `bind_persistence.cpp:280-281` (edge lists), `:486` (W21's source).
   - The value reader itself reads bit words raw (`Values.hpp:605`) and the bit classes'
     `get`/`fill` (`DenseBitMatrix.cpp:139`, `TriangularBitMatrix.cpp:160`).
@@ -431,44 +431,34 @@ sequenceDiagram
 - **Private writers reporting to the write-behind** (the wiring's `write.private`): `CpuMatmul.cpp:138`,
   `TiledGemm.cpp:96`, `TiledGemm.hpp:61,67,154,164`, `SlabLu.cpp:233,562,690,733,734`.
 - **Raw writers of storage outside the sink and the write-behind** About 30 once the seven `CpuMatmul` kernels are counted one by one; O(n^2) results first:
-  1. `kron` / `outer`: `Kron.cpp:168` (`DenseMatrix::data()`, tiles in row order).
-  2. `int_matmul_exact`: `LinearAlgebra.cpp:153`.
   3. capped `matrix_power`: `LinearAlgebra.cpp:281` (`capped_product` into `z.data()`).
-  4. `D @ X` dense: `diag_dense_blocks`, `LinearAlgebra.cpp:1116`.
   5. `D @ T` per element: `typed.set(i, j, e)` in a loop, `LinearAlgebra.cpp:1544`.
   6. product with a non-finite factor: per-element zeroing of the whole result,
      `LinearAlgebra.cpp:889-892`; non-finite patches `:745, 782` (`set_value`).
-  7. `CpuMatmul.cpp`: `bit_rows_product` (`:212`, with the mirrored column), the split-DGEMM
-     result (`:573`), `triangular_gemm` (`:740`, `Lc.writable_row`), `triangular_kernel`
-     (`:790`), `bit_x_dense_kernel` (`:853`), `bit_triangular_kernel` (`:984`), `bit_x_bit`
-     (`:1024`); BLAS into the result's mapping on the direct path (`:290, 332`).
-  8. checked int64 element-wise: `Elementwise.cpp:240` and structured `:313`; the structural-zero
+  7. `CpuMatmul.cpp`: `bit_rows_product` (with the mirrored column), `bit_triangular_kernel`,
+     `bit_x_bit`; BLAS into the result's mapping on the direct path.
+  8. checked int64 element-wise of diagonals; the structural-zero
      fix-up pass `Elementwise.cpp:489, 503` (`set_element_as_double`).
-  9. `pack_as` to bit classes: `Conversions.cpp:212` (`L.writable_row`), with `map::out_row` /
-     `packed_row` (`MapFamily.hpp:106-125`).
   10. closure views materialised: `BitClosureMatrix.hpp:307, 479`.
-  11. `compute_k`: `CpuSolver.cpp:106, 158` (`writable_row`, the fallback column by column).
-  12. `imaginary_closure_as_real`: `Decompositions.cpp:907`; real parts `Decompositions.cpp:1030`.
+  11. `compute_k`: the fallback, column by column (`CpuSolver.cpp`).
+  12. `complex_as_real`'s real parts (`Decompositions.cpp`: zeros skipped, their pages left untouched).
   13. `pinv`'s factors: `Decompositions.cpp:1483-1488` (`vs`, `uh`, written column-strided).
   14. LAPACK in place on its results: `lu_factor_t` (`CpuLinalg.cpp:423`), `lu_solve_t` (`:602`),
       `cho_solve_t` (`:641`), `solve_triangular_dense` (`:713-714`), `triangular_inverse` (`:795`),
       `symmetric_inverse` (`:818`).
-  15. `expm`: `CpuMatrixFunctions.cpp:417` (final copy) and its U, V, X (`:301-302, 397`, placed
+  15. `expm`'s U, V, X (`CpuMatrixFunctions.cpp:301-302, 397`, placed
       storage used as scratch); `sqrtm` / `logm`: `:799, 822, 831`.
-  16. top-k eigenvectors one column at a time: `CpuIterative.cpp:281-284`; the Krylov basis
+  16. the Krylov basis
       through an Eigen map over `basis_->data()` (`CpuBlockKrylov.cpp:180, 396-398`).
-  17. NumPy import: `numpy_import.hpp:214, 217` (`pack_bools`, `copy_strided` into `o.data()`);
-      assignment from an array into a new matrix `matrix_indexing.cpp:508, 516-519`; fancy-index
-      results `matrix_indexing.cpp:1122-1136` (`write_chunk`).
+  17. NumPy import of a bool vector (`numpy_import.hpp`); a fancy index's bits
+      (`matrix_indexing.cpp`, `write_bits`).
   18. random bit matrices: `TriangularBitMatrix.cpp:197` (row offsets), `DenseBitMatrix.cpp:184`
       (`set` per bit); the bit classes' own element and row writers
       (`TriangularBitMatrix.cpp:98`, `DenseBitMatrix.cpp:115`).
-  19. gathers with bit results: `Gather.cpp:319, 435, 1126, 1342`; `triu` / `tril` / band zeroing
+  19. gathers with bit results: `Gather.cpp:319, 435, 1342` (bits that end inside a word); `triu` / `tril` / band zeroing
       after the copy, a second pass through the mapping over a result the sink wrote
       (`banded`, `Gather.cpp:2033-2052`).
-  20. `save_npy`'s fallback memcpy into a section: `bind_persistence.cpp:486`.
-  21. scratch storage placed like a result and written raw: `bool_symmetric_counts`'s U
-      (`MatVec.cpp:33, 56`), `closure_int_matvec` (`MatVec.cpp:298`), `complex_closure_matvec`'s
+  21. scratch storage placed like a result and written raw: `closure_int_matvec` (`MatVec.cpp:298`), `complex_closure_matvec`'s
       `xv` (`MatVec.cpp:191`), `triangular_gemm`'s `ad`, `bd`, `cd` (`CpuMatmul.cpp:701-703`),
       the bit transpose (`CpuMatmul.cpp:240`).
   - In place by design (write in part, through `ensure_unique(runs)`): scatters

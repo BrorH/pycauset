@@ -3,6 +3,7 @@
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Destination.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "../compute/ooc/Panels.hpp"      // kPanelBytes
 #include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
@@ -153,19 +154,17 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE);
     std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(k, 1));
-    const uint64_t blocks = (n + block - 1) / block;
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) {
-            T* o = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
-            ParallelFor(0, blocks, [&](size_t blk) {
-                const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
-                const core::PoolScratch<int64_t> av_buf((i1 - i0) * k);  // (a block's rows, the pool's)
+            io::write_rows<T>(*out, k * m, [&](uint64_t b0, uint64_t b1, T* o) {
+                const core::PoolScratch<int64_t> av_buf(std::min(block, b1 - b0) * k);  // (a block's rows, the pool's)
                 int64_t* av = av_buf.get();
-                if (k != 0) read_rows(a, i0, i1, av);
                 const core::PoolScratch<int128> acc_buf(m);
                 int128* acc = acc_buf.get();
-                for (uint64_t i = i0; i < i1 && !overflow.load(std::memory_order_relaxed); ++i) {
+                uint64_t i0 = b0;  // av's first row
+                for (uint64_t i = b0; i < b1 && !overflow.load(std::memory_order_relaxed); ++i) {
+                    if ((i - b0) % block == 0 && k != 0) read_rows(a, i0 = i, std::min(b1, i + block), av);
                     std::fill(acc, acc + m, int128{0});
                     for (uint64_t t = 0; t < k; ++t) {
                         const int64_t raw = av[(i - i0) * k + t];
@@ -186,7 +185,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
                             overflow = true;
                             return;
                         }
-                        o[i * m + j] = static_cast<T>(acc[j]);
+                        o[(i - b0) * m + j] = static_cast<T>(acc[j]);
                     }
                 }
             });
@@ -1080,16 +1079,17 @@ static bool diag_dense_fill(const W* x, uint64_t xc, const W* d, bool left, uint
                             uint64_t cols_out, DataType c, const DiagBounds& b, E* out, uint64_t n) {
     for (uint64_t i = i0; i < i1; ++i) {
         const W* xr = x + (i - i0) * xc;
-        E* z = out + i * n;
+        E* z = out + (i - i0) * n;
         for (uint64_t j = 0; j < cols_out; ++j)
             if (!diag_product(left ? d[i] : d[j], diag_round_to(xr[j], c), c, b, z[j])) return false;
+        std::fill(z + cols_out, z + n, E(0));
     }
     return true;
 }
 
 template <typename W, typename E>
-static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, DataType c, E* out,
-                              uint64_t m, uint64_t n) {
+static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, DataType c, MatrixBase& res) {
+    const uint64_t m = res.rows(), n = res.cols();
     const uint64_t nd = std::min(D.rows(), D.cols());
     const uint64_t xc = X.cols();
     const uint64_t rows_out = left ? std::min(m, nd) : m;  // the rows of X read
@@ -1102,16 +1102,26 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     std::vector<W> rows(std::min(block, rows_out) * xc);
     const W* x = rows.data();
     const W* dp = d.data();
+    io::Stored out(res, /*whole=*/true);
+    auto w = out.rows<E>();
     for (uint64_t i0 = 0; i0 < rows_out; i0 += block) {
         const uint64_t i1 = std::min(rows_out, i0 + block);
         read_rows(X, i0, i1, rows.data());
         std::atomic<bool> overflow{false};
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
-            if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, bounds, out, n))
+            E* const z = w.span(r0, (r1 - r0) * n);
+            if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, bounds, z, n))
                 overflow.store(true, std::memory_order_relaxed);
+            w.put_span(z, r0, (r1 - r0) * n);
         }, 16);
         if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     }
+    ParallelForRange(rows_out, m, [&](size_t r0, size_t r1) {  // (a rectangular diagonal's rows of zeros)
+        E* const z = w.span(r0, (r1 - r0) * n);
+        std::fill_n(z, (r1 - r0) * n, E(0));
+        w.put_span(z, r0, (r1 - r0) * n);
+    }, 16);
+    out.finish();
     return true;
 }
 
@@ -1119,11 +1129,9 @@ template <typename W>
 static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, MatrixBase& res) {
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     bool ok = false;
-    visit_matrix(res, [&](auto& typed) {
-        if constexpr (requires { typed.data(PYCAUSET_RAW); }) {
-            if constexpr (!rules::Rules<std::remove_pointer_t<decltype(typed.data(PYCAUSET_RAW))>>::is_bool)
-                ok = diag_dense_blocks<W>(D, X, left, r, c, typed.data(PYCAUSET_RAW), res.rows(), res.cols());
-        }
+    visit_dtype(res.get_data_type(), [&](auto tag) {
+        using E = typename decltype(tag)::type;
+        if constexpr (!rules::Rules<E>::is_bool) ok = diag_dense_blocks<W, E>(D, X, left, r, c, res);
     });
     return ok;
 }

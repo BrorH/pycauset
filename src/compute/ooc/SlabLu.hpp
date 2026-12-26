@@ -137,11 +137,11 @@ void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uin
 // (`fs`: the factor's storage, f its data: a file's read on its read route past the memory, by the
 // stored-rows source, only the rows each chunk uses.)
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
-// and U (k x n), row-major (each a file when its flag says so), and p, the m row indices of
+// and U (k x n), new dense results of dtype T, and p, the m row indices of
 // A = L[p] U.
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, bool l_file,
-                    T* u, bool u_file);
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, MatrixBase& l,
+                    MatrixBase& u);
 
 // Cholesky A = L L^H (A's lower triangle read: NumPy's UPLO = 'L') of a slabbed n x n matrix
 // `a` (any class, dtype and view, read in T), left-looking by the same column slabs: each slab's
