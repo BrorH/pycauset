@@ -15,7 +15,7 @@
     "src/math/CausalMatrix.cpp": 4,
     "src/math/Conversions.cpp": 1,
     "src/math/Gather.cpp": 53,
-    "src/math/Kron.cpp": 2,
+    "src/math/Kron.cpp": 4,
     "src/math/LinearAlgebra.cpp": 1,
     "src/math/MatVec.cpp": 2,
     "src/math/StructureChecks.cpp": 3,

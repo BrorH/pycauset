@@ -111,8 +111,15 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, io::Stored& out) {
                             const uint64_t* y = bp->get() + (k - k0) * qw;
                             uint64_t* w = reinterpret_cast<uint64_t*>(dst);
                             std::fill(w, w + words, uint64_t{0});
-                            for (uint64_t j = 0; j < n; ++j)
-                                if (x[j] != C(0)) or_bits(w, j * q, y, q);
+                            for (uint64_t j = 0; j < n; ++j) {
+                                if (x[j] == C(0)) continue;
+                                const uint64_t off = j * q, d = off / 64, sh = off % 64;
+                                for (uint64_t t = 0; t < qw; ++t) {
+                                    w[d + t] |= y[t] << sh;
+                                    // (b's padding bits are 0: a word past the row gets nothing)
+                                    if (sh && d + t + 1 < words) w[d + t + 1] |= y[t] >> (64 - sh);
+                                }
+                            }
                         } else {
                             const C* __restrict y = bs.get() + (k - k0) * q;
                             C* z;
