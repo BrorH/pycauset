@@ -178,7 +178,8 @@ DataType value_dtype(const MatrixBase& k) {
     const std::complex<double> z = k.get_element_as_complex(0, 0);
     auto single = [](double v) { return static_cast<double>(static_cast<float>(v)) == v || std::isnan(v); };
     if (rules::float_part_bits(d)) return single(z.real()) && single(z.imag()) ? rules::float_dtype(32, is_complex_dtype(d)) : d;
-    if (d == DataType::BIT || d == DataType::UINT64) return d;
+    // (uint64 stays: narrowed to a signed dtype no dtype would hold it with another uint64 operand.)
+    if (!is_int_dtype(d) || uint64_with_signed(d, DataType::INT8)) return d;
     const auto r = int_range(k);
     const auto w = r ? bounded_int_dtype(*r, DataType::INT8) : std::nullopt;
     return w && rules::int_bits(*w) < 64 ? *w : d;
