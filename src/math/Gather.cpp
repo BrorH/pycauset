@@ -2310,15 +2310,7 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     auto from_of = [&](uint64_t i) { return from.stored_row(a + i).ptr; };
     auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
-        if (from.file) {  // the part's runs in one request
-            std::vector<const char*> at;
-            std::vector<size_t> by;
-            for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
-                at.push_back(from_of(i));
-                by.push_back(bytes_of(i));
-            }
-            core::read_soon_runs(at.data(), by.data(), at.size());
-        }
+        if (from.file) access::ask_piece(from, {a, a + len, a, a + len}, {a + cut[p], a + cut[p + 1], false});  // (the part's runs in one request)
         // The part's whole rows, each its window's values and then zeros to the row's end (padding).
         const io::Span s = res.write({cut[p], cut[p + 1]});
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {

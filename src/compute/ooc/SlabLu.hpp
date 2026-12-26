@@ -110,7 +110,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
                     const MatrixBase* rhs = nullptr, bool want_l = true);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
-// X (n x nrhs, row-major; a file when `x_file`) from `b` (any class, dtype and view, read in T;
+// X (n x nrhs, a new dense result of dtype T, written through io::Stored) from `b` (any class, dtype and view, read in T;
 // null for the identity: the inverse). By blocks of X's columns (slab_columns of an n x nrhs
 // matrix), each two passes over the factor's slabs (half of it each); a file factor's blocks a
 // group at a time (solve_group of `work`, the plan's working memory: the group moves the reads
@@ -125,14 +125,14 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, const MatrixBase& fs
 // zeros above it stay zero under L^-1: a quarter of the inverse's arithmetic, and L's chunks
 // before the group's first column not read), and each of its columns is a whole row of x.
 template <typename T>
-void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order = false);
+void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, MatrixBase& x,
+                   int trans, bool singular_raises, uint64_t work, bool own_order = false);
 
 // X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
 // columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero
 // pivot raises (solve's LinAlgError).
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work);
+void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, MatrixBase& x, uint64_t work);
 
 // (`fs`: the factor's storage, f its data: a file's read on its read route past the memory, by the
 // stored-rows source, only the rows each chunk uses.)
