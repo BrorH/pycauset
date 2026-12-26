@@ -26,9 +26,9 @@ case. So every exception waits for a human decision, and that human is Bror.
 | the same, after Bror signs off in a review at its head commit | green |
 
 A declared exception is one of: a file added to a key's legacy list (`core/Legacy*Grants.inc`), a
-bypass count of `tools/layers.json` that rises (a ratchet such as `memory_ratchet.json`, a meter's
-`KNOWN` list, the operator table's read classes and exemptions), a new shared layer with an open
-lock, or a lock opened or removed. `tools/check_pr_rules.py --only signoff` lists them. A PR that leaves
+bypass count of `tools/layers.json` that rises (a ratchet such as `bypass_ratchet.json` or `memory_ratchet.json`, a meter's
+`KNOWN` list, the operator table's read classes and exemptions) or is taken out, a new shared layer with
+an open lock, a lock opened or removed, or a layer declared to need no block. `tools/check_pr_rules.py --only signoff` lists them. A PR that leaves
 such a list alone, or only takes entries out, needs nothing from Bror: the list's existing entries
 asked for him once, on the PR that added them. A new entry asks even when another goes out in the same
 PR (the list's size unchanged: `check_layers.entries`).

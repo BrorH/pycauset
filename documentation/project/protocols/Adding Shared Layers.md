@@ -38,8 +38,8 @@ Write the answers in the layer's design note. They decide how the layer is locke
 
 4. **The ingredient cannot be locked?** A plain language feature (`new`, a `DataType` written
    out, a `std::thread`) has no accessor to put a key on. Then lock the place that consumes it
-   (the factories accept only the one-maker type), and add a rule to the syntax-tree checker for
-   the ingredient itself. A count that only goes down (a ratchet) is the weakest lock: it is for
+   (the factories accept only the one-maker type), and add a rule to `tools/check_bypasses.py` for
+   the ingredient itself, with a planted bypass and a control. A count that only goes down (a ratchet) is the weakest lock: it is for
    the uses that exist on the day the layer arrives, never the plan for new code.
 5. **None of this fits?** Then the scheme grows first: a new mechanism in
    `LAYER_ENFORCEMENT.md`, with its own planted violation and its own check, in a PR of its own
@@ -55,6 +55,7 @@ Every line is held by a tool, named in the last column. A PR that leaves one out
 | Its locks: for each way past it, what stops that. Not `open` | `tools/layers.json` | `check_layers.py` (every layer has an entry, every lock is real), `check_pr_rules.py` (a new layer does not arrive open) |
 | For a key: its class and macro, and the list of files that still hold the ingredient themselves | `core/Keys.hpp`, a `Legacy...Grants.inc` beside it | the compiler; `check_layers.py` |
 | Planted violations: for each lock, a small file that goes past the layer and **must not compile**, and a control with the same statement that must | `cmake/enforcement/`, registered in `Enforcement.cmake` | the configure step of every build fails when a violation compiles or a control does not |
+| For an ingredient with no accessor: a rule that counts it outside the layer | `RULES` in `tools/check_bypasses.py`, its count in `tools/bypass_ratchet.json` | `check_layers.py`: the rule bites on its planted bypass, and no file is above its count |
 | A count of the uses left on the legacy list | `tools/memory_ratchet.json` (`tools/check_memory.py`) | `check_memory.py`: a count only goes down, and a file with no use left loses its grant |
 | Its column in the operator registry, with the default every operation gets | the operator registry | the completeness test: every operation answers the column |
 | Its probe at run time, for "uses it in part" | `core/IoLedger.hpp` | the meter in CI runs every registered operation |
@@ -123,5 +124,7 @@ No scheme stops a person with write access who sets out to defeat it. This one m
 going past a layer is never an accident and never quiet: it takes a change to a guard file, a
 label that is not the author's to give, and a line in a log the project's owner reads.
 
-A layer listed as `open` in the scorecard is not locked yet. It says which phase locks it. New
-code must still go through it: the review holds that until the lock lands.
+Every layer has something that blocks a new way around it, and `check_layers.py` refuses one that has
+not. A single lock listed as `open` in the scorecard is a way past that only shows at run time: it says
+which phase locks it, and the review holds it until then. A layer listed as `none` has no way around
+that changes a result: its reason is Bror's to approve.
