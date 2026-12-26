@@ -102,8 +102,8 @@ def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dic
 
 
 def _written(tmp_path, expr: str) -> dict:
-    """One call's writes. The volume's counter (Windows) has every other program's writes in it (14 MB
-    in one CI run), and they only add: the least of three runs there."""
+    """One call's writes. The volume's counter (Windows) has every other program's writes in it
+    (14 MB in one CI run), and they only add: the least of three runs there."""
     operand = _operand()
     runs = 3 if sys.platform == "win32" else 1
     return min((_measure(tmp_path, operand, expr, "write") for _ in range(runs)), key=lambda m: m["device_written"])
@@ -150,7 +150,8 @@ def test_bytes_read_are_the_ledgers(tmp_path, expr):
 
 
 WRITES = [
-    pytest.param("native.materialize(A + A)", id="add"),  # (lazy: unread, it wrote nothing and 0 equalled 0)
+    # (made here: A + A is lazy, and unread it wrote nothing: 0 equalled 0)
+    pytest.param("native.materialize(A + A)", id="add"),
     # Written through the mapping past RAM: the device wrote the result, the ledger 0 bytes.
     pytest.param("native.materialize(A @ A)", id="matmul", marks=_mapped("the result's 69 MiB, ledger 0")),
 ]
@@ -163,7 +164,7 @@ def test_bytes_written_are_the_ledgers(tmp_path, expr):
         pytest.importorskip("psutil")
     m = _written(tmp_path, expr)
     size = N * N * 8
-    assert m["ledger_written"] + m["mapped_written"] + m["device_written"] >= 0.5 * size, m  # (the call wrote its result)
+    assert m["ledger_written"] + m["mapped_written"] + m["device_written"] >= 0.5 * size, m  # (it wrote its result)
     assert _agree(m["device_written"], m["ledger_written"], size), m
 
 
