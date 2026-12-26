@@ -480,7 +480,8 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    cap it (it caps what PyCauset allocates, not clean file pages), a claim made for the range's
    own pages (`budget::Pages`, `Route::pages`) is not counted against it, and a range that fits
    whole is kept whole, with no in-flight deduction (PR 408). Letting go is `core::read_done`
-   (MADV_PAGEOUT; MADV_COLD was not enough in a 512 MiB cgroup; Windows trims the working set), so
+   (MADV_PAGEOUT where a part is kept: MADV_COLD was not enough to protect it in a 512 MiB cgroup; MADV_COLD where
+   nothing is, so a machine with memory still finds the pages: catalog 859; Windows trims the working set), so
    each pass reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
    that stays in memory as one panel (`io::walk_of`, as every stored-rows walk); `?gemv` keeps its panels on every
    placement, its last bits depending on the row count.
@@ -847,7 +848,7 @@ thread on page faults); cholesky's working set twice its plan.
 *Fix:* a Streamed storage keeps nothing (`Plan::keep`), and the shared readers give back what
 they have read: `rows_as`, the value reader's rows, each band after it is copied
 (`io::let_go_streamed_rows`), and a reader walking a file's pieces, the piece two behind
-(`StoredRows::reached`). Not covered: transposed dense views (a page holds many of their rows) and
+(`StoredRows::reached`). On Linux "given back" is the first to be reclaimed, not evicted (catalog 859). Not covered: transposed dense views (a page holds many of their rows) and
 bit rows.
 *Gate:* the PC's working set within the plan's peak plus the margin (residency.py's column).
 

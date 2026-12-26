@@ -63,10 +63,11 @@ def test_a_short_claim_is_decided_again(a_file, room_mb):
     assert np.allclose(np.asarray(x) @ values, np.eye(N), atol=1e-8)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="counts the file's cached pages (mincore)")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: there the pages count against the process (its working set)")
 def test_a_streamed_operand_gives_its_pages_back(tmp_path):
-    """MEMORY_PLAN.md §10.3.4: an operand the plan streams does not stay in memory after the shared
-    reader has copied its rows. (A part stays: the system's read-around brings pages back.)"""
+    """MEMORY_PLAN.md §10.3.4: an operand the plan streams does not stay in the working set after the
+    shared reader has copied its rows. (On Linux its pages stay in the system's cache, the first to
+    be reclaimed: the next test.)"""
     n = 3000  # 69 MB
     pc.save(pc.matrix(np.random.default_rng(1).standard_normal((n, n)) + n * np.eye(n)), tmp_path / "a.pycauset")
     slab = nat._set_slab_bytes(2 << 20)
@@ -81,3 +82,31 @@ def test_a_streamed_operand_gives_its_pages_back(tmp_path):
         nat._set_slab_bytes(slab)
     assert x.shape == (n, n)
     assert left < 0.8 * n * n * 8
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux: /proc/self/io")
+def test_a_streamed_file_is_not_evicted_while_the_machine_has_memory():
+    """A plan with no room streams its operand. Its pages were paged out after every product, so a
+    solver read a 72 MB file from the disk at each of its products: tests/scale's arnoldi case took
+    over an hour of CI, some runs, instead of 10 s. They are only the first to reclaim now."""
+
+    def device_read():
+        with open("/proc/self/io") as f:
+            return int(next(x for x in f if x.startswith("read_bytes")).split()[1])
+
+    n = 3000  # 69 MB: more than one piece of the walk
+    margin, placement = nat._get_ram_safety_margin(), nat._set_thread_placement(0)
+    nat._set_ram_safety_margin(1 << 62)
+    nat._set_explicit_writes(0)  # (written through the mapping: its pages are in memory)
+    try:
+        a = pc.matrix(np.random.default_rng(2).standard_normal((n, n)))
+        x = pc.matrix(np.ones((n, 16)))
+        before = device_read()
+        for _ in range(6):
+            np.asarray(a @ x)
+        read = device_read() - before
+    finally:
+        nat._set_explicit_writes(1)
+        nat._set_ram_safety_margin(margin)
+        nat._set_thread_placement(placement)
+    assert read < 2 * n * n * 8, read
