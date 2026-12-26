@@ -764,7 +764,7 @@ private:
 
     // Mirror piece p of a transposed dense bit storage (the only piece its plan has): stored row r
     // of [p.r0, p.r1) is logical column r, bit i of it (i, r). Its words over the region's rows
-    // asked for first in a file (access::ask_mirror); then each logical row's bits, transposed 64 x 64
+    // asked for first in a file (access::ask_piece); then each logical row's bits, transposed 64 x 64
     // at a time, as their two logical values (the view's), handed over a row at a time.
     static void piece_bits(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
         const access::Layout& L = r.layout_;
@@ -775,7 +775,7 @@ private:
         const auto words = [&](uint64_t s) {
             return reinterpret_cast<const uint64_t*>(held.held ? held.runs()[s - p.r0] : L.stored_row(s).ptr);
         };
-        if (L.file && !held.held) access::ask_mirror(L, g, p);
+        if (L.file && !held.held) access::ask_piece(L, g, p);
         const C two[2] = {logical_of<C>(false, r.s_, r.conj_), logical_of<C>(true, r.s_, r.conj_)};
         // 64 logical rows at a time: the word holding them of each group of 64 stored rows, as a
         // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are

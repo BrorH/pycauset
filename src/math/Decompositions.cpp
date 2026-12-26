@@ -561,8 +561,7 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(PYCAUSET_READ), f_file, F, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
-                              cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), trans, singular_raises, work,
-                              own_order);
+                              *x, trans, singular_raises, work, own_order);
     });
     return b ? std::move(x) : x->transpose();  // (the inverse: X^T's rows written, X its transpose)
 }
@@ -689,8 +688,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             debug_trace::set_last(f_file ? "ooc.slab_solve" : "ram.slab_solve");
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
-                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_READ), f_file, *f, n, b.cols(),
-                                     cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), x->is_file_backed(), work);
+                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_READ), f_file, *f, n, b.cols(), *x, work);
             });
             return x;
         }

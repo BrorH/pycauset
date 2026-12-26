@@ -1,0 +1,124 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5705",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6547a160168388985cee01c471943e8b4b09118a",
+  "time": "2026-12-26T22:07:02+00:00",
+  "author_time": "2026-12-26T22:07:02+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "lanes-merge",
+  "subject": "The slab solves' X through io::Stored, a packed window's read-ahead through the shared runs; the I/O snapshot shrinks"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "inv past[n=6200,limit_mb=650]",
+   "fullname": "ab_solves::::inv past[n=6200,limit_mb=650]",
+   "params": {
+    "n": 6200,
+    "limit_mb": "650"
+   },
+   "param": "6200,650",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.935734037000657,
+    "max": 5.200461794000148,
+    "mean": 5.0680979155004025,
+    "stddev": 0.18719079214264478,
+    "rounds": 2,
+    "median": 5.0680979155004025,
+    "iqr": 0.13236387849974562,
+    "q1": 5.00191597625053,
+    "q3": 5.134279854750275,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.935734037000657,
+    "hd15iqr": 5.200461794000148,
+    "ops": 0.1973126835102325,
+    "total": 10.136195831000805,
+    "iterations": 1,
+    "data": [
+     4.935734037000657,
+     5.200461794000148
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-26T22:12:45.316354+00:00",
+ "version": "5.1.0",
+ "suite": "ab_solves",
+ "argv": [
+  "loops",
+  "/home/user/pycauset",
+  "past",
+  "650"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "loops",
+  "mode": "past",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_BENCH_DB": "/home/user/pycauset/benchmarks/db",
+   "PYCAUSET_GUARD_PID": "31693"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338224128,
+   "git": "6547a1601683"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 10.585
+}

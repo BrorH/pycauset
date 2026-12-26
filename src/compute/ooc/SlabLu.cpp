@@ -509,10 +509,12 @@ namespace {
 // 104 G multiply-adds/s, and lu_solve's trans 1 took 10 s against trans 0's 6-8 at n = 8,000.)
 template <typename T>
 void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b,
-                     uint64_t nrhs, T* x, bool x_file, int trans, uint64_t work, bool folded = false, bool own_order = false) {
+                     uint64_t nrhs, MatrixBase& x, int trans, uint64_t work, bool folded = false, bool own_order = false) {
     if (n == 0 || nrhs == 0) return;
     if (own_order && (trans != 0 || !piv || folded)) throw std::logic_error("slab solve: L in its slabs' order solves A X = B only");
     const bool inverse = !b && !folded;
+    io::Stored xs(x, /*whole=*/true, /*scattered=*/true);  // (by groups of columns; the inverse's whole rows in any order)
+    auto xr = xs.rows<T>();
     if (inverse && (!piv || trans != 0 || nrhs != n)) throw std::logic_error("slab solve: the inverse is an LU's, of A");
     constexpr bool cplx = rules::Rules<T>::is_complex;
     const uint64_t w = slab_columns(n, n, sizeof(T)), cb = slab_columns(n, nrhs, sizeof(T));
@@ -684,28 +686,20 @@ void solve_by_chunks(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, 
             if (cplx && trans == 2)
                 for (const Block& blk : blocks) conjugate(blk);
         }
-        // The group's columns [g0, g1) into X's rows (row-major), a block of rows at a time when X
-        // is a file (the group's columns are contiguous in xbuf: column c of the group at c n).
-        // The inverse's: column c of Z is x's stored row p(c), whole.
+        // The group's columns [g0, g1) into X's rows (row-major; the group's columns are contiguous
+        // in xbuf: column c of the group at c n). The inverse's: column c of Z is x's stored row
+        // p(c), whole.
         const uint64_t wg = g1 - g0;
         const T* xg = xbuf.get();
-        const uint64_t rows = std::max<uint64_t>(1, kPanelBytes / (nrhs * sizeof(T)));
-        const uint64_t units = inverse ? wg : n;  // (rows of x put: the inverse's columns of Z, else X's rows)
-        auto row_of = [&](uint64_t k) { return inverse ? x + perm[g0 + k] * n : x + k * nrhs; };
-        for (uint64_t a0 = 0; a0 < units; a0 += rows) {
-            const uint64_t a1 = std::min(units, a0 + rows);
-            ParallelFor(static_cast<size_t>(a0), static_cast<size_t>(a1), [&](size_t k) {
-                if (inverse) {
-                    std::memcpy(row_of(k), xg + k * n, n * sizeof(T));
-                    return;
-                }
-                T* row = row_of(k) + g0;
-                for (uint64_t c = 0; c < wg; ++c) row[c] = xg[c * n + k];
-            });
-            if (x_file)
-                for (uint64_t k = a0; k < a1; ++k) core::write_behind_account(row_of(k), nrhs * sizeof(T));
-        }
+        ParallelFor(0, static_cast<size_t>(inverse ? wg : n), [&](size_t k) {
+            const uint64_t i = inverse ? perm[g0 + k] : k, c0 = inverse ? 0 : g0, c1 = inverse ? n : g1;
+            T* row = xr.get(i, c0, c1, 0);  // row[j] is (i, j)
+            if (inverse) std::memcpy(row, xg + k * n, n * sizeof(T));
+            else for (uint64_t c = 0; c < wg; ++c) row[g0 + c] = xg[c * n + k];
+            xr.put(row, i, c0, c1, 0);
+        });
     }
+    xs.finish();
     if (reported) core::long_run_finish(started);
 }
 
@@ -730,16 +724,16 @@ void raise_on_zero_pivot(const T* f, bool f_file, const MatrixBase& fs, uint64_t
 }
 
 template <typename T>
-void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
-                   bool x_file, int trans, bool singular_raises, uint64_t work, bool own_order) {
+void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, MatrixBase& x,
+                   int trans, bool singular_raises, uint64_t work, bool own_order) {
     if (singular_raises) raise_on_zero_pivot(f, f_file, fs, n, n);
-    solve_by_chunks(f, f_file, fs, n, piv, b, nrhs, x, x_file, trans, work, false, own_order);
+    solve_by_chunks<T>(f, f_file, fs, n, piv, b, nrhs, x, trans, work, false, own_order);
 }
 
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, bool x_file, uint64_t work) {
+void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, MatrixBase& x, uint64_t work) {
     raise_on_zero_pivot(f, f_file, fs, n, n + nrhs);
-    solve_by_chunks<T>(f, f_file, fs, n, nullptr, nullptr, nrhs, x, x_file, 0, work, true);
+    solve_by_chunks<T>(f, f_file, fs, n, nullptr, nullptr, nrhs, x, 0, work, true);
 }
 
 template <typename T>
@@ -897,8 +891,8 @@ void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, u
 #define PYCAUSET_SLAB_LU(T)                                                                                       \
     template void slab_lu_factor<T>(const MatrixBase&, T*, bool, const MatrixBase&, uint64_t, uint64_t, int32_t*, uint64_t,          \
                                     const MatrixBase*, bool);                                                    \
-    template void slab_lu_back<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, T*, bool, uint64_t);                      \
-    template void slab_lu_solve<T>(const T*, bool, const MatrixBase&, uint64_t, const int64_t*, const MatrixBase*, uint64_t, T*, bool, \
+    template void slab_lu_back<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, MatrixBase&, uint64_t);                 \
+    template void slab_lu_solve<T>(const T*, bool, const MatrixBase&, uint64_t, const int64_t*, const MatrixBase*, uint64_t, MatrixBase&, \
                                    int, bool, uint64_t, bool);                                         \
     template void slab_cholesky<T>(const MatrixBase&, char*, const uint64_t*, uint64_t, bool, const MatrixBase&, uint64_t, uint64_t); \
     template void slab_lu_unpack<T>(const T*, bool, const MatrixBase&, uint64_t, uint64_t, const int32_t*, int64_t*, MatrixBase&, MatrixBase&);
