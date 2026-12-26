@@ -198,10 +198,11 @@ def test_the_ledger_counts_a_reported_mapped_write():
     operand's mapped reads, with no explicit count.)"""
     n = 3000
     a = pc.matrix(np.random.default_rng(0).standard_normal((n, n)) + n * np.eye(n), storage="disk")
-    psutil = pytest.importorskip("psutil")
     limit = pc.get_memory_limit()
     slab = pc._native._set_slab_bytes(2 << 20)  # (the slab routes at this size: 2 MB slabs)
-    pc.set_memory_limit(psutil.Process().memory_info().rss + 60 * MIB)
+    # (the limit counts the process's private memory: its resident set also holds the file pages
+    # earlier tests left, which in a whole suite made the room large enough for a result in RAM)
+    pc.set_memory_limit(pc._native._memory_pressure()["process_private"] + 100 * MIB)
     try:
         slot = pc._native._io_ledger_start()
         x = pc.inv(a)
