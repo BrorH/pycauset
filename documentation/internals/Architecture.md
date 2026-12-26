@@ -1007,7 +1007,7 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 41 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 42 files outside its own.
 
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
@@ -1033,6 +1033,7 @@ date.
 - `src/math/Determinant.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/Gather.cpp`
+- `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/LinearAlgebraShared.hpp`
 - `src/math/MapFamily.hpp`
