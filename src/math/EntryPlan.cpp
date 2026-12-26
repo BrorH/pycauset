@@ -63,4 +63,30 @@ core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64
     return core::Plan(cost);
 }
 
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost) {
+    std::vector<core::Operand> ops;
+    for (int i = 0; i < cost.n_operands; ++i) ops.push_back(cost.operand(i));
+    if (cost.n_parts == 0) {
+        std::vector<core::Operand> read;
+        for (const MatrixBase* m : reads)
+            if (m) storages_of(*m, read);
+        const auto named = [&](const core::Operand& o) {
+            return std::any_of(ops.begin(), ops.end(), [&](const core::Operand& x) { return x.storage == o.storage; });
+        };
+        for (const core::Operand& o : read)
+            if (!named(o)) ops.push_back(o);
+    }
+    const int had = cost.n_operands, added = static_cast<int>(ops.size()) - had;
+    if (added == 0) return core::Plan(cost);
+    // (A route's sweeps are by storage index, operands first: the cost's own keep their numbers.)
+    for (core::Route& r : std::span(cost.routes).first(static_cast<size_t>(cost.n_routes)))
+        if (r.sweeps)
+            r.sweeps = [own = std::move(r.sweeps), had, added](int i, uint64_t work) {
+                return i < had ? own(i, work) : i < had + added ? core::Sweeps{1, 0} : own(i - added, work);
+            };
+    cost.operands = ops.data();
+    cost.n_operands = had + added;
+    return core::Plan(cost);
+}
+
 }  // namespace pycauset

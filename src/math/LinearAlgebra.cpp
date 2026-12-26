@@ -1199,7 +1199,7 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     if (!route) return nullptr;
     // The plan before the result: the panels are its working memory (catalog 695: four 64 MB
     // buffers taken whatever the room, a 300 MB cgroup's int32 product at n = 6000 killed).
-    const core::Plan plan(panel_cost(*route, a.rows() * b.cols(), target));
+    const core::Plan plan = entry_plan({&a, &b}, panel_cost(*route, a.rows() * b.cols(), target));
     auto out = ObjectFactory::create_matrix(a.rows(), b.cols(), target, Structure::DENSE);
     if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb), panel_work(plan))) return nullptr;
     return out;
@@ -1665,13 +1665,13 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     // stored order).
     if (is_blas_dtype(c) && n <= static_cast<uint64_t>(ooc::kThinColumns) && m > 1 && a.cols() > 1 &&
         !mm_dense_ready(a, c) && !(a.get_structure() == Structure::DENSE && a.is_transposed())) {
-        const core::Plan plan(panel_cost(cpu::panel_route(a, b, c), m * n, c));
+        const core::Plan plan = entry_plan({&a, &b}, panel_cost(cpu::panel_route(a, b, c), m * n, c));
         auto res = mm_dense_result(dest, a, b, m, n, c, Structure::DENSE);
         cpu::product_panels(a, b, *res);
         if (c != r) return convert(*res, r, Keep::Structure);
         return res;
     }
-    const core::Plan plan(matmul_cost(a, b, c, r));
+    const core::Plan plan = entry_plan({&a, &b}, matmul_cost(a, b, c, r));
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).
     const bool same = &a == &b;
@@ -1708,7 +1708,7 @@ std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const Ma
     std::unique_ptr<MatrixBase> res;
     for (size_t t = 0; t < terms.size(); ++t) {
         const auto& [a, b] = terms[t];
-        const core::Plan plan(matmul_cost(*a, *b, c, c));
+        const core::Plan plan = entry_plan({a, b}, matmul_cost(*a, *b, c, c));
         if (t == 0) {
             std::optional<UninitializedStorage> u;
             if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element

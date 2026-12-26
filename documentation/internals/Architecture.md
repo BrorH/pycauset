@@ -281,10 +281,10 @@ sequenceDiagram
    the element-wise entries, `block::matmul` for products); the lazy check comes first where
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
-   plan (`entry_plan` for the families, which claims no working memory; `matmul_cost`,
-   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra; the products', the slab LU's and
-   the Krylov solvers' declare their operands and temporaries, which the plan places by predicted
-   device bytes; `lapack_cost` declares none), and
+   plan (`entry_plan`: from the operands and the result for the families, which claims no working
+   memory; from the operands and the kernel's own cost, `matmul_cost`, `slab_lu_cost`,
+   `lapack_cost`, ..., for the linear algebra. It declares every operand the cost does not name,
+   and the plan places them by predicted device bytes), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
    `core/Destination.hpp`). A product or element-wise result the planner defers returns here with
    pending storage (section 6, "Evaluation").
@@ -1242,7 +1242,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 18 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 20 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1255,6 +1255,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
+- `src/math/MatrixFunctions.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
@@ -1262,6 +1263,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
+- `src/order/families/Products.cpp`
 
 **`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
@@ -1681,10 +1683,9 @@ its line (and the matching cell of its chapter's adoption table).
 - **Axis reductions make no plan** (`ReduceFamily.hpp:895`, `:1031`, `ReductionsAxis.cpp:165-219`),
   and `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
   (`ReduceAccumulators.hpp:1383-1387`).
-- **Operands declared by `entry_plan` only** (`EntryPlan.cpp:53`): every linear-algebra Cost
-  (`matmul_cost`, `matvec_cost`, `lapack_cost`, the slab and Krylov costs, `Products.cpp:251`)
-  leaves its operands to a `Plan::of` record on the first ask, against the room left by then
-  (`MemoryPlan.cpp:82-90`).
+- **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
+  holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
+  buffers only). Theirs are left to a `Plan::of` record on the first ask.
 - **Nested plans starve the slab LU.** `slab_factor` reads `plan.claimed()`, 0 in a nested plan
   (`Decompositions.cpp:236`), so `lu`, `inv` past one slab and the RAM `solve` get one slab group
   (`SlabLu.cpp:76-83`); `tiled_work` reads `claimed()` or else `work_want`

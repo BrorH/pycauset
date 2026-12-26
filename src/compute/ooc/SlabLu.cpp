@@ -171,6 +171,11 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     c.routes[1].passes_at = [=](uint64_t granted) {
         return 1.0 + static_cast<double>(slabs) / (2.0 * static_cast<double>(slab_group(n, n, elem, granted, true)));
     };
+    // A (the entry declares it: math/EntryPlan.hpp) is read once; the passes past it are the factor's.
+    for (core::Route& r : {std::ref(c.routes[0]), std::ref(c.routes[1])})
+        r.sweeps = [passes = r.passes_at, fixed = r.passes](int, uint64_t granted) {
+            return core::Sweeps{(passes ? passes(granted) : fixed) - 1.0, 1.0};
+        };
     c.n_routes = 2;
     c.why = "the slab Cholesky holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     return c;

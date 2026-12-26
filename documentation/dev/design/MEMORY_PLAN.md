@@ -817,6 +817,14 @@ placement takes a slot of the plan; the slot carries its predicted passes, which
 holds the storage to). A routine's own cost only refines that plan (routes, passes, work).
 *Gate:* a call that creates or reads 1 MiB or more with no governing plan fails (today only
 under the I/O check: `Plan::place`'s "unplanned" breach).
+*Built:* every plan of a routine with its own cost (27 made by hand, in 8 files) is now made by
+`entry_plan({operands}, cost)`: a storage the call reads and its cost does not name is declared
+there, read once (the LAPACK routines, cholesky, the panel product). No engine file outside the
+layer makes a `core::Plan` (`own_plans` 0, tools/check_bypasses.py). Left with no operand handed
+over: the matrix-vector product (its cost holds the file's pages as working memory,
+`Route::pages`: declaring them too would count them twice) and the order layer's row pass (its
+buffers only: its caller's plan has the bits). Still written in the routines: the costs
+themselves (`own_costs`).
 *First piece (built):* a temporary the decision put in a file has its predicted passes declared
 to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
 *Report when done:* every routine moved, and any left out with the reason.
