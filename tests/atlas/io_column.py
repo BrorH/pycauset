@@ -64,8 +64,8 @@ def kind(breach: str) -> str:
 #   factories, LAPACK's output copies, kron, the product's raw paths); D2 moves them onto io::Stored.
 #   A fresh zero file (zeros, empty) writes nothing and needs no write: io::zeros_are_content.
 #   (2026-12-25: imports, the builders, kron and the causal matrices moved; left: the slab
-#   solvers (LU, Cholesky, inverse, solve, det: Part B of the cleanup), the products' raw paths (dense tiles, thin panels, exact int64 panels),
-#   the Krylov basis (eigvalsh(k), eigvals_arnoldi, the skew solvers), an eigh workflow's copy and
+#   solvers (LU, Cholesky, inverse, solve, det: Part B of the cleanup), the products' raw paths
+#   (dense tiles, thin panels, exact int64 panels), the Krylov basis (eigvalsh(k), eigvals_arnoldi, the skew solvers), an eigh workflow's copy and
 #   the bit write-out of an export.)
 # - "unplanned: ... placed": storage of 1 MiB or more made with no governing plan (factories,
 #   imports, kron, copy); LAYER_ENFORCEMENT.md phase 2 makes the plan required.
