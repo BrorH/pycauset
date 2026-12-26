@@ -1,6 +1,5 @@
 // The I/O ledger; see include/pycauset/core/IoLedger.hpp.
 #include "pycauset/core/IoLedger.hpp"
-#include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -38,6 +37,7 @@ std::unordered_map<const void*, Counts*> g_index;
 // Every file mapping's data range by its first byte (file_mapped), for add_within.
 std::mutex g_files_m;
 std::map<const char*, uint64_t> g_files;
+std::unordered_map<const MemoryMapper*, const char*> g_file_of;  // (the same mappings, by storage)
 std::deque<Counts> g_store;
 Window g_windows[kSlots];
 int g_open = 0;
@@ -101,18 +101,29 @@ void add_within(Kind k, const void* at, uint64_t bytes) {
 }
 
 void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
-    if (!storage->is_heap()) add_within(Kind::mapped_read, storage->get_data(), storage->get_data_size() / of * part);
+    const char* data = nullptr;
+    uint64_t bytes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_files_m);
+        const auto it = g_file_of.find(storage);
+        if (it == g_file_of.end()) return;  // (RAM storage: no file mapping)
+        data = it->second;
+        bytes = g_files[data];
+    }
+    add_within(Kind::mapped_read, data, bytes / of * part);
 }
 
-void file_mapped(const void* data, uint64_t bytes) {
+void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes) {
     if (!data || !bytes) return;
     std::lock_guard<std::mutex> lk(g_files_m);
     g_files[static_cast<const char*>(data)] = bytes;
+    g_file_of[storage] = static_cast<const char*>(data);
 }
 
-void file_unmapped(const void* data) {
+void file_unmapped(const MemoryMapper* storage, const void* data) {
     std::lock_guard<std::mutex> lk(g_files_m);
     g_files.erase(static_cast<const char*>(data));
+    g_file_of.erase(storage);
 }
 
 void routed(const void* storage, const char* reason) {
