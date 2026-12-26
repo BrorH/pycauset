@@ -1,11 +1,11 @@
 // CPU kernels: matmul kernels and gemm.
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
-#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <complex>
@@ -204,7 +204,7 @@ namespace {
     // M M^T, e.g. C @ C.T or C.T @ C) computes j >= i only and mirrors it.
     inline void bit_rows_product(const uint64_t* a_rows, const uint64_t* bt_rows, uint64_t m, uint64_t n,
                                  uint64_t wpr, uint64_t k, bool same, DenseMatrix<int32_t>& c) {
-        const uint64_t last_mask = values::last_word_mask(k);
+        const uint64_t last_mask = last_word_mask(k);
         std::vector<uint32_t> alo, ahi, blo, bhi;
         word_ranges(a_rows, m, wpr, last_mask, alo, ahi);
         if (same) { blo = alo; bhi = ahi; }
@@ -216,7 +216,7 @@ namespace {
         auto dot = [&](const uint64_t* x, const uint64_t* y, uint64_t lo, uint64_t hi) -> int64_t {
             if (lo >= hi) return 0;
             // The row's last word is masked (padding bits are not trusted).
-            const bool tail = hi == wpr && rem_bits != 0u;
+            const bool tail = hi == wpr && ~last_mask != 0u;
             const uint64_t body = tail ? hi - 1 : hi;
             uint64_t s = body > lo ? popcount_and(x + lo, y + lo, body - lo) : 0;
             if (tail) s += popcount_word(x[hi - 1] & y[hi - 1] & last_mask);
@@ -251,7 +251,7 @@ namespace {
                 const uint64_t bit = 1ULL << (i % 64);
                 for (uint64_t w = 0; w * 64 < n; ++w) {
                     uint64_t word = row[w];
-                    if (w * 64 + 64 > n) word &= values::last_word_mask(n);  // padding
+                    if (w * 64 + 64 > n) word &= last_word_mask(n);  // padding
                     while (word) {
                         const uint64_t j = w * 64 + static_cast<uint64_t>(std::countr_zero(word));
                         bt_data[j * wpr + blk] |= bit;

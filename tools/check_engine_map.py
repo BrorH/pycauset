@@ -60,8 +60,8 @@ LAYERS: list[tuple[str, str, tuple[str, ...], str]] = [
      ("ValueBounds",), r"\b(bounded_int_dtype|int_range|pending_int_bound|uint64_with_signed_dtype"
      r"|fits_int64|exact_in_int64|exact_int_dtype"
      r"|value_dtype)\b"),
-    ("bits.words", "bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount)",
-     ("RawRows", "Popcount"), r"\b(popcount_\w+|unpack_bits|pack_bits|bit_words|lower_bits|low_bits"
+    ("bits.words", "bits as 64-bit words: packed, masked, counted (core/BitWords, math/RawRows, compute/cpu/Popcount)",
+     ("BitWords", "RawRows", "Popcount"), r"\b(popcount_\w+|unpack_bits|pack_bits|bit_words|lower_bits|low_bits"
      r"|last_word_mask|row_window)\b"),
     ("op.structure", "the result's class from the operation's algebra (core/StructureResolver, math/Pattern)",
      ("StructureResolver", "Pattern"),

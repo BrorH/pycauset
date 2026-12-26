@@ -22,6 +22,7 @@
 #include <span>
 #include <type_traits>
 
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/BufferPool.hpp"  // PoolScratch: planned_rows
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
@@ -79,10 +80,6 @@ inline uint64_t pack_bytes(const bool* x, uint64_t m) {
     for (; t < m; ++t) v |= static_cast<uint64_t>(x[t]) << t;
     return v;
 }
-
-// The lowest n bits set (n >= 64: all), and the bits in use of the last word of a row of `bits` bits.
-inline uint64_t low_bits(uint64_t n) { return n >= 64 ? ~uint64_t{0} : (uint64_t{1} << n) - 1; }
-inline uint64_t last_word_mask(uint64_t bits) { return bits % 64 ? low_bits(bits % 64) : ~uint64_t{0}; }
 
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
