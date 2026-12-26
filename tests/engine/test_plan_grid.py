@@ -18,7 +18,7 @@ import pytest
 nat = pc._native
 GB = 1 << 30
 MB = 1 << 20
-READS = {label: reads for label, _, reads, _ in nat._operators()}
+READS = {label: reads for label, _, reads, *_ in nat._operators()}
 
 
 @pytest.fixture(autouse=True)
