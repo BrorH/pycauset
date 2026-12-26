@@ -228,8 +228,8 @@ CASES = {
     "past": lambda o, t: o.c.past(N - 1),
     "future": lambda o, t: o.c.future(0),
     "restrict": lambda o, t: o.m.restrict(list(range(0, N, 2))),
-    "is chain": lambda o, t: o.c.is_chain([0, 1, 2]),
-    "is antichain": lambda o, t: o.c.is_antichain([0, 1, 2]),
+    "is chain": lambda o, t: o.c.is_chain(range(N)),
+    "is antichain": lambda o, t: o.c.is_antichain(range(N)),
     "relation fraction": lambda o, t: o.c.relation_fraction(),
     "myrheim meyer dimension": lambda o, t: o.c.myrheim_meyer_dimension(),
     "coordinates": lambda o, t: o.c.coordinates(),
@@ -246,7 +246,8 @@ CASES = {
 
 # The fewest elements an operand of the cases holds: a strict triangle's. Smaller operands by name.
 ELEMENTS = N * (N - 1) // 2
-SMALL = {"dot product": N, "cross": 3, "restrict": (N // 2) * (N // 2 - 1) // 2}
+SMALL = {"dot product": N, "cross": 3, "restrict": (N // 2) * (N // 2 - 1) // 2,
+         "trace": N, "past": N - 1, "future": N - 1, "interval": 2 * (N - 1)}  # (the diagonal; a line of C; two lines)
 LINES = 8  # single elements a call may ask for, in lines of the operand (checks and scalars; never one per element)
 
 
