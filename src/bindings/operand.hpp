@@ -120,7 +120,7 @@ inline Operand operand_of(const py::handle& other_in) {
 inline std::unique_ptr<pycauset::MatrixBase> compare_scalar(pycauset::DataType a, pycauset::ScalarArg s) {
     if (s.kind == pycauset::ScalarArg::Kind::Int && !s.strong && pycauset::is_integer_or_bit(a)) {
         s.strong = true;
-        s.strong_dtype = s.negative || s.u <= static_cast<uint64_t>(INT64_MAX) ? pycauset::DataType::INT64 : pycauset::DataType::UINT64;
+        s.strong_dtype = pycauset::promotion::python_int_dtype(s);
     }
     return pycauset::scalar_operand(a, s);
 }

@@ -50,24 +50,16 @@ DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
         return promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     const auto ra = int_range(a), rb = int_range(b);
     const char* past = "kron: a product does not fit int64 / uint64 (PyCauset does not wrap)";
-    if (uint64_with_signed(da, db)) {
-        if (!ra || !rb) return DataType::INT64;
-        const IntRange r = range_mul(*ra, *rb);
-        const DataType dt = uint64_with_signed_dtype(*ra, *rb, r);
-        // (The rule's uint64 holds a non-negative bound only up to 2^64 - 1: a product past it
-        // would wrap.)
-        if (!is_int_dtype(dt) || r.hi > dtype_range(DataType::UINT64).hi)
-            throw std::overflow_error(past);
-        return dt;
-    }
-    const DataType floor = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
+    const DataType floor = promotion::resolve_exact(promotion::BinaryOp::ElementwiseMultiply, da, db);
     if (!ra || !rb) return floor;
-    const IntRange r = range_mul(*ra, *rb);
-    if (const auto dt = bounded_int_dtype(r, floor)) return *dt;
     // Non-negative past int64: uint64, the operands read into it modulo 2^64 (a product of two
-    // negative values too: exact, since the true product fits).
-    if (r.lo >= 0 && r.hi <= dtype_range(DataType::UINT64).hi) return DataType::UINT64;
-    throw std::overflow_error(past);
+    // negative values too: exact, since the true product fits). Past the 64-bit type itself a
+    // product would wrap.
+    const IntRange r = range_mul(*ra, *rb);
+    const DataType dt = uint64_with_signed(da, db) ? uint64_with_signed_dtype(*ra, *rb, r) : exact_int_dtype(r, floor);
+    if (const IntRange held = dtype_range(dt); !is_int_dtype(dt) || r.lo < held.lo || r.hi > held.hi)
+        throw std::overflow_error(past);
+    return dt;
 }
 
 // How a row computed in C reaches the result's storage: as it is (C is the stored type), narrowed
@@ -165,7 +157,7 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     // bool: 0 / 1 bytes, multiplied (and), packed. Half precision: in single (a product of two
     // halves is exact there), rounded once.
     const bool bits = is_integer_or_bit(r) && !is_int_dtype(r);
-    const DataType c = bits ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    const DataType c = bits ? promotion::kBoolByte : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     const Store store = bits ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
     // The call's plan before its result (m p x n q: an outer product of two 10^5 vectors is 80 GB):
     // the result's place and disk room, the operands' residency, decided once.

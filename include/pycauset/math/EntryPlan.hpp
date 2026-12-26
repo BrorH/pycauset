@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 
+#include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/Types.hpp"
 
@@ -21,6 +22,11 @@ class MatrixBase;
 // or small-element triangle's claim did not cover its placement (Plan::place), and the result went
 // to a file between one and about two results of room (PR 533).
 uint64_t result_bytes_of(uint64_t rows, uint64_t cols, DataType dtype, Structure structure);
+// The same for a kernel that makes its storage by its own element type T.
+template <typename T>
+uint64_t result_bytes_of(uint64_t rows, uint64_t cols, Structure structure) {
+    return result_bytes_of(rows, cols, MatrixTraits<T>::data_type, structure);
+}
 
 // The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its

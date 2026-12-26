@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ValueBounds.hpp"
@@ -138,7 +139,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     if (rule == Rule::Norm && b.t) p = norm_of_transpose(params);
     if (rule == Rule::Rank && (params.empty() || params[0] != '-')) return std::nullopt;  // an explicit tolerance
     const DataType cls = b.exact ? b.dt
-                                 : (b.dt == DataType::COMPLEX128 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
+                                 : (b.dt == DataType::COMPLEX128 || exact_only(b.dt) ? promotion::resolve_real(b.dt) : b.dt);
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
             std::to_string(static_cast<int>(b.structure)) + "|" + (cls::stored_diagonal(m) ? "1" : "0") + pattern;
     return b;
