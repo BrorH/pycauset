@@ -769,16 +769,25 @@ class CausalSet:
 
     def is_chain(self, elements) -> bool:
         """True if every pair of the (distinct) `elements` is comparable."""
-        k = len(elements := self._distinct(elements))
-        return self._relations_among(elements) == k * (k - 1) // 2
+        elements = self._distinct(elements)
+        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
+        for a in range(len(elements)):
+            for b in range(a + 1, len(elements)):
+                i, j = elements[a], elements[b]
+                if not (C[i, j] or C[j, i]):
+                    return False
+        return True
 
     def is_antichain(self, elements) -> bool:
         """True if no pair of the (distinct) `elements` is comparable."""
-        return self._relations_among(self._distinct(elements)) == 0
-
-    def _relations_among(self, elements) -> int:
-        """How many pairs of the distinct `elements` are related."""
-        return int(_native.sum(self.restrict(elements)._matrix)) if len(elements) > 1 else 0
+        elements = self._distinct(elements)
+        C = self._matrix  # either direction (a matrix given by the user need not be time-labelled)
+        for a in range(len(elements)):
+            for b in range(a + 1, len(elements)):
+                i, j = elements[a], elements[b]
+                if C[i, j] or C[j, i]:
+                    return False
+        return True
 
     def longest_chain(self):
         """A longest causal chain (indices, in order); its length is the poset's height.

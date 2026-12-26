@@ -191,7 +191,8 @@ Built (phase 4a):
 - **Two words for no route**, both counted and both only going up with the sign-off: `Moves`, the
   operation computes nothing from its operand's values (it makes, copies, stores or names data; 28
   rows), and `Unrouted`, its values are worked by a loop of its own. The `Unrouted` rows are the work list
-  (the first 14 are down to none on 26 December).
+  (2 of the first 14 left on 26 December): is chain and is antichain, which stop at the first pair that
+  answers; the shared count has no early stop.
 - **What the routes do not show**: one case is one dtype and structure, so a loop of its own taken
   for another dtype alone is not seen (the text counts of `check_bypasses.py` still look for it); extra
   work beside a full pass of the shared loop is seen only when it asks for single elements; and that a
