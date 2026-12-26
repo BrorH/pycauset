@@ -115,8 +115,9 @@ void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
         return;
     }
     if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
-    // (The I/O ledger: rows of a file read through its mapping, as the rows' share of its bytes.)
-    if (core::io_ledger::g_on.load(std::memory_order_relaxed) && a.is_file_backed() && a.rows())
+    // (The I/O ledger: rows of a file read through its mapping, as the rows' share of its bytes;
+    // RAM storage is in no file mapping, and the ledger counts nothing for it.)
+    if (core::io_ledger::g_on.load(std::memory_order_relaxed) && a.rows())
         if (const ::MemoryMapper* m = a.require_mapper())
             core::io_ledger::mapped_read(m->get_data(), m->get_data_size() / a.rows() * (i1 - i0));
     visit_matrix(a, [&](const auto& typed) {
