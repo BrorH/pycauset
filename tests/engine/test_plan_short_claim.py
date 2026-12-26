@@ -95,18 +95,19 @@ def test_a_streamed_file_is_not_evicted_while_the_machine_has_memory():
             return int(next(x for x in f if x.startswith("read_bytes")).split()[1])
 
     n = 3000  # 69 MB: more than one piece of the walk
-    margin, placement = nat._get_ram_safety_margin(), nat._set_thread_placement(0)
-    nat._set_ram_safety_margin(1 << 62)
+    placement = nat._set_thread_placement(0)
     nat._set_explicit_writes(0)  # (written through the mapping: its pages are in memory)
     try:
         a = pc.matrix(np.random.default_rng(2).standard_normal((n, n)))
         x = pc.matrix(np.ones((n, 16)))
         before = device_read()
-        for _ in range(6):
-            np.asarray(a @ x)
+        # (Not a huge reserve: the write-behind's timer then takes the machine as short, and rightly
+        # pages the file out.)
+        with pinned_room(1 * MB):
+            for _ in range(6):
+                nat.materialize(a @ x)
         read = device_read() - before
     finally:
         nat._set_explicit_writes(1)
-        nat._set_ram_safety_margin(margin)
         nat._set_thread_placement(placement)
     assert read < 2 * n * n * 8, read
