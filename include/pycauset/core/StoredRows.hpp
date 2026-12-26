@@ -127,6 +127,16 @@ struct Walk {
 };
 std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes);
 
+// Stored rows [r0, r1) of L (rows of `storage`), just read through the mapping by a routine that
+// reads a band at a time (the value reader's rows: the out-of-core panels' read_block, a fresh
+// reader per band): where the governing plan streams the storage (Plan::of: Streamed), their
+// pages are given back (read_done; rows end to end in one range, else each row's run). A streamed
+// operand's pages then never stay in the working set beside the plan's claim (MEMORY_PLAN.md
+// §10.3.4: the 54k inv held 13 GB of its operand's pages beside 15 GB private on Windows, where
+// only the write-behind's passes let them go). Rows of a transposed dense view are stored
+// columns, many to a page: not let go here.
+void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1);
+
 // Pieces of whole stored rows [r0, r1) for a walk whose values do not depend on them: at least
 // min_rows rows each (the last may be shorter), then as many as `bytes` holds (end_of: a run's
 // rows end at their run).
@@ -295,7 +305,11 @@ public:
     // every piece). The walk's first piece is asked for unless it is in memory already, and the
     // next piece in the walk's order is asked for. [b0, b1): the bytes of each stored row it reads
     // now, a part of them (rows a stride apart only): piece p's part is asked for, as the next
-    // piece's part is not known yet (0, 0: whole pieces, or their run).
+    // piece's part is not known yet (0, 0: whole pieces, or their run). A walk read once whose
+    // rows do not stay in memory (keep_from: a storage the governing plan streams) lets go of the
+    // piece two behind (its part, the same columns), so a routine owning its loop gives the pages
+    // back as for_each does (MEMORY_PLAN.md §10, step 5). (Two behind: the tiles of a parallel loop
+    // reach a piece while others still read the one before; a release is a hint, never a value.)
     void reached(size_t p, uint64_t b0 = 0, uint64_t b1 = 0) const;
 
     // Byte offsets of rows [r0, r1) (Layout::offset; with a run, their end is the last row's run,
@@ -367,6 +381,7 @@ private:
     void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
     void let_go(size_t p, uint64_t keep) const;
+    void let_go_part(size_t p, uint64_t b0, uint64_t b1) const;  // each row's part [b0, b1) of piece p
     access::Layout layout_;
     Pieces pieces_;
     Passes passes_;
@@ -375,6 +390,7 @@ private:
     std::optional<core::ReadRoute> route_;
     std::shared_ptr<core::budget::Claim> claim_;  // (the explicit route's two buffers, from the plan)
     std::shared_ptr<void> drawn_;                 // (or drawn from the governing plan's work: Plan::draw_work)
+    uint64_t done_from_ = UINT64_MAX;             // (a walk read once in the mapping: reached() lets go from here)
 };
 
 }  // namespace pycauset::io

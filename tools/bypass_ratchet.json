@@ -184,7 +184,6 @@
     "src/math/LinearAlgebra.cpp": 11,
     "src/math/MatVec.cpp": 2,
     "src/math/ReduceFamily.hpp": 1,
-    "src/math/Reductions.cpp": 1,
     "src/math/ZipEntry.hpp": 1,
     "src/matrix/TriangularBitMatrix.cpp": 1,
     "src/order/RelationMatrix.cpp": 5
@@ -326,16 +325,7 @@
     "src/order/families/Restriction.cpp": 1,
     "src/order/families/Sweeps.cpp": 8
   },
-  "own_plans": {
-    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
-    "src/compute/cpu/CpuIterative.cpp": 2,
-    "src/math/Decompositions.cpp": 15,
-    "src/math/LinearAlgebra.cpp": 4,
-    "src/math/MatVec.cpp": 2,
-    "src/math/MatrixFunctions.cpp": 1,
-    "src/math/Reductions.cpp": 1,
-    "src/order/families/Products.cpp": 1
-  },
+  "own_plans": {},
   "own_readers": {
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,
     "src/compute/cpu/CpuIterative.cpp": 4,

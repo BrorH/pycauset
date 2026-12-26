@@ -1,6 +1,7 @@
 // Matrix-vector and vector-matrix products and the block products of the solvers (the outer
 // product is a Kronecker product: Kron.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -719,11 +720,11 @@ core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     core::Cost c;
     c.op = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
-    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false, pages, file};
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, pages, file};
     c.n_routes = 1;
     if (file) {
         const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
-        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0, true};
+        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0};
         c.n_routes = 2;
     }
     return c;
@@ -983,7 +984,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const auto p = block::matmul(m, *col);
         return as_vector(convert(*p, p->get_data_type()));
     }
-    const core::Plan plan(matvec_cost(m, v, false));
+    const core::Plan plan = entry_plan({}, matvec_cost(m, v, false));
     if (auto r = zero_product(m, v, false)) return r;
     if (auto r = rect_identity_product(m, v, false)) return r;
     // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
@@ -1366,7 +1367,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         return as_vector(convert(*p, p->get_data_type()));
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
-    const core::Plan plan(matvec_cost(m, v, true));
+    const core::Plan plan = entry_plan({}, matvec_cost(m, v, true));
     // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (the general
     // integer product would write k C out dense).
     if (int_cast_view(m)) {
