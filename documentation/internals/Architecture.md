@@ -140,7 +140,7 @@ only a layer may hold takes a key (`core/Keys.hpp`): a writable pointer into sto
 `data(PYCAUSET_RAW)`, which compiles in the storage classes, in core and in the files of a legacy
 list that only shrinks (`core/LegacyRawGrants.inc`). `tools/layers.json` says for every layer of
 this page how it is locked; `tools/check_layers.py` holds that table to the code, and the
-scorecard in LAYER_ENFORCEMENT.md shows which layers are locked by a key, which by a count that
+scorecard that `tools/check_layers.py` prints shows which layers are locked by a key, which by a count that
 only goes down, and which still have an open lock. The counts for what no key can lock (a plan, a
 dtype, a loop, a thread or a cache of a routine's own) are `tools/check_bypasses.py`'s: every layer
 has one, a key, or a reason why it needs none.
@@ -784,9 +784,9 @@ chapter); the chapters name each file again where it plugs in.
 |---|---|
 | `Types.hpp` | `DataType`, `Structure`, the enums every layer shares |
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
-| `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
+| `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once, the shared routes that work its values (held by `tests/engine/test_operation_routes.py`) and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
-| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), two kinds: `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); `kernels`, the engine's own loops (a family's values, `pattern::count_loop`; the order layer's products in `lanes_product`, the packed and half matvecs: the iterative solvers' operator applications); exported as `_native._work_counted(kind)` |
+| `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), one count per shared route (`work::Route`): `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); the engine's own loops under `map`, `zip`, `reduce`, `scan` (`pattern::count_loop`), `gather`, `product` (the bit and integer products, the packed and half matvecs) and `order` (the order layer's families), together `kernels`; exported as `_native._work_counted(route)` |
 | `MatrixTraits.hpp` | compile-time traits of element types |
 | `PromotionResolver.hpp` / `PromotionResolver.cpp` | the promotion table: result and compute dtypes |
 | `StructureResolver.hpp` / `StructureResolver.cpp` | the class of an element-wise or product result from the algebra |

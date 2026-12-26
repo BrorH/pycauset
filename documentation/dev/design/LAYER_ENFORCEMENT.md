@@ -165,17 +165,38 @@ label of a public function, method or operator: `core::OperationName`,
 Python (`_native._operators()`), so the boundary check, the meter and the tests use one table.
 
 Built (phase 4a):
-- **The row**: `ROW(label, tier, reads, exempt)`. `tier` is how closely the cost is held (§4.9);
-  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `exempt` says
+- **The row**: `ROW(label, tier, reads, routes, exempt)`. `tier` is how closely the cost is held (§4.9);
+  `reads` is the read classes the operation's cost may contain beyond `Once` (§4.2); `routes` is the
+  shared loops that work its values (below); `exempt` says
   why no measured case is required of it (drawing, a space's geometry). 229 rows: 30 of the core
   tier, 31 with a class, 12 exempt.
-- **The default is the strictest, and the only one free to write.** `ROW("x", Once, "")` needs
-  nothing. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
+- **The default is the strictest, and the only one free to write.** `ROW("x", Rest, Once, Map, "")` needs
+  only its routes. A class or an exemption is counted (`tools/layers.json`), and the counts go up only
   with Bror's sign-off (SIGNOFF.md). `Operators.hpp`, where a class is defined, is a guard file.
 - **Completeness** (`tests/engine/test_operator_table.py`, itself a guard file): every name the
   package can report has a row, and every row is such a name. `tools/check_layers.py` holds the
   names the engine gives in C++ to rows as well. A new public function fails CI until it has a
   row, so it is under the default from its first commit.
+- **The routes, measured** (`tests/engine/test_operation_routes.py`, a guard file). Counting forbidden
+  text in the sources cannot stop a one-off: `pc.rms` as a serial C++ loop over single elements and
+  `pc.spread` as a Python loop passed every check and all 11,633 engine tests (26 December). So the
+  operation is run instead. The shared loops and the BLAS / LAPACK door count the values they are
+  handed, by route (`core/WorkCount.hpp`: library, map, zip, reduce, scan, gather, product, order).
+  One case per row runs the operation on float64 (or its natural dtype) operands of order 96, nothing
+  cached or lazy, and the test requires: the case calls the operation it is filed under (the name at the
+  call boundary); the routes that did work are exactly the row's; together they were handed at least a
+  triangle of the operand (a token call does not pass); no more than 8 lines of single elements were
+  asked for. An operation with no case fails. With the two one-offs planted again, both fail: without a
+  case, with a case and a claimed `Reduce`, and as `Unrouted` they raise a count, which waits for Bror.
+- **Two words for no route**, both counted and both only going up with the sign-off: `Moves`, the
+  operation computes nothing from its operand's values (it makes, copies, stores or names data; 28
+  rows), and `Unrouted`, its values are worked by a loop of its own. The `Unrouted` rows are the work list
+  (14 on 26 December): argwhere, flatnonzero, nonzero, trace, outer product, triangular solve, natural
+  labelling, interval, past, future, is chain, is antichain, relation fraction, Myrheim-Meyer dimension.
+- **What the routes do not show**: one case is one dtype and structure, so a loop of its own taken
+  for another dtype alone is not seen (the text counts of `check_bypasses.py` still look for it); extra
+  work beside a full pass of the shared loop is seen only when it asks for single elements; and that a
+  route is the right one, or well made, is a reviewer's question.
 - **One operation, one name.** Building the table found that a ufunc called through NumPy
   reported NumPy's spelling (`floor_divide`) beside the Python layer's label (`floor divide`).
   The bindings now give the label (`OperationNamedAsNumpy`).
@@ -552,7 +573,7 @@ n = 20,000: x4.5), not k^3. The complexity gate (`tests/engine/test_work_count.p
 solves to n^3 and the skew solver to n k^2 at CI scale.
 
 **Built** (2026-12-25, later): the engine's own work, as the counter's second kind (`kernels`;
-`_native._work_counted("library" | "kernels" | "")`), each piece of arithmetic counted once, where
+`_native._work_counted("library" | "kernels" | "")`; since 26 December by shared route, §3), each piece of arithmetic counted once, where
 it is done. The families count the values their loop walks (`pattern::count_loop`: map, zip and
 its n-ary form, scan, reduce with its row and column lines, and every gather through
 `gather_plan`). The operator applications that reach no library count by their route in the one
@@ -688,8 +709,8 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   (`cmake/enforcement/root/`), so a violation cannot fail for another reason than its key. If a
   lock is weakened, its violation compiles and the configure fails.
 - **The table of locks** (`tools/layers.json`): for every layer of the engine map, what going
-  around it looks like and what stops it. `check_layers.py` holds it to the code and writes the
-  scorecard below.
+  around it looks like and what stops it. `check_layers.py` holds it to the code and prints the
+  scorecard (§8).
 - **The guard files** (`GUARDS` in `tools/check_layers.py`): the keys, the planted cases, the
   table, the checks, their workflows. A PR that changes one carries `layer-guards`.
 - **Only down, unless Bror signs off:** a file joining a legacy list, a bypass count rising in
@@ -705,8 +726,10 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   own copy. Changing it changes a guard file, which the base tools report. The stronger form is
   that file on main with `pull_request_target` allowed for it.
 - **Both sign-offs are the maintainer's** (the `layer-guards` label; the approval of SIGNOFF.md). Every use of the label is written to the issue "Layer guards: labels
-  used". (Threads act under the maintainer's GitHub identity, so GitHub cannot tell who added a
-  label: the rule and the log are what holds this.)
+  used". The label counts only when he set it by hand:
+  threads act under his account, but through the Claude GitHub App, which GitHub records in the
+  label's event (`performed_via_github_app`; `check_pr_rules.by_hand`). A label set with a token of his
+  own, from his own machine, looks like his hand: that is left to the rule and the log.
 - Still to ask of the maintainer: make "R2 rules" and "Layer guards" required status checks on
   the branch, so GitHub itself refuses a merge while either is red.
 
@@ -720,6 +743,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
 | 2 | the factories take the call's plan (§2.4) | next |
 | 3 | `ResultDType` (§2.4) | with the dtype table |
 | 4a | the operator table with read classes, exported, its completeness test and counts (§3) | **built** |
+| 4b' | the routes column, measured: every operation runs through the shared loops its row names (§3) | **built** |
 | 4 | the meter reading the table; the next columns (§3, §4.1, §4.2) | with the meter's owner |
 | 4b | the plan decides by predicted device bytes; costs compose; `Plan::preview` (§4.3) | asked of the plan's owner |
 | 4c | the grid and regime-coverage tests (§4.4) | the class bound **built**; the grid after 4 and 4b |
@@ -760,55 +784,6 @@ that evidence.
 
 ## 8. The scorecard
 
-Every shared layer, how it is locked and what is left. Generated: `python tools/check_layers.py --update`.
-
-<!-- layers:scorecard:begin (generated by tools/check_layers.py --update; do not edit) -->
-31 shared layers: 3 locked by a key, 34 by a ratchet, 3 trackers, 2 with nothing to block, **2 locks still open**.
-
-| layer | what it is | going around it | stopped by | left |
-|---|---|---|---|---|
-| `dtype.promotion` | result and compute dtypes (core/PromotionResolver) | a routine decides its result or compute dtype itself: a DataType written out as a value outside the resolver | ratchet: counted, only goes down. Next: phase 3: a ResultDType only the resolver makes, taken by the factories; the rules are being moved into one table first (thread: Move result dtype rules into one table) | dtype_named 44 |
-| `dtype.dispatch` | runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions) | a hand-written dtype switch, class question or compile-time type branch | ratchet: counted, only goes down | dtype_switches 0, class_questions 0, type_branches 12, class_named 197, dtype_tests 410 |
-| `dtype.bounds` | integer results widened by value range (math/ValueBounds) | an integer result's dtype widened by a rule of the routine's own, which names the wider DataType | ratchet: counted, only goes down. Next: phase 3, with dtype.promotion: the bounded dtype is part of the ResultDType the resolver makes | dtype_named 44 |
-| `bits.words` | bits as 64-bit words: packed, unpacked, counted (math/RawRows, compute/cpu/Popcount) | bits packed, unpacked, counted or masked by hand (word and shift arithmetic, a popcount, std::vector<bool>) outside the shared bit pieces | ratchet: counted, only goes down. Next: the bit loops of Gather.cpp and the order families move onto RawRows.hpp and Popcount.hpp; whether a result is bits or bytes is its dtype (BIT), held by dtype.promotion | bit_words 245 |
-| `op.structure` | the result's class from the operation's algebra (core/StructureResolver, math/Pattern) | a per-operation structure rule (get_structure() compared or switched on outside the resolver) | ratchet: counted, only goes down | structure_tests 198 |
-| `op.map` | the map family (math/MapFamily) | an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 219 |
-| `op.zip` | the zip family (math/ZipFamily, math/ZipEntry) | a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 219 |
-| `op.reduce` | the reduce family (math/ReduceFamily) | a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 219 |
-| `op.scan` | the scan family (math/ScanFamily) | a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families) | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_loops 169, own_readers 107, own_storage 219 |
-| `op.grid` | block-matrix grids lowered onto leaves (math/BlockOps) | a block-matrix operation that lowers its tiles itself | ratchet: counted, only goes down. Next: phase 4: the operator registry names each public operation's family, and the completeness test fails on one without | own_grids 42 |
-| `read.values` | the value reader and typed row readers (math/Values, math/ViewRead) | a kernel reads values through the storage's own pointer with the view rule re-derived | ratchet: counted, only goes down. Next: phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder | layout_bytes 48 |
-| `read.access` | the access planner: where a logical element is stored (math/Access) | stored offsets of a packed or windowed storage computed by hand | ratchet: counted, only goes down | packed_offsets 6, dense_origin 20 |
-| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a private read loop with I/O hints of its own, or file I/O outside core | ratchet: counted, only goes down | read_loops 14, raw_io 0 |
-| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 53, DECLARED 0 |
-| `read.stored_rows` | the one source of the next stored rows (core/StoredRows) | a kernel reads a storage's bytes through its own pointer (the const data(), MemoryMapper::get_data() const), past the value reader and the stored-rows source | **key** `PYCAUSET_READ`: does not compile (4 planted violations) | 24 legacy files, read_keys 125 |
-| `read.route_direct` | the read route asked directly, beside the source (core/ReadRoute) | the read route asked beside the source | tracks a bypass of `read.stored_rows` |  |
-| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a memory or placement decision made below the entry | ratchet: counted, only goes down | fit_questions 0, placement_questions 34, python_fit 0 |
-| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a plan made by hand, or storage made by the routine, outside the shared entry plan | ratchet: counted, only goes down. Next: phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK) | own_plans 27, own_steps 2, own_storage 219 |
-| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a call's cost or route written in the routine (core::Cost, core::Route), beside the entry plan's | ratchet: counted, only goes down. Next: entry_plan takes a cost, and the routines with several routes move onto it (the plan's owner) | own_costs 26 |
-| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | memory past RAM that the engine does not own: what is free answered from the OS's counters by several figures (a term counted twice), and a controller (the write-behind, the keep rule, give-back) writing out, pausing or releasing during a call beside its plan | ratchet: counted, only goes down. Next: phase 4e (LAYER_ENFORCEMENT.md 4.10): room conserved and the ledger equal to the device, tested on Linux and Windows; one core operation on owned buffers measured at real size; then the figures, the write-behind and the hints go | os_memory 6, shared_layer 19, write_loops 11 |
-| `plan.entry` | a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan) | a call that costs or runs something else than its plan said: predicted cost held against no measurement after, a route run that the plan did not choose, a second estimate beside the plan's (the progress line's, the BLAS turn's, a solver's own forecast). Seen only at run time | **open**: phase 4b: one cost per call from the plan (LAYER_ENFORCEMENT.md 4.9): the route by predicted cost, the meter holds measured <= predicted <= bound, the progress line reads the same record; the core tier of the operator table held to it at real size | core 30 (only grows) |
-| `plan.sizes` | pass, panel or band sizes taken from the plan (working memory, a step's claim) | a pass, panel or band size fixed in the kernel (a constant of 1 MiB or more) instead of read from the plan's grant | ratchet: counted, only goes down. Next: phase 4: the registry's passes column, held by the CI meter (each operand once unless declared) | fixed_sizes 58 |
-| `plan.questions` | the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits) | the plan's static questions asked below the entry | tracks a bypass of `plan.entry` |  |
-| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a kernel takes a writable pointer into a result's storage | **key** `PYCAUSET_RAW`: does not compile (7 planted violations) | 33 legacy files, raw_keys 161 |
-| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | file I/O outside core | ratchet: counted, only goes down | raw_io 0 |
-| `write.sink` | results written through the one sink (core/Stored, core/RangeWriter) | a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it) | ratchet: counted, only goes down | reads 31, exempt 12, KNOWN 53, DECLARED 0 |
-| `write.private` | a private writer reporting to the write-behind (to move onto the sink) | a private writer reporting to the write-behind | tracks a bypass of `write.sink` | write_loops 11 |
-| `write.destination` | out= and in-place results (core/Destination) | an operation that takes out= or works in place with a destination rule of its own | ratchet: counted, only goes down. Next: phase 4: the registry's out= column, checked against the Python signatures | own_destinations 18, py_destinations 6 |
-| `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | an operation that asks itself whether an operand is pending, or takes its recipe apart, outside the shared recipe views | ratchet: counted, only goes down. Next: phase 4: the registry's lazy column, run by the atlas with PYCAUSET_LAZY on and off | lazy_questions 57 |
-| `eval.lazy` | pending storage and recipes (core/LazyRecipe, lazy products and element-wise results) | a recipe that drops a value's cheaper form (points and a chart, factors, a generator) when it is computed, so later calls read the stored bytes | ratchet: counted, only goes down. Next: phase 4: the meter's relation (materializing never raises a later call's bytes: LAYER_ENFORCEMENT.md 4.8); a recipe answers `realized` with no default; a form is dropped only by a write | dropped_forms 4 |
-| `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a result kept between calls outside the derived-value cache | ratchet: counted, only goes down. Next: phase 5: the syntax-tree checker tells a kept result from a setting or a counter | kept_state 49, py_kept_state 5 |
-| `eval.derived` | the derived-value cache (math/DerivedCache, math/DerivedAlgebra) | a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers | ratchet: counted, only goes down. Next: phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8) | own_checks 10 |
-| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | a kernel takes raw blocks from the buffer pool, memory charged to no plan | **key** `PYCAUSET_SCRATCH`: does not compile (2 planted violations) | 0 legacy files |
-| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | a kernel's pool scratch (PoolScratch, charged to the call's plan) past the claims its plan made (40 GB in a structure check at n = 10^6: VALIDATION.md), held by the meter (tests/engine/test_scratch_meter.py) | ratchet: counted, only goes down | KNOWN 0 |
-| `run.scratch` | per-tile scratch from the buffer pool (core/BufferPool) | large working memory taken from the heap (std::vector, new[]) with no claim | ratchet: counted, only goes down. Next: phase 5: the syntax-tree checker sees a size through a variable; PoolScratch is the charged form | heap_blocks 60 |
-| `run.long` | Ctrl-C and progress inside a routine (core/LongRun) | a LAPACK or level-3 BLAS call outside cpu::blocking, which Ctrl-C cannot stop and the progress line does not see | ratchet: counted, only goes down. Next: phase 4: the registry's watched column, held by a test that interrupts each long operation | unwatched_blas 32 |
-| `run.long` | Ctrl-C and progress inside a routine (core/LongRun) | a long serial loop that never checks for Ctrl-C | **open**: phase 4: the registry's watched column, held by a test that interrupts each long operation: how long a loop runs is not in its source |  |
-| `run.threads` | the thread pool and its loop helpers (core/ParallelUtils) | a thread, an OpenMP region or a thread count of the routine's own | ratchet: counted, only goes down. Next: phase 5: the syntax-tree checker | own_threads 13 |
-| `run.blas_turn` | one BLAS caller at a time for cubic work (BlasTurn, core/ParallelUtils, cpu/BlasGuard) | cubic BLAS work started beside the turn | ratchet: counted, only goes down. Next: phase 5: the syntax-tree checker follows a call through its wrapper | unwatched_blas 32 |
-| `run.trace` | kernel and IO traces, debug events (core/DebugTrace) | none that changes a result, a dtype, the memory or the I/O | needs no block: a trace only reports which kernel ran. A routine without one computes the same values; it is missing from the atlas's kernel column, which a reader of the atlas sees. A failing atlas cell for a kernel without a route name (phase 4) would be a test, not a lock |  |
-| `order.layer` | the order layer's relations and families (order/) | a kernel per representation and question: a family that asks for the lists, the chart or the stored bits itself, or walks bit words by hand | ratchet: counted, only goes down. Next: the order layer's own procedure (Order Layer.md, Extending it); its plans and walks are with the thread Move the order layer onto shared plans; its key follows the read key | order_routes 36, bit_words 245 |
-| `py.import_operand` | the operand rule for array-likes (ops._import_operand) | a public function that converts an array-like itself | ratchet: counted, only goes down. Next: phase 5: every public function's operands pass through ops._import_operand | numpy_conversions 78 |
-| `py.native` | calls into the extension module (_native., _ctx.native., native.) | none: calling the extension is how the package reaches the engine | needs no block: the row lists which package files call the extension, for the engine map's wiring; a call into the engine is the wanted route. The way around it, computing in Python or NumPy instead, is py.numpy_values, which has a count of its own |  |
-| `py.numpy_values` | values or dtypes computed with NumPy outside printing and export (each a candidate for the engine) | values or dtypes computed with NumPy behind a PyCauset call | ratchet: counted, only goes down. Next: phase 5: at zero, a rule instead of a count | numpy_values 90 |
-<!-- layers:scorecard:end -->
+Every shared layer, how it is locked and what is left: `python tools/check_layers.py` prints it, and the
+"R2 rules" report of every PR holds it. It is not kept here: a committed copy changed with every count, so
+each merge put every other open PR in conflict on this file.

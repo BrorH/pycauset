@@ -6,7 +6,8 @@ namespace pycauset::ops {
 namespace {
 
 constexpr Tier Core = Tier::Core, Rest = Tier::Rest;
-#define ROW(label, tier, reads, exempt) Row{label, tier, static_cast<uint8_t>(reads), exempt},
+#define ROW(label, tier, reads, routes, exempt) \
+    Row{label, tier, static_cast<uint8_t>(reads), static_cast<uint16_t>(routes), exempt},
 constexpr Row kRows[] = {
 #include "pycauset/core/Operators.inc"
 };

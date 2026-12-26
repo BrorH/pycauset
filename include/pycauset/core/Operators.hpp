@@ -18,6 +18,8 @@
 #include <span>
 #include <string_view>
 
+#include "pycauset/core/WorkCount.hpp"
+
 namespace pycauset::ops {
 
 // What a call may read and write past the memory, beyond once (bits: a row may allow several).
@@ -26,6 +28,24 @@ enum Reads : uint8_t {
     Product = 1,    // a product of two stored operands: sweeps of the two that do not fit
     Factor = 2,     // a factorization, or a solve or inverse by one: sweeps of the factor past the room
     Iterative = 4,  // applications of an operator: one sweep per block of them when it is not resident
+};
+
+// The shared routes that do the operation's work (bits, one per work::Route: core/WorkCount.hpp counts the
+// values each is handed). A row names every one its measured case runs through, and only those
+// (tests/engine/test_operation_routes.py): an operation with a loop of its own has nothing to name.
+// `Unrouted` and `Moves` rows are counted (tools/layers.json): a new one waits for the sign-off.
+constexpr uint16_t bit(work::Route r) { return static_cast<uint16_t>(1u << static_cast<int>(r)); }
+enum Routes : uint16_t {
+    Unrouted = 0,                          // its values are worked by a loop of its own: to be moved onto a route
+    Library = bit(work::Route::library),   // BLAS / LAPACK, through the typed routines
+    Map = bit(work::Route::map),
+    Zip = bit(work::Route::zip),
+    Reduce = bit(work::Route::reduce),
+    Scan = bit(work::Route::scan),
+    Gather = bit(work::Route::gather),
+    Products = bit(work::Route::product),  // the product kernels that reach no library
+    Order = bit(work::Route::order),       // the order layer's families
+    Moves = 1u << work::kRoutes,           // it computes no value: it makes, copies, stores or names data
 };
 
 // How closely an operation's cost is held (LAYER_ENFORCEMENT.md §4.9).
@@ -40,6 +60,7 @@ struct Row {
     std::string_view label;   // the name the call boundary reports
     Tier tier;
     uint8_t reads;            // the Reads classes its cost may contain
+    uint16_t routes;          // the shared Routes that do its work
     std::string_view exempt;  // why no measured case is required of it ("": one is)
 };
 
