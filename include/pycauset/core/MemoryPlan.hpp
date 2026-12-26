@@ -325,6 +325,8 @@ public:
     // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
     // that asks per panel or per operand pays one page scan of the range, not one each time (the
     // page scan of a 16 GB file is 60 ms: (A + A) @ v spent 30 s of 44 asking it per 64 MB panel).
+    // A range of a storage the governing plan streams (its Residency record) keeps nothing: the
+    // plan sized the call by streaming it, and a walk lets its pages go after their use.
     // With no plan, the budget's answer now. The answer is keyed by (p, bytes, in_flight) and kept
     // for the call: a range freed and mapped again at the same address in a long call gets the first
     // answer, and pressure that rises mid-call is not seen. Both move reads only, never values.
