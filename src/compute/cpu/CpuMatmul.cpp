@@ -249,15 +249,7 @@ namespace {
             for (uint64_t i = blk * 64; i < i1; ++i) {
                 const uint64_t* row = b_data + i * b_words;
                 const uint64_t bit = 1ULL << (i % 64);
-                for (uint64_t w = 0; w * 64 < n; ++w) {
-                    uint64_t word = row[w];
-                    if (w * 64 + 64 > n) word &= last_word_mask(n);  // padding
-                    while (word) {
-                        const uint64_t j = w * 64 + static_cast<uint64_t>(std::countr_zero(word));
-                        bt_data[j * wpr + blk] |= bit;
-                        word &= word - 1;
-                    }
-                }
+                for_each_bit(row, n, [&](uint64_t j) { bt_data[j * wpr + blk] |= bit; });
             }
         });
         return bt;
@@ -872,13 +864,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
             }
         };
         if (a_packed) {
-            const uint64_t* row = a_data + i * words;
-            for (uint64_t w = 0; w < words; ++w) {
-                for (uint64_t word = row[w]; word; word &= word - 1) {
-                    const uint64_t kk = w * 64 + static_cast<uint64_t>(std::countr_zero(word));
-                    if (kk < k) add_row(kk);
-                }
-            }
+            for_each_bit(a_data + i * words, k, add_row);
         } else {
             for (uint64_t kk = 0; kk < k; ++kk) if (A->get(i, kk)) add_row(kk);
         }

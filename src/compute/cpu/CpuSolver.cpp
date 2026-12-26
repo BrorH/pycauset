@@ -15,7 +15,6 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <complex>
 #include <limits>
@@ -123,24 +122,8 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
             const uint64_t* row_ptr = reinterpret_cast<const uint64_t*>(Lc.stored_row(static_cast<uint64_t>(i)).ptr);
 
             if (j > static_cast<uint64_t>(i) + 1) {
-                const uint64_t max_bit_index = j - static_cast<uint64_t>(i) - 2;
-                const uint64_t num_words = (max_bit_index / 64) + 1;
-
-                for (uint64_t w = 0; w < num_words; ++w) {
-                    uint64_t word = row_ptr[w];
-                    if (word == 0) continue;
-
-                    if (w == num_words - 1) word &= last_word_mask(max_bit_index + 1);
-
-                    while (word != 0) {
-                        const int bit = std::countr_zero(word);
-                        const uint64_t m = (static_cast<uint64_t>(i) + 1) + (w * 64 + static_cast<uint64_t>(bit));
-                        if (m < j) {
-                            sum += col_j[m];
-                        }
-                        word &= (word - 1);
-                    }
-                }
+                const uint64_t first = static_cast<uint64_t>(i) + 1;
+                for_each_bit(row_ptr, j - first, [&](uint64_t b) { sum += col_j[first + b]; });
             }
 
             const uint64_t bit_offset_j = j - (static_cast<uint64_t>(i) + 1);

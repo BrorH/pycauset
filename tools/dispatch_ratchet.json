@@ -79,7 +79,7 @@
     "src/math/LinearAlgebraShared.hpp": 8,
     "src/math/MatVec.cpp": 81,
     "src/math/ReduceAccumulators.hpp": 3,
-    "src/math/Reductions.cpp": 14,
+    "src/math/Reductions.cpp": 10,
     "src/math/ReductionsAxis.cpp": 2,
     "src/math/ScalarOps.cpp": 16,
     "src/math/Scans.cpp": 1,

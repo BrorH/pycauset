@@ -23,6 +23,7 @@
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include "pycauset/order/Families.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "Sweeps.hpp"
 #include "../../compute/cpu/CpuKernelsCommon.hpp"
 
@@ -323,20 +324,14 @@ void serial_product(const BitRows& b, bool gather, bool scatter, const int64_t* 
     if (gather) std::fill(up, up + b.rows * w, int64_t(0));
     if (scatter) std::fill(down, down + b.cols * w, int64_t(0));
     for (uint64_t i = 0; i < b.rows; ++i) {
-        const uint64_t* wd = b.words(i);
-        const uint64_t f = b.first(i), nb = b.nbits(i);
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t bits = wd[q];
-            bits &= low_bits(nb - q * 64);
-            while (bits) {
-                const uint64_t j = f + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
-                for (uint64_t c = 0; c < w; ++c) {
-                    if (gather) up[i * w + c] += x[j * w + c];
-                    if (scatter) down[j * w + c] += x[i * w + c];
-                }
-                bits &= bits - 1;
+        const uint64_t f = b.first(i);
+        for_each_bit(b.words(i), b.nbits(i), [&](uint64_t k) {
+            const uint64_t j = f + k;
+            for (uint64_t c = 0; c < w; ++c) {
+                if (gather) up[i * w + c] += x[j * w + c];
+                if (scatter) down[j * w + c] += x[i * w + c];
             }
-        }
+        });
     }
 }
 

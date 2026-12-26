@@ -114,11 +114,12 @@ def _order_bits(data, context: str):
     if len(M.shape) != 2 or M.shape[0] != M.shape[1]:
         raise ValueError(f"{context}: a causal matrix must be square, got shape {tuple(M.shape)}")
     n = int(M.shape[0])
-    if _native._causal_input_check(M)[0]:
+    nonbinary, lower = _native._causal_input_check(M)
+    if nonbinary:
         raise ValueError(f"{context}: a causal matrix holds 0 and 1 only (1: related), this one other values "
                          f"(pc.causal_matrix(data) takes the non-zeros as relations)")
     B = M if M.dtype == "bool" else (M != 0)
-    diagonal = int(_pc.trace(B))
+    diagonal = int(_pc.trace(B)) if lower else 0  # (lower: an entry set on or below the diagonal)
     if diagonal:
         from ._internal.warnings import PyCausetWarning, warn
 

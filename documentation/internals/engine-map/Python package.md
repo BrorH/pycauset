@@ -703,7 +703,7 @@ Python orchestration over engine calls (no NumPy value) is allowed; these routin
   `_payload_check`, `_derived_cache_export / import(_objects)` are written in
   `src/bindings/bind_persistence.cpp`, not in an engine file: the save payload's read route
   (`choose_read_route`), its `io::Stored` sink and its `LongRun` ticks live in the binding.
-- `_order_line` (`bind_order.cpp:238-260`) reads a past by `r->pair(k, i)` per element and a future from the cursor's words.
+- `_order_line` (`order::line`, `Restriction.cpp`) reads a past by `r->pair(k, i)` per element and a future from the cursor's words.
 
 ## Adoption
 

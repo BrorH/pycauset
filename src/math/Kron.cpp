@@ -1,5 +1,4 @@
-// The Kronecker product (protocol: Adding Operations), NumPy's kron of two matrices, and the outer
-// product of two vectors as one of its cases (outer(x, y) = kron(x as a column, y as a row)).
+// The Kronecker product (protocol: Adding Operations), NumPy's kron of two matrices.
 //
 //   entry:   kron(a, b): out[i p + k, j q + l] = a[i, j] * b[k, l] for a m x n, b p x q; every
 //            dtype, structure and view of either operand (read through read_rows)
@@ -184,9 +183,9 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     return out;
 }
 
-// NumPy's outer: kron of x as a column (n x 1) and y as a row (1 x m), whatever their orientation.
+// NumPy's outer: x as a column times y as a row, the zip family's broadcast product.
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b) {
-    return kron(*as_row_matrix(a)->transpose(), *as_row_matrix(b));
+    return elementwise_multiply(*as_row_matrix(a)->transpose(), *as_row_matrix(b));
 }
 
 }  // namespace pycauset

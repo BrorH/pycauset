@@ -10,6 +10,7 @@
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -141,17 +142,7 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
     eigs.init();
     if (!mv.first_product_zero()) return true;
     const uint64_t n = a.rows();
-    std::vector<double> row(n);
-    uint64_t col = n;
-    for (uint64_t i = 0; i < n && col == n; ++i) {
-        read_rows(a, i, i + 1, row.data());
-        for (uint64_t j = 0; j < n; ++j) {
-            if (row[j] != 0.0) {
-                col = j;
-                break;
-            }
-        }
-    }
+    const uint64_t col = cpu_detail::nonzero_column(a);
     if (col == n) return false;
     Eigen::VectorXd v0 = Spectra::SimpleRandom<double>(0).random_vec(static_cast<Eigen::Index>(n));
     v0(static_cast<Eigen::Index>(col)) += 1.0;
@@ -165,6 +156,17 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
 
 }  // namespace
 
+
+uint64_t cpu_detail::nonzero_column(const MatrixBase& a) {
+    const uint64_t m = a.rows(), n = a.cols();
+    std::vector<double> row(n);
+    for (uint64_t i = 0; i < m; ++i) {
+        read_rows(a, i, i + 1, row.data());
+        for (uint64_t j = 0; j < n; ++j)
+            if (row[j] != 0.0) return j;
+    }
+    return n;
+}
 
 // The one order of top-k values (CpuKernelsCommon.hpp): |value| descending; values whose
 // magnitudes agree to kTopkTie of the largest are ties (a +- pair of a symmetric matrix agrees
@@ -316,11 +318,8 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
             const std::complex<double> f = a.get_scalar();
             bool finite = std::isfinite(f.real()) && std::isfinite(f.imag());
             if (finite && st == Structure::TRIANGULAR && !is_integer_or_bit(a.get_data_type())) {
-                std::vector<double> row(static_cast<size_t>(n));
-                for (int64_t i = 0; i < n && finite; ++i) {
-                    read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data());
-                    finite = std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
-                }
+                const Extremes x = extremes(a);  // (nan where an element is; kept with the storage)
+                finite = std::isfinite(x.lo.r) && std::isfinite(x.hi.r);
             }
             auto d = diagonal_values<std::complex<double>>(a);
             if (finite &&

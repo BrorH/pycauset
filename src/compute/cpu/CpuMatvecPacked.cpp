@@ -868,6 +868,7 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
     };
+    work::add(blas::units<T>(double(n) * double(n + 1) / 2 * double(k)), work::Route::product);  // (as the packed product's)
     std::copy(b, b + n * k, x);  // (updated in place, then divided)
     const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
