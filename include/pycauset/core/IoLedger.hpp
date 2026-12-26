@@ -109,7 +109,8 @@ std::vector<std::string> take_seen();
 // the strict default unless a plan of the call declared more for it (declare):
 //   read     at most (passes + SLACK) x its bytes, passes 1 when nothing declared it;
 //   put      at most (1 + SLACK) x the size of a file the call made;
-//   a file of 1 MiB or more the call made with nothing put for it: written past the shared writer.
+//   a file of 1 MiB or more the call made with nothing put for it: written past the shared writer
+//   (not judged for a call an exception ended: it may have stopped before its first write).
 // A breach is recorded (take_breaches; the test suites fail on one) and logged; nothing else
 // changes. Reads through a mapping are page faults and are invisible here: the stored-rows source
 // is the one read path (documentation/dev/design/ONE_READ_PATH.md), and the atlas's I/O column
