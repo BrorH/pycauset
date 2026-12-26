@@ -273,7 +273,6 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     if (s == Structure::DIAGONAL || s == Structure::IDENTITY) return nullptr;
     const auto r = int_range(a);
     if (!r || r->lo < 0 || r->hi == 0) return nullptr;
-    const bool u = is_unsigned_int_dtype(da);
     // A non-negative result passing int64 is uint64 (R1's rule, as squaring's products give).
     const uint64_t top = kPowerCap - 1;
     int128 bound = r->hi, step = 0;
