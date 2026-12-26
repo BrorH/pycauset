@@ -100,7 +100,7 @@ void add_within(Kind k, const void* at, uint64_t bytes) {
     counts_of(storage).c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
 }
 
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t read) {
     const char* data = nullptr;
     uint64_t bytes = 0;
     {
@@ -110,7 +110,7 @@ void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of)
         data = it->second;
         bytes = g_files[data];
     }
-    add_within(Kind::mapped_read, data, bytes / of * part);
+    add_within(Kind::mapped_read, data, std::min(read, bytes));
 }
 
 void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes) {

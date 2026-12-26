@@ -67,11 +67,12 @@ inline void mapped_written(const void* at, uint64_t bytes) {
 // unmapped), so that add_within finds the storage of any byte of it.
 void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes);
 void file_unmapped(const MemoryMapper* storage, const void* data);
-// The same for `part` of `of` equal parts of `storage` read through its mapping (the value
-// reader's rows of a file-backed storage: it names the storage, not a byte of it).
-void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of);  // (IoLedger.cpp)
-inline void mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
-    if (g_on.load(std::memory_order_relaxed) && storage && of) add_mapped_read_of(storage, part, of);
+// The same for `bytes` of `storage` read through its mapping (the value reader's rows of a
+// file-backed storage, or of a window of it: it names the storage, not a byte of it; at most the
+// storage's bytes).
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t bytes);  // (IoLedger.cpp)
+inline void mapped_read_of(const MemoryMapper* storage, uint64_t bytes) {
+    if (g_on.load(std::memory_order_relaxed) && storage && bytes) add_mapped_read_of(storage, bytes);
 }
 // The read route chosen for a storage, and why (ReadRoute::reason: a string literal).
 void routed(const void* storage, const char* reason);

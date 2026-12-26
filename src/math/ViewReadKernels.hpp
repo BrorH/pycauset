@@ -19,6 +19,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/IoLedger.hpp"
+#include "pycauset/math/EntryPlan.hpp"  // result_bytes_of
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -102,6 +103,17 @@ void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows
         }
 }
 
+// Rows [i0, i1) just read: given back where the governing plan streams their file
+// (io::let_go_streamed_rows; packed rows, and dense rows of any window).
+template <typename Src>
+void let_go_streamed_rows(const Src& m, uint64_t i0, uint64_t i1) {
+    if constexpr (requires { access::layout_of(m); }) {
+        if (m.is_subview() && !cls::typed_window(m)) return;  // (a window of bit rows has no layout)
+        if (const auto mp = m.shared_mapper(); mp && !m.is_transposed())
+            if (const access::Layout L = access::layout_of(m); L.file) io::let_go_streamed_rows(L, *mp, i0, i1);
+    }
+}
+
 template <typename W>
 void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
     if (a.get_structure() == Structure::BLOCK) {  // a grid: the value reader's row segments
@@ -115,13 +127,16 @@ void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
         return;
     }
     if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
-    // (The I/O ledger: rows of a file read through its mapping, as the rows' share of its bytes;
-    // RAM storage is in no file mapping, and the ledger counts nothing for it.)
+    // (The I/O ledger: rows of a file read through its mapping, as the stored bytes of the view's
+    // rows: a window's, not its storage's share (a band of a 54k operand's window counted all of
+    // its 23.3 GB: 33 TB for one inv); RAM storage is in no file mapping, and counts nothing.)
     if (core::io_ledger::g_on.load(std::memory_order_relaxed))
-        core::io_ledger::mapped_read_of(a.shared_mapper().get(), i1 - i0, a.rows());
+        core::io_ledger::mapped_read_of(a.shared_mapper().get(),
+                                        result_bytes_of(i1 - i0, a.cols(), a.get_data_type(), a.get_structure()));
     visit_matrix(a, [&](const auto& typed) {
         fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
         patch_structural<W>(typed, a, i0, i1, dst);
+        let_go_streamed_rows(typed, i0, i1);
     });
 }
 

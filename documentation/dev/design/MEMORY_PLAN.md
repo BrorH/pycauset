@@ -817,8 +817,8 @@ placement takes a slot of the plan; the slot carries its predicted passes, which
 holds the storage to). A routine's own cost only refines that plan (routes, passes, work).
 *Gate:* a call that creates or reads 1 MiB or more with no governing plan fails (today only
 under the I/O check: `Plan::place`'s "unplanned" breach).
-*First piece (in the release PR):* a temporary's or result's slot declares its passes to the
-ledger when its file is mapped (`io_ledger::declare_next`).
+*First piece (built):* a temporary the decision put in a file has its predicted passes declared
+to the ledger, as an operand has (`record()`, MemoryPlan.cpp); it was judged "undeclared" before.
 *Report when done:* every routine moved, and any left out with the reason.
 
 ### 10.3.2 Code reads the mapping without the ledger seeing it
@@ -844,16 +844,28 @@ Windows.
 thread on page faults); cholesky's working set twice its plan.
 *Cause:* when the plan marks an operand Streamed, nothing on the read path gives its pages back;
 `Plan::keep` asked the machine's room instead of the plan's decision.
-*Fix (in progress):* a Streamed storage keeps nothing (`Plan::keep`), and the shared value reader
-lets go of what it has read, the pieces two behind while it reads and the rest when it finishes
-(`StoredRows::reached` / `finished`), as the stored-rows walks already do. Every routine that reads
-through the value reader gets it.
+*Fix:* a Streamed storage keeps nothing (`Plan::keep`), and the shared readers give back what
+they have read: `rows_as`, the value reader's rows, each band after it is copied
+(`io::let_go_streamed_rows`), and a reader walking a file's pieces, the piece two behind
+(`StoredRows::reached`). Not covered: transposed dense views (a page holds many of their rows) and
+bit rows.
 *Gate:* the PC's working set within the plan's peak plus the margin (residency.py's column).
 
 ### 10.3.5 Files a call writes outside the engine
 *Seen:* save_npy at 54k writes 23.35 GB the plan does not know.
 *Fix:* one store kind for "a file this call writes" (not an engine storage), declared by every
 export through the shared writer, so its write-behind and room are planned.
+
+### 10.3.6 The claim is granted less than the decision needs
+*Seen:* the 54k `inv` on the PC, 1,826 s against 1,105 (r2 e515f85e): the plan kept the factor in
+memory and the factor was read from a file 39 times.
+*Cause:* the plan reads the room, decides, then claims, and grows its working memory to fill the
+room. The machine's free memory fell in between: 24,440,512,512 bytes granted of 24,440,651,776.
+The 136 KB came off the kept storage, so all 23.3 GB of it went to a file, under the route for
+memory with that route's 17 MB of work.
+*Fix:* a claim granted short is decided again within the grant (Plan's constructor), so the route,
+the work and what is kept always fit what the call has. Every plan gets it.
+*Gate:* `tests/engine/test_plan_short_claim.py`.
 
 ### 10.4 The gates (what keeps the plan true)
 
