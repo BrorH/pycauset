@@ -1,5 +1,6 @@
 // The I/O ledger; see include/pycauset/core/IoLedger.hpp.
 #include "pycauset/core/IoLedger.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -97,6 +98,10 @@ void add_within(Kind k, const void* at, uint64_t bytes) {
     }
     std::lock_guard<std::mutex> lk(g_m);
     counts_of(storage).c[static_cast<int>(k)].fetch_add(bytes, std::memory_order_relaxed);
+}
+
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
+    if (!storage->is_heap()) add_within(Kind::mapped_read, storage->get_data(), storage->get_data_size() / of * part);
 }
 
 void file_mapped(const void* data, uint64_t bytes) {
