@@ -1,6 +1,7 @@
 // CPU kernels: block Krylov-Schur for real operators (symmetric, antisymmetric and general), the
 // solver cpu::eig_topk (CpuIterative.cpp) calls for every top-k problem that iterates.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -618,7 +619,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, cpu::T
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
     const auto bases = krylov_bases(n, mcap);
-    const core::Plan plan(krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
+    const core::Plan plan = entry_plan({&a}, krylov_cost(n, mcap, op_name, &stored, static_cast<double>(mcap / std::max<uint64_t>(w, 1)), 2, bases.data(),
                                         std::min<uint64_t>(mcap, static_cast<uint64_t>(k) + 2 * w) + 4 * w));
     BlockKrylov bk(a, kind, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();

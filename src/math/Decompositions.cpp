@@ -75,7 +75,7 @@ static uint64_t lapack_elem(DataType dt) {
 // `plan`; past RAM the call is refused before anything is written).
 static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt, cpu::LapackWork w, core::Plan& plan) {
     dt = promotion::resolve_linalg(a.get_data_type());
-    plan = core::Plan(cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt, {&a}));
+    plan = entry_plan({&a}, cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt, {&a}));
     if (cpu::lapack_reads_in_place(a, dt)) return nullptr;
     // A causal matrix of points (or a closure over one) builds its bits here as planned, on this
     // thread: the dense copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp).
@@ -174,7 +174,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         const DataType ldt = promotion::resolve_linalg(a.get_data_type());
         // By slabs (ooc/SlabLu.hpp; one slab, ?potrf on the whole matrix, up to 256 MiB): A read
         // through the value reader, L^T packed in memory while it fits and a file past it.
-        const core::Plan plan(ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
+        const core::Plan plan = entry_plan({&a}, ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
         order::build_planned(a);
         auto lt = ObjectFactory::create_matrix(n, n, ldt, Structure::TRIANGULAR, "", MatrixOptions{true});
         const bool file = lt->is_file_backed();
@@ -232,7 +232,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
         const DataType ldt = promotion::resolve_linalg(a.get_data_type());
         const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-        const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}));
+        const core::Plan plan = entry_plan({&a}, ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}));
         auto [f, piv] = slab_factor(a, nullptr, ldt, plan, true);
         return std::make_tuple(f->transpose(), std::move(piv));
     });
@@ -243,7 +243,7 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor_u(
     const DataType ldt = promotion::resolve_linalg(a.get_data_type());
     if (!ooc::slabbed(a.rows(), a.cols(), lapack_elem(ldt))) return lu_factor(a);
     const core::Operand op_a = operand_of(&a, a.rows() * a.cols() * lapack_elem(ldt));
-    const core::Plan plan(ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}, {}, false));
+    const core::Plan plan = entry_plan({&a}, ooc::slab_lu_cost(a.rows(), a.cols(), lapack_elem(ldt), 0, {&op_a, 1}, {}, false));
     auto [f, piv] = slab_factor(a, nullptr, ldt, plan, false);
     return {f->transpose(), std::move(piv)};
 }
@@ -282,7 +282,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     cost.op = "lu";
     cost.result_bytes = stored(m, k) + stored(k, n) + m * 8;
     cost.temps_written = temps;
-    const core::Plan plan(cost);
+    const core::Plan plan = entry_plan({&a}, cost);
     auto [f, piv] = lu_factor(a);
     const auto ft = f->transpose();
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
@@ -513,7 +513,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // float16 in float32 (NumPy's rule); any structure or view is
     // written out first.
     const DataType want = promotion::resolve_linalg(a.get_data_type());
-    const core::Plan plan(cpu::lapack_cost(!compute_uv ? cpu::LapackWork::Svdvals : full_matrices ? cpu::LapackWork::SvdFull : cpu::LapackWork::Svd, a.rows(),
+    const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(!compute_uv ? cpu::LapackWork::Svdvals : full_matrices ? cpu::LapackWork::SvdFull : cpu::LapackWork::Svd, a.rows(),
                                            a.cols(), 0, want, {&a}));
     if (!cpu::lapack_reads_in_place(a, want))
         return svd_compute(*convert(a, want), full_matrices, compute_uv);
@@ -572,15 +572,16 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
 
 
 // The plan of a solve with an n x n factor (`factor`, null when the call makes it) and nrhs
-// right-hand sides (`temps`: what the call writes out beside X): the slab solve's for a slabbed
-// factor, else LAPACK's in memory.
+// right-hand sides (`temps`: what the call writes out beside X; `reads`: the matrices it is given):
+// the slab solve's for a slabbed factor, else LAPACK's in memory.
 static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps,
-                             const MatrixBase* factor, bool inverse = false) {
+                             const MatrixBase* factor, std::initializer_list<const MatrixBase*> reads,
+                             bool inverse = false) {
     if (ooc::slabbed(n, n, lapack_elem(dt))) {
         const core::Operand f = operand_of(factor, n * n * lapack_elem(dt));
-        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f, inverse));
+        return entry_plan(reads, ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f, inverse));
     }
-    return core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
+    return entry_plan(reads, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
 }
 
 static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
@@ -608,7 +609,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     // (Before anything is written: the positions, and the factor written out in dt when it is not
     // lu_factor's view in dt.)
     const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
-    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu);
+    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu, {&lu, &b});
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto row = convert(*as_row_matrix(piv), DataType::INT64);
     const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data(PYCAUSET_READ);
@@ -630,7 +631,7 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
         // A factor past one slab (cholesky's of a matrix past one slab): by its chunks, as the LU's
         // solves (no interchanges), from L's columns: L's transpose is c^T (lower) or conj(c)
         // (upper: L = U^H), written out dense in dt (only L's triangle is read).
-        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt), &c);
+        const core::Plan plan = solve_plan(n, b.cols(), dt, "cho_solve", n * n * lapack_elem(dt), &c, {&c, &b});
         std::unique_ptr<MatrixBase> l = c.view_clone();
         if (!lower) {
             l = c.transpose();
@@ -638,7 +639,7 @@ std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const Mat
         }
         return slab_solve_with(*l, {}, &b, dt, 0, false, plan);
     }
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
+    const core::Plan plan = entry_plan({&c, &b}, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
     const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
     auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
     cpu::cho_solve(pc ? *pc : c, lower, pb ? *pb : b, *x);
@@ -681,7 +682,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             core::Cost cost = ooc::slab_lu_cost(n, n + nrhs, e, 0, ops, cols, false);  // (U backwards: no L)
             cost.op = "solve";
             cost.result_bytes += n * nrhs * e;
-            const core::Plan plan(cost);
+            const core::Plan plan = entry_plan({&a, &b}, cost);
             const auto [f, piv] = slab_factor(a, &b, dt, plan, false);  // (U backwards: no L)
             auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
             const bool f_file = f->is_file_backed();
@@ -699,7 +700,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         // (The factor and a complex copy of a real A are the call's own storage beside X.)
         const bool copy = promotion::resolve_linalg(a.get_data_type()) != dt;
         const uint64_t nn = a.rows() * a.cols() * lapack_elem(dt);
-        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, "solve", (copy ? 2 * nn : nn) + a.rows() * 4, nullptr);
+        const core::Plan plan = solve_plan(a.rows(), b.cols(), dt, "solve", (copy ? 2 * nn : nn) + a.rows() * 4, nullptr, {&a, &b});
         // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
@@ -736,7 +737,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
         if (auto x = diagonal_solve(*r, b, true)) return x;
     // As solve: the kernel reads dense storage of one LAPACK dtype; anything else is written out.
     const DataType dt = promotion::resolve_linalg(a.get_data_type(), b.get_data_type());
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt, {&a, &b}));
+    const core::Plan plan = entry_plan({&a, &b}, cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt, {&a, &b}));
     const auto pa = ready_input(a, dt), pb = ready_input(b, dt);
     const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
@@ -820,7 +821,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     // the LAPACK dtype), the upper part packed. Singular when a diagonal entry is zero.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
         // The call's plan before the copy (its RAM, the result's place), as the other inverses'.
-        const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, 0, dt, {&a}));
+        const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, 0, dt, {&a}));
         auto d = convert(a, dt);
         cpu::triangular_inverse(*d);
         return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
@@ -865,14 +866,14 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.parts = parts;
         cost.n_parts = 2;
         cost.why = solving.why;
-        const core::Plan plan(cost);
+        const core::Plan plan = entry_plan({&a}, cost);
         const auto [f, piv] = lu_factor_u(a);
         const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
         const std::vector<int64_t> p(ip, ip + n);
-        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), true);
+        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), {f.get()}, true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
-        const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
+        const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
         if (bunch_kaufman) {
             auto y = convert(a, dt);
             // (An inf or nan element: the LU solve below, NumPy's values.)
@@ -1539,7 +1540,7 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
     // The call's plan: the SVD's (nested in it) and the factors and product after it. Without
     // it they were placed on the room after the SVD's plan had ended: pinv of a bool 3,000 in a
     // 400 MB container was OOM-killed (catalog 810).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Pinv, a.rows(), a.cols(), 0,
+    const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(cpu::LapackWork::Pinv, a.rows(), a.cols(), 0,
                                            promotion::resolve_linalg(a.get_data_type()), {&a}));
     auto [u, s, vt] = svd(a, false);
     const uint64_t m = a.rows(), n = a.cols(), k = s->size();

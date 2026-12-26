@@ -220,7 +220,7 @@ flowchart LR
 | **Operator: view rule** | an element's value from its stored value: `conj?(raw * factor)`, structural zeros, the Hermitian diagonal; transposition and windows are the access planner's | `math/ViewValue.hpp` | `view_value`, `view_values`, `view_changes_zero`, `hermitian_diagonal`, `compose_factors` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
 | **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `piece_runs`, `read` (from held runs too), `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
 | **Memory: budget** | one account (one OS reading and the engine's ledger) behind every room figure: available less reserve and what is owed (claims not drawn, holds not in memory), under the memory limit; refusal text | `core/MemoryBudget.hpp/.cpp`, `core/MemoryGovernor.hpp/.cpp` | `budget::room`, `fits`, `Claim`, `place_in_ram`, `refuse`, `set_limit`, `give_back` | [[internals/Memory and Data|Memory and Data]], [[internals/engine-map/Memory and IO|Memory and I/O]] |
-| **Memory: the plan** | at the entry, by the fewest predicted device bytes over every route, work and what stays in memory (each storage's `Route::sweeps`; composed costs' parts take their part's decision; `Plan::preview` dry-runs it): the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work. `entry_plan` claims no working memory: the families' bands are `Plan::step` claims | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `decision()`, `preview`, `Previewing`, `Plan::place`, `writes`, `of`, `step`, `keep`, `derived_fits`, `draw_work`, `entry_plan`, `last_account` (the account checked against the process's private memory) | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
+| **Memory: the plan** | at the entry, by the fewest predicted device bytes over every route, work and what stays in memory (each storage's `Route::sweeps`; composed costs' parts take their part's decision; `Plan::preview` dry-runs it): the route, its working memory, RAM or file for each new storage, mapped or explicit writes, resident or streamed reads (declared operands at once, others on first ask), refusal before work; a claim granted short is decided again within the grant. `entry_plan` claims no working memory: the families' bands are `Plan::step` claims | `core/MemoryPlan.hpp/.cpp`, `math/EntryPlan.hpp`, `src/math/EntryPlan.cpp` | `core::Plan(Cost)`, `route()`, `working()`, `claimed()`, `decision()`, `preview`, `Previewing`, `Plan::place`, `writes`, `of`, `step`, `keep`, `derived_fits`, `draw_work`, `entry_plan`, `last_account` (the account checked against the process's private memory) | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]], `MEMORY_PLAN.md` |
 | **Reads** | the next stored rows of an operand: read-ahead, what is let go, explicit (pread / ReadFile) or mapped; the read hints | `core/StoredRows.hpp`, `src/core/StoredRows.cpp`, `core/ReadRoute.hpp`, `src/core/ReadRoute.cpp`, `core/IOAccelerator.hpp` | `io::StoredRows`, `Cursor`, `walk_of`, `io::HeldPiece` / `HeldTiles` (a tile's runs on the explicit route), `choose_read_route`, `read_soon`, `read_done` | [[internals/Out of Core|Out of Core]] "Explicit reads" |
 | **Writes** | a result written once: through the mapping when it fits, by the sink's writer threads past it; dirty pages bounded | `core/Stored.hpp`, `src/core/Stored.cpp`, `core/RangeWriter.hpp/.cpp`, `core/WriteBehind.hpp/.cpp`, `core/Destination.hpp/.cpp` | `io::Stored`, `io::write_rows`, `RangeWriter`, `copy_into`, `Destination::take` | [[internals/Out of Core|Out of Core]] "Explicit writes" |
 | **Evaluation** | results deferred where that is smaller and never wrong (five recipe kinds: product, element-wise, selection, relation, write-out); whole-matrix results cached on the exact view | `core/LazyRecipe.hpp`, `math/LinearAlgebra.hpp` (recipes), `src/math/LinearAlgebraShared.hpp` (`pending_result`), `math/DerivedCache.hpp`, `math/DerivedAlgebra.hpp` | `pending_result`, `lazy_product`, `lazy_zip`, `lazy_selection`, `cached`, `derived_algebra::scalar` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]], `LAZY.md`, `DERIVED_CACHE.md` |
@@ -281,10 +281,10 @@ sequenceDiagram
    the element-wise entries, `block::matmul` for products); the lazy check comes first where
    there is one (`lazy_zip`, `plan_lazy_product`). The entry resolves the result dtype
    (`promotion::`, value bounds) and class (structure algebra), declares its cost and makes the
-   plan (`entry_plan` for the families, which claims no working memory; `matmul_cost`,
-   `slab_lu_cost`, `lapack_cost`, ... for the linear algebra; the products', the slab LU's and
-   the Krylov solvers' declare their operands and temporaries, which the plan places by predicted
-   device bytes; `lapack_cost` declares none), and
+   plan (`entry_plan`: from the operands and the result for the families, which claims no working
+   memory; from the operands and the kernel's own cost, `matmul_cost`, `slab_lu_cost`,
+   `lapack_cost`, ..., for the linear algebra. It declares every operand the cost does not name,
+   and the plan places them by predicted device bytes), and
    creates the result (`ObjectFactory`, or the destination's storage under `out=` and `A += x`:
    `core/Destination.hpp`). A product or element-wise result the planner defers returns here with
    pending storage (section 6, "Evaluation").
@@ -1242,7 +1242,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 18 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 20 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
@@ -1255,6 +1255,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
+- `src/math/MatrixFunctions.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
@@ -1262,6 +1263,7 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
+- `src/order/families/Products.cpp`
 
 **`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
 
@@ -1681,10 +1683,9 @@ its line (and the matching cell of its chapter's adoption table).
 - **Axis reductions make no plan** (`ReduceFamily.hpp:895`, `:1031`, `ReductionsAxis.cpp:165-219`),
   and `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
   (`ReduceAccumulators.hpp:1383-1387`).
-- **Operands declared by `entry_plan` only** (`EntryPlan.cpp:53`): every linear-algebra Cost
-  (`matmul_cost`, `matvec_cost`, `lapack_cost`, the slab and Krylov costs, `Products.cpp:251`)
-  leaves its operands to a `Plan::of` record on the first ask, against the room left by then
-  (`MemoryPlan.cpp:82-90`).
+- **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
+  holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
+  buffers only). Theirs are left to a `Plan::of` record on the first ask.
 - **Nested plans starve the slab LU.** `slab_factor` reads `plan.claimed()`, 0 in a nested plan
   (`Decompositions.cpp:236`), so `lu`, `inv` past one slab and the RAM `solve` get one slab group
   (`SlabLu.cpp:76-83`); `tiled_work` reads `claimed()` or else `work_want`

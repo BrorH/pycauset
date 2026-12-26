@@ -110,6 +110,9 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
         const uint64_t keep = keep_from();
         if (keep != UINT64_MAX) route_->resident = std::max(route_->resident, keep);
     }
+    // A walk read once in the mapping by a routine that owns its loop (reached): where its rows do
+    // not stay in memory, the edge its reads let go from, asked once for the call.
+    if (passes_ == Passes::once && layout_.file && !route_ && !made_.make && pieces_.cols.empty()) done_from_ = keep_from();
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
@@ -167,6 +170,13 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
 }
 
+void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1) {
+    if (!L.file || r1 <= r0 || L.transposed || !L.elem || storage.is_heap()) return;
+    if (core::Plan::of(storage) != core::Residency::Streamed) return;
+    if (L.packed() || L.stride == L.cols * L.elem) return core::read_done(L.at(r0, L.first(r0)), L.offset(r1) - L.offset(r0));
+    for (uint64_t r = r0; r < r1; ++r) core::read_done(L.at(r, 0), L.cols * L.elem);
+}
+
 std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {
     if (!first || !m.shared_mapper()) return std::nullopt;
     const core::ReadRoute r = core::choose_read_route(*m.shared_mapper());
@@ -180,10 +190,20 @@ void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
     if (!layout_.file || p >= np) return;
     if (b1 > b0) {  // (a part of each row: the next piece's part is not known yet, so this piece's is asked for)
         if (layout_.packed()) throw std::logic_error("StoredRows: a part of each row needs rows a stride apart");
-        return ask(p, b0, b1);
+        ask(p, b0, b1);
+    } else {
+        if (p == (pieces_.backward ? np - 1 : 0)) ask_first(p);
+        if (pieces_.backward ? p > 0 : p + 1 < np) ask(pieces_.backward ? p - 1 : p + 1, 0, 0);
     }
-    if (p == (pieces_.backward ? np - 1 : 0)) ask_first(p);
-    if (pieces_.backward ? p > 0 : p + 1 < np) ask(pieces_.backward ? p - 1 : p + 1, 0, 0);
+    if (done_from_ == UINT64_MAX || (pieces_.backward ? p + 2 >= np : p < 2)) return;
+    const size_t q = pieces_.backward ? p + 2 : p - 2;
+    if (b1 > b0) return let_go_part(q, b0, b1);
+    let_go(q, done_from_);
+}
+
+void StoredRows::let_go_part(size_t p, uint64_t b0, uint64_t b1) const {
+    for (uint64_t r = pieces_.starts[p]; r < pieces_.starts[p + 1]; ++r)
+        core::read_done(layout_.base + (layout_.offset(r) - layout_.origin) + b0, b1 - b0);
 }
 
 void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {

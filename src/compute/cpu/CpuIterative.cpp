@@ -7,6 +7,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -398,7 +399,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         // that reaches n comes here at any n): past RAM refused before the copy is written.
         const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
                                                        : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
-        const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
+        const core::Plan plan = entry_plan({&a}, cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
                                                skew ? DataType::COMPLEX128 : DataType::FLOAT64, {&a}));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
@@ -488,7 +489,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     // vector), as the block solver's; its products' plans nest in it.
     core::Operand stored;
     if (const auto mp = a.shared_mapper(); mp && !mp->is_pending()) stored = {mp.get(), mp->get_data_size()};
-    const core::Plan plan(cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
+    const core::Plan plan = entry_plan({&a}, cpu_detail::krylov_cost(static_cast<uint64_t>(n), static_cast<uint64_t>(ncv), op, &stored,
                                                   static_cast<double>(ncv), 1));
     MatVecOperator mv(a, op);
     std::vector<std::complex<double>> vals;

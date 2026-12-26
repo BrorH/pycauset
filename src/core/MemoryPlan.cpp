@@ -59,7 +59,13 @@ struct Plan::State {
     std::shared_ptr<std::atomic<uint64_t>> file_room = std::make_shared<std::atomic<uint64_t>>(0);
     // of(): one record per storage for the call, and the room its Resident files still have.
     std::mutex records_m;
-    std::vector<std::pair<const MemoryMapper*, Residency>> records;
+    struct Record {
+        const MemoryMapper* first;
+        Residency second;
+        const char* p;  // a file's bytes, taken when recorded: a temporary may be gone before the
+        uint64_t bytes; // call ends, and its mapper is not read again (null: RAM storage)
+    };
+    std::vector<Record> records;
     uint64_t resident_room = 0;
     struct Kept {
         const void* p;
@@ -82,6 +88,7 @@ struct Plan::State {
     struct Slot {
         uint64_t bytes;
         bool kept, used;
+        double passes = 1.0;  // its reads past the memory, as the decision predicted (the I/O check's)
     };
     std::mutex slots_m;
     std::vector<Slot> slots;
@@ -296,6 +303,11 @@ void hold_range(const Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     g_held.push_back({&s, static_cast<const char*>(m.get_data(PYCAUSET_READ)), bytes});
 }
 
+Plan::State::Record record_entry(const MemoryMapper& m, Residency r) {
+    if (m.is_heap()) return {&m, r, nullptr, 0};
+    return {&m, r, static_cast<const char*>(m.get_data(PYCAUSET_READ)), m.get_data_size()};
+}
+
 // The record of `m` in the governing plan `s`, made now (against its room left) if it has none.
 // Storage not made yet (a pending result, computed into its own place when first read) has no
 // record until it is made: Resident meanwhile (nothing of it to read). Keyed by the storage's
@@ -305,19 +317,23 @@ void hold_range(const Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
 Residency record(Plan::State& s, const MemoryMapper& m, uint64_t bytes) {
     if (m.is_pending()) return Residency::Resident;
     std::lock_guard<std::mutex> lock(s.records_m);
-    for (const auto& [k, r] : s.records)
-        if (k == &m) return r;
+    for (const auto& k : s.records)
+        if (k.first == &m) return k.second;
     // A declared temporary the plan placed (the call made it after the plan): where the decision
-    // put it (a factor written to a file is read past the memory however much room is left).
+    // put it (a factor written to a file is read past the memory however much room is left), its
+    // reads held to the decision's passes under the I/O check, as an operand's are.
     Residency r = Residency::Resident;
     bool decided = false;
     if (!m.is_heap()) {
         const std::lock_guard<std::mutex> slots(s.slots_m);
         for (const Plan::State::Slot& slot : s.slots)
-            if (slot.used && !slot.kept && slot.bytes == m.get_data_size()) decided = true, r = Residency::Streamed;
+            if (slot.used && !slot.kept && slot.bytes == m.get_data_size() && !decided) {
+                decided = true, r = Residency::Streamed;
+                if (io_ledger::checking()) io_ledger::declare(m.get_data(PYCAUSET_READ), std::max(1.0, slot.passes));
+            }
     }
     if (!decided) r = classify(m, bytes, s.resident_room);
-    s.records.emplace_back(&m, r);
+    s.records.push_back(record_entry(m, r));
     if (r == Residency::Resident) hold_range(s, m, bytes);
     return r;
 }
@@ -765,8 +781,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
                 bool seen = false;
                 for (const auto& r : outer->records) seen |= r.first == o.storage;
                 if (!seen)
-                    outer->records.emplace_back(o.storage, kept || o.storage->is_heap() ? Residency::Resident
-                                                                                        : Residency::Streamed);
+                    outer->records.push_back(record_entry(
+                        *o.storage, kept || o.storage->is_heap() ? Residency::Resident : Residency::Streamed));
             }
             if (debug_trace::logging()) {
                 char line[256];
@@ -815,6 +831,39 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     }
     if (!pick.ok)
         budget::refuse(s.op, least_need(cost), cost.why, cost.hint, budget::Margin::reserve, outer_claim);
+    // The claim: the work, and every temporary and the result the decision keeps (their storage is
+    // then drawn from it: placed in RAM).
+    const auto wanted = [&] {
+        uint64_t kept = pick.work;
+        for (size_t i = 0; i < model.stores.size(); ++i)
+            if (model.stores[i].kind != Store::Operand && pick.kept[i]) kept = sat_add(kept, model.stores[i].bytes);
+        return kept;
+    };
+    // The pick took memory held by choice (room_giving_back_held): given back before it is claimed.
+    if (known && !outer && wanted() > budget::room()) budget::give_back(budget::GiveBack::held);
+    if (known && wanted() > 0 && !(outer && outer_claim >= pick.work)) {
+        uint64_t work_min = 0;
+        for (size_t p = 0; p < model.parts.size(); ++p)
+            work_min = std::max(work_min, model.parts[p].cost->routes[pick.routes[p]].work_min);
+        const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
+        const Route& r = model.parts[0].cost->routes[pick.routes[0]];
+        s.claim = std::make_unique<budget::Claim>(min, wanted(), s.op, budget::Pages{r.pages, r.pages_bytes});
+        // Granted less than the decision needs (the machine's free memory fell since it was read):
+        // decided again within the grant, which is the call's now. The work is grown to fill the
+        // room, so any fall, however small, left a kept storage uncovered: it went to a file while
+        // its route was still the one for RAM, with a RAM route's few MB of work, and the factor
+        // of an inverse was read back from the disk at every slab.
+        if (const uint64_t got = s.claim->bytes(); got < wanted()) {
+            Figures g = f;
+            g.room = got;
+            g.avail = sat_add(got, outer_claim);
+            Model again_model = model_of(cost, g);
+            if (Candidate again = decide(again_model, g); again.ok) {
+                f = g, room = got;
+                model = std::move(again_model), pick = std::move(again);
+            }
+        }
+    }
     s.decision = record_of(model, pick);
     const Cost& first = cost.n_parts ? *cost.parts[0].cost : cost;
     s.route = first.routes[pick.routes[0]];
@@ -832,10 +881,8 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
     if (cost.n_parts)
         for (const Model::P& part : model.parts) s.part_maps.push_back(part.map);
 
-    // The claim: the work, and every temporary and the result the decision keeps (their storage
-    // is then drawn from it: placed in RAM). What it does not keep goes to files (spill: placed
-    // one by one on the room, each new storage's pages untouched until written, every one saw
-    // the same room: an int64 split product's nine buffers, all in RAM, OOM-killed in a 300 MB
+    // What the claim does not keep goes to files (spill: placed one by one on the room, each new
+    // storage's pages untouched until written, every one saw the same room: an int64 split product's nine buffers, all in RAM, OOM-killed in a 300 MB
     // container: catalog 696; an svd's U and V^H, placed in RAM beside gesdd's workspace on the
     // room read before it: catalog 810).
     uint64_t kept_storage = 0, declared = 0, temps_files = 0;
@@ -846,25 +893,12 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
         if (!st.anon) declared = sat_add(declared, st.bytes);
         if (pick.kept[i]) kept_storage = sat_add(kept_storage, st.bytes);
         else all_in = false, temps_files = sat_add(temps_files, st.kind == Store::Temp && !st.anon ? st.bytes : 0);
-        if (!st.anon && st.kind == Store::Temp) s.slots.push_back({st.bytes, pick.kept[i] != 0, false});
+        if (!st.anon && st.kind == Store::Temp) s.slots.push_back({st.bytes, pick.kept[i] != 0, false, pick.streamed[i]});
     }
-    s.slots.push_back({cost.result_bytes, pick.kept[static_cast<size_t>(model.result)] != 0, false});
+    s.slots.push_back({cost.result_bytes, pick.kept[static_cast<size_t>(model.result)] != 0, false,
+                       pick.streamed[static_cast<size_t>(model.result)]});
     const bool result_in = pick.kept[static_cast<size_t>(model.result)] != 0;
-    const uint64_t work_min = [&] {
-        uint64_t w = 0;
-        for (int p = 0; p < s.decision.n_parts; ++p) {
-            const Cost& k = cost.n_parts ? *cost.parts[p].cost : cost;
-            w = std::max(w, k.routes[pick.routes[static_cast<size_t>(p)]].work_min);
-        }
-        return w;
-    }();
-    const uint64_t want = sat_add(pick.work, kept_storage);
-    // The pick took memory held by choice (room_giving_back_held): given back before it is claimed.
-    if (known && !outer && want > budget::room()) budget::give_back(budget::GiveBack::held);
-    if (known && want > 0 && !(outer && outer_claim >= pick.work)) {
-        const uint64_t min = std::min(work_min, room);  // (a nested plan's rest is its caller's)
-        s.claim = std::make_unique<budget::Claim>(min, want, s.op, budget::Pages{s.route.pages, s.route.pages_bytes});
-    }
+    const uint64_t want = wanted();
     // The result's file past the memory (where it is not kept) checked against the backing
     // directory's disk before it is made (E6d): every call's governing plan whose result is a new
     // file there (Cost::result_file; the entry points' too: an element-wise result, a gather, a
@@ -920,7 +954,7 @@ Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
             if (seen) continue;
             const bool kept = pick.kept[i] || st.mapper->is_heap();
             if (kept && !st.mapper->is_heap()) gov.resident_room -= std::min(gov.resident_room, st.bytes);
-            gov.records.emplace_back(st.mapper, kept ? Residency::Resident : Residency::Streamed);
+            gov.records.push_back(record_entry(*st.mapper, kept ? Residency::Resident : Residency::Streamed));
         }
     }
     if (io_ledger::checking()) {
@@ -1186,13 +1220,29 @@ Plan::ScratchRecord Plan::last_scratch(bool reset_unplanned) {
     return r;
 }
 
+namespace {
+// Whether [p, p + bytes) lies in a storage the governing plan `s` recorded as Streamed.
+bool streamed_range(Plan::State& s, const void* p, uint64_t bytes) {
+    const auto* q = static_cast<const char*>(p);
+    const std::lock_guard<std::mutex> lock(s.records_m);
+    for (const auto& r : s.records)
+        if (r.second == Residency::Streamed && r.p && q >= r.p && q + bytes <= r.p + r.bytes) return true;
+    return false;
+}
+}  // namespace
+
 uint64_t Plan::keep(const void* p, uint64_t bytes, uint64_t in_flight) {
     State* const s = t_governing;
     if (!s) return budget::keep_resident(p, bytes, in_flight);
     std::lock_guard<std::mutex> lock(s->kept_m);  // (held while asking: one scan of a range, not one a worker)
     for (const State::Kept& k : s->kept)
         if (k.p == p && k.bytes == bytes && k.in_flight == in_flight) return k.keep;
-    const uint64_t keep = budget::keep_resident(p, bytes, in_flight);
+    // A storage the plan streams keeps nothing between its uses: the plan placed the call's claim
+    // and its kept storages in the room that storage would have taken, and its passes are the
+    // plan's prediction. The machine's room now (keep_resident) kept all of a streamed 23.3 GB
+    // operand beside a 24.9 GB claim on the PC (54k inv): 13 GB of its pages in the working set
+    // on top of 15 GB private, available at 0.6 GB once the write-behind's passes were off.
+    const uint64_t keep = streamed_range(*s, p, bytes) ? 0 : budget::keep_resident(p, bytes, in_flight);
     s->kept.push_back({p, bytes, in_flight, keep});
     return keep;
 }

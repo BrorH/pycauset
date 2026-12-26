@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 #include "pycauset/core/MemoryPlan.hpp"
@@ -37,5 +38,11 @@ core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uin
 // storage, not a matrix: order::family_plan), each read `passes` times.
 core::Plan entry_plan(const char* op, std::span<const core::Operand> in, uint64_t result, bool result_file = true,
                       uint64_t work = 0, double passes = 1.0);
+
+// The plan of a call whose kernel has its own cost (the LAPACK routines', the slabs', the tiled
+// product's: its routes and working memory). `reads`: the matrices the call reads (null: none). A
+// storage of theirs the cost does not name is declared to the plan here, read once, so no call
+// reads a file its plan does not know of; a composed cost (Cost::parts) names all its own.
+core::Plan entry_plan(std::initializer_list<const MatrixBase*> reads, core::Cost cost);
 
 }  // namespace pycauset
