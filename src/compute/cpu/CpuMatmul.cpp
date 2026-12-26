@@ -27,6 +27,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <bit>
 #include <type_traits>
 #include <vector>
@@ -45,6 +46,7 @@
 #include "CpuKernelsCommon.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "../ooc/TiledGemm.hpp"
 
 namespace pycauset {
@@ -56,7 +58,7 @@ namespace {
 // panels done are the progress line's fraction (core::long_run_tick). One call would not return
 // to Python for the whole product. The panels and their column blocks are ooc::gemm_grid's.
 // `tiled` (bytes, the matmul plan's ooc.tiled_gemm route) makes the same calls over strips of
-// operands that do not fit the memory (ooc/TiledGemm.hpp); `files` says which are files.
+// operands that do not fit the memory (ooc/TiledGemm.hpp); `files`: the operands' storages.
 //
 // The routine is the one NumPy's matmul takes for the shape: an inner dimension of 1 is its own
 // loop (0 + a_i b_j, NumPy's complex product), a 1 x 1 result ?dot, a row or a column ?gemv
@@ -275,8 +277,6 @@ namespace {
 }  // namespace
 
 namespace {
-    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {&a, &b, a.is_file_backed(), b.is_file_backed()}; }
-
     // BLAS product of two dense float / double operands on their storage (gemv for a single
     // row or column, else gemm). Returns false for every other element type, which the caller
     // handles itself.
@@ -303,7 +303,7 @@ namespace {
                 const int ldc = static_cast<int>(c_dense->base_cols());
 
                 gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda,
-                                b_data, ldb, {c_data, ldc}, tiled, files_of(*a_dense, *b_dense), add);
+                                b_data, ldb, {c_data, ldc}, tiled, {a_dense, b_dense}, add);
 
                 if (!add) c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
                 return true;
@@ -411,7 +411,7 @@ namespace {
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
                 gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), a_data,
                                 static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), {c_data, static_cast<blas_int>(ldc)},
-                                tiled, files_of(*a_dense, *b_dense), add);
+                                tiled, {a_dense, b_dense}, add);
                 if (add) return;
                 auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
                 c_dense->set_scalar(compose_factors(factor(*a_dense), factor(*b_dense)));
@@ -505,8 +505,8 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
             UninitializedStorage u;  // every digit is written below
             for (int t = 0; t < p; ++t) out[t] = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
         }
-        std::vector<double*> dst(p);
-        for (int t = 0; t < p; ++t) dst[t] = out[t]->data(PYCAUSET_RAW);
+        std::deque<io::Stored> dst;
+        for (int t = 0; t < p; ++t) dst.emplace_back(*out[t], /*whole=*/true);
         const R* src = x.data(PYCAUSET_READ) + x.row_offset() * x.base_cols() + x.col_offset();
         const uint64_t ld = x.base_cols();
         const bool tr = x.is_transposed();
@@ -516,18 +516,23 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         for (auto& f : nz) f.store(0, std::memory_order_relaxed);
         ParallelFor(0, rows, [&](size_t i) {
             std::vector<char> local(p, 0);
+            std::vector<double*> row(p);
+            for (int t = 0; t < p; ++t) row[t] = dst[t].rows<double>().span(i, cols);
             for (uint64_t j = 0; j < cols; ++j) {
                 int128 v = int128(tr ? src[j * ld + i] : src[i * ld + j]);
                 for (int t = 0; t < p; ++t) {
                     const int64_t d = static_cast<int64_t>((v + int128(half)) & mask) - half;
-                    dst[t][i * cols + j] = static_cast<double>(d);
+                    row[t][j] = static_cast<double>(d);
                     local[t] |= d != 0;
                     v = (v - int128(d)) >> w;
                 }
             }
-            for (int t = 0; t < p; ++t)
+            for (int t = 0; t < p; ++t) {
+                dst[t].rows<double>().put_span(row[t], i, cols);
                 if (local[t]) nz[t].store(1, std::memory_order_relaxed);
+            }
         });
+        for (io::Stored& d : dst) d.finish();
         nonzero.resize(p);
         for (int t = 0; t < p; ++t) nonzero[t] = nz[t].load();
     };
@@ -575,11 +580,13 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     }
     const int128 lo = int128((std::numeric_limits<R>::min)());
     const int128 hi = int128((std::numeric_limits<R>::max)());
-    R* dst = c.data(PYCAUSET_RAW);
     std::atomic<bool> overflow{false};
-    ParallelFor(0, m * n, [&](size_t q) {
-        if (acc[q] < lo || acc[q] > hi) overflow.store(true, std::memory_order_relaxed);
-        else dst[q] = static_cast<R>(acc[q]);
+    io::write_rows<R>(c, n, [&](uint64_t i0, uint64_t i1, R* dst) {
+        const int128* from = acc + i0 * n;
+        for (uint64_t q = 0; q < (i1 - i0) * n; ++q) {
+            if (from[q] < lo || from[q] > hi) return overflow.store(true, std::memory_order_relaxed);
+            dst[q] = static_cast<R>(from[q]);
+        }
     });
     if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     c.set_scalar(1.0);
@@ -627,7 +634,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
                             B->data(PYCAUSET_READ) + (B->row_offset() * B->base_cols() + B->col_offset()), static_cast<blas_int>(B->base_cols()),
                             ooc::GemmOut<T>(static_cast<char*>(S.require_mapper()->get_data(PYCAUSET_RAW)), layout.row_offsets.data(),
                                             layout.size_in_bytes, S.kind() == Structure::HERMITIAN),
-                            tiled, files_of(*A, *B));
+                            tiled, {A, B});
             auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
             S.set_scalar(compose_factors(factor(*A), factor(*B)));
             return;
@@ -726,6 +733,8 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         if (n * n * sizeof(T) < (size_t{2} << 20)) for (size_t i = 0; i < n; ++i) unpack(i);
         else ParallelFor(0, n, unpack);
         debug_trace::set_last("cpu.matmul.triangular_gemm");
+        io::Stored res(C, /*whole=*/true);
+        auto out = res.rows<T>();
         for (uint64_t i0 = 0; i0 < n; i0 += b) {
             const uint64_t rows = std::min(b, n - i0), w = n - i0;
             const auto M = static_cast<blas_int>(rows), N = static_cast<blas_int>(w), ld = static_cast<blas_int>(n);
@@ -742,9 +751,13 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             }
             for (uint64_t r = 0; r < rows; ++r) {
                 const uint64_t i = i0 + r, f = Lc.first(i);
-                if (f < n) std::memcpy(Lc.writable_row(i, PYCAUSET_RAW), cd + r * w + (f - i0), (n - f) * sizeof(T));
+                if (f >= n) continue;
+                T* const c_row = out.get(i, f, n, f);  // (column j at c_row[j])
+                std::memcpy(c_row + f, cd + r * w + (f - i0), (n - f) * sizeof(T));
+                out.put(c_row, i, f, n, f);
             }
         }
+        res.finish();
         return true;
     }
 }
@@ -773,6 +786,8 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         // (Row i's terms: a_ik times B's row k past its first column, k >= i: n^3 / 6 in all.)
         work::add(double(n) * double(n + 1) * double(n + 2) / 6, work::Route::product);
         auto* axpy = pick_row_axpy<Acc, T>();
+        io::Stored res(*C, /*whole=*/true);
+        auto out = res.rows<T>();
         ParallelFor(0, n, [&](size_t i) {
             const uint64_t k0 = La.first(i);
             const uint64_t width = n - std::min<uint64_t>(n, k0);
@@ -796,12 +811,15 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                 }
             }
             const uint64_t c0 = Lc.first(i);
-            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i, PYCAUSET_RAW));
+            if (c0 >= n) return;
+            T* const c_row = out.get(i, c0, n, c0);  // (column j at c_row[j])
             for (uint64_t j = c0; j < n; ++j) {
                 if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc_k0[j - k0]));
-                c_row[j - c0] = static_cast<T>(acc_k0[j - k0]);
+                c_row[j] = static_cast<T>(acc_k0[j - k0]);
             }
+            out.put(c_row, i, c0, n, c0);
         });
+        res.finish();
     };
     if constexpr (!rules::Rules<T>::is_float) {
         auto max_abs = [n](const TriangularMatrix<T>& M) {
@@ -860,8 +878,16 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     const uint64_t* a_data = A->data(PYCAUSET_READ);
     const T* b_data = B->data(PYCAUSET_READ);
     const uint64_t ldb = B->base_cols();
-    T* c_data = C->data(PYCAUSET_RAW);
-    const uint64_t ldc = C->base_cols();
+    // Only the set bits' rows are added. A dense bool matrix has no structural zeros: False * inf
+    // and False * nan are nan (NumPy), so C(i, j) is nan where A(i, kk) is False against a
+    // non-finite B(kk, j). A column scan of A per non-finite element of B.
+    std::vector<std::pair<uint64_t, uint64_t>> bad;  // (kk, j)
+    if constexpr (rules::Rules<T>::is_float)
+        for (uint64_t kk = 0; kk < k; ++kk)
+            for (uint64_t j = 0; j < n; ++j)
+                if (!std::isfinite(b_rows ? b_data[kk * ldb + j] : b_data[j * ldb + kk])) bad.emplace_back(kk, j);
+    io::Stored res(*C, /*whole=*/true);
+    auto out = res.rows<T>();
     ParallelFor(0, m, [&](size_t i) {
         std::vector<Acc> acc(n, Acc(0));
         auto add_row = [&](uint64_t kk) {
@@ -882,26 +908,17 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
         } else {
             for (uint64_t kk = 0; kk < k; ++kk) if (A->get(i, kk)) add_row(kk);
         }
+        T* const c_row = out.span(i, n);
         for (uint64_t j = 0; j < n; ++j) {
             if constexpr (!rules::Rules<T>::is_float) check_fits<T>(acc[j]);
-            c_data[i * ldc + j] = static_cast<T>(acc[j]);
+            c_row[j] = static_cast<T>(acc[j]);
         }
+        if constexpr (rules::Rules<T>::is_float)
+            for (const auto& [kk, j] : bad)
+                if (!A->get(i, kk)) c_row[j] = std::numeric_limits<T>::quiet_NaN();
+        out.put_span(c_row, i, n);
     });
-    // Only the set bits' rows are added. A dense bool matrix has no structural zeros: False * inf
-    // and False * nan are nan (NumPy), so C(i, j) is nan where A(i, kk) is False against a
-    // non-finite B(kk, j). A column scan of A per non-finite element of B.
-    if constexpr (rules::Rules<T>::is_float) {
-        std::vector<std::pair<uint64_t, uint64_t>> bad;  // (kk, j)
-        for (uint64_t kk = 0; kk < k; ++kk)
-            for (uint64_t j = 0; j < n; ++j)
-                if (!std::isfinite(b_rows ? b_data[kk * ldb + j] : b_data[j * ldb + kk])) bad.emplace_back(kk, j);
-        if (!bad.empty()) {
-            ParallelFor(0, m, [&](size_t i) {
-                for (const auto& [kk, j] : bad)
-                    if (!A->get(i, kk)) c_data[i * ldc + j] = std::numeric_limits<T>::quiet_NaN();
-            });
-        }
-    }
+    res.finish();
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 

@@ -365,7 +365,6 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                                                                          : nullptr;
         // Points of a file: each one's page asked for first, a chunk ahead of the reads (a
         // fault's read-around read 32 pages a point: catalog 551).
-        const bool file = a.is_file_backed();
         auto at = [&](size_t q) {
             const uint64_t i = rp[q * rs], j = cp[q * cs];
             return base + (t ? j * bc + i : i * bc + j);
@@ -376,7 +375,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                 T* __restrict d = dst;
                 if (run_from) std::memcpy(d, run_from + k0, (k1 - k0) * sizeof(T));
                 else
-                    core::runs_ahead_at(file, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
+                    core::runs_ahead_at(&a, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
                         for (size_t q = c0; q < c1; ++q) d[q - k0] = *at(q);
                     });
                 if (k != 1)
@@ -402,14 +401,13 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
     const int64_t i0 = row_fixed ? static_cast<int64_t>(fixed) : start, j0 = row_fixed ? start : static_cast<int64_t>(fixed);
     const int64_t first = t ? j0 * bc + i0 : i0 * bc + j0;
     const int64_t delta = step * ((row_fixed != t) ? 1 : bc);
-    const bool file = delta != 1 && a.is_file_backed();  // a value of each stored row: their pages only
     run_loop(run, count, [&] {
         io::write_rows<T>(*out, 1, [&](uint64_t q0, uint64_t q1, T* dst) {
             T* __restrict d = dst;
             if (delta == 1) {
                 std::memcpy(d, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
             } else {
-                core::runs_ahead(file, base + first, delta * static_cast<int64_t>(sizeof(T)), sizeof(T), q0, q1,
+                core::runs_ahead(&a, base + first, delta * static_cast<int64_t>(sizeof(T)), sizeof(T), q0, q1,
                                  [&](size_t k0, size_t k1) {
                                      for (size_t q = k0; q < k1; ++q) d[q - q0] = base[first + static_cast<int64_t>(q) * delta];
                                  });
@@ -440,7 +438,6 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
     // Across the stored rows of a file, each chunk's words asked for first (core::runs_ahead): a
     // fault reads 128 KB around it, so a column of a 2.8 GB bit file (18.75 KB rows) read all of it
     // (2.8 GB, a column; 32 of them 90 GB past a 2 GB cgroup).
-    const bool file = !along_row && a.is_file_backed();
     run_loop(run, count, [&] {
         ParallelBlocks(words, 64, [&](size_t q0, size_t q1) {
             if (along_row) {
@@ -455,7 +452,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
                 return;
             }
             const uint64_t* const w = sw + fixed / 64;  // (the word of `fixed` in stored row 0)
-            core::runs_ahead(file, w + static_cast<int64_t>(start) * static_cast<int64_t>(ss), step * static_cast<int64_t>(ss * 8), 8,
+            core::runs_ahead(&a, w + static_cast<int64_t>(start) * static_cast<int64_t>(ss), step * static_cast<int64_t>(ss * 8), 8,
                              64 * q0, std::min<uint64_t>(count, 64 * q1), [&](size_t c0, size_t c1) {  // (chunks of whole words)
                 for (uint64_t k = c0; k < c1; ++k)
                     if ((w[static_cast<uint64_t>(start + static_cast<int64_t>(k) * step) * ss] >> (fixed & 63)) & 1u) ow[k >> 6] |= uint64_t{1} << (k & 63);
@@ -1126,44 +1123,54 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     const auto pin = a.shared_mapper();
     const uint64_t* sw = a.data(PYCAUSET_READ);
     const uint64_t ss = a.stride_bytes() / 8;
-    uint64_t* ow = out->data(PYCAUSET_RAW);
-    const uint64_t os = out->stride_bytes() / 8;
+    io::Stored res(*out, /*whole=*/true);
+    io::Bits w = res.bits();
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
+    const uint64_t tc = (nc + 63) / 64;  // a row's words
     if (!a.is_transposed()) {
         run_loop(run, nr * nc, [&] {
             ParallelBlocks(nr, nc, [&](size_t r0, size_t r1) {
                 for (size_t r = r0; r < r1; ++r) {
                     const uint64_t* s = sw + rp[r] * ss;
-                    uint64_t* o = ow + r * os;
+                    uint64_t* o = w.get(r, 0, tc);
                     for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
                         const uint64_t c1 = std::min(nc, c0 + 64);
                         uint64_t v = 0;
                         for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_of(s, cp[c])) << (c - c0);
                         o[c0 >> 6] = v;
                     }
+                    w.put(o, r, 0, tc);
                 }
             });
         });
     } else {
         // Tiles of 64 output rows x 64 output columns: a tile owns its output words (one word of
-        // each of its rows), so the tiles run in parallel.
-        const uint64_t tr = (nr + 63) / 64, tc = (nc + 63) / 64;
+        // each of its rows), so the tiles run in parallel (a thread's tiles side by side put as one).
+        const uint64_t tr = (nr + 63) / 64;
         run_loop(run, nr * nc, [&] {
             ParallelBlocks(tr * tc, 64 * 64, [&](size_t t0, size_t t1) {
-                for (size_t t = t0; t < t1; ++t) {
+                for (size_t t = t0; t < t1;) {
                     const uint64_t r0 = (t / tc) * 64, r1 = std::min(nr, r0 + 64);
-                    const uint64_t q = t % tc, c0 = q * 64, c1 = std::min(nc, c0 + 64);
-                    for (uint64_t r = r0; r < r1; ++r) {
-                        const uint64_t i = rp[r];
-                        uint64_t v = 0;
-                        for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_of(sw + cp[c] * ss, i)) << (c - c0);
-                        ow[r * os + q] = v;
+                    const uint64_t q0 = t % tc, q1 = std::min<uint64_t>(tc, q0 + (t1 - t));
+                    uint64_t* o[64];
+                    for (uint64_t r = r0; r < r1; ++r) o[r - r0] = w.get(r, q0, q1);
+                    for (uint64_t q = q0; q < q1; ++q) {
+                        const uint64_t c0 = q * 64, c1 = std::min(nc, c0 + 64);
+                        for (uint64_t r = r0; r < r1; ++r) {
+                            const uint64_t i = rp[r];
+                            uint64_t v = 0;
+                            for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_of(sw + cp[c] * ss, i)) << (c - c0);
+                            o[r - r0][q] = v;
+                        }
                     }
+                    for (uint64_t r = r0; r < r1; ++r) w.put(o[r - r0], r, q0, q1);
+                    t += q1 - q0;
                 }
             });
         });
     }
+    res.finish();
     return out;
 }
 
@@ -1566,10 +1573,6 @@ void fill_rows_by(MaskBits& src, const uint64_t* off, const Row& row) {
         });
     }
 }
-template <class Put>
-void fill_rows(MaskBits& src, const uint64_t* off, const Put& put) {
-    fill_rows_by(src, off, [&](uint64_t, uint64_t, const auto& fill) { fill(put); });
-}
 
 // Pass 1 of every mask result: a popcount per row, then the prefix sum (each row's first
 // position) into off[0 .. rows]; the count is off[rows].
@@ -1602,33 +1605,51 @@ IndexResult positions_of(MaskBits& src, IndexForm form) {
         UninitializedStorage u;
         return ObjectFactory::create_vector(out.count, promotion::kInt, Structure::VECTOR);
     };
-    auto data = [](VectorBase& v) { return cls::expect<DenseVector<int64_t>>(v).data(PYCAUSET_RAW); };
     const bool any = out.count > 0;
-    int64_t* a = nullptr;
-    int64_t* b = nullptr;
     if (form == IndexForm::Pairs) {
         out.rows = vec(), out.cols = vec();
-        if (any) a = data(*out.rows), b = data(*out.cols);
     } else if (form == IndexForm::Flat) {
         out.flat = vec();
-        if (any) a = data(*out.flat);
     } else {
         {
             UninitializedStorage u;
             out.matrix = ObjectFactory::create_matrix(out.count, form == IndexForm::Argwhere ? 2 : 1, promotion::kInt,
                                                       Structure::DENSE);
         }
-        if (any) a = cls::expect<DenseMatrix<int64_t>>(*out.matrix).data(PYCAUSET_RAW);
     }
     if (!any) return out;
     const auto nc = static_cast<int64_t>(src.cols());
     const auto s = [](uint64_t x) { return static_cast<int64_t>(x); };
+    // Each mask row's positions into its slice of the results, `width` numbers a position (a second
+    // result: the pair's other half), through the shared writer: value(i, j, p, p2) writes one.
+    const auto write = [&](auto& first, VectorBase* second, uint64_t width, const auto& value) {
+        io::Stored r(first, /*whole=*/true);
+        std::optional<io::Stored> r2;
+        if (second) r2.emplace(*second, /*whole=*/true);
+        fill_rows_by(src, off, [&](uint64_t q0, uint64_t q1, const auto& fill) {
+            if (q1 == q0) return;
+            const uint64_t at = q0 * width, len = (q1 - q0) * width;
+            int64_t* const p = r.template rows<int64_t>().flat(at, len);
+            int64_t* const p2 = r2 ? r2->template rows<int64_t>().flat(at, len) : p;
+            fill([&](uint64_t q, uint64_t i, uint64_t j) { value(i, j, p + (q - q0) * width, p2 + (q - q0) * width); });
+            r.template rows<int64_t>().put_flat(p, at, len);
+            if (r2) r2->template rows<int64_t>().put_flat(p2, at, len);
+        });
+        r.finish();
+        if (r2) r2->finish();
+    };
     switch (form) {
-        case IndexForm::Pairs: fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[k] = s(i), b[k] = s(j); }); break;
-        case IndexForm::Argwhere:
-            fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[2 * k] = s(i), a[2 * k + 1] = s(j); });
+        case IndexForm::Pairs:
+            write(*out.rows, out.cols.get(), 1, [&](uint64_t i, uint64_t j, int64_t* p, int64_t* p2) { *p = s(i), *p2 = s(j); });
             break;
-        default: fill_rows(src, off, [&](uint64_t k, uint64_t i, uint64_t j) { a[k] = s(i) * nc + s(j); }); break;
+        case IndexForm::Argwhere:
+            write(*out.matrix, nullptr, 2, [&](uint64_t i, uint64_t j, int64_t* p, int64_t*) { p[0] = s(i), p[1] = s(j); });
+            break;
+        default: {
+            const auto flat = [&](uint64_t i, uint64_t j, int64_t* p, int64_t*) { *p = s(i) * nc + s(j); };
+            if (form == IndexForm::Flat) write(*out.flat, nullptr, 1, flat);
+            else write(*out.matrix, nullptr, 1, flat);
+        }
     }
     return out;
 }
@@ -2289,11 +2310,10 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
             while (k < parts && end_of(i) * parts >= total * k) ++k;
         }
     if (cut.back() != len) cut.push_back(len);
-    const bool file = m.is_file_backed();
     auto from_of = [&](uint64_t i) { return from.stored_row(a + i).ptr; };
     auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
-        if (file) {  // the part's runs in one request
+        if (from.file) {  // the part's runs in one request
             std::vector<const char*> at;
             std::vector<size_t> by;
             for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {

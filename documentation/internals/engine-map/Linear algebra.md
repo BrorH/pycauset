@@ -31,7 +31,7 @@ flowchart TD
   PN --> R1["R1 identity"]
   PN --> R2["R2 bit: path count, bit kernels (no plan)"]
   PN --> R3["R3 triangular: cpu::matmul (no plan)"]
-  PN --> R4["R4, R4b, R4c diagonal (no plan, raw writes)"]
+  PN --> R4["R4, R4b, R4c diagonal (no plan; diagonal x dense through the sink)"]
   PN --> R5t["R5 thin A: Plan(panel_cost), cpu::product_panels"]
   PN --> R5["R5 dense: Plan(matmul_cost), tiled_work(plan)"]
   R5 --> GW["gemm_watched (CpuMatmul.cpp:66)"]
@@ -39,7 +39,7 @@ flowchart TD
   GW --> PG["ooc::panel_gemm (StoredRows again)"]
   GW --> GG["gemm_grid row panels, 2e11 flops"]
   GW --> TG["ooc::tiled_gemm (PoolScratch, write_behind_account)"]
-  GW --> SD["int split dgemm (storage scratch, raw writes)"]
+  GW --> SD["int split dgemm (storage scratch, written through the sink)"]
   GW --> BL["blas ?gemm ILP64"]
 ```
 
@@ -136,16 +136,16 @@ flowchart TD
 - `matrix_block_multiply` (`MatVec.cpp:1235-1252`) falls back to one `matrix_vector_multiply` per column, each building its own matvec plan (nested), with a heap `DenseVector` and a `std::vector` column per call.
 
 ### Rules with no plan at all
-- Products: R2 bit (`LinearAlgebra.cpp:1395-1430`), R3 triangular (`:1431-1450`), R4 diag@diag (`:1451-1504`), R4b diag@triangular (`:1505-1561`), R4c diag@any (`:1562-1593`, raw writes into `typed.data()` through `diag_dense_blocks` `:1031-1118`), `int_matmul_exact` (`:141-189`, a whole `std::vector` copy of `b`), `nonnegative_int_power` and `capped_product` (`:229-308`), `dot` (`src/math/VectorProducts.cpp:273-325`), `outer` (`src/math/Kron.cpp:185` through `kron`).
+- Products: R2 bit (`LinearAlgebra.cpp:1395-1430`), R3 triangular (`:1431-1450`), R4 diag@diag (`:1451-1504`), R4b diag@triangular (`:1505-1561`), R4c diag@any (`:1562-1593`, written through `io::Stored` by `diag_dense_blocks` `:1031-1118`), `int_matmul_exact` (`:141-189`, a whole `std::vector` copy of `b`), `nonnegative_int_power` and `capped_product` (`:229-308`), `dot` (`src/math/VectorProducts.cpp:273-325`), `outer` (`src/math/Kron.cpp:185` through `kron`).
 - Solvers: the triangular `solve` branch (`Decompositions.cpp:701-713`), `compute_k` (`src/compute/cpu/CpuSolver.cpp:48-148`; its ?trtri is a `cpu::blocking` step since PR 773).
 - Eigen: the Spectra Arnoldi route (`src/compute/cpu/CpuIterative.cpp:488-555`). The choice between Arnoldi and the block Krylov-Schur route is made by `core::Plan::of` residency with no governing plan (`CpuIterative.cpp:384-391`). The block route calls `build_for_passes` before its own `Plan(krylov_cost)` (`src/compute/cpu/CpuBlockKrylov.cpp:469-471`), so any operand build runs unplanned. `eig_topk` creates the output `w` and `v` before the solver's plan (`Decompositions.cpp:1128-1131`).
 
 ### Writes and scratch
 - In `src/compute/cpu/CpuLinalg.cpp`, `eigh_t`, `eig_t`, `qr_t`, `svd_dense`, `lstsq_dense` hand their results to the sink (`io::write_rows`), while `lu_solve_t` (`:598`), `cho_solve_t` (`:638`) and `solve_triangular_dense` (`:704-718`) copy B into X and run `?trsm` on `x.data()` directly. The dense solve family writes raw.
-- `int_matmul_via_split_dgemm` (`src/compute/cpu/CpuMatmul.cpp:471-583`) keeps digit matrices and an int64 accumulator (`m x 2n`) as `DenseMatrix` storage with the comment "No RAM check: its buffers are storage" (`:494-495`) and writes the result raw (`:573-577`) with no write-behind accounting. The plan counts it through `int_split_storage_bytes` (`CpuMatmul.cpp:590`, used in `matmul_cost` `LinearAlgebra.cpp:1216-1278`).
+- `int_matmul_via_split_dgemm` (`src/compute/cpu/CpuMatmul.cpp:471-583`) keeps digit matrices and an int64 accumulator (`m x 2n`) as `DenseMatrix` storage with the comment "No RAM check: its buffers are storage" (`:494-495`) and writes the digits and the result through the sink. The plan counts it through `int_split_storage_bytes` (`CpuMatmul.cpp:590`, used in `matmul_cost` `LinearAlgebra.cpp:1216-1278`).
 - `triangular_gemm` (`CpuMatmul.cpp:680-748`) builds three `DenseMatrix` scratch blocks through the factory (up to 2 GiB) with no plan; `triangular_kernel` (`:771`) and `bit_x_dense_kernel` (`:856`) allocate a `std::vector<Acc>` per row.
 - `cpu::packed_columns` in `CpuProductPanels.cpp:148-170` holds `n*w` in a `std::vector` and writes `c.data()` raw; the panels themselves go through `io::Stored` held rows and `core::PoolScratch`.
-- `expm_typed` (`src/compute/cpu/CpuMatrixFunctions.cpp:274-419`) holds several `n^2` `std::vector` buffers and copies its result raw into `O.data()` (`:417`).
+- `expm_typed` (`src/compute/cpu/CpuMatrixFunctions.cpp:274-419`) holds several `n^2` `std::vector` buffers and writes its result through `io::write_rows`.
 - `CpuBlockKrylov.cpp:178` allocates the basis as `DenseMatrix<double>(2*mcap, n)` and writes it through Eigen maps; each pass allocates fresh `std::vector` x and y (`:188-200`).
 - `pinv` (`Decompositions.cpp:1459-1500`) scales `vs` and `uh` in serial raw loops before `dispatch_matmul`.
 
@@ -177,18 +177,18 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 
 | routine | dtype | class | family/kernel | reads | plan | sizes | writes | scratch | progress | lazy/derived |
 |---|---|---|---|---|---|---|---|---|---|---|
-| matmul R5 dense | yes | yes | yes (gemm_watched) | yes | yes | part: tiled_work only for ooc.tiled_gemm (`LinearAlgebra.cpp:1284`) | part: GemmOut accounted, split dgemm raw (`CpuMatmul.cpp:573`) | part: split dgemm storage unplanned check (`CpuMatmul.cpp:494`) | yes | yes (lazy_product) |
+| matmul R5 dense | yes | yes | yes (gemm_watched) | yes | yes | part: tiled_work only for ooc.tiled_gemm (`LinearAlgebra.cpp:1284`) | part: GemmOut accounted, split dgemm through the sink | part: split dgemm storage unplanned check (`CpuMatmul.cpp:494`) | yes | yes (lazy_product) |
 | matmul R5 thin | yes | yes | yes (product_panels) | yes | yes | no: work 0 means kLeastBytes (`CpuProductPanels.cpp:247`) | part: packed_columns raw (`:148-170`) | yes | yes | yes |
 | matmul R5i int | yes | yes | yes (int_product_panels) | yes | yes | yes (`LinearAlgebra.cpp:1163`) | yes (io::Stored) | yes | yes | yes |
-| matmul bounded / int exact | yes | yes | part | no: whole std::vector (`LinearAlgebra.cpp:141-189`) | no | no | no: raw | no | no | n/a |
+| matmul bounded / int exact | yes | yes | part | no: whole std::vector (`LinearAlgebra.cpp:141-189`) | no | no | yes (`io::write_rows`) | no | no | n/a |
 | matmul R1 identity | yes | yes | yes | yes | n/a | n/a | yes | n/a | n/a | n/a |
 | matmul R2 bit | yes | yes | yes (bit kernels) | yes | no (`:1395-1430`) | no | part: raw writable_row (`CpuMatmul.cpp:959-1041`) | part | part: throw_if_stopped per row | part: path count lazy |
-| matmul R3 triangular | yes | yes | yes | part: convert first | no (`:1431-1450`) | no | part: raw | no: 2 GiB factory scratch (`CpuMatmul.cpp:680-748`) | no | n/a |
-| matmul R4/R4b/R4c diagonal | yes | yes | part | yes | no (`:1451-1593`) | no | no: raw typed.data() (`:1081-1118`) | part | no | n/a |
+| matmul R3 triangular | yes | yes | yes | part: convert first | no (`:1431-1450`) | no | part: triangles through the sink, bits raw | no: 2 GiB factory scratch (`CpuMatmul.cpp:680-748`) | no | n/a |
+| matmul R4/R4b/R4c diagonal | yes | yes | part | yes | no (`:1451-1593`) | no | part: diagonal x dense through the sink | part | no | n/a |
 | matrix_power | yes | yes | part | part | part: via matmul; int power none (`:259-308`) | no | no: raw in int power | no | no | n/a |
 | matvec / vecmat | yes | yes | yes | yes | part: built, never read (`MatVec.cpp:987`) | no: fixed 16 MB / 64 MB | part: make_unique results | yes (PoolScratch per tile) | part | yes (pending A(Bx)) |
 | block products | yes | yes | part | yes | part: nested per column (`MatVec.cpp:1235-1252`) | no | part | part | part | part |
-| outer | yes | part | part (kron) | yes | no (`Kron.cpp:185`) | no | no: raw | n/a | no | no |
+| outer | yes | part | part (kron) | yes | no (`Kron.cpp:185`) | no | yes (`io::write_rows` in `Kron.cpp`) | n/a | no | no |
 | dot / vdot / inner | yes | yes | part | part: whole read_rows vectors (`VectorProducts.cpp:273-325`) | no | no | n/a | no | no | no |
 | cross | yes | part | no | yes | no | no | part | n/a | no | no |
 | solve dense RAM | yes | yes | yes (slab LU 1 slab, trsm_right) | yes | part: nested lu_factor (`Decompositions.cpp:688`) | no: claimed() 0 (`:236`) | no: raw x.data() (`CpuLinalg.cpp:598`) | yes | part | n/a |
@@ -208,13 +208,13 @@ Legend: yes, part, no, n/a. Plan "yes" means a plan is built; sizes "yes" means 
 | top-k block Krylov-Schur | part: float64 | yes | yes | yes | part: build_for_passes before plan (`CpuBlockKrylov.cpp:470`) | no | part: Eigen maps raw | part: per pass vectors | yes | yes (derived: k, m, tol) |
 | top-k Arnoldi (Spectra) | part | yes | part | yes | no (`CpuIterative.cpp:488-555`) | no | part | no | part: check per product | yes (derived: k, m, tol) |
 | top-k dense / skew | part | yes | yes | yes | yes (`CpuIterative.cpp:401`) | no | part | part | no: zheevd raw, no BlasTurn | yes (derived: k, m, tol) |
-| expm | yes | yes | yes | part: always converts (`MatrixFunctions.cpp:129`) | yes | no | no: raw O.data() (`CpuMatrixFunctions.cpp:417`) | no: n^2 vectors | yes | no |
-| sqrtm / logm | yes | yes | yes | part | yes | no | no: raw | part | yes (trsyl3, trsm blocking) | no |
+| expm | yes | yes | yes | part: always converts (`MatrixFunctions.cpp:129`) | yes | no | part: the result; U, V, X are placed scratch, raw | no: n^2 vectors | yes | no |
+| sqrtm / logm | yes | yes | yes | part | yes | no | part: the real copy; the back-transforms raw | part | yes (trsyl3, trsm blocking) | no |
 | norm (each ord) | yes | yes | yes: reduce family or SVD | yes | part: SVD ords only | no | n/a | n/a | part: no BlasTurn (`bind_math.cpp:232`) | yes (derived scalar) |
 | cond | yes | yes | part (python) | yes | part | no | n/a | n/a | part | part |
 | matrix_rank | yes | yes | yes (svd values) | yes | yes | no | n/a | n/a | yes | yes |
 | trace | yes | yes | yes (reduce) | yes | n/a | n/a | n/a | n/a | yes | yes (pending products) |
-| compute_k | part: float64 | part | part | part | no (`CpuSolver.cpp:48-148`) | no | no: raw | no: per column vectors | yes (dtrtri a `cpu::blocking` step) | no |
+| compute_k | part: float64 | part | part | part | no (`CpuSolver.cpp:48-148`) | no | part: its fallback raw, column by column | no: per column vectors | yes (dtrtri a `cpu::blocking` step) | no |
 | triangular inverse | yes | yes | yes | yes | no (`Decompositions.cpp:807-811`) | no | part | n/a | part: begin_blocking_step only | yes (derived) |
 
 ## Key call paths

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "pycauset/core/PageRange.hpp"
+#include "pycauset/core/PersistentObject.hpp"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -18,6 +19,8 @@
 
 namespace pycauset {
 namespace core {
+
+bool detail::in_file(const PersistentObject* storage) { return storage && storage->is_file_backed(); }
 
 namespace {
 // The ranges asked whole on this thread (AskedScope), innermost last.

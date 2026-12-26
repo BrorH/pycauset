@@ -502,24 +502,12 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             auto converted = arr_t.request();
             const Wire* src = static_cast<const Wire*>(converted.ptr);  // C-ordered (c_style)
             std::shared_ptr<DenseMatrix<T>> m;
-            if constexpr (pycauset::rules::Rules<T>::is_bool) {
-                // Packed 64 at a time (set() per bit: a 500 x 2000 value 11 ms, NumPy's write 0.06).
-                m = std::make_shared<DenseMatrix<T>>(rows, cols);
-                pack_bools(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->data(PYCAUSET_RAW), m->stride_bytes() / 8);
-            } else {
-                // Straight into new storage (set() per element was a copy-on-write check and a
-                // storage-version bump each, 13 ns).
-                {
-                    UninitializedStorage u;  // every element is written below
-                    m = std::make_shared<DenseMatrix<T>>(rows, cols, std::string());
-                }
-                T* dst = m->data(PYCAUSET_RAW);
-                if constexpr (NumpyWire<T>::direct) {
-                    if (rows * cols > 0) std::memcpy(dst, src, rows * cols * sizeof(T));
-                } else {
-                    for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = NumpyWire<T>::from(src[k]);
-                }
+            {
+                std::optional<UninitializedStorage> u;  // every element is written below
+                if constexpr (!pycauset::rules::Rules<T>::is_bool) u.emplace();  // (bits: the rows' padding stays zeroed)
+                m = std::make_shared<DenseMatrix<T>>(rows, cols, std::string());
             }
+            fill_from_numpy(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->get_data_type(), *m);
             out.is_scalar = false;
             out.mat = std::move(m);
             out.rows = rows;
@@ -1112,28 +1100,21 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
     read_values(mat, k0, k1, [&](uint64_t k) { return sel.at(k); }, out);
 }
 
-// Writes chunk values [k0, k1) of a selection into the new dense `out_m` (`cols` wide) or `out_v`
-// of element type T, straight into the storage (set() per element was a copy-on-write check and a
-// version bump each). New storage is zeroed: bits only set.
-template <typename T>
-inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, const ValueChunk& chunk, uint64_t k0, uint64_t k1) {
-    if constexpr (pycauset::rules::Rules<T>::is_bool) {
-        if (out_v) {
-            uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data(PYCAUSET_RAW);
-            for (uint64_t k = k0; k < k1; ++k)
-                if (chunk_value<bool>(chunk, k - k0)) w[k >> 6] |= uint64_t{1} << (k & 63);
-        } else {
-            auto& o = cls::expect<DenseMatrix<bool>>(*out_m);
-            uint64_t* w = o.data(PYCAUSET_RAW);
-            const uint64_t os = o.stride_bytes() / 8;
-            for (uint64_t k = k0; k < k1; ++k) {
-                const uint64_t r = k / cols, c = k % cols;
-                if (chunk_value<bool>(chunk, k - k0)) w[r * os + (c >> 6)] |= uint64_t{1} << (c & 63);
-            }
-        }
+// Writes chunk values [k0, k1) of a selection into the new dense bool `out_m` (`cols` wide) or
+// `out_v`. New storage is zeroed: bits only set (a chunk ends inside a word).
+inline void write_bits(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, const ValueChunk& chunk, uint64_t k0, uint64_t k1) {
+    if (out_v) {
+        uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data(PYCAUSET_RAW);
+        for (uint64_t k = k0; k < k1; ++k)
+            if (chunk_value<bool>(chunk, k - k0)) w[k >> 6] |= uint64_t{1} << (k & 63);
     } else {
-        T* d = out_v ? cls::expect<pycauset::DenseVector<T>>(*out_v).data(PYCAUSET_RAW) : cls::expect<DenseMatrix<T>>(*out_m).data(PYCAUSET_RAW);
-        for (uint64_t k = k0; k < k1; ++k) d[k] = chunk_value<T>(chunk, k - k0);
+        auto& o = cls::expect<DenseMatrix<bool>>(*out_m);
+        uint64_t* w = o.data(PYCAUSET_RAW);
+        const uint64_t os = o.stride_bytes() / 8;
+        for (uint64_t k = k0; k < k1; ++k) {
+            const uint64_t r = k / cols, c = k % cols;
+            if (chunk_value<bool>(chunk, k - k0)) w[r * os + (c >> 6)] |= uint64_t{1} << (c & 63);
+        }
     }
 }
 
@@ -1160,15 +1141,35 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
         }
         if (sel.one_d) out_v = pycauset::ObjectFactory::create_vector(n, dt, pycauset::Structure::VECTOR);
         else out_m = pycauset::ObjectFactory::create_matrix(sel.rows.size(), sel.cols.size(), dt, pycauset::Structure::DENSE);
-        constexpr uint64_t kChunk = uint64_t{1} << 16;
+        if (n == 0) return;
         ValueChunk chunk;
-        for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {
-            const uint64_t k1 = std::min(n, k0 + kChunk);
-            read_chunk(mat, sel, k0, k1, chunk);
-            pycauset::visit_dtype(dt, [&](auto tag) {
-                write_chunk<typename decltype(tag)::type>(out_m.get(), out_v.get(), sel.cols.size(), chunk, k0, k1);
-            });
-        }
+        const auto each_chunk = [&](const auto& write) {
+            constexpr uint64_t kChunk = uint64_t{1} << 16;
+            for (uint64_t k0 = 0; k0 < n; k0 += kChunk) {
+                const uint64_t k1 = std::min(n, k0 + kChunk);
+                read_chunk(mat, sel, k0, k1, chunk);
+                write(k0, k1);
+            }
+        };
+        pycauset::visit_dtype(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (pycauset::rules::Rules<T>::is_bool) {
+                each_chunk([&](uint64_t k0, uint64_t k1) { write_bits(out_m.get(), out_v.get(), sel.cols.size(), chunk, k0, k1); });
+            } else {
+                const auto values = [&](auto& out) {
+                    pycauset::io::Stored r(out, /*whole=*/true);
+                    auto w = r.template rows<T>();
+                    each_chunk([&](uint64_t k0, uint64_t k1) {
+                        T* d = w.flat(k0, k1 - k0);
+                        for (uint64_t k = k0; k < k1; ++k) d[k - k0] = chunk_value<T>(chunk, k - k0);
+                        w.put_flat(d, k0, k1 - k0);
+                    });
+                    r.finish();
+                };
+                if (out_v) values(*out_v);
+                else values(*out_m);
+            }
+        });
     });
     return out_v ? py::cast(out_v) : py::cast(out_m);
 }

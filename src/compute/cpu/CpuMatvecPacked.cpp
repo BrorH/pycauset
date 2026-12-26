@@ -859,8 +859,8 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const std::optional<io::Walk>& walk) {
-    const uint64_t n = L.rows;
+void packed_solve_t(const access::Layout& L, const MatrixBase& b, T* x, const std::optional<io::Walk>& walk) {
+    const uint64_t n = L.rows, k = b.cols();
     const bool lower = L.transposed;
     access::Layout P = L;  // the walk's piece (read on the walk's explicit route, or mapped)
     auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(P.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
@@ -869,7 +869,8 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x, const
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
     };
-    std::copy(b, b + n * k, x);  // (updated in place, then divided)
+    // (X updated in place, then divided)
+    io::dense_rows<T>(b, [&](uint64_t r0, uint64_t r1, const T* p) { std::copy(p, p + (r1 - r0) * k, x + r0 * k); });
     const std::vector<uint64_t> starts = walk ? ooc::panel_starts(n, kSolveBlock, offset) : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
     io::StoredRows(L, {starts, 0, !lower}, io::Passes::again, io::MadeRows{}, walk ? walk->explicit_route() : nullptr).for_each([&](const io::RowPiece& q) {
@@ -964,7 +965,7 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
             const MemoryMapper* mp = a.require_mapper();
             const access::Layout L = access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(PYCAUSET_READ),
                                                            mp->get_data_size(), a.is_transposed());
-            cpu_detail::packed_solve_t<T>(L, cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ), b.cols(), cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
+            cpu_detail::packed_solve_t<T>(L, b, cls::expect<DenseMatrix<T>>(x).data(PYCAUSET_RAW),
                                           io::walk_of(a, mp->get_data(PYCAUSET_READ), L.offset(0), L.offset(n) - L.offset(0)));
             done = true;
         }

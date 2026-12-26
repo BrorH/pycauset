@@ -8,6 +8,7 @@
 #include "ZipEntry.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
+#include "pycauset/core/Stored.hpp"
 
 namespace pycauset {
 
@@ -239,15 +240,17 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
     };
     const bool fits = range.lo >= lo && range.hi <= hi;
     // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants may alias).
-    uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data(PYCAUSET_RAW))
-                              : static_cast<DenseMatrix<uint64_t>&>(*out).data(PYCAUSET_RAW);
+    io::Stored res(*out, /*whole=*/true);
+    auto dst = res.rows<uint64_t>();
     const uint64_t spans = rows >= 32 ? 1 : std::clamp<uint64_t>(cols >> 14, 1, 64);
     const uint64_t span = (cols + spans - 1) / spans;
     ParallelFor(0, rows * spans, [&](size_t t) {
         const uint64_t i = t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
         const uint64_t sa = a.cols() == 1 ? 0 : 1, sb = b.cols() == 1 ? 0 : 1;
         const uint64_t ra = (a.rows() == 1 ? 0 : i) * a.cols(), rb = (b.rows() == 1 ? 0 : i) * b.cols();
-        uint64_t* __restrict o = dst + i * cols;
+        if (j0 >= j1) return;
+        uint64_t* const piece = dst.get(i, j0, j1, 0);  // (column j at piece[j])
+        uint64_t* __restrict o = piece;
         if (fits) {
             const int64_t* __restrict xp = x.data() + ra;
             const int64_t* __restrict yp = y.data() + rb;
@@ -257,6 +260,7 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
             if (op == Ew::Add) loop([](uint64_t p, uint64_t q) { return p + q; });
             else if (op == Ew::Sub) loop([](uint64_t p, uint64_t q) { return p - q; });
             else loop([](uint64_t p, uint64_t q) { return p * q; });
+            dst.put(piece, i, j0, j1, 0);
             return;
         }
         for (uint64_t j = j0; j < j1; ++j) {
@@ -270,8 +274,10 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
             if (r < lo || r > hi) { overflow = true; return; }
             o[j] = static_cast<uint64_t>(r);
         }
+        dst.put(piece, i, j0, j1, 0);
     });
     if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    res.finish();
     return out;
 }
 
@@ -708,9 +714,10 @@ static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at,
         }
         const MemoryMapper* m = x->require_mapper();
         const auto* base = static_cast<const char*>(m->get_data(PYCAUSET_READ));
-        if (!x->is_file_backed() || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
+        const access::Layout bytes = io::pitched_rows(base, m->get_data_size(), 1, x);
+        if (!bytes.file || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
             continue;  // (one storage twice, S + S: walked once)
-        out.push_back({io::pitched_rows(base, m->get_data_size(), 1, true), std::move(in), core::choose_read_route(*m)});
+        out.push_back({bytes, std::move(in), core::choose_read_route(*m)});
     }
 }
 

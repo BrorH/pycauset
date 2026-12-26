@@ -185,7 +185,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const In* base = typed.data(PYCAUSET_READ) + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
         const In* first = base + (tr ? c0 * bc + r0 : r0 * bc + c0);  // element i at first[i * (bc + 1)]
-        core::runs_ahead(a.is_file_backed(), first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
+        core::runs_ahead(&a, first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
                          [&](size_t k0, size_t k1) {
                              for (uint64_t i = k0; i < k1; ++i) emit(i, first[i * (bc + 1)]);
                          });
@@ -222,7 +222,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                     return *reinterpret_cast<const In*>(L.at(rs + i, cs + i));
                 };
                 // Each value is on a page of its own (a fault reads around it): the runs' pages first (566).
-                core::runs_ahead_at(a.is_file_backed(), [&](uint64_t i) { return &at_row(i); }, sizeof(In), 0, n,
+                core::runs_ahead_at(&a, [&](uint64_t i) { return &at_row(i); }, sizeof(In), 0, n,
                                     [&](size_t k0, size_t k1) {
                                         if (lower) {
                                             if constexpr (cls::kind_v<Src> == cls::Kind::Mirrored)
@@ -238,7 +238,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
             auto at_row = [&](uint64_t i) { return reinterpret_cast<const In*>(L.at(r0 + i, r0 + i)); };
-            core::runs_ahead_at(a.is_file_backed(), at_row, sizeof(In), 0, n, [&](size_t k0, size_t k1) {
+            core::runs_ahead_at(&a, at_row, sizeof(In), 0, n, [&](size_t k0, size_t k1) {
                 for (uint64_t i = k0; i < k1; ++i) emit(i, *at_row(i));
             });
             flush();

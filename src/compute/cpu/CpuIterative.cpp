@@ -19,6 +19,7 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
@@ -195,36 +196,36 @@ namespace {
 // The outputs of a top-k solve: the values (float64 or complex128) and, when asked for, the
 // n x k eigenvector matrix (float64 or complex128, row-major, new storage).
 // The outputs the entry made, in their dtype (float32 / complex64 for single-precision work,
-// float64 / complex128 otherwise: promotion::resolve_linalg's): value t and column t written from double
-// precision, rounded once.
+// float64 / complex128 otherwise: promotion::resolve_linalg's): value t and the vectors written from
+// double precision, rounded once.
 struct TopkOut {
-    std::function<void(uint64_t, std::complex<double>)> set_value;
-    std::function<void(uint64_t, const std::vector<std::complex<double>>&)> set_column;
+    std::function<void(uint64_t, std::complex<double>)> value;
+    MatrixBase* vectors = nullptr;
     uint64_t n = 0;
     uint64_t k = 0;
-    bool vectors() const { return static_cast<bool>(set_column); }
-    void value(uint64_t t, std::complex<double> z) { set_value(t, z); }
-    // Column t from g(i), component i of the vector (double or complex<double>).
-    template <class G>
-    void column(uint64_t t, const G& g) {
-        std::vector<std::complex<double>> c(n);
-        ParallelFor(0, n, [&](size_t i) { c[i] = std::complex<double>(g(i)); });
-        set_column(t, c);
-    }
 };
 
 // Writes the k leading candidates: value j is vals[j] times `factor`, its vector component i
-// vec(j, i).
+// vec(j, i) (double or complex<double>; any thread).
 template <class Vec>
 void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::complex<double> factor, const Vec& vec) {
     if (factor != std::complex<double>(1.0, 0.0))
         for (std::complex<double>& z : vals) z *= factor;
     const std::vector<size_t> order = topk_order(vals);
-    for (uint64_t t = 0; t < out.k; ++t) {
-        const size_t j = order[t];
-        out.value(t, vals[j]);
-        if (out.vectors()) out.column(t, [&](size_t i) { return vec(j, i); });
-    }
+    for (uint64_t t = 0; t < out.k; ++t) out.value(t, vals[order[t]]);
+    if (!out.vectors) return;
+    visit_dtype(out.vectors->get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::Rules<T>::is_float) {
+            io::write_rows<T>(*out.vectors, out.k, [&](uint64_t i0, uint64_t i1, T* d) {
+                for (uint64_t i = i0; i < i1; ++i)
+                    for (uint64_t t = 0; t < out.k; ++t)
+                        *d++ = rules::Rules<T>::from_complex(std::complex<double>(vec(order[t], i)));
+            });
+        } else {
+            throw std::logic_error("eig_topk: the vectors' matrix is not of a float dtype");
+        }
+    });
 }
 
 }  // namespace
@@ -269,7 +270,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float) {
             auto* w = &cls::expect<DenseVector<T>>(values);
-            out.set_value = [w](uint64_t t, std::complex<double> z) { w->set(t, rules::Rules<T>::from_complex(z)); };
+            out.value = [w](uint64_t t, std::complex<double> z) { w->set(t, rules::Rules<T>::from_complex(z)); };
         } else {
             throw std::logic_error("eig_topk: the values' vector is not of a float dtype");
         }
@@ -277,20 +278,9 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     if (vectors) {
         if (vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() || vectors->is_transposed())
             throw std::runtime_error("eig_topk: eigenvectors must be a new n x k float matrix");
-        visit_dtype(vectors->get_data_type(), [&](auto tag) {
-            using T = typename decltype(tag)::type;
-            if constexpr (rules::Rules<T>::is_float) {
-                T* d = cls::expect<DenseMatrix<T>>(*vectors).data(PYCAUSET_RAW);
-                const uint64_t kk = out.k;
-                out.set_column = [d, kk](uint64_t t, const std::vector<std::complex<double>>& c) {
-                    ParallelFor(0, c.size(), [&](size_t i) { d[i * kk + t] = rules::Rules<T>::from_complex(c[i]); });
-                };
-            } else {
-                throw std::logic_error("eig_topk: the vectors' matrix is not of a float dtype");
-            }
-        });
+        out.vectors = vectors;
     }
-    const bool want = out.vectors();
+    const bool want = out.vectors != nullptr;
     // The progress line: the block solver reports its convergence; Arnoldi's is unknown (the
     // time spent alone), not each pass's loop from 0 to 100%.
     const core::OwnProgress progress;

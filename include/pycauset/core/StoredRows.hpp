@@ -97,6 +97,10 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
     L.bytes = rows * pitch, L.file = file;
     return L;
 }
+// The same of bytes of m's storage (null: memory of no storage), a file when m's is one.
+inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pitch, const MatrixBase* m) {
+    return pitched_rows(base, rows, pitch, core::detail::in_file(m));
+}
 
 // The read route of m's storage for one call (choose_read_route) when it is the explicit one (a
 // file that does not stay in memory) and `first` is the storage's first byte; else none (the
@@ -392,5 +396,21 @@ private:
     std::shared_ptr<void> drawn_;                 // (or drawn from the governing plan's work: Plan::draw_work)
     uint64_t done_from_ = UINT64_MAX;             // (a walk read once in the mapping: reached() lets go from here)
 };
+
+// f(r0, r1, rows) over all of m once, in order, on the calling thread: m plain dense (as stored, no
+// view or window), stored rows [r0, r1) at `rows`, each cols() values of T (a bool matrix's: T =
+// uint64_t, a stride of words). For a routine that copies an operand whole into memory of its own.
+// In RAM, or a file that stays in memory, one piece, in place (walk_of); else pieces of 16 MB.
+template <typename T, class F>
+void dense_rows(const MatrixBase& m, F&& f) {
+    const MemoryMapper& mp = *m.require_mapper();
+    if (m.rows() == 0 || m.cols() == 0) return;
+    const void* data = mp.get_data(PYCAUSET_READ);
+    const access::Layout L = pitched_rows(data, m.rows(), mp.get_data_size() / m.rows(), &m);
+    const std::optional<Walk> walk = walk_of(m, data, 0, L.bytes);
+    StoredRows(L, walk ? pieces_by_bytes(L, 0, m.rows(), 1, uint64_t{16} << 20) : Pieces{{0, m.rows()}}, Passes::once, {},
+               walk ? walk->explicit_route() : nullptr)
+        .for_each([&](const RowPiece& q) { f(q.r0, q.r1, reinterpret_cast<const T*>(q.data)); });
+}
 
 }  // namespace pycauset::io

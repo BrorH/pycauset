@@ -239,7 +239,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             const std::optional<core::ReadRoute> route =
                 copied && (!rounded || real_factor) ? io::explicit_route(&typed, S) : std::nullopt;
             if (copied)
-                io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(float16_t), typed.is_file_backed()), {std::move(starts)},
+                io::StoredRows(io::pitched_rows(S, cols, rows * sizeof(float16_t), &typed), {std::move(starts)},
                                io::Passes::again, {}, route ? &*route : nullptr).for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
                 const auto* at = reinterpret_cast<const uint16_t*>(q.data);  // (row p0's stored values)

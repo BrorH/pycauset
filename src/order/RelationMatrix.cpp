@@ -307,17 +307,17 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     // matrix's row with its bits at the moved columns m > k (column m: bit m - k - 1) set from the
     // moved relation. The old copy (the whole matrix through the mapping, then the moved rows and
     // columns patched over it) wrote the result's pages twice, out of order on Windows.
-    const char* before_bytes = reinterpret_cast<const char*>(t->data(PYCAUSET_READ));
+    const auto old = relation_of(before);
     io::Stored res(*out, true);
     ParallelForRange(0, n, [&](size_t k0, size_t k1) {
-        const std::unique_ptr<RowCursor> cur = moved->cursor();
+        const std::unique_ptr<RowCursor> cur = moved->cursor(), was = old->cursor();
         for (size_t k = k0; k < k1; ++k) {
             const io::Span row = res.write({k, k + 1});
-            if (std::binary_search(moved_ones.begin(), moved_ones.end(), k)) {
-                std::memset(row.p, 0, static_cast<size_t>(row.bytes));
-                if (k + 1 < n) std::memcpy(row.p, cur->words(k), L.row_end(k) - L.offset(k));
-            } else {
-                std::memcpy(row.p, before_bytes + L.offset(k), static_cast<size_t>(row.bytes));
+            const bool is_moved = std::binary_search(moved_ones.begin(), moved_ones.end(), k);
+            const uint64_t values = k + 1 < n ? L.row_end(k) - L.offset(k) : 0;
+            if (values) std::memcpy(row.p, (is_moved ? cur : was)->words(k), values);
+            std::memset(row.p + values, 0, static_cast<size_t>(row.bytes - values));
+            if (!is_moved) {
                 auto* w = reinterpret_cast<uint64_t*>(row.p);
                 for (auto m = std::upper_bound(moved_ones.begin(), moved_ones.end(), k); m != moved_ones.end(); ++m) {
                     const uint64_t b = *m - k - 1, bit = uint64_t{1} << (b % 64);

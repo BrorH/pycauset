@@ -15,6 +15,8 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
+#include "pycauset/core/StoredRows.hpp"  // dense_rows
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ScalarOps.hpp"  // is_plain
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -285,7 +287,8 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     }
     Powers<T> p;
     p.n = n;
-    p.a.assign(A.data(PYCAUSET_READ), A.data(PYCAUSET_READ) + n * n);
+    p.a.reserve(static_cast<size_t>(n * n));
+    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* a) { p.a.insert(p.a.end(), a, a + (r1 - r0) * n); });
     // The original diagonal and superdiagonal (Fragment 2.1 for a triangle).
     std::vector<std::complex<double>> diag(n), super(n > 0 ? n - 1 : 0);
     for (int64_t i = 0; i < n; ++i) diag[i] = rules::Rules<T>::to_complex(p.a[i * n + i]);
@@ -414,8 +417,7 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
             cur[i * n + i + 1] =
                 rules::Rules<T>::from_complex(exp_sinch(diag[i] * scale, diag[i + 1] * scale) * super[i] * scale);
     }
-    T* o = O.data(PYCAUSET_RAW);
-    each_row(n, [&](int64_t i) { std::copy(cur + i * n, cur + (i + 1) * n, o + i * n); });
+    io::write_rows<T>(O, static_cast<uint64_t>(n), [&](uint64_t i0, uint64_t i1, T* o) { std::copy(cur + i0 * n, cur + i1 * n, o); });
 }
 
 // --- Square roots and logarithms of (quasi-)triangular Schur factors -------------------------
@@ -761,14 +763,17 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     using R = real_of_t<T>;
     using C = std::complex<R>;
     const char* op = log ? "logm" : "sqrtm";
-    const auto& A = cls::expect<DenseMatrix<T>>(in);
     const int64_t n = static_cast<int64_t>(in.rows());
     const size_t nn = static_cast<size_t>(n * n);
     SchurFunction res;
     debug_trace::set_last(log ? (upper ? "cpu.logm.triangular" : "cpu.logm.schur")
                               : (upper ? "cpu.sqrtm.triangular" : "cpu.sqrtm.schur"));
     std::vector<T> t(nn);
-    transpose_copy(A.data(PYCAUSET_READ), t.data(), n);
+    io::dense_rows<T>(in, [&](uint64_t r0, uint64_t r1, const T* a) {
+        each_row(static_cast<int64_t>(r1 - r0), [&](int64_t i) {
+            for (int64_t j = 0; j < n; ++j) t[j * n + static_cast<int64_t>(r0) + i] = a[i * n + j];
+        });
+    });
     std::vector<T> z, w(n);
     std::vector<R> wi(n, R(0));
     if (!upper) {
@@ -826,9 +831,8 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
         return res;
     }
     res.value = ObjectFactory::create_matrix(n, n, MatrixTraits<R>::data_type, Structure::DENSE);
-    R* o = cls::expect<DenseMatrix<R>>(*res.value).data(PYCAUSET_RAW);
-    each_row(n, [&](int64_t i) {
-        for (int64_t j = i * n; j < (i + 1) * n; ++j) o[j] = rowmajor[j].real();
+    io::write_rows<R>(*res.value, static_cast<uint64_t>(n), [&](uint64_t i0, uint64_t i1, R* o) {
+        for (uint64_t j = i0 * n; j < i1 * n; ++j) o[j - i0 * n] = rowmajor[j].real();
     });
     return res;
 }

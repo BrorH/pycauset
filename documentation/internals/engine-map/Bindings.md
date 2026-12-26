@@ -518,8 +518,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 - **`gather` (`matrix_indexing.cpp:1148-1174`) is a private reader and writer**: by-rows when the
   selection takes a sixteenth of each row (`:1151-1152`, a constant 16), else 2^16-element chunks
   (`kChunk`, `:1163`) read element by element through `typed.get` / `viewed_element` /
-  `get_element_as_complex` into `std::vector` scratch (`ValueChunk`, `:1063-1066`), then written raw
-  into `data()` of a factory-made result (`write_chunk`, `:1118-1138`).
+  `get_element_as_complex` into `std::vector` scratch (`ValueChunk`, `:1063-1066`), then written
+  into a factory-made result: values through `io::Stored`, bits raw (`write_bits`: a chunk ends inside a word).
 - **Set path** (`matrixbase_setitem_dispatch`, `:1351-1389`): `refuse_time_values`; a block matrix
   takes one element only (`:1353-1359`); a mask: positions first (so `A[A] = False` needs no copy),
   then `fold_value_view_for_write`, then `dense_assign` (dense) or `setitem_elementwise`; one
@@ -611,12 +611,12 @@ progress, lazy.
 | Routine | Dtype | Class | Kernel | Reads | Plan | Sizes | Writes | Scratch | Progress | Lazy / derived |
 |---|---|---|---|---|---|---|---|---|---|---|
 | NumPy import (`matrix_from_numpy`, `numpy_import.hpp:254`) | yes (`numpy_dtypes.hpp` table) | n/a (dense) | own (`copy_strided`, `pack_bools`) | n/a (ndarray) | no | own (1 MiB, 32 x 32 tiles, 16384 pieces) | **raw** into `data()`, mapped if file-backed | stack tile | part: watched only from 2^18 elements and 1 MiB | n/a |
-| NumPy export (`export_numpy`, `bind_matrix.cpp:164`) | yes (table) | n/a | own copy / `convert` / `write_out` | **mapping** (`stored_row().ptr`, `get_data()`), not StoredRows | part: guard only (`Plan::require_export`) | own (`kGilFreeElements`) | ndarray | n/a | part: S form, watched from 2^18 | reads pending: through the runner |
+| NumPy export (`export_numpy`, `bind_matrix.cpp:164`) | yes (table) | n/a | own copy / `convert` / `write_out` | a causal matrix and values: the **mapping** (`stored_row().ptr`, `get_data()`); dense bits: `io::dense_rows` | part: guard only (`Plan::require_export`) | own (`kGilFreeElements`) | ndarray | n/a | part: S form, watched from 2^18 | reads pending: through the runner |
 | element read (`element_get`, `matrix_indexing.cpp:665`) | yes (view rule) | n/a | own | value reader by element (`get`) | n/a | n/a | n/a | n/a | n/a | yes: `pending_product_value` first |
 | element write (`element_set_checked`, `:810`) | part: `py_to_element` own NumPy rules | yes (class `set`) | own | n/a | n/a | n/a | class `set` (mapping) | n/a | no (O(1); but folds a view first: O(n^2)) | n/a |
 | view fold (`fold_value_view_for_write`, `:710`) | yes (`view_value`) | **no**: own stored-position table `:728-739` | own loop | `get` per element | **no** | n/a | class `set` per element | none | **no** (GIL held) | n/a |
 | dense gathers (`dense_getitem`, `:558`) | a's dtype | no: dense | Gather.hpp | Gather (row reader, Layout) | yes in Gather (`entry_plan`) | Gather's | Gather (sink) | Gather's | part: `release_gil_if_large` own 2^18 | `lazy_selection` for steps |
-| structured gather (`gather`, `:1148`) | a's dtype | no: dense | own | `gather_rows` or `get` per element | **no** | own (16, 2^16) | **raw** `write_chunk` | `std::vector` (`ValueChunk`) | part: W by selection size | no |
+| structured gather (`gather`, `:1148`) | a's dtype | no: dense | own | `gather_rows` or `get` per element | **no** | own (16, 2^16) | `io::Stored`; bits **raw** (`write_bits`) | `std::vector` (`ValueChunk`) | part: W by selection size | no |
 | principal window (`:1183`) | a's dtype | **local** (`:1193-1219`) | `window_copy`, `pack_as`, `packed_principal_window` | engine | via engine | engine | engine | engine | W | yes: `pending_product_window` |
 | mask get (`:1265-1283`) | a's dtype | no: dense vector | `gather_dense_masked`, `index_positions`, `gather_rows_points` | engine | engine | part: own route rule `:1277` | engine | engine | W | no |
 | dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | no | n/a | pointer writes after `ensure_unique` (not the sink) | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
