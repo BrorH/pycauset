@@ -11,7 +11,7 @@
 //            (logical and)
 //   kernel:  one loop over the result's rows in its compute dtype (the multiply of the dtype
 //            rulebook, wrapping for integers: exact, the dtype holds every product), operands
-//            read in tiles of rows, written straight into the result's rows; half precision
+//            read in tiles of rows, written through the shared writer (io::Stored); half precision
 //            computed in single and narrowed once a row, bool as b's packed rows shifted into
 //            place where a's value is set
 #include <algorithm>
@@ -27,6 +27,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -66,11 +67,14 @@ DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
 enum class Store { Direct, Half, Bits };
 
 template <typename C, Store S>
-void kron_rows(const MatrixBase& a, const MatrixBase& b, void* base, uint64_t words) {
+void kron_rows(const MatrixBase& a, const MatrixBase& b, io::Stored& out) {
     using R = rules::Rules<C>;
     const uint64_t m = a.rows(), n = a.cols(), p = b.rows(), q = b.cols(), width = n * q;
+    const uint64_t stride = out.layout().stride, words = stride / 8;  // (a stored row's bytes; bits: its words)
     // Tiles of about 2^16 values of each operand: a's tile read once, b's once a tile of a (b's
-    // reads are 1 / 2^16 of the result's writes).
+    // reads are 1 / 2^16 of the result's writes). A tile of a makes rows [i0 p, i1 p) of the
+    // result, each row once, through the shared writer, a tile of b's rows of each at a time: the
+    // writer holds the tile's stripes until they are complete, spilling at its bound.
     constexpr uint64_t kTile = uint64_t{1} << 16;
     const uint64_t at = std::clamp<uint64_t>(kTile / n, 1, m), bt = std::clamp<uint64_t>(kTile / q, 1, p);
     core::PoolScratch<C> as(at * n), bs(bt * q);
@@ -90,51 +94,58 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, void* base, uint64_t wo
                     for (uint64_t t = 0; t < qw; ++t)
                         bp->get()[k * qw + t] =
                             pack_bytes(reinterpret_cast<const bool*>(bs.get() + k * q + 64 * t), std::min<uint64_t>(64, q - 64 * t));
-                ParallelBlocks((i1 - i0) * kc, width / 64 + n, [&](size_t r0, size_t r1) {
-                    for (size_t r = r0; r < r1; ++r) {
-                        const uint64_t i = i0 + r / kc, k = k0 + r % kc;
-                        const C* x = as.get() + (i - i0) * n;
-                        const uint64_t* y = bp->get() + (k - k0) * qw;
-                        uint64_t* w = static_cast<uint64_t*>(base) + (i * p + k) * words;
-                        std::fill(w, w + words, uint64_t{0});
-                        for (uint64_t j = 0; j < n; ++j) {
-                            if (x[j] == C(0)) continue;
-                            const uint64_t o = j * q, d = o / 64, sh = o % 64;
-                            for (uint64_t t = 0; t < qw; ++t) {
-                                w[d + t] |= y[t] << sh;
-                                // (b's padding bits are 0: a word past the row gets nothing)
-                                if (sh && d + t + 1 < words) w[d + t + 1] |= y[t] >> (64 - sh);
+            }
+            // Work item r: a's row i0 + r / kc with b's row k0 + r % kc, the result's row
+            // (i0 + r / kc) p + k0 + r % kc; a run of items with the same row of a is one piece of
+            // contiguous rows.
+            ParallelBlocks((i1 - i0) * kc, S == Store::Bits ? width / 64 + n : width, [&](size_t r0, size_t r1) {
+                std::optional<core::PoolScratch<C>> row;
+                if constexpr (S == Store::Half) row.emplace(width);
+                for (size_t ra = r0; ra < r1;) {
+                    const uint64_t i = i0 + ra / kc, rb = std::min<uint64_t>(r1, (ra / kc + 1) * kc);
+                    const uint64_t o0 = i * p + k0 + ra % kc;
+                    const io::Span sp = out.write({o0, o0 + (rb - ra)});
+                    const C* x = as.get() + (i - i0) * n;
+                    for (uint64_t k = k0 + ra % kc, o = o0; o < o0 + (rb - ra); ++k, ++o) {
+                        char* dst = sp.p + (o - o0) * stride;
+                        if constexpr (S == Store::Bits) {
+                            const uint64_t* y = bp->get() + (k - k0) * qw;
+                            uint64_t* w = reinterpret_cast<uint64_t*>(dst);
+                            std::fill(w, w + words, uint64_t{0});
+                            for (uint64_t j = 0; j < n; ++j) {
+                                if (x[j] == C(0)) continue;
+                                const uint64_t off = j * q, d = off / 64, sh = off % 64;
+                                for (uint64_t t = 0; t < qw; ++t) {
+                                    w[d + t] |= y[t] << sh;
+                                    // (b's padding bits are 0: a word past the row gets nothing)
+                                    if (sh && d + t + 1 < words) w[d + t + 1] |= y[t] >> (64 - sh);
+                                }
                             }
+                        } else {
+                            const C* __restrict y = bs.get() + (k - k0) * q;
+                            C* z;
+                            if constexpr (S == Store::Direct) z = reinterpret_cast<C*>(dst);
+                            else z = row->get();
+                            // (n and q as locals: read through the lambda's references, the loop's
+                            // trip count could change with its stores, and it did not vectorize)
+                            const uint64_t nn = n, qq = q;
+                            for (uint64_t j = 0; j < nn; ++j) {
+                                const C xj = x[j];
+                                C* __restrict zj = z + j * qq;
+                                for (uint64_t l = 0; l < qq; ++l) zj[l] = scalar::multiply(xj, y[l]);
+                            }
+                            if constexpr (S == Store::Half)
+                                cpu_detail::floats_to_halves(reinterpret_cast<const float*>(z), reinterpret_cast<uint16_t*>(dst),
+                                                             width * R::parts);
                         }
                     }
-                });
-                continue;
-            }
-            ParallelBlocks((i1 - i0) * kc, width, [&](size_t r0, size_t r1) {
-                std::optional<core::PoolScratch<C>> row;
-                if constexpr (S != Store::Direct) row.emplace(width);
-                for (size_t r = r0; r < r1; ++r) {
-                    const uint64_t i = i0 + r / kc, k = k0 + r % kc, o = i * p + k;  // o: the result's row
-                    const C* x = as.get() + (i - i0) * n;
-                    const C* __restrict y = bs.get() + (k - k0) * q;
-                    C* z;
-                    if constexpr (S == Store::Direct) z = static_cast<C*>(base) + o * width;
-                    else z = row->get();
-                    // (n and q as locals: read through the lambda's references, the loop's trip
-                    // count could change with its stores, and it did not vectorize)
-                    const uint64_t nn = n, qq = q;
-                    for (uint64_t j = 0; j < nn; ++j) {
-                        const C xj = x[j];
-                        C* __restrict zj = z + j * qq;
-                        for (uint64_t l = 0; l < qq; ++l) zj[l] = scalar::multiply(xj, y[l]);
-                    }
-                    if constexpr (S == Store::Half)
-                        cpu_detail::floats_to_halves(reinterpret_cast<const float*>(z),
-                                                     static_cast<uint16_t*>(base) + o * width * R::parts, width * R::parts);
+                    out.done(sp);
+                    ra = rb;
                 }
             });
         }
     }
+    out.finish();
 }
 
 }  // namespace
@@ -159,18 +170,13 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     }
     debug_trace::set_last("kron");
     if (m * p == 0 || n * q == 0) return out;
-    void* base = nullptr;
-    visit_dtype(r, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        base = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
-    });
-    const uint64_t words = bits ? static_cast<DenseMatrix<bool>&>(*out).stride_bytes() / 8 : 0;
+    io::Stored result_io(*out, /*whole=*/true);
     visit_dtype(c, [&](auto tag) {
         using C = typename decltype(tag)::type;
         if constexpr (values::is_compute_v<C>) {
-            if (store == Store::Direct) kron_rows<C, Store::Direct>(a, b, base, words);
-            else if (store == Store::Half) kron_rows<C, Store::Half>(a, b, base, words);
-            else kron_rows<C, Store::Bits>(a, b, base, words);
+            if (store == Store::Direct) kron_rows<C, Store::Direct>(a, b, result_io);
+            else if (store == Store::Half) kron_rows<C, Store::Half>(a, b, result_io);
+            else kron_rows<C, Store::Bits>(a, b, result_io);
             return;
         }
         throw std::logic_error(std::string("kron: no kernel for ") + dtype_name(c));

@@ -171,35 +171,68 @@ Rows<T> Stored::rows() {
 
 // The one band writer of a result the call made and fills in order of its rows (whole = true):
 // fill(i0, i1, dst) writes stored rows [i0, i1), contiguous from row i0's first byte (a dense
-// result: row i at dst + (i - i0) * cols; a vector: values [i0, i1)), on any thread, as one
+// result: row i at dst + (i - i0) * cols; a vector: values [i0, i1); any other storage in its own
+// layout, T its unit: a bool matrix's rows of words, row i at dst + (i - i0) * stride / 8; a packed
+// row at dst + (offset(i) - offset(i0)) / sizeof(T)), on any thread, as one
 // thread's work (a pool call inside runs inline). Bands of at most 4 MiB, at least 4 per thread,
 // each a multiple of `unit` rows but the last, in parallel (ParallelBlocks: `row_work` a row). In
 // RAM a band is the result's own bytes, no copy; a file past the memory gets each stripe once, as
 // an explicit write, never through dirty mapped pages. (Bit results are words, not values of T:
 // they go through io::Bits below.)
+namespace detail {
 template <typename T, typename Out, typename F>
-void write_rows(Out& out, uint64_t row_work, uint64_t unit, F&& fill) {
+void write_bands(Out& out, uint64_t row_work, uint64_t unit, F&& fill) {
     Stored r(out, /*whole=*/true);
-    const uint64_t rows = r.layout().stored_rows(), cols = r.layout().cols;
-    if (rows == 0 || cols == 0) return;
+    const uint64_t rows = r.layout().stored_rows();
+    if (rows == 0 || r.layout().cols == 0) return;
+    const uint64_t row_bytes = std::max<uint64_t>(r.layout().bytes / rows, 1);  // (a packed storage's mean row)
     const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
     const uint64_t u = std::max<uint64_t>(unit, 1);
-    const uint64_t want = std::min<uint64_t>((uint64_t{4} << 20) / (cols * sizeof(T)), (rows + 4 * threads - 1) / (4 * threads));
+    const uint64_t want = std::min<uint64_t>((uint64_t{4} << 20) / row_bytes, (rows + 4 * threads - 1) / (4 * threads));
     const uint64_t band = std::min<uint64_t>(rows, std::max<uint64_t>(u, want / u * u));
     const uint64_t bands = (rows + band - 1) / band;
     ParallelBlocks(bands, band * std::max<uint64_t>(row_work, 1), [&](size_t b0, size_t b1) {
         for (size_t b = b0; b < b1; ++b) {
             const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
             const Span s = r.write({i0, i1});
-            fill(i0, i1, reinterpret_cast<T*>(s.p));
+            fill(r.layout(), i0, i1, reinterpret_cast<T*>(s.p));
             r.done(s);
         }
     });
     r.finish();
 }
+}  // namespace detail
+template <typename T, typename Out, typename F>
+void write_rows(Out& out, uint64_t row_work, uint64_t unit, F&& fill) {
+    detail::write_bands<T>(out, row_work, unit, [&](const access::Layout&, uint64_t i0, uint64_t i1, T* dst) { fill(i0, i1, dst); });
+}
 template <typename T, typename Out, typename F>
 void write_rows(Out& out, uint64_t row_work, F&& fill) {
     write_rows<T>(out, row_work, 1, std::forward<F>(fill));
+}
+// The same, a stored row at a time, in any storage's layout (dense, packed, a diagonal's):
+// row(i, p) writes stored row i's values at p (as T: its values, or a bool storage's words), its
+// first stored column first; the row's padding after them is zeroed here.
+namespace detail {
+// The bytes of stored row i's values (bits: whole words), the row's padding after them.
+inline uint64_t row_value_bytes(const access::Layout& L, uint64_t i) {
+    const uint64_t n = L.cols - L.first(i);
+    return L.elem ? n * L.elem : (n + 63) / 64 * 8;
+}
+}  // namespace detail
+
+template <typename T, typename Out, typename F>
+void write_each_row(Out& out, uint64_t row_work, F&& row) {
+    detail::write_bands<T>(out, row_work, 1, [&](const access::Layout& L, uint64_t i0, uint64_t i1, T* dst) {
+        const uint64_t base = L.offset(i0);
+        for (uint64_t i = i0; i < i1; ++i) {
+            char* p = reinterpret_cast<char*>(dst) + (L.offset(i) - base);
+            row(i, reinterpret_cast<T*>(p));
+            const uint64_t values = detail::row_value_bytes(L, i);
+            const uint64_t end = L.offset(i + 1) - L.offset(i);
+            if (end > values) std::memset(p + values, 0, static_cast<size_t>(end - values));
+        }
+    });
 }
 
 // A producer with no operand writing a storage whole (W9: `full`, `ones`, `fill`): the stored
@@ -232,6 +265,14 @@ void write_whole(MatrixBase& m, uint64_t align, const F& body) {
     s.finish();
 }
 
+// A storage made with no values of its own (pc.zeros, pc.empty, a class's constructor): a new
+// storage's bytes are zero (calloc'd RAM, a freshly sized file: the device holds no block of it),
+// and those zeros are its whole content. Nothing is written; the ledger counts the content as put
+// through the writer (core/IoLedger.hpp), so the call is not taken for one past it. Only for a
+// storage the call made and returns as it is: a result whose producer writes its values goes
+// through Stored.
+void zeros_are_content(const PersistentObject& made);
+
 // fill_whole(m, value, width, put): every stored element of a dense storage written whole becomes
 // the `width` bytes at value, put(p, len, value) storing it over len bytes (declared in
 // matrix/DenseMatrix.hpp, whose fill() calls it with its typed store).
@@ -263,7 +304,7 @@ public:
     uint64_t* flat(uint64_t q, uint64_t len) { return reinterpret_cast<uint64_t*>(s_.sink_.get(q * 8, len * 8)); }
     void put_flat(uint64_t* p, uint64_t q, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), q * 8, len * 8); }
     // The words of stored row i's values.
-    uint64_t words(uint64_t i) const { return (L_.cols - L_.first(i) + 63) / 64; }
+    uint64_t words(uint64_t i) const { return detail::row_value_bytes(L_, i) / 8; }
     // Stored row i's value words, put before (a read_back storage; any thread): the storage's own
     // words in memory, else copied into `scratch` (words(i) of them) from the sink.
     const uint64_t* row(uint64_t i, uint64_t* scratch) {
