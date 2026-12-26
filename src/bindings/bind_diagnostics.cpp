@@ -119,7 +119,7 @@ void bind_diagnostics(py::module_& m) {
     m.def("_io_resident_bytes", [](const pycauset::MatrixBase& a) {
               const auto mapper = a.shared_mapper();
               if (!mapper || mapper->is_heap()) return uint64_t{0};
-              return pycauset::core::resident_bytes(mapper->get_data(), mapper->get_data_size());
+              return pycauset::core::resident_bytes(*mapper);
           },
           py::arg("a"), "Internal (tests): the bytes of a's storage resident in this process now.");
     // The memory budget's room and claims (core/MemoryBudget.hpp), for the tests' memory settings.
@@ -132,7 +132,7 @@ void bind_diagnostics(py::module_& m) {
     m.def("_write_behind_set_keep", [](const pycauset::MatrixBase& a, uint64_t bytes) {
         const auto mapper = a.shared_mapper();
         if (!mapper || mapper->is_heap()) throw std::invalid_argument("a file-backed matrix");
-        pycauset::core::write_behind_set_keep(mapper->get_data(), bytes);
+        pycauset::core::write_behind_set_keep(*mapper, bytes);
     }, py::arg("a"), py::arg("bytes"));
     m.def("_budget_figures", []() {
         namespace b = pycauset::core::budget;
@@ -172,8 +172,8 @@ void bind_diagnostics(py::module_& m) {
             }
             gov.forget_reading();
             d["before"] = gov.read_pressure().process_file_resident;
-            if (keep) core::write_behind_set_keep(mapper->get_data(), keep);
-            d["kept"] = core::resident_part(mapper->get_data(), mapper->get_data_size());
+            if (keep) core::write_behind_set_keep(*mapper, keep);
+            d["kept"] = core::resident_part(*mapper);
             if (what == "release_resident") core::write_behind_release_resident();
             else core::write_behind_flush_now();
             gov.forget_reading();
@@ -284,7 +284,7 @@ void bind_diagnostics(py::module_& m) {
             // (A file's mapping too, for the I/O ledger: its explicit reads do not fault, its mapped
             // reads do; tests/engine/io_ledger.py adds the two.)
             if (!mp->is_heap() && !files) throw py::value_error("_debug_read_gate_start: RAM storage only");
-            regions.push_back({mp->get_data(), mp->get_data_size()});
+            regions.push_back({mp->get_data(PYCAUSET_READ), mp->get_data_size()});
         }
         pycauset::core::read_gate::start(regions, window, cap);
     }, py::arg("operands"), py::arg("window"), py::arg("cap"), py::arg("files") = false);
@@ -303,6 +303,23 @@ void bind_diagnostics(py::module_& m) {
         d["unplanned"] = r.unplanned;
         return d;
     }, py::arg("reset") = false);
+    // The memory account checked against the process's private memory (core/MemoryPlan.hpp,
+    // Plan::last_account; MEMORY_PLAN.md §10 step 1).
+    m.def("_plan_account", [](bool worst, bool reset) {
+        const auto r = pycauset::core::Plan::last_account(worst, reset);
+        py::dict d;
+        d["op"] = r.op;
+        d["claimed"] = r.claimed;
+        d["grown"] = r.grown;
+        d["unaccounted"] = r.unaccounted;
+        d["unaccounted_resident"] = r.unaccounted_resident;
+        d["tolerance"] = r.tolerance();
+        d["samples"] = r.samples;
+        d["within"] = r.within();
+        d["within_resident"] = r.within(true);
+        return d;
+    }, py::arg("worst") = false, py::arg("reset") = false);
+    m.def("_account_check", [](bool every) { pycauset::core::Plan::check_account(every); }, py::arg("every"));
     m.def("_plan_preview", [](const py::function& fn, uint64_t room) -> py::object {
         pycauset::core::Plan::Previewing preview(room);
         try {
@@ -358,6 +375,9 @@ void bind_diagnostics(py::module_& m) {
             d["written"] = e.written;
             d["created"] = e.created;
             d["size"] = e.size;
+            d["mapped_read"] = e.mapped_read;
+            d["mapped_written"] = e.mapped_written;
+            d["route"] = e.route;
             out.append(d);
         }
         return out;
@@ -372,6 +392,29 @@ void bind_diagnostics(py::module_& m) {
     // "mapped_read" (its bytes summed through the mapping, past the source), "double_write" (a new
     // dense result put through the shared writer twice), "raw_write" (a new dense result written
     // and handed back with none of its rows put through the writer). Returns the result (the writes) or the sum.
+    // A walk of a plain dense file of 8-byte values (read as float64): its stored rows by pieces [starts[p], starts[p + 1]), each
+    // with its window of columns [j0[p], j1[p]) (io::Pieces::cols), on its read route; returns
+    // each piece's sum of its window's values (tests of the windowed reads: values and bytes read).
+    m.def("_debug_window_walk", [](const pycauset::MatrixBase& a, const std::vector<uint64_t>& starts,
+                                   const std::vector<uint64_t>& j0, const std::vector<uint64_t>& j1, bool backward) {
+        auto L = pycauset::io::dense_file_rows(a);
+        if (!L || L->stride != a.cols() * sizeof(double) || starts.size() != j0.size() + 1 || j0.size() != j1.size())
+            throw py::value_error("_debug_window_walk: a plain dense file of 8-byte values (read as float64), one window per piece");
+        L->elem = sizeof(double), L->cols = a.cols();
+        pycauset::io::Pieces pieces{starts};
+        pieces.backward = backward;
+        for (size_t p = 0; p < j0.size(); ++p) pieces.cols.push_back({j0[p], j1[p]});
+        const auto route = pycauset::io::explicit_route(&a, L->base);
+        std::vector<double> sums(j0.size(), 0.0);
+        pycauset::io::StoredRows(*L, std::move(pieces), pycauset::io::Passes::once, {}, route ? &*route : nullptr)
+            .for_each([&](const pycauset::io::RowPiece& q) {
+                const double* x = reinterpret_cast<const double*>(q.data);
+                for (uint64_t r = q.r0; r < q.r1; ++r)
+                    for (uint64_t j = j0[q.index]; j < j1[q.index]; ++j) sums[q.index] += x[(r - q.r0) * a.cols() + j];
+            });
+        return sums;
+    }, py::arg("a"), py::arg("starts"), py::arg("j0"), py::arg("j1"), py::arg("backward") = false,
+          "Internal (tests): each piece's sum of its window's values, the file walked by windowed pieces.");
     m.def("_debug_io_plant", [](const std::string& kind, const pycauset::MatrixBase& a) -> py::object {
         // Judged at its own call boundary, as a public call is; not one (core/Operators.inc lists those).
         struct Boundary {
@@ -426,7 +469,7 @@ void bind_diagnostics(py::module_& m) {
         else return py::none();
         const ::MemoryMapper* mp = o->require_mapper();
         if (mp->is_pending()) return py::none();  // (never computed to be named)
-        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data()), static_cast<uint64_t>(mp->get_data_size()));
+        return py::make_tuple(reinterpret_cast<uintptr_t>(mp->get_data(PYCAUSET_READ)), static_cast<uint64_t>(mp->get_data_size()));
     }, py::arg("obj"));
     m.def("_debug_read_gate_stop", []() {
         const auto c = pycauset::core::read_gate::stop();

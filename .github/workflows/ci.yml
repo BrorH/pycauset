@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # main: everything. r2: only the build, on both systems, to keep the compiler caches current
+    # (pull requests restore them and never save their own; see "Compiler cache" below).
+    branches: [main, r2]
   pull_request:
     # edited: a stacked PR's base moving to r2 (its parent merged) starts its engine jobs; any
     # other edit (title, body) runs nothing (scope below) in a group of its own, so it never
@@ -15,13 +17,18 @@ on:
 # four-hour sanitizer runs were queued at once).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
-  cancel-in-progress: true
+  # r2's cache builds queue instead (a cancelled build saves no cache); a newer one replaces a
+  # waiting one.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/r2' }}
 
 jobs:
   scope:
-    # What this run checks. Pushes and the batch benchmark's call (r2, every 5 merged PRs) run
-    # everything. A pull request runs the per-PR tier: lint, the docs build and, when it changes
-    # code, the build and the suites on Linux and Windows with the atlas and the RAM test. The
+    # What this run checks. Pushes to main and the batch benchmark's call (r2, every 5 merged PRs)
+    # run everything; a push to r2 only builds (warm, below). A pull request runs the per-PR tier:
+    # lint, the docs build and, when it changes code, the build and the tests its changed paths
+    # can affect (tools/select_tests.py: for an engine change the whole engine suite on Linux with
+    # the atlas and the platform tests on Windows; a narrow area's tests otherwise) and the RAM
+    # test. The
     # rest (the read gate, the lazy-disabled suites, the parity report, the C++ unit tests:
     # ~70 of the ~155 runner minutes a push took) runs in the batch, or on a PR labelled
     # `full-ci` (one push: full-ci-once.yml removes the label once that push starts its run). No engine jobs for a
@@ -35,9 +42,16 @@ jobs:
       run: ${{ steps.s.outputs.run }}
       engine: ${{ steps.s.outputs.engine }}
       full: ${{ steps.s.outputs.full }}
+      warm: ${{ steps.s.outputs.warm }}
+      linux: ${{ steps.s.outputs.linux }}
+      windows: ${{ steps.s.outputs.windows }}
+      atlas: ${{ steps.s.outputs.atlas }}
     steps:
+      - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
       - id: s
         env:
+          WORKFLOW: ${{ github.workflow }}
+          REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
@@ -47,8 +61,11 @@ jobs:
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          run=true; engine=true; full=true
-          if [ "$EVENT" = pull_request ]; then
+          run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""
+          # WORKFLOW is the caller's name in a workflow_call: the batch's run is not a warm build.
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/r2 ] && [ "$WORKFLOW" = CI ]; then
+            run=false; full=false; warm=true; echo "push to r2: build only, to refresh the compiler caches"
+          elif [ "$EVENT" = pull_request ]; then
             full=$FULL_LABEL
             if [ "$ACTION" = edited ] && [ "$BASE_CHANGED" != true ]; then
               run=false; engine=false; full=false; echo "an edit that is not a base change"
@@ -67,10 +84,19 @@ jobs:
                   esac
                 done <<< "$files"
               fi
+              # The tests these paths can affect (the whole suite, on both systems, with full-ci).
+              if [ "$engine" = true ] && [ "$full" != true ] && [ -n "$files" ]; then
+                sel=$(printf '%s\n' "$files" | python3 tools/select_tests.py)
+                echo "$sel"
+                linux=$(sed -n 's/^linux=//p' <<< "$sel"); windows=$(sed -n 's/^windows=//p' <<< "$sel")
+                atlas=$(sed -n 's/^atlas=//p' <<< "$sel")
+                [ "$linux" = all ] && linux=""; [ "$windows" = all ] && windows=""
+              fi
             fi
             [ "$engine" = true ] || full=false
           fi
-          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"
+            echo "linux=$linux"; echo "windows=$windows"; } | tee -a "$GITHUB_OUTPUT"
 
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
@@ -149,6 +175,12 @@ jobs:
         with:
           key: test-${{ matrix.os }}
           max-size: 1G
+          # Only r2's builds (and the batch's) save: a PR's cache is visible to that PR alone and
+          # crowded r2's out of the 10 GB store, so PRs restored stale caches (7-12% hits on 25
+          # December: the build was 21 of the Linux job's ~36 minutes and 29 of Windows' ~46).
+          # A saved build keeps only the files it used.
+          save: ${{ github.event_name != 'pull_request' }}
+          evict-old-files: ${{ github.event_name != 'pull_request' && 'job' || '' }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
 
       - name: Install pycauset with test dependencies (cached compiles)
@@ -185,13 +217,14 @@ jobs:
       # it and the engine in a headless Chromium, and is skipped without Node and Playwright. One
       # job runs it, so a format change that forgets the page fails (~1 min).
       - name: Playwright for the builder page's tests (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true'
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           node -e "require('playwright')"
 
       - name: Run tests
+        if: needs.scope.outputs.warm != 'true'
         # The suite takes ~10 minutes on the Windows runner (9,227 tests in 600 s on PR 220): 10 cut it
         # at random. By 22 December it took 10-13.5 minutes (10,291 tests in 592 s on PR 401, 13:23 on
         # PR 380), and pytest's end-of-session walk of the temporary directory (`cleanup_dead_symlinks`,
@@ -212,10 +245,12 @@ jobs:
         run: >-
           python -m pytest -o pythonpath= -o faulthandler_timeout=240 -o tmp_path_retention_policy=none
           --durations=30 -q --tb=short -rfEs -m "not timed"
+          ${{ runner.os == 'Windows' && needs.scope.outputs.windows || needs.scope.outputs.linux }}
 
       - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
-        if: runner.os == 'Linux'
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX tests/scale/test_no_quadratic_ram.py
+        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true'
+        # (--durations: a slow case names itself; one run on 2026-12-25, PR 879, took 75 min, cause unknown)
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX --durations=10 tests/scale/test_no_quadratic_ram.py
 
       # The atlas and the read gate were local gates (Adding Operations.md section 6) until
       # 2026-12-21: under merge-on-green nobody ran them. The atlas is every operation x dtype x
@@ -223,7 +258,7 @@ jobs:
       # correct cell on the generic or NumPy path outside KNOWN_SLOW, or a regression against
       # documentation/dev/atlas/atlas.json.gz.
       - name: Atlas (every operation x dtype x structure x view; Linux, ~2 min)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
         timeout-minutes: 10
         run: python tools/pytest_shards.py 4 -o pythonpath= -q --tb=short -rfE tests/atlas
 
@@ -271,9 +306,11 @@ jobs:
       # temporary file. Fails on a problem the committed snapshot (documentation/dev/atlas/io.json.gz)
       # does not hold or that grew, and on a snapshot holding more problems than the base branch's
       # (known problems only shrink). Every PR, not only the full tier: this is the gate that keeps
-      # re-reads and raw writes from passing the RAM-sized suites unseen.
-      - name: I/O column (one read, one write per cell past the memory; Linux, ~4 min)
-        if: runner.os == 'Linux'
+      # re-reads and raw writes from passing the RAM-sized suites unseen. Like the atlas, it runs
+      # for an engine change (tools/select_tests.py) and not in r2's cache builds; 15-23 minutes
+      # on the runner on 25 December, the longest step of the Linux job.
+      - name: I/O column (one read, one write per cell past the memory; Linux, ~15-23 min)
+        if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true' && needs.scope.outputs.atlas == 'true'
         timeout-minutes: 25
         shell: bash
         env:
@@ -373,6 +410,7 @@ jobs:
         with:
           key: cpp-tests-${{ matrix.os }}
           max-size: 2G
+          save: ${{ github.event_name != 'pull_request' }}
           variant: ${{ matrix.launcher }}
 
       - name: Configure

@@ -39,8 +39,10 @@ def test_preview_unwinds_before_work(a_file):
     d = nat._plan_preview(lambda: pc.inv(a_file), 40 * MB)
     assert d is not None and not d["refused"]
     assert [p["op"] for p in d["parts"]] == ["lu_factor", "inv"]
-    # (the arithmetic beside the bytes, in multiply-adds: the LU's n^3 / 3 and the solves' n^3)
-    assert d["arithmetic"] == pytest.approx(N**3 * (1 / 3 + 1), rel=1e-6)
+    # (the arithmetic beside the bytes, in multiply-adds: the LU's n^3 / 3, the backward solve's
+    # n^3 / 2 and the forward one's on each block of 192 columns from c0, rows [c0, n) only: about n^3 / 6)
+    forward = sum((N - c0) ** 2 * min(192, N - c0) / 2 for c0 in range(0, N, 192))
+    assert d["arithmetic"] == pytest.approx(N**3 * (1 / 3 + 1 / 2) + forward, rel=1e-6)
     # (nothing was computed: the same call runs afterwards)
     assert np.allclose(np.asarray(pc.inv(a_file)) @ np.asarray(a_file), np.eye(N), atol=1e-8)
 

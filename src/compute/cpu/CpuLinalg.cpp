@@ -25,6 +25,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -97,11 +98,11 @@ template <typename T>
 void copy_input(const MatrixBase& in, std::vector<T>& buf, bool column_major = false) {
     const auto& m = cls::expect<DenseMatrix<T>>(in);
     if (!column_major) {
-        buf.assign(m.data(), m.data() + in.rows() * in.cols());
+        buf.assign(m.data(PYCAUSET_READ), m.data(PYCAUSET_READ) + in.rows() * in.cols());
         return;
     }
     buf.resize(in.rows() * in.cols());
-    transpose_into<false, T>(m.data(), in.rows(), in.cols(), buf.data());
+    transpose_into<false, T>(m.data(PYCAUSET_READ), in.rows(), in.cols(), buf.data());
 }
 
 // The outputs the entry made for the input's type (cls::expect throws for another class).
@@ -368,7 +369,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
     const lapack_int w = std::max(n, qc);
     std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
-    transpose_into<false, T>(cls::expect<DenseMatrix<T>>(in).data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
+    transpose_into<false, T>(cls::expect<DenseMatrix<T>>(in).data(PYCAUSET_READ), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.qr.geqrf");
@@ -409,7 +410,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 // by slabs with the same kernel (compute/ooc/SlabLu.hpp).
 template <typename T>
 void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
-    const T* a = cls::expect<DenseMatrix<T>>(in).data();
+    const T* a = cls::expect<DenseMatrix<T>>(in).data(PYCAUSET_READ);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     T* c = out_matrix<T>(f).data(PYCAUSET_RAW);
@@ -589,8 +590,8 @@ void trsm_rows(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs
 template <typename T>
 void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
                 bool singular_raises) {
-    const T* fa = cls::expect<DenseMatrix<T>>(f).data();
-    const T* bp = cls::expect<DenseMatrix<T>>(b).data();
+    const T* fa = cls::expect<DenseMatrix<T>>(f).data(PYCAUSET_READ);
+    const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
     debug_trace::set_last("cpu.lu_solve");
     const uint64_t n = f.rows(), nrhs = b.cols();
     if (singular_raises)
@@ -598,8 +599,9 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
             if (fa[j * n + j] == T(0))
                 throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
     // Solved in a buffer of B's (the plan's: lapack_cost's right-hand sides), X written from it.
-    std::vector<T> xb(bp, bp + n * nrhs);
-    T* xp = xb.data();
+    const core::PoolScratch<T> xb(n * nrhs);  // (X solved here, then written through the sink)
+    T* xp = xb.get();
+    std::copy(bp, bp + n * nrhs, xp);
     const auto out = [&] { write_rows<T>(x, [&](uint64_t i0, uint64_t i1, T* dst) { std::copy(xp + i0 * nrhs, xp + i1 * nrhs, dst); }); };
     if (n == 0 || nrhs == 0) return out();
     constexpr bool cplx = rules::Rules<T>::is_complex;
@@ -631,12 +633,13 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
 // triangle): the right factor's solve first, then the left's.
 template <typename T>
 void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
-    const T* fa = cls::expect<DenseMatrix<T>>(c).data();
-    const T* bp = cls::expect<DenseMatrix<T>>(b).data();
+    const T* fa = cls::expect<DenseMatrix<T>>(c).data(PYCAUSET_READ);
+    const T* bp = cls::expect<DenseMatrix<T>>(b).data(PYCAUSET_READ);
     debug_trace::set_last("cpu.cho_solve");
     const uint64_t n = c.rows(), nrhs = b.cols();
-    std::vector<T> xb(bp, bp + n * nrhs);  // (as lu_solve_t's)
-    T* xp = xb.data();
+    const core::PoolScratch<T> xb(n * nrhs);  // (as lu_solve_t's)
+    T* xp = xb.get();
+    std::copy(bp, bp + n * nrhs, xp);
     if (n != 0 && nrhs != 0) {
         const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
         trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
@@ -664,8 +667,8 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     }
     const uint64_t ldb = std::max(m, n);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
-    const T* ap = A->data();
-    const T* bp = B->data();
+    const T* ap = A->data(PYCAUSET_READ);
+    const T* bp = B->data(PYCAUSET_READ);
     transpose_into<false, T>(ap, m, n, ac.data());
     for (uint64_t i = 0; i < m; ++i)
         for (uint64_t c = 0; c < k; ++c) bc[c * ldb + i] = bp[i * k + c];
@@ -703,11 +706,11 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     auto* X = &cls::expect<DenseMatrix<T>>(x);
     debug_trace::set_last("cpu.solve.trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
-    const T* ap = A->data();
+    const T* ap = A->data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i)
         if (ap[i * n + i] == T(0)) throw pycauset::linalg_error("Singular matrix");
     T* xp = X->data(PYCAUSET_RAW);
-    std::copy(B->data(), B->data() + n * nrhs, xp);
+    std::copy(B->data(PYCAUSET_READ), B->data(PYCAUSET_READ) + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
     trsm_rows<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
@@ -870,7 +873,7 @@ void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
         DenseMatrix<T> f(n, n, std::string());
         DenseVector<int32_t> piv(n, std::string());
         lu_factor_t<T>(a, f, piv);
-        const std::vector<int64_t> p(piv.data(), piv.data() + n);
+        const std::vector<int64_t> p(piv.data(PYCAUSET_READ), piv.data(PYCAUSET_READ) + n);
         lu_solve_t<T>(f, p, b, x, 0, true);
     });
 }

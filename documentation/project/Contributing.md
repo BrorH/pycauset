@@ -113,8 +113,9 @@ mkdocs serve
 
 Release 2's changes go to the `r2` branch by pull request (`main` holds the released code). CI
 runs on every pull request and every push to `main`:
-ruff and the dead-code check, the documentation build, the suites and the atlas on Linux and
-Windows. The slower gates (the read gate, the lazy-disabled suites, the C++ tests, the
+ruff and the dead-code check, the documentation build, and the tests the change can affect on
+Linux and Windows (`tools/select_tests.py` chooses them from the changed paths). The whole suite
+on both systems and the slower gates (the read gate, the lazy-disabled suites, the C++ tests, the
 sanitizers) run on r2 every 5 merged PRs, and on a pull request labelled `full-ci`
 ([[internals/Testing & Benchmarks|Testing & Benchmarks]] has the two tiers). Without push access,
 send a pull request from a fork:

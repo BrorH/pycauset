@@ -52,7 +52,7 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m) {
         !m.shared_mapper() || m.shared_mapper()->is_pending() || m.rows() == 0)
         return std::nullopt;
     const MemoryMapper& mp = *m.shared_mapper();
-    return pitched_rows(mp.get_data(), m.rows(), mp.get_data_size() / m.rows(), true);
+    return pitched_rows(mp.get_data(PYCAUSET_READ), m.rows(), mp.get_data_size() / m.rows(), true);
 }
 
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
@@ -65,11 +65,16 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
         throw std::logic_error("StoredRows: piece starts must rise and end within the stored rows");
     if (made_.make && (pieces_.backward || layout_.file || route_))
         throw std::logic_error("StoredRows: made rows are walked forward and are no file");
+    if (!pieces_.cols.empty() && (pieces_.cols.size() + 1 != s.size() || made_.make || pieces_.run || !layout_.elem))
+        throw std::logic_error("StoredRows: a window per piece (stored rows of elements, no run, not made)");
     // The explicit route holds two buffers of the widest piece (a cursor's): a walk whose widest
     // piece is more than an eighth of its bytes is read in the mapping, so the buffers never hold a
     // quarter of the storage in anonymous memory (sum(A) of a 72 MB file past the memory read it as
     // one 64 MB piece and one of 8: +68 MB; tests/scale/test_no_quadratic_ram.py).
-    if (route_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
+    // (Buffers the route declared as its work, drawn from its plan below, are its own: the slab
+    // LU's chunks, a quarter of a slab each, are its two chunk buffers.)
+    if (explicit_walk()) drawn_ = core::Plan::draw_work(2 * widest());
+    if (route_ && !drawn_ && s.size() > 1 && widest() * 8 > end_of(s.front(), s.back()) - begin_of(s.front())) route_.reset();
     // Its two buffers are claimed from the plan for the walk's length; a walk the room cannot give
     // them is read in the mapping (sum of the 18.4 GB file under a 100 MB limit held 138 MB of
     // buffers no claim counted), unless explicit reads are forced (ExplicitReads::Always: the
@@ -80,7 +85,6 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     // read in the mapping: 10 s against 4.6).
     // A route that declared the buffers as its work (the panel product's two panels) lends them
     // from its plan's claim; anything else claims them itself.
-    if (explicit_walk()) drawn_ = core::Plan::draw_work(2 * widest());
     if (explicit_walk() && !drawn_) {
         claim_ = std::make_shared<core::budget::Claim>(0, 2 * widest(), "explicit reads");
         auto own = [&] {
@@ -114,10 +118,21 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     }
 }
 
+std::array<uint64_t, 2> StoredRows::span_of(size_t p) const {
+    const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+    if (pieces_.cols.empty()) return {begin_of(r0), end_of(r0, r1)};
+    uint64_t a = UINT64_MAX, z = 0;
+    window_runs(p, [&](uint64_t, uint64_t at, uint64_t bytes) {
+        if (a == UINT64_MAX) a = at;
+        z = at + bytes;
+    });
+    return a == UINT64_MAX ? std::array<uint64_t, 2>{begin_of(r0), begin_of(r0)} : std::array<uint64_t, 2>{a, z};
+}
+
+// (A windowed piece's buffer holds it from row r0's start: its data is row r0's, rule 5.)
 uint64_t StoredRows::widest() const {
     uint64_t most = 0;
-    for (size_t p = 0; p + 1 < pieces_.starts.size(); ++p)
-        most = std::max(most, end_of(pieces_.starts[p], pieces_.starts[p + 1]) - begin_of(pieces_.starts[p]));
+    for (size_t p = 0; p + 1 < pieces_.starts.size(); ++p) most = std::max(most, span_of(p)[1] - begin_of(pieces_.starts[p]));
     return most;
 }
 
@@ -173,6 +188,16 @@ void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
 
 void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
     const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+    if (!pieces_.cols.empty() && b1 <= b0) {  // the window's runs, kRunsAhead at a time
+        const char* starts[core::kRunsAhead];
+        size_t sizes[core::kRunsAhead], count = 0;
+        window_runs(p, [&](uint64_t, uint64_t at, uint64_t bytes) {
+            starts[count] = layout_.base + (at - layout_.origin), sizes[count++] = static_cast<size_t>(bytes);
+            if (count == core::kRunsAhead) core::read_soon_runs(starts, sizes, count), count = 0;
+        });
+        if (count) core::read_soon_runs(starts, sizes, count);
+        return;
+    }
     const char* at = layout_.base + (layout_.offset(r0) - layout_.origin) + b0;
     const uint64_t run = b1 > b0 ? b1 - b0 : pieces_.run;
     if (run && r1 > r0)
@@ -182,14 +207,13 @@ void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
 }
 
 void StoredRows::ask_first(size_t p) const {
-    const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-    const uint64_t a = begin_of(r0), z = end_of(r0, r1);
+    const auto [a, z] = span_of(p);
     if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kPieceBytes < z - a) ask(p, 0, 0);
 }
 
 void StoredRows::let_go(size_t p, uint64_t keep) const {
     if (!layout_.file || keep == UINT64_MAX) return;
-    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p], pieces_.starts[p + 1]);
+    const auto [b0, b1] = span_of(p);
     const uint64_t from = pieces_.backward ? b0 : std::max(b0, keep), to = pieces_.backward ? std::min(b1, keep) : b1;
     if (to > from) core::read_done(layout_.base + (from - layout_.origin), to - from);
 }

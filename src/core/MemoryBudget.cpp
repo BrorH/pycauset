@@ -108,6 +108,8 @@ bool calls_running() {
     return g_governing.load(std::memory_order_relaxed) > 0 || g_claimed.load(std::memory_order_relaxed) > 0;
 }
 
+uint64_t claims() { return g_claimed.load(std::memory_order_relaxed); }
+
 uint64_t claimed() {
     return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
 }

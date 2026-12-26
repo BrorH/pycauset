@@ -27,6 +27,9 @@ bool known();
 // Bytes claimed by running calls and held by the engine's standing mechanisms (the ledger;
 // diagnostics and the governor's placement).
 uint64_t claimed();
+// Of it, the claims of running calls alone (no standing holds): the memory account's check
+// compares the process's private memory with these (MemoryPlan.hpp, Plan::last_account).
+uint64_t claims();
 
 // Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
 // held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the

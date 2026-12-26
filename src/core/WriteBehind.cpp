@@ -1,6 +1,8 @@
 // Write-behind for file-mapped storage: see include/pycauset/core/WriteBehind.hpp.
 #include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/core/IoLedger.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include <string>
 
@@ -159,6 +161,8 @@ bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
     return false;
 #endif
 }
+
+bool release_resident_locked(State& s);  // (below: the one release of the resident parts)
 
 // Bytes a pass would have released and did not, because a running call's plan holds them.
 std::atomic<uint64_t> s_spared{0};
@@ -420,10 +424,15 @@ void run(State& s) {
         // by itself (PSI: the page cache it streams through is reclaimed all the time), and its
         // private memory grows a band at a time: A + A.T of a 16 GB file stood still about a
         // second a band, 12 of its 26 s.
+        // Given back: nothing left that PyCauset could still give. Unwritten bytes count only
+        // while passes run to write them: with the passes switched off nothing ever took them
+        // off, so a pause that began under a lasting shortage never ended (inv at n = 54,000 on
+        // Windows with _set_io_hints(False, True, False): 2.5 hours at 0 CPU and 0 I/O, every
+        // worker waiting here; bug catalog 855).
         const auto now = std::chrono::steady_clock::now();
         uint64_t kept = 0;
         for (const View& v : s.views) kept += v.keep;
-        const bool given_back = s.pending.load() == 0 && kept == 0;
+        const bool given_back = (s.pending.load() == 0 || !s.passes_on.load()) && kept == 0;
         if (!s.throttled.load()) {
             if (high && (grew_dirty || (grew && !given_back))) {
                 set_throttled(s, true);
@@ -519,6 +528,7 @@ bool write_behind_tracks(const void* p) {
 }
 
 void write_behind_account(const void* p, uint64_t bytes) {
+    io_ledger::mapped_written(p, bytes);  // (the I/O ledger: bytes written through a file's mapping)
     // Reported in steps per thread: one atomic add per step, not per row. The step is a quarter
     // of the budget shared by the threads (1-32 MB): bytes a thread has not reported yet are
     // invisible to the budget, so with fixed 32 MB steps 20 threads hid 640 MB and a sprinkle
@@ -627,9 +637,16 @@ void random_access(const void* p, size_t bytes, bool on) {
 }
 
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident) {
-    state().passes_on.store(write_behind);
-    state().read_ahead_on.store(read_ahead_hints);
-    state().resident_on.store(resident);
+    State& s = state();
+    s.passes_on.store(write_behind);
+    s.read_ahead_on.store(read_ahead_hints);
+    // Switched off, the resident parts go (the held step's release): kept, they stayed in the
+    // ledger and in the views while write_behind_keep, resident_bytes and resident_part read 0,
+    // and the passes, which only change them while switched on, never let them go. A pause then
+    // waited for them forever (bug catalog 855). Switched on again, they regrow a slice at a time.
+    std::lock_guard<std::mutex> lk(s.m);
+    s.resident_on.store(resident);
+    if (!resident) release_resident_locked(s);
 }
 
 void write_behind_set_keep(const void* p, uint64_t bytes) {
@@ -779,5 +796,11 @@ bool write_behind_give_back() {
     pass_locked(s, true, true, true);
     return true;
 }
+
+void write_behind_set_keep(const ::MemoryMapper& m, uint64_t bytes) {
+    write_behind_set_keep(m.get_data(PYCAUSET_READ), bytes);
+}
+uint64_t resident_part(const ::MemoryMapper& m) { return resident_part(m.get_data(PYCAUSET_READ), m.get_data_size()); }
+uint64_t resident_bytes(const ::MemoryMapper& m) { return resident_bytes(m.get_data(PYCAUSET_READ), m.get_data_size()); }
 
 }  // namespace pycauset::core

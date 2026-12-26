@@ -87,6 +87,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   units, with one unit's settings.
 
 ## Build and test
+Before a push, run the tests your change can affect, not the whole suite: CI runs the same
+selection on every push and the whole suite on both systems once per batch (every 5 merged PRs).
+`git diff --name-only origin/r2... | python tools/select_tests.py` prints the selection.
 ```
 pip install scipy-openblas64==0.3.34.481.3              # the engine's BLAS (pinned in pyproject.toml)
 cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3). Behind a proxy that

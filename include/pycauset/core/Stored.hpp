@@ -213,6 +213,14 @@ void write_rows(Out& out, uint64_t row_work, F&& fill) {
 // The same, a stored row at a time, in any storage's layout (dense, packed, a diagonal's):
 // row(i, p) writes stored row i's values at p (as T: its values, or a bool storage's words), its
 // first stored column first; the row's padding after them is zeroed here.
+namespace detail {
+// The bytes of stored row i's values (bits: whole words), the row's padding after them.
+inline uint64_t row_value_bytes(const access::Layout& L, uint64_t i) {
+    const uint64_t n = L.cols - L.first(i);
+    return L.elem ? n * L.elem : (n + 63) / 64 * 8;
+}
+}  // namespace detail
+
 template <typename T, typename Out, typename F>
 void write_each_row(Out& out, uint64_t row_work, F&& row) {
     detail::write_bands<T>(out, row_work, 1, [&](const access::Layout& L, uint64_t i0, uint64_t i1, T* dst) {
@@ -220,7 +228,7 @@ void write_each_row(Out& out, uint64_t row_work, F&& row) {
         for (uint64_t i = i0; i < i1; ++i) {
             char* p = reinterpret_cast<char*>(dst) + (L.offset(i) - base);
             row(i, reinterpret_cast<T*>(p));
-            const uint64_t n = L.cols - L.first(i), values = L.elem ? n * L.elem : (n + 63) / 64 * 8;
+            const uint64_t values = detail::row_value_bytes(L, i);
             const uint64_t end = L.offset(i + 1) - L.offset(i);
             if (end > values) std::memset(p + values, 0, static_cast<size_t>(end - values));
         }
@@ -296,7 +304,7 @@ public:
     uint64_t* flat(uint64_t q, uint64_t len) { return reinterpret_cast<uint64_t*>(s_.sink_.get(q * 8, len * 8)); }
     void put_flat(uint64_t* p, uint64_t q, uint64_t len) { s_.sink_.put(reinterpret_cast<char*>(p), q * 8, len * 8); }
     // The words of stored row i's values.
-    uint64_t words(uint64_t i) const { return (L_.cols - L_.first(i) + 63) / 64; }
+    uint64_t words(uint64_t i) const { return detail::row_value_bytes(L_, i) / 8; }
     // Stored row i's value words, put before (a read_back storage; any thread): the storage's own
     // words in memory, else copied into `scratch` (words(i) of them) from the sink.
     const uint64_t* row(uint64_t i, uint64_t* scratch) {

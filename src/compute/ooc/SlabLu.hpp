@@ -89,8 +89,9 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 
 // earlier part of the call makes): one block of X's (n x nrhs) columns in memory, or a group of
 // them, the factor read once a group and X written a group's columns at a time (the sweeps the
 // plan weighs). `temps`: what the call may write out beside X (a converted copy of the factor).
+// `inverse`: slab_lu_solve's inverse (b null), its forward pass on a block from the block's first row.
 core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char* op, uint64_t temps,
-                           const core::Operand& f);
+                           const core::Operand& f, bool inverse = false);
 // The solve's working memory with `group` blocks of X's columns in memory (and two chunks of the
 // factor, the reader's block of B), and the blocks of a group: the most whose working memory fits
 // in `work` (the plan's), at least 1 (set_slab_group's fixed group, when set, for tests).
@@ -98,8 +99,7 @@ uint64_t slab_solve_work(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t grou
 uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work);
 
 // The LU of the logical m x n matrix `a` (any class, dtype and view, read in T) into `f`, the
-// column-major m x n factor (F's n x m row-major storage; a file when `f_out`, the shared writer's
-// sink every slab written into it is put through: null in memory), and `piv`, the
+// column-major m x n factor (F's n x m row-major storage; a file when `f_file`), and `piv`, the
 // min(m, n) 0-based row interchanges. A zero pivot leaves a singular factor, as the LU kernel.
 // `work`: the plan's claim (the group's size past the memory; values never depend on it).
 // `rhs` (solve's B, any class, dtype and view, read in T): the LU of [A | B], n counting B's
@@ -109,7 +109,7 @@ uint64_t solve_group(uint64_t n, uint64_t nrhs, uint64_t elem, uint64_t work);
 // are not applied: no pass over L to read and write them back); U, the diagonal and `piv` as
 // always (what solve's backward pass, det and slogdet read).
 template <typename T>
-void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
+void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, const MatrixBase& fs, uint64_t m, uint64_t n, int32_t* piv, uint64_t work,
                     const MatrixBase* rhs = nullptr, bool want_l = true);
 
 // X = A^-1 B (trans 0), A^T (1) or A^H (2) X = B from slab_lu_factor's square n x n factor:
@@ -123,32 +123,38 @@ void slab_lu_factor(const MatrixBase& a, T* f, core::RangeWriter* f_out, uint64_
 // `own_order` (trans 0 only): f is slab_lu_factor's with want_l false, each slab's L in the row
 // order of its own interchanges; the forward pass applies each slab's interchanges as it reaches
 // the slab (as the factor's own updates do), so the factor needs no pass to put L in LAPACK's order.
+// b null (trans 0, an LU): X = A^-1 into x as X^T (row-major: X's columns are its rows), from
+// A^-1 P = U^-1 L^-1: the forward pass of a block from column c0 starts at row c0 (the identity's
+// zeros above it stay zero under L^-1: a quarter of the inverse's arithmetic, and L's chunks
+// before the group's first column not read), and each of its columns is a whole row of x.
 template <typename T>
-void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
+void slab_lu_solve(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, const int64_t* piv, const MatrixBase* b, uint64_t nrhs, T* x,
                    core::RangeWriter* x_out, int trans, bool singular_raises, uint64_t work, bool own_order = false);
 
 // X = A^-1 B from slab_lu_factor's LU of the n x (n + nrhs) [A | B] (its rhs): U backwards on its
 // columns past n, by the same blocks of X's columns and chunks as slab_lu_solve's. An exact zero
 // pivot raises (solve's LinAlgError).
 template <typename T>
-void slab_lu_back(const T* f, bool f_file, uint64_t n, uint64_t nrhs, T* x, core::RangeWriter* x_out, uint64_t work);
+void slab_lu_back(const T* f, bool f_file, const MatrixBase& fs, uint64_t n, uint64_t nrhs, T* x, core::RangeWriter* x_out, uint64_t work);
 
+// (`fs`: the factor's storage, f its data: a file's read on its read route past the memory, by the
+// stored-rows source, only the rows each chunk uses.)
 // SciPy's lu (p_indices) from slab_lu_factor's m x n factor, by its slabs: L (m x k, unit lower)
 // and U (k x n), row-major (each a file when it has a sink), and p, the m row indices of
 // A = L[p] U.
 template <typename T>
-void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l,
-                    core::RangeWriter* l_out, T* u, core::RangeWriter* u_out);
+void slab_lu_unpack(const T* f, bool f_file, const MatrixBase& fs, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, core::RangeWriter* l_out,
+                    T* u, core::RangeWriter* u_out);
 
 // Cholesky A = L L^H (A's lower triangle read: NumPy's UPLO = 'L') of a slabbed n x n matrix
 // `a` (any class, dtype and view, read in T), left-looking by the same column slabs: each slab's
 // columns updated by every earlier slab's (?gemm), its diagonal block by ?potrf and the rows
 // below by ?trsm. L goes into the packed upper triangle L^T (row c at base + offsets[c]: L[c:, c];
-// `bytes` its size; a file when `out`, its sink: null in memory). Not positive definite: linalg_error, as the kernel.
+// `bytes` its size; a file when `out`, its sink: null in memory; `lt` its storage). Not positive definite: linalg_error, as the kernel.
 // Past the memory by groups of slabs as the LU (`work`: the plan's claim).
 template <typename T>
-void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, core::RangeWriter* out,
-                   uint64_t n, uint64_t work);
+void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uint64_t bytes, core::RangeWriter* out, const MatrixBase& lt, uint64_t n,
+                   uint64_t work);
 // Its plan: the slab (past the memory a group of them) and two chunks of earlier ones in memory;
 // the result L^T placed by the room.
 core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem);

@@ -270,6 +270,52 @@ def test_a_pause_lasts_while_pycauset_has_memory_to_give_back():
         native._set_pressure_override(-1)
 
 
+def test_a_pause_ends_when_the_passes_and_resident_parts_are_switched_off():
+    # inv at n = 54,000 on Windows froze for 2.5 hours at 0 CPU and 0 I/O (bug catalog 855): the
+    # loaded operand's view held a resident part (Windows gives one at mapping), then
+    # _set_io_hints(False, True, False) switched the passes and resident parts off. A pause ends
+    # once PyCauset gave back what it can, but the unwritten bytes and the resident part were
+    # still counted as "could give back" while nothing could take them off any more.
+    import gc
+
+    native._set_pressure_override(0)
+    _wait_for(lambda: not native._write_behind_throttled(), 3.0)
+    threads = pc.get_num_threads()
+    pc.set_num_threads(2)
+    grow = []
+    try:
+        with _NoRam():
+            f = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        assert _in_file(f)
+        native._write_behind_set_keep(f, 64 * MIB)  # its resident part, as Windows gives one
+        native._set_io_hints(False, True, False)
+        native._set_write_budget(4 * MIB)  # small report steps: the writes below are reported
+        with _MappedWrites():
+            cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(40_000, seed=3)
+            native._build_bits(cs.C)  # 100 MB written into a file, never passed
+        assert _in_file(cs.C)
+        assert native._memory_pressure()["pending"] > 0
+        native._reset_write_behind_stats()
+        native._set_pressure_override(2)
+        ok = False
+        for _ in range(10):
+            _dirty(grow)
+            if _wait_for(native._write_behind_throttled, 0.6):
+                ok = True
+                break
+        assert ok, native._memory_pressure()
+        assert _wait_for(lambda: not native._write_behind_throttled(), 6.0), native._memory_pressure()
+        assert native._memory_pressure()["held_resident"] == 0  # (the ledger agrees with the views)
+        del cs, f
+        gc.collect()
+    finally:
+        native._set_pressure_override(-1)
+        native._set_write_budget(0)
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
+        pc.set_num_threads(threads)
+        _clean(grow)
+
+
 @pytest.mark.timed
 def test_ctrl_c_ends_a_pause():
     # A pause has no time limit while PyCauset is what grows: Ctrl-C must end it.
@@ -493,14 +539,17 @@ def test_a_plan_gives_back_what_is_held_by_choice_before_it_refuses(case):
     import subprocess
 
     code = r"""
-import re, sys, time
+import sys, time
 import numpy as np, pycauset as pc
 case = sys.argv[1]
 n = 6000
 a = np.random.default_rng(0).standard_normal((n, n))
 s = (a + a.T) / 2 if case == "pool" else None
-rss = int(re.search(r"VmRSS:\s+(\d+)", open("/proc/self/status").read()).group(1)) << 10
-pc.set_memory_limit(rss + ((100 if case == "pool" else 150) << 20))
+# The limit counts the process's private memory (the engine's own figure), not VmRSS: under ASan
+# the instrumented library's 260 MB of file pages in VmRSS gave the limit that much more room, A
+# went to RAM, and det was refused past the room (PR 868's sanitizer runs).
+own = pc._native._memory_pressure()["process_private"]
+pc.set_memory_limit(own + ((100 if case == "pool" else 150) << 20))
 pc._native._set_slab_bytes(32 << 20)  # det past the room by slabs: one 274 MB slab would need it all (PR 555)
 A = pc.matrix(a)  # 274 MB: a file
 time.sleep(1.5)

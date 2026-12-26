@@ -31,19 +31,57 @@ def test_no_exception_is_empty():
     assert report("HEAD", "HEAD") == b""
 
 
-def test_a_legacy_list_addition_asks_for_bror(tmp_path):
-    path = check_layers.legacy_lists()[0]
-    blob = git("hash-object", "-w", "--stdin", data=git("show", f"HEAD:{path}") + '\n"src/math/Planted.cpp",\n')
+def planted(tmp_path, path: str, text: str) -> str:
+    """A commit on HEAD with `path` holding `text` (git plumbing: the worktree is not touched)."""
+    blob = git("hash-object", "-w", "--stdin", data=text)
     env = {"GIT_INDEX_FILE": str(tmp_path / "index")}
     git("read-tree", "HEAD", env=env)
     git("update-index", "--cacheinfo", f"100644,{blob},{path}", env=env)
     tree = git("write-tree", env=env)
-    head = git("commit-tree", tree, "-p", "HEAD", "-m", "planted exception", env={
+    return git("commit-tree", tree, "-p", "HEAD", "-m", "planted exception", env={
         "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
         "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.invalid"})
-    text = report("HEAD", head).decode()
+
+
+def test_a_legacy_list_addition_asks_for_bror(tmp_path):
+    path = check_layers.legacy_lists()[0]
+    text = report("HEAD", planted(tmp_path, path, git("show", f"HEAD:{path}") + '\n"src/math/Planted.cpp",\n')).decode()
     assert text.startswith("## This PR needs Bror personally")
     assert "src/math/Planted.cpp" in text
+
+
+def known_list():
+    """A hand-kept list of allowed breaches with entries today (a count lock's Python list): its
+    path, its text, and the source lines of its first entry (a one-line entry)."""
+    import ast
+    counts = sorted({(f, n) for locks in check_layers.table().values() for lock in locks
+                     for f, n in lock.get("counts", ()) if f.endswith(".py")})
+    for path, name in counts:
+        text = git("show", f"HEAD:{path}")
+        for node in ast.parse(text).body:
+            targets = (node.targets if isinstance(node, ast.Assign)
+                       else [node.target] if isinstance(node, ast.AnnAssign) else [])
+            if not any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                continue
+            for e in getattr(node.value, "elts", []):  # (a list, set or tuple)
+                if e is not None and e.lineno == e.end_lineno:
+                    return path, name, text, text.splitlines()[e.lineno - 1]
+    pytest.skip("no hand-kept list with entries today")
+
+
+def test_a_list_left_alone_or_shortened_stays_green(tmp_path):
+    path, name, text, line = known_list()
+    assert report("HEAD", planted(tmp_path, path, text.replace(line + "\n", "", 1))) == b""
+
+
+def test_a_swapped_entry_asks_for_bror(tmp_path):
+    # One entry out, another in: the list's size is the same, its new entry still needs Bror.
+    path, name, text, line = known_list()
+    indent = line[:len(line) - len(line.lstrip())]
+    swapped = text.replace(line, f"{indent}'planted: a breach let in',", 1)
+    assert check_layers.total(swapped, path, name) == check_layers.total(text, path, name)
+    out = report("HEAD", planted(tmp_path, path, swapped)).decode()
+    assert "planted: a breach let in" in out
 
 
 import check_pr_rules  # noqa: E402
@@ -68,3 +106,17 @@ def review(i, state, body="", login="BrorH", at="h"):
 ])
 def test_who_signs_off(reviews, signed):
     assert check_pr_rules.signed_off(reviews, "h") == signed
+
+
+def test_a_raised_bypass_count_and_a_layer_without_a_block_ask_for_bror(tmp_path):
+    """A plan of a routine's own, declared by raising its count; a layer declared to need no block."""
+    import json
+    path = "tools/bypass_ratchet.json"
+    counts = json.loads(git("show", f"HEAD:{path}"))
+    counts["own_plans"]["src/math/Planted.cpp"] = 1
+    out = report("HEAD", planted(tmp_path, path, json.dumps(counts))).decode()
+    assert "own_plans rose" in out
+    table = json.loads(git("show", "HEAD:tools/layers.json"))
+    table["run.threads"] = [{"how": "none", "bypass": "none", "reason": "planted: nothing to see here at all"}]
+    out = report("HEAD", planted(tmp_path, "tools/layers.json", json.dumps(table))).decode()
+    assert "run.threads: declared to need no block" in out and "run.threads: a ratchet lock was removed" in out

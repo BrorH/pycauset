@@ -61,6 +61,16 @@ struct PressureReading {
                                          // 0 on macOS, no reading)
 };
 
+// The process's private memory now (the memory account's check: MEMORY_PLAN.md §10 step 1).
+// `committed`: what the OS charges the process for it (Windows PrivateUsage, the commit charge,
+// which counts committed pages never touched; Linux RssAnon: Linux charges a page when it is
+// touched). `resident`: what of it is in RAM (Windows the private working set; Linux RssAnon).
+// 0 where the OS gives no figure (macOS).
+struct ProcessPrivate {
+    uint64_t committed = 0, resident = 0;
+};
+ProcessPrivate read_process_private();
+
 // Parses one PSI file ("some avg10=.. avg60=.. avg300=.. total=N" and a "full" line): the two
 // totals in microseconds. False when the file is missing or unreadable (a kernel without PSI).
 bool read_psi_totals(const std::string& path, uint64_t& some_us, uint64_t& full_us);

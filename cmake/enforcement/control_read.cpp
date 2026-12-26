@@ -1,4 +1,4 @@
-// The control for the planted violations: the same headers and flags, reading only. It must
-// compile, or the planted cases would fail for another reason and prove nothing.
+// The control for the planted violations: the same headers and flags, asking the storage only its
+// shape. It must compile, or the planted cases would fail for another reason and prove nothing.
 #include "pycauset/matrix/DenseMatrix.hpp"
-double control(const pycauset::DenseMatrix<double>& m) { return m.data()[0]; }
+unsigned long long control(const pycauset::DenseMatrix<double>& m) { return m.rows(); }

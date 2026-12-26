@@ -287,7 +287,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     const MatrixBase* in[] = {&a};
     const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of(n, n, DataType::UINT64, Structure::DENSE));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
-    auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(); };
+    auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(PYCAUSET_READ); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
         auto z = ObjectFactory::create_matrix(n, n, DataType::UINT64, Structure::DENSE, "");  // zeroed
         capped_product(words(x), words(y), static_cast<DenseMatrix<uint64_t>&>(*z).data(PYCAUSET_RAW), n, upper);
@@ -1438,14 +1438,24 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     if (sa == Structure::IDENTITY && a.rows() == a.cols()) return identity_times(a, b);
     if (sb == Structure::IDENTITY && b.rows() == b.cols()) return identity_times(b, a);
 
+    // A route's plan before it places its result: a and b read, the result (`dt`, class `st`)
+    // placed by it, `work` the route's scratch (matmul's routes below; the rest still place with
+    // none: the KNOWN "matrix product" breach, tests/atlas/io_column.py).
+    auto route_plan = [&](DataType dt, Structure st, uint64_t work = 0) {
+        const MatrixBase* in[] = {&a, &b};
+        return entry_plan("matmul", in, result_bytes_of(m, n, dt, st), true, work);
+    };
+
     // R2 bit-packed.
     const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
+            const core::Plan plan = route_plan(path_count_dtype(m), Structure::TRIANGULAR);
             auto res = mm_make_triangular(path_count_dtype(m), m, false);
             cpu::matmul(a, b, *res);
             return res;
         }
+        const core::Plan plan = route_plan(DataType::INT32, Structure::DENSE);
         auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
         // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
         // operand its transposed view, so the kernel sees one storage (a symmetric product over
@@ -1465,6 +1475,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     }
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
+        const core::Plan plan = route_plan(r, Structure::DENSE);
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
         // mm_dense_ready lets a window through for the BLAS kernel, which reads it with its base's
         // stride; the bit kernel reads whole storage, so a window is written out first (a 4 x 2
@@ -1486,6 +1497,15 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         const MatrixBase& A = ha ? *ha : a;
         const MatrixBase& B = hb ? *hb : b;
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
+            // The call's plan before the result is placed: A and B read, the triangle placed by it;
+            // a float or complex triangle's ?gemm scratch (two dense copies and a row block,
+            // cpu triangular_gemm) its working memory. (An integer one sums row by row in the
+            // pool's per-row buffers.)
+            const uint64_t block = std::min<uint64_t>(m, std::max<uint64_t>(128, (m / 8 + 63) / 64 * 64));
+            const uint64_t scratch = !mm_int(tc) && m >= 128 ? 2 * result_bytes_of(m, m, tc, Structure::DENSE) +
+                                                                  result_bytes_of(block, m, tc, Structure::DENSE)
+                                                            : 0;
+            const core::Plan plan = route_plan(tc, Structure::TRIANGULAR, scratch);
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
             auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
             cpu::matmul(A, B, *res);

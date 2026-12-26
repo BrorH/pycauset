@@ -9,9 +9,17 @@
 //   put      bytes handed to the shared writer for it (RangeWriter::put: either route);
 //   written  bytes the sink wrote to its file with an explicit write (pwrite / WriteFile);
 //   created  its size, when a new file was made for it (MemoryMapper: create_new).
-// Reads through a mapping are page faults and are not counted here: the read gate counts them
-// (core/ReadGate.hpp, which can gate a file's mapping too), and a call whose plan takes an operand
-// as streamed reads it explicitly. A result storage created with nothing put for it was written
+// And the bytes moved through a file's mapping, so that a call whose reads or writes did not take
+// the explicit routes still shows what it asked for (Windows' 54k inverse: 47.5 GB read and 52.4 GB
+// written by the device, every count above 0):
+//   mapped_read     bytes the shared reader handed out of the mapping (the stored-rows source's
+//                   mapped route, the value reader's rows of a file-backed storage), as asked: the
+//                   page faults they cost, and the system's read-around, are the device's figure;
+//   mapped_written  bytes written into a file's writable mapping and reported to the write-behind
+//                   (write_behind_account: the sink's mapped route and every reporting writer);
+// and the storage's last read route with its reason ("explicit", "mapped: fits in memory", ...),
+// so the ledger says why a storage was read through its mapping. The page faults themselves are
+// the read gate's (core/ReadGate.hpp, which can gate a file's mapping too). A result storage created with nothing put for it was written
 // through raw pointers, past the shared writer (the audit's W-list).
 //
 // Off by default: one relaxed load per explicit read or put. On while a window is open (start /
@@ -25,9 +33,12 @@
 #include <string>
 #include <vector>
 
+class MemoryMapper;
+
 namespace pycauset::core::io_ledger {
 
-enum class Kind : uint8_t { read, put, written, created };
+enum class Kind : uint8_t { read, put, written, created, mapped_read, mapped_written };
+constexpr int kKinds = 6;
 
 extern std::atomic<bool> g_on;
 void add(Kind k, const void* storage, uint64_t bytes);  // (IoLedger.cpp)
@@ -44,6 +55,26 @@ inline void written(const void* storage, uint64_t bytes) {
 inline void created(const void* storage, uint64_t bytes) {
     if (g_on.load(std::memory_order_relaxed)) add(Kind::created, storage, bytes);
 }
+// `at`: any byte of a file mapping's data (file_mapped); bytes outside every one are not counted.
+void add_within(Kind k, const void* at, uint64_t bytes);  // (IoLedger.cpp)
+inline void mapped_read(const void* at, uint64_t bytes) {
+    if (g_on.load(std::memory_order_relaxed)) add_within(Kind::mapped_read, at, bytes);
+}
+inline void mapped_written(const void* at, uint64_t bytes) {
+    if (g_on.load(std::memory_order_relaxed)) add_within(Kind::mapped_written, at, bytes);
+}
+// Every file mapping's data range, kept whether or not the ledger is on (MemoryMapper: mapped,
+// unmapped), so that add_within finds the storage of any byte of it.
+void file_mapped(const MemoryMapper* storage, const void* data, uint64_t bytes);
+void file_unmapped(const MemoryMapper* storage, const void* data);
+// The same for `part` of `of` equal parts of `storage` read through its mapping (the value
+// reader's rows of a file-backed storage: it names the storage, not a byte of it).
+void add_mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of);  // (IoLedger.cpp)
+inline void mapped_read_of(const MemoryMapper* storage, uint64_t part, uint64_t of) {
+    if (g_on.load(std::memory_order_relaxed) && storage && of) add_mapped_read_of(storage, part, of);
+}
+// The read route chosen for a storage, and why (ReadRoute::reason: a string literal).
+void routed(const void* storage, const char* reason);
 
 // A storage's bytes, as its read route or its creation gave them (the call boundary's check
 // divides its reads by them). Recorded while the ledger is on.
@@ -51,8 +82,9 @@ void sized(const void* storage, uint64_t bytes);
 
 struct Entry {
     const void* storage = nullptr;
-    uint64_t read = 0, put = 0, written = 0, created = 0;
+    uint64_t read = 0, put = 0, written = 0, created = 0, mapped_read = 0, mapped_written = 0;
     uint64_t size = 0;  // its bytes (sized, created), 0 when never given
+    const char* route = "";  // its last read route ("" when none was chosen)
 };
 
 // A window: the counts from start() to stop(), per storage touched. Windows may nest and may be
@@ -84,6 +116,9 @@ std::vector<std::string> take_seen();
 void call_begin(const char* operation) noexcept;
 void call_end() noexcept;
 // A plan of the running call declares that it reads `storage` `passes` times (Plan's Cost::operands).
+// plan_begin: an outermost plan starts (not a nested one); the passes of the call's outermost plans
+// add up, a nested plan's are within its outer plan's.
+void plan_begin() noexcept;
 void declare(const void* storage, double passes);
 
 // PYCAUSET_IO_CHECK=1 (read once): the ledger is on for the process and plans are checked.

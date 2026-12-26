@@ -189,13 +189,10 @@ inline void pack_bool_rows(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t
     else for (uint64_t i = 0; i < rows; ++i) row(i);
 }
 
-// The same into an existing matrix's words (assignment): from 1 Mi elements without the GIL.
+// The same into an existing matrix's words (assignment): without the GIL from without_gil's watch size.
 inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
                        uint64_t stride_words) {
-    if (rows * cols >= (uint64_t{1} << 20))
-        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pack_bool_rows(src, s0, s1, rows, cols, words, stride_words); });
-    else
-        pack_bool_rows(src, s0, s1, rows, cols, words, stride_words);
+    without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pack_bool_rows(src, s0, s1, rows, cols, words, stride_words); });
 }
 
 // Copies a normalised array's elements into `out`, a dense matrix or vector of the array's dtype
@@ -231,8 +228,7 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
                 });
             }
         };
-        if (rows * cols * sizeof(T) >= (size_t{1} << 20)) without_gil(static_cast<double>(rows) * static_cast<double>(cols), copy);
-        else copy();
+        without_gil(static_cast<double>(rows) * static_cast<double>(cols), copy);  // (it keeps the GIL below its watch size)
     });
 }
 

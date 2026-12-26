@@ -22,8 +22,9 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
 * a PR that changes a guard file (check_layers.GUARDS: the keys, the planted cases, the table of
   locks, the checks themselves) carries the label `layer-guards`;
 * an **exception** (a file added to a key's legacy list, a bypass count of tools/layers.json that
-  rises in total, a new shared layer with an open lock, a lock of an existing layer opened or
-  removed) is never red and never green: `--only signoff` lists the PR's exceptions, and
+  rises in total or is removed, a new shared layer with an open lock, a lock of an existing layer
+  opened or removed, a layer declared to need no block) is never red and never green:
+  `--only signoff` lists the PR's exceptions, and
   .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
   (yellow) until Bror himself signs off in a review at its head commit (SIGNOFF.md). Without an exception
   that status is green. A bypass that is not declared this way does not compile, or fails a check.
@@ -156,6 +157,8 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
                         f"(Adding Shared Layers.md)")
         if key in old and count(locks, "open") > count(old[key], "open"):
             grew.append(f"{key}: a lock was opened")
+        if old and count(locks, "none") > count(old.get(key, []), "none"):
+            grew.append(f"{key}: declared to need no block")
         for how in ("key", "ratchet"):
             if key in old and count(locks, how) < count(old[key], how):
                 grew.append(f"{key}: a {how} lock was removed")
@@ -174,8 +177,16 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
     for path, name in counts:
         was, now = (None if (text := _at(sha, path)) is None else check_layers.total(text, path, name)
                     for sha in (merge_base, head))
+        if was is not None and now is None:
+            grew.append(f"{path}: the count {name} is gone (it was {was})")
         if was is not None and now is not None and now > was:
             grew.append(f"{path}: {name} rose from {was} to {now}: a bypass count only goes down")
+            continue
+        old_e, new_e = (None if (text := _at(sha, path)) is None else check_layers.entries(text, path, name)
+                        for sha in (merge_base, head))
+        added = sorted(k for k, n in (new_e or {}).items() if old_e is not None and n > old_e.get(k, 0))
+        if added:  # (the count did not rise, but an entry is new: one taken out, another let in)
+            grew.append(f"{path}: {name} gains {', '.join(added)}: a new entry in a list that only shrinks")
     floors = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
                      for f, n in lock.get("floors", ())})
     for path, name in floors:

@@ -10,7 +10,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import to_np
+from tests.conftest import requires_lazy, to_np
 from tests.engine._regress import _assert_eigenpairs, _topk_reference, _tri
 
 
@@ -2381,6 +2381,7 @@ def test_the_skew_entries_take_the_top_k_solver_with_k():
     assert w32.dtype == np.complex128
 
 
+@requires_lazy  # (PYCAUSET_LAZY=0 writes P out: a stored class may hold nan, so it is read)
 def test_eigvals_skew_of_the_pauli_jordan_matrix_does_not_read_it_to_check_skew_symmetry():
     """eigvals_skew(P, 10) at n = 1,000,000 (the maintainer's PC, 2026-12-24) spent 3 h 45 min
     of its 4 h 13 min checking, element by element, that P's real form C - C^T is antisymmetric,

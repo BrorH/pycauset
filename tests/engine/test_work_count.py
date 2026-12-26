@@ -14,6 +14,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import LAZY
+
 counted = pc._native._work_counted
 
 
@@ -157,8 +159,10 @@ def test_the_skew_eigenvalues_count_their_operator_applications():
     assert k40 > 0, "the operator's applications are not counted"
     assert np.log2(k80 / k40) <= 1.5
     # A 2D sprinkling's relation has a dominance chart: an application is its sweeps, n log n
-    # (measured 2026-12-25: n 3000 -> 6000 at k = 40, x2.12), never the n^2 of its bits.
-    assert np.log2(v40 / k40) <= 1.3
+    # (measured 2026-12-25: n 3000 -> 6000 at k = 40, x2.12), never the n^2 of its bits. (A closure
+    # only: PYCAUSET_LAZY=0 writes P out, and a stored matrix's application is its n^2 values.)
+    if LAZY:
+        assert np.log2(v40 / k40) <= 1.3
 
 
 @pytest.mark.parametrize("make,expect", [

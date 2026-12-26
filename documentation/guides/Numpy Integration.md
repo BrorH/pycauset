@@ -125,6 +125,11 @@ MemoryError: Export to NumPy (3200 bytes) exceeds the set_export_max_bytes ceili
 >>> pc.set_export_max_bytes(None)
 ```
 
+`np.array_equal` and `np.array_equiv` are answered by PyCauset itself, without an export. NumPy's
+own versions turn a refused export into `False`, which would call two equal matrices unequal.
+Every other NumPy function behaves as it does for any object: it exports its operands, and the guard
+applies.
+
 
 ## Mixing NumPy arrays and PyCauset matrices
 

@@ -211,7 +211,7 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
     auto out = make_matrix(s, DataType::BIT, n, n, "", opts);
-    const uint64_t* w = d.data();
+    const uint64_t* w = d.data(PYCAUSET_READ);
     // Through the shared band writer, each stored row once: a triangle's rows of words, the others'
     // bytes (a symmetric matrix's, a diagonal's).
     if (s == Structure::TRIANGULAR) {
@@ -259,7 +259,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
         const size_t bytes = out->require_mapper()->get_data_size(), have = a.require_mapper()->get_data_size();
         if (s == Structure::DENSE ? have >= bytes : have == bytes) {
             debug_trace::set_last("pack_as.same_class_copy");
-            core::copy_into(*out->require_mapper(), a.require_mapper()->get_data(), bytes);
+            core::copy_into(*out->require_mapper(), a.require_mapper()->get_data(PYCAUSET_READ), bytes);
             return out;
         }
     }

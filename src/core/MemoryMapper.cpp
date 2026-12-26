@@ -84,9 +84,10 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
     written_mapped_ = create_new && filename_ != ":memory:" &&
                       pycauset::core::Plan::writes(data_size_, mapped_share_) == pycauset::core::Writes::Mapped;
     open_file(create_new);
+    if (!heap_ && filename_ != ":memory:") pycauset::core::io_ledger::file_mapped(this, mapped_ptr_, data_size_);
     if (create_new && filename_ != ":memory:") {
         files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
-        pycauset::core::io_ledger::created(get_data(), data_size_);
+        pycauset::core::io_ledger::created(get_data(PYCAUSET_READ), data_size_);
     }
 }
 
@@ -331,7 +332,7 @@ MemoryMapper::~MemoryMapper() {
 void MemoryMapper::bump_version_whole() {
     const bool fresh = fresh_.load(std::memory_order_acquire);
     bump_version();
-    if (fresh && !pycauset::core::any_resident(get_data(), get_data_size())) fresh_.store(true, std::memory_order_release);
+    if (fresh && !pycauset::core::any_resident(get_data(PYCAUSET_READ), get_data_size())) fresh_.store(true, std::memory_order_release);
 }
 
 void* MemoryMapper::get_data(pycauset::key::Raw) {
@@ -339,7 +340,7 @@ void* MemoryMapper::get_data(pycauset::key::Raw) {
     return mapped_ptr_;
 }
 
-const void* MemoryMapper::get_data() const {
+const void* MemoryMapper::get_data(pycauset::key::Read) const {
     ensure();
     return mapped_ptr_;
 }
@@ -1106,6 +1107,7 @@ void MemoryMapper::open_file(bool create_new) {
 }
 
 void MemoryMapper::close_file() {
+    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(this, mapped_ptr_);
     if (heap_) {
         pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;
@@ -1449,6 +1451,7 @@ void MemoryMapper::open_read_handle() const {
 }
 
 void MemoryMapper::close_file() {
+    if (!heap_ && mapped_ptr_) pycauset::core::io_ledger::file_unmapped(this, mapped_ptr_);
     if (heap_) {
         pycauset::core::pool_release(base_ptr_, heap_bytes_);
         base_ptr_ = nullptr;

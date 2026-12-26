@@ -20,11 +20,13 @@
 #pragma comment(lib, "psapi.lib")
 #endif
 #elif defined(__APPLE__)
+#include <pthread.h>
 #include <sys/types.h>
 #include <sys/sysctl.h>
 #include <mach/mach.h>
 #include <unistd.h>
 #else
+#include <pthread.h>
 #include <sys/sysinfo.h>
 #include <unistd.h>
 #endif
@@ -261,6 +263,43 @@ void MemoryGovernor::refresh_system_stats() const {
 }
 
 namespace {
+#ifdef _WIN32
+// PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 20348 and later), laid out here as older SDKs lack it;
+// an older Windows fills only the EX part (PrivateWorkingSetSize stays 0).
+struct Counters2 {
+    PROCESS_MEMORY_COUNTERS_EX ex;
+    SIZE_T PrivateWorkingSetSize;
+    ULONG64 SharedCommitUsage;
+};
+bool read_counters(Counters2& pmc) {
+    return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc) ||
+           GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc.ex), sizeof pmc.ex);
+}
+#endif
+}  // namespace
+
+ProcessPrivate read_process_private() {
+    ProcessPrivate p;
+#ifdef _WIN32
+    Counters2 pmc{};
+    if (read_counters(pmc)) {
+        p.committed = pmc.ex.PrivateUsage;
+        p.resident = pmc.PrivateWorkingSetSize != 0 ? pmc.PrivateWorkingSetSize : pmc.ex.PrivateUsage;
+    }
+#elif !defined(__APPLE__)
+    // statm's resident less shared: RssAnon (shared is RssFile + RssShmem). One read, no parsing
+    // of /proc/self/status: the account's sampler reads it every few milliseconds during a call.
+    std::ifstream statm("/proc/self/statm");
+    uint64_t size = 0, resident = 0, shared = 0;
+    if (statm >> size >> resident >> shared) {
+        const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+        p.committed = p.resident = (resident - std::min(resident, shared)) * page;
+    }
+#endif
+    return p;
+}
+
+namespace {
 // The state of the pressure readings (one copy per process: CLAUDE.md's Windows rule).
 struct PressureState {
     std::mutex m;
@@ -279,8 +318,25 @@ struct PressureState {
     double some_ema = 0, full_ema = 0;
 #endif
 };
+// fork: the readings are taken under `m`, which a parent's thread holds across the reads of
+// /proc and the cgroup's files; a fork in that time left the child's first plan waiting forever
+// for it (test_blas_turns' fork case under AddressSanitizer, where the reads are slow: the child's
+// det in account()). The child starts from a new state, made at its first use and not in the fork
+// handler, which may not allocate under AddressSanitizer (WriteBehind.cpp's state, the same way).
+// The old state is left as it is.
+std::atomic<bool> g_pressure_forked{false};
 PressureState& pressure_state() {
-    static PressureState* s = new PressureState();
+    static PressureState* s = [] {
+#ifndef _WIN32
+        pthread_atfork(nullptr, nullptr, [] { g_pressure_forked.store(true, std::memory_order_relaxed); });
+#endif
+        return new PressureState();
+    }();
+    if (g_pressure_forked.load(std::memory_order_relaxed)) [[unlikely]] {
+        g_pressure_forked.store(false, std::memory_order_relaxed);
+        s = new PressureState();
+        g_stats_ns.store(0, std::memory_order_relaxed);  // (the system's figures read afresh too)
+    }
     return *s;
 }
 
@@ -376,13 +432,8 @@ PressureReading MemoryGovernor::read_pressure() const {
     // counts committed pages never touched, and the working set above it read 0 with 128 MB of a
     // mapped file resident. An older Windows, which fills only the EX part, keeps the commit
     // and no file figure (the write-behind then counts its mappings whole, as before 521).
-    struct Counters2 {
-        PROCESS_MEMORY_COUNTERS_EX ex;
-        SIZE_T PrivateWorkingSetSize;
-        ULONG64 SharedCommitUsage;
-    } pmc{};
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc) ||
-        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc.ex), sizeof pmc.ex)) {
+    Counters2 pmc{};
+    if (read_counters(pmc)) {
         if (pmc.PrivateWorkingSetSize != 0) {
             r.process_private = pmc.PrivateWorkingSetSize;
             r.process_file_resident = pmc.ex.WorkingSetSize - std::min<uint64_t>(pmc.ex.WorkingSetSize, pmc.PrivateWorkingSetSize);

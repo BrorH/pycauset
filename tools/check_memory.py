@@ -44,6 +44,9 @@ Two kinds of count:
      the legacy list (core/LegacyRawGrants.inc) compiles with one; here its uses are counted, so a legacy
      file cannot grow a new raw writer, and a file on the list with no use left fails until its grant is
      removed (the list only shrinks: LAYER_ENFORCEMENT.md §2.5).
+   - `read_keys`: the same for the key to a storage's bytes for reading (`PYCAUSET_READ`) outside the
+     read layer's files (Keys.hpp's kReadFiles) and its legacy list (core/LegacyReadGrants.inc): a
+     kernel reading a storage past the value reader and the stored-rows source (§2.2).
    A `budget::` question asked through a namespace alias or a using-directive counts (the alias or
    the directive itself), and string literals are left out before comments are, so neither a
    string holding "//" nor a call's name in a string changes a count. Python's `_memory_fits` /
@@ -72,6 +75,7 @@ FIGURES = re.compile(
 SHARED = ("src/core/", "include/pycauset/core/")
 KEYS_HPP = ROOT / "include" / "pycauset" / "core" / "Keys.hpp"
 RAW_GRANTS = ROOT / "include" / "pycauset" / "core" / "LegacyRawGrants.inc"
+READ_GRANTS = ROOT / "include" / "pycauset" / "core" / "LegacyReadGrants.inc"
 # The governor's diagnostics, bound for Python and the tests.
 FIGURE_FILES = {"src/bindings/bind_core.cpp", "src/bindings/bind_diagnostics.cpp"}
 # Files whose matches are not stored data, each with its reason.
@@ -122,27 +126,32 @@ RATCHETED_CPP = {
 }
 # (After the others: counted outside the key's layer files, which are more than SHARED.)
 RAW_KEY = re.compile(r"\bPYCAUSET_RAW\b")
+READ_KEY = re.compile(r"\bPYCAUSET_READ\b")
 RATCHETED_PY = {
     # The binding by any route: an attribute, an import, getattr's string.
     "python_fit": re.compile(r"\b_memory_(?:fits|budget)\b"),
 }
-KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer", "raw_keys")
+KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer", "raw_keys", "read_keys")
 
 
 def _quoted(text: str) -> list[str]:
     return re.findall(r'"([^"\n]+)"', re.sub(r"//[^\n]*", "", text))
 
 
-def key_layer_files() -> tuple[str, ...]:
-    """Keys.hpp's kLayerFiles: the files that hold the key to writable storage by right."""
-    body = re.search(r"kLayerFiles\[\]\s*=\s*\{(.*?)\};", KEYS_HPP.read_text(), re.S)
+def key_layer_files(name: str = "kLayerFiles") -> tuple[str, ...]:
+    """Keys.hpp's kLayerFiles (kReadFiles): the files that hold the key to writable storage (to reading it) by right."""
+    body = re.search(name + r"\[\]\s*=\s*\{(.*?)\};", KEYS_HPP.read_text(), re.S)
     if not body:
-        sys.exit("check_memory.py: kLayerFiles not found in include/pycauset/core/Keys.hpp")
+        sys.exit(f"check_memory.py: {name} not found in include/pycauset/core/Keys.hpp")
     return tuple(_quoted(body.group(1)))
 
 
 def raw_grants() -> list[str]:
     return _quoted(RAW_GRANTS.read_text())
+
+
+def read_grants() -> list[str]:
+    return _quoted(READ_GRANTS.read_text())
 
 
 def _in_key_layer(rel: str, layer: tuple[str, ...]) -> bool:
@@ -170,11 +179,14 @@ def sources():
 
 def counts() -> dict[str, dict[str, int]]:
     per_file: dict[str, dict[str, int]] = {key: {} for key in KEYS}
-    layer = key_layer_files()
+    layer, read_layer = key_layer_files(), key_layer_files("kReadFiles")
     for rel, text in sources():
         if not rel.endswith(".py") and not _in_key_layer(rel, layer):
             if n := len(RAW_KEY.findall(_strip_cpp(text))):
                 per_file["raw_keys"][rel] = n
+        if not rel.endswith(".py") and not _in_key_layer(rel, read_layer):
+            if n := len(READ_KEY.findall(_strip_cpp(text))):
+                per_file["read_keys"][rel] = n
         if rel.startswith(SHARED):
             # The shared layer is a list of files, not a directory: a core file that asks the budget or does
             # I/O is named in the ratchet (1 each), so an operation's private loop put in a new core file fails.
@@ -205,6 +217,8 @@ WHERE = {
     "python_fit": "the Python side asks the engine's plan (or a binding that does), not the budget",
     "raw_keys": "a result's storage is written through the sink (io::Stored / io::write_rows, the family's sink), "
     "not through a pointer this file takes with PYCAUSET_RAW (LAYER_ENFORCEMENT.md)",
+    "read_keys": "a storage is read through the value reader (values::Reader) or the stored-rows source "
+    "(io::StoredRows), not through a pointer this file takes with PYCAUSET_READ (ONE_READ_PATH.md)",
     "shared_layer": "a new file of the shared layer that asks the budget or does I/O: say in the PR which shared piece "
     "it is (the budget, the plan, the source, the sink, the mapper), then add it with --update",
 }
@@ -228,14 +242,18 @@ def ratchet_ok(now: dict[str, dict[str, int]]) -> bool:
 
 def grants_ok(now: dict[str, dict[str, int]]) -> bool:
     """The legacy list and the files that use the key agree: no grant without a use left."""
-    granted, using = set(raw_grants()), set(now["raw_keys"])
-    for f in sorted(granted - using):
-        print(f"raw_keys: {f} is on the legacy list (core/LegacyRawGrants.inc) and no longer uses PYCAUSET_RAW: "
-              f"remove its line (the list only shrinks)")
-    for f in sorted(using - granted):
-        print(f"raw_keys: {f} uses PYCAUSET_RAW and is not on the legacy list: it does not compile; "
-              f"write through the sink")
-    return granted == using
+    ok = True
+    for key, grants, inc, macro, instead in (
+            ("raw_keys", raw_grants(), "LegacyRawGrants.inc", "PYCAUSET_RAW", "write through the sink"),
+            ("read_keys", read_grants(), "LegacyReadGrants.inc", "PYCAUSET_READ", "read through the value reader")):
+        granted, using = set(grants), set(now[key])
+        for f in sorted(granted - using):
+            print(f"{key}: {f} is on the legacy list (core/{inc}) and no longer uses {macro}: "
+                  f"remove its line (the list only shrinks)")
+        for f in sorted(using - granted):
+            print(f"{key}: {f} uses {macro} and is not on the legacy list: it does not compile; {instead}")
+        ok = ok and granted == using
+    return ok
 
 
 def main() -> int:

@@ -158,7 +158,7 @@ bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
     uint64_t bit_index = bit_offset % 64;
 
     uint64_t byte_offset = layout_->row_offsets[i] + word_index * 8;
-    auto* base_ptr = static_cast<const char*>(require_mapper()->get_data());
+    auto* base_ptr = static_cast<const char*>(require_mapper()->get_data(PYCAUSET_READ));
     const uint64_t* data_ptr = reinterpret_cast<const uint64_t*>(base_ptr + byte_offset);
     
     return (*data_ptr >> bit_index) & 1ULL;

@@ -41,6 +41,8 @@
 #include <cstddef>
 #include <cstdint>
 
+class MemoryMapper;
+
 namespace pycauset::core {
 
 // A file mapping of `bytes` at `view` (MemoryMapper registers its file-backed views, not RAM
@@ -114,6 +116,11 @@ uint64_t resident_bytes();
 // The bytes of [p, p + bytes) inside the registered views' resident parts (Windows: the memory
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);
+// The same three asked of a storage's whole mapping (diagnostics and tests, outside core: they
+// name the mapping without taking a pointer into it, which the read key guards).
+void write_behind_set_keep(const ::MemoryMapper& m, uint64_t bytes);
+uint64_t resident_part(const ::MemoryMapper& m);
+uint64_t resident_bytes(const ::MemoryMapper& m);  // (IOAccelerator.hpp's resident_bytes, of the mapping)
 
 // The resident parts given back (budget::give_back, before a call refuses): every view's kept
 // part released from the process, its ledger entry (Held::resident) 0; regrown a slice at a time

@@ -194,7 +194,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
             auto& o = cls::expect<TriangularMatrix<T>>(*lt);
             const access::Layout L = access::layout_of(o);
             const auto out = slab_sink(*lt);
-            ooc::slab_cholesky<T>(a, L.writable_row(0, PYCAUSET_RAW) - L.offset(0), L.offsets, L.bytes, out.get(), n,
+            ooc::slab_cholesky<T>(a, L.writable_row(0, PYCAUSET_RAW) - L.offset(0), L.offsets, L.bytes, out.get(), *lt, n,
                                   plan.working());
             if (out) out->finish();
         });
@@ -236,7 +236,7 @@ static std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> slab_
         // (working(): a nested plan covered by its caller's claim (an inverse's) has none of its
         // own; its groups are its route's want, not a slab at a time.)
         const auto out = slab_sink(*f);
-        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_RAW), out.get(), m, n, pv, plan.working(), rhs, want_l);
+        ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_RAW), out.get(), *f, m, n, pv, plan.working(), rhs, want_l);
         if (out) out->finish();
     });
     return {std::move(f), std::move(piv)};
@@ -305,7 +305,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto l_out = slab_sink(*l), u_out = slab_sink(*u);
-        ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(), ft->is_file_backed(), m, n,
+        ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(PYCAUSET_READ), ft->is_file_backed(), *ft, m, n,
                                cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_RAW), pv, cls::expect<DenseMatrix<T>>(*l).data(PYCAUSET_RAW),
                                l_out.get(), cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_RAW), u_out.get());
         if (l_out) l_out->finish();
@@ -561,7 +561,8 @@ static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt)
 // X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
 // storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
 // With a slabbed factor (lu_factor's of a matrix past one slab) by its slabs (ooc/SlabLu.hpp), b
-// read through the value reader; b null: the identity's n columns (the inverse). No interchanges
+// read through the value reader; b null: the inverse, the transposed view of X^T's storage (its
+// columns written whole: ooc::slab_lu_solve). No interchanges
 // (piv empty): lu is a Cholesky factor L, A = L L^H (cho_solve).
 // `own_order`: lu's L in its slabs' order (lu_factor_u's; slab_lu_solve).
 static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
@@ -580,12 +581,12 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto out = slab_sink(*x);
-        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(), f_file, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
+        ooc::slab_lu_solve<T>(cls::expect<DenseMatrix<T>>(F).data(PYCAUSET_READ), f_file, F, n, piv.empty() ? nullptr : piv.data(), b, nrhs,
                               cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), out.get(), trans, singular_raises, work,
                               own_order);
         if (out) out->finish();
     });
-    return x;
+    return b ? std::move(x) : x->transpose();  // (the inverse: X^T's rows written, X its transpose)
 }
 
 
@@ -593,10 +594,10 @@ static std::unique_ptr<MatrixBase> slab_solve_with(const MatrixBase& lu, const s
 // right-hand sides (`temps`: what the call writes out beside X): the slab solve's for a slabbed
 // factor, else LAPACK's in memory.
 static core::Plan solve_plan(uint64_t n, uint64_t nrhs, DataType dt, const char* op, uint64_t temps,
-                             const MatrixBase* factor) {
+                             const MatrixBase* factor, bool inverse = false) {
     if (ooc::slabbed(n, n, lapack_elem(dt))) {
         const core::Operand f = operand_of(factor, n * n * lapack_elem(dt));
-        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f));
+        return core::Plan(ooc::slab_solve_cost(n, nrhs, lapack_elem(dt), op, temps, f, inverse));
     }
     return core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, nrhs, dt));
 }
@@ -629,7 +630,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu);
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto row = convert(*as_row_matrix(piv), DataType::INT64);
-    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();
+    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data(PYCAUSET_READ);
     std::vector<int64_t> p(pv, pv + n);
     for (uint64_t i = 0; i < n; ++i)
         if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
@@ -710,7 +711,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
                 using T = typename decltype(tag)::type;
                 const auto out = slab_sink(*x);
-                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(), f_file, n, b.cols(),
+                ooc::slab_lu_back<T>(cls::expect<DenseMatrix<T>>(*f).data(PYCAUSET_READ), f_file, *f, n, b.cols(),
                                      cls::expect<DenseMatrix<T>>(*x).data(PYCAUSET_RAW), out.get(), work);
                 if (out) out->finish();
             });
@@ -724,7 +725,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
         std::vector<int64_t> p(piv->size());
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
         std::copy(ip, ip + p.size(), p.begin());
         return lu_solve_with(*f, p, b, 0, true, plan);
     }
@@ -859,7 +860,8 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     std::unique_ptr<MatrixBase> x;
     if (!bunch_kaufman && ooc::slabbed(n, n, lapack_elem(dt))) {
         // A factor past one slab (ooc/SlabLu.hpp): the identity's columns solved by blocks (none
-        // written out). One plan of two parts, the factor (lu_factor's) then the solve, sharing F:
+        // written out), each block's forward pass from its first row, X the transposed view of the
+        // rows written (slab_lu_solve's inverse). One plan of two parts, the factor (lu_factor's) then the solve, sharing F:
         // it places A, F and X together by what each costs past the memory (F, read once a group
         // of X's blocks, stays before X, written once: an inverse at n = 54,000 kept X in RAM and
         // read its 23 GB factor from a file 7 times, catalog 852). Each part's own plan, made
@@ -870,7 +872,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         // interchanges as it reaches it, so the factor makes no fix-up pass over L, a read and a
         // write of F fewer.)
         const core::Cost factor = ooc::slab_lu_cost(n, n, e, 0, {&op_a, 1}, {}, false);
-        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f);  // (a copy of F, if not in dt)
+        const core::Cost solving = ooc::slab_solve_cost(n, n, e, "inv", nn + n * 4, op_f, true);  // (a copy of F, if not in dt)
         const core::Temp f_temp{"factor", nn};
         const int factor_map[] = {0, 1}, solve_map[] = {1, 2};  // (A, F; F, X: the composed cost's operand, temporary, result)
         const core::Part parts[] = {{&factor, factor_map}, {&solving, solve_map}};
@@ -886,9 +888,9 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.why = solving.why;
         const core::Plan plan(cost);
         const auto [f, piv] = lu_factor_u(a);
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
         const std::vector<int64_t> p(ip, ip + n);
-        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get());
+        const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
         const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
@@ -960,6 +962,8 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         // rows (row i holds columns i..n-1).
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
+        const MatrixBase* in[] = {&a};  // (the plan places the real form: a read of a, a result)
+        const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, n, DataType::FLOAT64, Structure::ANTISYMMETRIC));
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
         const access::Layout L = access::layout_of(*b);
         std::vector<std::complex<double>> row(n);
@@ -1091,6 +1095,8 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
         return imag ? std::move(b) : nullptr;
     }
     const uint64_t n = a.rows(), m = a.cols();
+    const MatrixBase* in[] = {&a};  // (as imaginary_closure_as_real's stored form)
+    const core::Plan plan = entry_plan("real_form", in, result_bytes_of(n, m, DataType::FLOAT64, Structure::DENSE));
     auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
     auto& d = cls::expect<DenseMatrix<double>>(*out);
     std::vector<std::complex<double>> row(m);
@@ -1562,14 +1568,14 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
             using R = typename rules::Rules<T>::Real;
-            const R* sp = static_cast<const DenseVector<R>&>(*s).data();
+            const R* sp = static_cast<const DenseVector<R>&>(*s).data(PYCAUSET_READ);
             R smax = 0;
             for (uint64_t l = 0; l < k; ++l) smax = std::max(smax, sp[l]);
             const R cutoff = static_cast<R>(std::max(m, n)) * std::numeric_limits<R>::epsilon() * smax;
             auto conj = [](auto x) { return rules::Rules<decltype(x)>::conj(x); };
             // VS: n x k, VS[i][l] = conj(VT[l][i]) / s_l (0 for s_l <= cutoff). UH: k x m.
-            const T* up = static_cast<const DenseMatrix<T>&>(*u).data();
-            const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data();
+            const T* up = static_cast<const DenseMatrix<T>&>(*u).data(PYCAUSET_READ);
+            const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data(PYCAUSET_READ);
             auto vs = std::make_unique<DenseMatrix<T>>(n, k, std::string());
             auto uh = std::make_unique<DenseMatrix<T>>(k, m, std::string());
             T* vsp = vs->data(PYCAUSET_RAW);
