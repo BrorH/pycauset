@@ -148,7 +148,7 @@ void ask_runs(At at, Len len, size_t count) {
 }
 }  // namespace
 
-void read_done(const void* p, size_t bytes) {
+void read_done(const void* p, size_t bytes, bool /*evict*/) {
     // Whole pages inside the range only, as on Linux (a neighbouring panel's pages, and the
     // header's, are the next pass's). VirtualUnlock on pages that are not locked removes them
     // from the working set (and fails with ERROR_NOT_LOCKED, which is expected), as the
@@ -233,20 +233,18 @@ void ask_runs(At at, Len len, size_t count) {
 }
 }  // namespace
 
-void read_done(const void* p, size_t bytes) {
+void read_done(const void* p, size_t bytes, bool evict) {
     // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
-    // MADV_PAGEOUT (Linux 5.4) frees the clean pages at once; MADV_COLD only moved them to the
+    // MADV_PAGEOUT (Linux 5.4) frees the clean pages at once; MADV_COLD only moves them to the
     // inactive list, and in a 512 MiB cgroup the kernel still evicted the kept part first (0 of
     // it in memory at each pass, against all of it with PAGEOUT: 151 GB read against 107).
-#if defined(MADV_PAGEOUT)
+    // (Never MADV_DONTNEED: a copy-on-write page of an opened file is nowhere else.)
     const auto r = pages_inside(p, bytes);
-    if (r.len) madvise(r.addr, r.len, MADV_PAGEOUT);  // a hint: a failure only means plain LRU
-#elif defined(MADV_COLD)
-    const auto r = pages_inside(p, bytes);
-    if (r.len) madvise(r.addr, r.len, MADV_COLD);
+    if (!r.len) return;  // (a hint below: a failure only means plain LRU)
+#if defined(MADV_PAGEOUT) && defined(MADV_COLD)
+    madvise(r.addr, r.len, evict ? MADV_PAGEOUT : MADV_COLD);
 #else
-    (void)p;
-    (void)bytes;
+    (void)evict;
 #endif
 }
 

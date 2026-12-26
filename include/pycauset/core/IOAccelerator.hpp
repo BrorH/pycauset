@@ -75,8 +75,12 @@ void runs_ahead_at(bool file, At&& at, size_t bytes, size_t q0, size_t q1, F&& f
 // that reads a file larger than the memory front to back, again and again, keeps a part of it
 // in memory between passes this way, instead of the LRU evicting every page before its next use
 // (Linux MADV_PAGEOUT, else MADV_COLD; Windows: out of the working set, to the standby list).
+// `evict`: a part of the walk's range is kept, and these pages must not push it out. A walk that
+// keeps nothing has nothing to protect: its pages are only the first to reclaim (MADV_COLD), and the
+// next pass finds them while the machine has memory, as on Windows. (Paged out at every pass, a
+// 72 MB file the plan streamed was read from the disk by each product of eigvals_arnoldi.)
 // Mapped file pages only: they stay valid, and a later read finds them or reads them back.
-void read_done(const void* p, size_t bytes);
+void read_done(const void* p, size_t bytes, bool evict = false);
 // The bytes of [p, p + bytes) in memory now and outside the available figure: Linux and macOS
 // mincore; Windows the range's pages in the process's working set (its standby pages are counted
 // as available already), sampled.
