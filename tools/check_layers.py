@@ -1,6 +1,6 @@
 """Fails when a shared layer is not locked the way it says it is (documentation/dev/design/LAYER_ENFORCEMENT.md).
 
-    python tools/check_layers.py   # check, and print the scorecard: every layer, its locks and counts (CI: pr-rules.yml)
+    python tools/check_layers.py   # check, and print the scorecard: every layer, its locks, its counts (CI: pr-rules.yml)
 
 tools/layers.json says, for every shared layer of the engine map (tools/check_engine_map.py's
 LAYERS), what going around the layer looks like and what stops it: a key (the bypass does not
