@@ -241,9 +241,9 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
                ": relations go above the diagonal (the elements are labelled in time order, i < j)";
     if (pair(i, j)) return {};
     // F: j and its future, as bits over columns [0, n).
-    const uint64_t nw = (n + 63) / 64;
+    const uint64_t nw = words_of(n);
     std::vector<uint64_t> F(nw, 0);
-    F[j / 64] |= uint64_t{1} << (j % 64);
+    set_bit(F.data(), j);
     const auto cur = r->cursor();
     {
         const uint64_t* w = cur->words(j);
@@ -258,7 +258,7 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
         for (uint64_t q = j / 64; q < nw; ++q) {
             uint64_t need = F[q];
             if (a == i && q == j / 64) need &= ~(uint64_t{1} << (j % 64));
-            const uint64_t have = bits_from(w, (nb + 63) / 64, a + 1, q * 64);
+            const uint64_t have = bits_from(w, words_of(nb), a + 1, q * 64);
             if (const uint64_t miss = need & ~have) {
                 const uint64_t b = q * 64 + static_cast<uint64_t>(std::countr_zero(miss));
                 return "relating " + name(i, j) + " needs " + name(a, b) + " too (transitivity: " +
@@ -307,8 +307,7 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
             if (!is_moved) {
                 auto* w = reinterpret_cast<uint64_t*>(row.p);
                 for (auto m = std::upper_bound(moved_ones.begin(), moved_ones.end(), k); m != moved_ones.end(); ++m) {
-                    const uint64_t b = *m - k - 1, bit = uint64_t{1} << (b % 64);
-                    w[b / 64] = moved->pair(k, *m) ? (w[b / 64] | bit) : (w[b / 64] & ~bit);
+                    put_bit(w, *m - k - 1, moved->pair(k, *m));
                 }
             }
             res.done(row);

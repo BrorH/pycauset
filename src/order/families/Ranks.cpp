@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "pycauset/core/WorkCount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/order/Families.hpp"
@@ -38,7 +39,7 @@ std::vector<uint32_t> chain_ranks(const Relation& m) {
     // Push row i's relations in columns [c0, c1) (c0 > i).
     auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {
         const uint64_t* w = blk.words(i);
-        const uint64_t nw = (L.nbits(i) + 63) / 64;
+        const uint64_t nw = words_of(L.nbits(i));
         const uint32_t ri = r[i] + 1;
         for (uint64_t c = c0; c < c1; c += 64) {
             const uint64_t v = bits64_at(w, nw, c - i - 1);

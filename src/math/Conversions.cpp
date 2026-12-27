@@ -2,6 +2,7 @@
 // Declared in ScalarOps.hpp; the exact conversion is the map family's multiply by one
 // (ScalarOpsDetail.hpp). Whether a matrix has a structure: StructureChecks.cpp.
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/Access.hpp"
 #include <algorithm>
 #include <cmath>
@@ -205,7 +206,7 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
     const auto& d = static_cast<const DenseMatrix<bool>&>(copy ? *copy : a);
-    const uint64_t n = a.rows(), stride = d.stride_bytes() / 8, nw = (n + 63) / 64;
+    const uint64_t n = a.rows(), stride = d.stride_bytes() / 8, nw = words_of(n);
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
     auto out = make_matrix(s, promotion::kTruth, n, n, "", opts);

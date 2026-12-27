@@ -1,5 +1,6 @@
 // Stored bits: StoredBits.hpp.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/order/StoredBits.hpp"
 
 #include "pycauset/core/MemoryMapper.hpp"
@@ -58,7 +59,7 @@ public:
     StoredSource(const BitRows& all, const access::Layout& L, const core::ReadRoute& route, uint64_t i0, uint64_t i1,
                  uint64_t min_rows)
         : all_(all),
-          rows_(L, io::pieces_by_bytes(L, i0, i1, min_rows, io::kScanPieceBytes, all.triangle() ? 0 : (all.cols + 63) / 64 * 8),
+          rows_(L, io::pieces_by_bytes(L, i0, i1, min_rows, io::kScanPieceBytes, all.triangle() ? 0 : words_of(all.cols) * 8),
                 io::Passes::once),
           cursor_(rows_, route) {}
 

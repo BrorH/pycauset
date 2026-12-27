@@ -43,7 +43,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     }
     const BitRows& b = *all;  // every row in place
     work::add(double(b.stored()), work::Route::order);  // (a stored pair each: core/WorkCount.hpp)
-    const uint64_t xwords = (nx + 63) / 64;
+    const uint64_t xwords = words_of(nx);
     if (!transposed) {
         // Rows of a triangle start at column first(i): x shifted by each of the 64 offsets
         // (n words in all), so every row reads aligned words.
@@ -69,7 +69,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     // block through each band before the next: blocks each walking every row read a word strip of
     // each stored row's page per block, the storage 8 times through the read gate's window for a
     // bool `A.T @ x` (ACCESS_PLANNER.md §2; past the memory, a pass per block).
-    const uint64_t ny = b.cols, ywords = (ny + 63) / 64, rows = std::min<uint64_t>(b.rows, nx);
+    const uint64_t ny = b.cols, ywords = words_of(ny), rows = std::min<uint64_t>(b.rows, nx);
     if (ywords == 0) return;  // no columns (an empty set): nothing to count
     const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
     std::vector<uint64_t> sel;  // the selected rows
@@ -107,7 +107,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         auto reach = [&](uint64_t i, uint64_t c) -> uint64_t {
             const uint64_t nb = b.nbits(i), f = b.first(i), s = f % 64, rc = f / 64;
             if (c < rc) return 0;
-            const uint64_t q = c - rc, nw = (nb + 63) / 64;
+            const uint64_t q = c - rc, nw = words_of(nb);
             const uint64_t* r = b.words(i);
             auto word = [&](uint64_t t) {
                 uint64_t w = r[t];

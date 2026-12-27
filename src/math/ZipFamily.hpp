@@ -540,7 +540,7 @@ struct BitSink {
 // triangle's task the whole row, it has no column spans: it is square): the piece of the row's
 // words from the result's sink, its last word cleared (io::Bits), given back by put_bits.
 inline BitSink bit_sink(io::Bits& out, uint64_t i, pattern::Columns c, uint64_t jb, uint64_t je) {
-    const uint64_t w0 = (std::max(jb, c.j0) - c.j0) / 64, w1 = (std::min(je, c.j1) - c.j0 + 63) / 64;
+    const uint64_t w0 = (std::max(jb, c.j0) - c.j0) / 64, w1 = words_of(std::min(je, c.j1) - c.j0);
     return {out.get(i, w0, w1), c.j0, i, w0, w1};
 }
 inline void put_bits(io::Bits& out, const BitSink& s) { out.put(s.words, s.i, s.w0, s.w1); }

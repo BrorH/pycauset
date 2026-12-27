@@ -3,6 +3,7 @@
 // dimension; the rest of the spacetime library is parked in experimental/physics).
 
 #include <algorithm>
+#include "pycauset/core/BitWords.hpp"
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -42,10 +43,10 @@ public:
         std::vector<double> p(d), q(d);
         for (int c = 0; c < d; ++c) p[c] = coords[c * n + i];
         const uint64_t len = j1 - j0;
-        for (uint64_t w = 0; w < (len + 63) / 64; ++w) bits[w] = 0;
+        for (uint64_t w = 0; w < words_of(len); ++w) bits[w] = 0;
         for (uint64_t k = 0; k < len; ++k) {
             for (int c = 0; c < d; ++c) q[c] = coords[c * n + j0 + k];
-            if (later ? causality(q, p) : causality(p, q)) bits[k / 64] |= uint64_t{1} << (k % 64);
+            if (later ? causality(q, p) : causality(p, q)) set_bit(bits, k);
         }
     }
 

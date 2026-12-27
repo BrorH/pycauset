@@ -205,7 +205,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t row_len = (n - 1) - i;
         if (row_len == 0) continue;
-        const uint64_t words = (row_len + 63) / 64;
+        const uint64_t words = words_of(row_len);
         uint64_t* row = bits.get(i, 0, words);
         if (half) {
             // Density one half: every bit an independent fair coin, 64 at a time.

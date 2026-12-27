@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "pycauset/core/WorkCount.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -47,7 +48,7 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
                 auto* o = reinterpret_cast<uint64_t*>(row.p);
                 for (uint64_t b = a + 1; b < m; ++b) {
                     const uint64_t bit = idx[b] - i - 1;
-                    if (bit_at(w, bit)) o[(b - a - 1) >> 6] |= uint64_t{1} << ((b - a - 1) & 63);
+                    if (bit_at(w, bit)) set_bit(o, b - a - 1);
                 }
             }
             res.done(row);

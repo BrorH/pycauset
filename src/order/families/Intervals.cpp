@@ -42,14 +42,14 @@ Columns columns_of(const Relation& m, const RowPass& pass) {
     const uint64_t n = m.rows();
     Columns c;
     c.off.resize(n + 1);
-    for (uint64_t j = 0; j < n; ++j) c.off[j + 1] = c.off[j] + (j + 63) / 64;
+    for (uint64_t j = 0; j < n; ++j) c.off[j + 1] = c.off[j] + words_of(j);
     c.bits.assign(c.off[n], 0);
     // One pass over the rows, in ranges of whole 64-row groups: row i sets bit i of word i / 64 of
     // each column in its future, so ranges of different groups write different words (no merge).
     // (Each of 16 column slices walked every row through raw cursor reads: up to 16 reads of the
     // stored bits' pages, no read-ahead.)
     const std::atomic<bool>* stop = core::stop_flag();
-    ParallelForRange(0, (n + 63) / 64, [&](size_t g0, size_t g1) {
+    ParallelForRange(0, words_of(n), [&](size_t g0, size_t g1) {
         const uint64_t i0 = g0 * 64, i1 = std::min<uint64_t>(n, g1 * 64);
         InOrderRows rows(pass, i0, i1);
         for (uint64_t i = i0; i < i1; ++i) {
@@ -80,7 +80,7 @@ Columns columns_of(const Relation& m, const RowPass& pass) {
 // plane 1 holds the links' futures, which is the links walk's check.
 void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1, uint64_t kmax, uint64_t layers,
                std::vector<uint64_t>& hist, std::vector<EdgesBuilder::Range>& ranges, std::atomic<bool>& not_transitive) {
-    const uint64_t n = m.rows(), nw = (n + 63) / 64 + 1, K = kmax + 1;
+    const uint64_t n = m.rows(), nw = words_of(n) + 1, K = kmax + 1;
     InOrderRows rows(pass, i0, i1);                       // row i, in order
     const std::unique_ptr<RowCursor> futures = m.cursor();  // the counted elements' rows, on demand
     const std::atomic<bool>* stop = core::stop_flag();
@@ -107,7 +107,7 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
             const uint64_t jb = n - 1 - j;
             if (jb == 0) return;
             const uint64_t* rj = futures->words(j);
-            const uint64_t s0 = j + 1, sw = s0 >> 6, sh = s0 & 63, np = (jb + 63) / 64;
+            const uint64_t s0 = j + 1, sw = s0 >> 6, sh = s0 & 63, np = words_of(jb);
             lo = std::min(lo, sw), hi = std::max(hi, sw + np);
             for (uint64_t p = 0; p <= np; ++p) {  // row j's word at absolute word sw + p
                 uint64_t w = p < np ? rj[p] : 0;
@@ -216,7 +216,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
         return out;
     }
     const Columns cols = columns_of(m, *pass);
-    const uint64_t nw = (n + 63) / 64 + 1;
+    const uint64_t nw = words_of(n) + 1;
     std::mutex merge;
     // Rows in blocks of kRows: each column j is read once for every row of the block whose future
     // holds j (a column is up to n / 8 bytes at a random place: read once a row, the pairs waited

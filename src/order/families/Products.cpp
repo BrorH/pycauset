@@ -347,9 +347,9 @@ struct ChunkReader {
         const uint64_t nb = b.nbits(i);
         end = f + nb;
         w = b.words(i);
-        sw = (nb + 63) / 64;
+        sw = words_of(nb);
         q0 = f / 64;
-        q1 = nb ? (end + 63) / 64 : q0;
+        q1 = nb ? words_of(end) : q0;
         s = static_cast<unsigned>(f % 64);
     }
     uint64_t at(uint64_t q) const {
@@ -365,7 +365,7 @@ struct ChunkReader {
 // subset sums of its x (W lanes each), then one lookup per byte of a row.
 template <int W>
 void gather_tables(const BitRows& b, const int64_t* x, int64_t* up) {
-    const uint64_t chunks = (b.cols + 63) / 64, groups = chunks * 8;
+    const uint64_t chunks = words_of(b.cols), groups = chunks * 8;
     std::vector<int64_t> t(groups * 256 * W);
     ParallelForRange(0, groups, [&](size_t g0, size_t g1) {
         for (size_t g = g0; g < g1; ++g) {
@@ -411,7 +411,7 @@ void gather_tables(const BitRows& b, const int64_t* x, int64_t* up) {
 // adds x_i into the bucket of row i's byte there, then each bucket into the columns of its bits.
 template <int W>
 void scatter_tables(const BitRows& b, const int64_t* x, int64_t* down) {
-    const uint64_t chunks = (b.cols + 63) / 64;
+    const uint64_t chunks = words_of(b.cols);
     std::vector<ChunkReader> rows;
     rows.reserve(b.rows);
     for (uint64_t i = 0; i < b.rows; ++i) rows.emplace_back(b, i);

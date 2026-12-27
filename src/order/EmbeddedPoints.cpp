@@ -1,5 +1,6 @@
 // Embedded points: EmbeddedPoints.hpp.
 #include "pycauset/order/EmbeddedPoints.hpp"
+#include "pycauset/core/BitWords.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -102,7 +103,7 @@ private:
 // One row at a time, tested into the cursor's buffer (a row costs n pair tests each time).
 class PointsCursor final : public RowCursor {
 public:
-    explicit PointsCursor(const EmbeddedPoints& p) : p_(p), row_(std::max<uint64_t>((p.rows() + 63) / 64, 1)) {}
+    explicit PointsCursor(const EmbeddedPoints& p) : p_(p), row_(std::max<uint64_t>(words_of(p.rows()), 1)) {}
     const uint64_t* words(uint64_t i) override {
         const uint64_t n = p_.rows();
         p_.space().row_test(p_.coords(), n, i, i + 1, n, false, row_.get());

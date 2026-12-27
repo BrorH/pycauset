@@ -903,7 +903,7 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
         absorb();
     });
     // Line q: the column parts of the blocks above it, in order, then its row part.
-    const uint64_t mcols = std::max<uint64_t>(16, (n + 63) / 64);
+    const uint64_t mcols = std::max<uint64_t>(16, words_of(n));
     ParallelFor(0, (n + mcols - 1) / mcols, [&](size_t t) {
         for (uint64_t q = t * mcols; q < std::min(n, (t + 1) * mcols); ++q) {
             uint64_t b = 0;
@@ -1144,7 +1144,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // part when it is the block's only one.
     using Lane = typename LaneOf<Acc, C>::type;
     std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(lanes_v<Acc> ? nb : 0);  // (made by its part: one panel)
-    const uint64_t hm = std::min(th, per), wm = std::min(n, width), nkm = S.bits && !positions_v<Acc> ? (wm + 63) / 64 : 0;
+    const uint64_t hm = std::min(th, per), wm = std::min(n, width), nkm = S.bits && !positions_v<Acc> ? words_of(wm) : 0;
     const core::Plan held_scratch = core::Plan::loop(
         "reduce.columns: parts", nb * pp,
         ((bulk && !walk ? hm * n : 0) + (!flat && !bulk && !walk ? hm * std::min(wm, pw) : 0) +
@@ -1227,7 +1227,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         // by 64-column block (a triangle's blocks change values at its diagonal: one flush of the
         // whole width each time cost twice the counting).
         const bool counted = S.bits && !positions_v<Acc>;
-        const uint64_t nk = counted ? (w + 63) / 64 : 0;
+        const uint64_t nk = counted ? words_of(w) : 0;
         const core::PoolScratch<uint64_t> counts(2 * nk * 64);
         uint64_t* ones = counts.get();
         uint64_t* zeros = ones + nk * 64;
@@ -1313,7 +1313,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     }
     // Each column's blocks merged in order (a block's accumulator, then its lanes), the columns
     // in parallel.
-    const uint64_t mc = std::max<uint64_t>(16, (n + 63) / 64);
+    const uint64_t mc = std::max<uint64_t>(16, words_of(n));
     ParallelFor(0, nb > 1 || lanes_v<Acc> ? (n + mc - 1) / mc : 0, [&](size_t t) {
         for (uint64_t j = t * mc; j < std::min(n, (t + 1) * mc); ++j)
             for (uint64_t b = 0; b < nb; ++b) {

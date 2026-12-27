@@ -8,6 +8,7 @@
 #include "element_conversion.hpp"
 #include "numpy_dtypes.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/Float16.hpp"
@@ -217,7 +218,7 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
                         pack_bool_rows(b + static_cast<ptrdiff_t>(i0) * s0, s0, s1, i1 - i0, cols, dst, stride_words);
                     });
                 } else {
-                    pack_bool_rows(b, s0, s1, 1, cols, o.data(PYCAUSET_RAW), (cols + 63) / 64);
+                    pack_bool_rows(b, s0, s1, 1, cols, o.data(PYCAUSET_RAW), words_of(cols));
                 }
             } else {  // (NumPy float16: the bits)
                 using Wire = typename NumpyWire<T>::type;

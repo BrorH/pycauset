@@ -575,7 +575,7 @@ bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
     const uint64_t lead = static_cast<uint64_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));
     const uint64_t page = 4096, limit = data_size_ + lead;
     std::lock_guard<std::mutex> lock(written_pages_mutex_);
-    if (written_pages_.empty()) written_pages_.assign(((limit + page - 1) / page + 63) / 64, 0);
+    if (written_pages_.empty()) written_pages_.assign(pycauset::words_of((limit + page - 1) / page), 0);
     // Counted before marking: overlapping runs of one call may count a page twice (an upper bound).
     uint64_t pages = 0;
     each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { pages += clear_pages(written_pages_, p0, p1, false); });

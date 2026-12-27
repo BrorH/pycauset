@@ -1,5 +1,6 @@
 // Edges: Edges.hpp.
 #include "pycauset/order/Edges.hpp"
+#include "pycauset/core/BitWords.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -68,7 +69,7 @@ inline void expand_row(const SparseRows& s, uint64_t i, uint64_t* out, uint64_t 
     std::memset(out, 0, words * 8);
     for (uint64_t k = s.ptr[i]; k < s.ptr[i + 1]; ++k) {
         const uint64_t b = s.cols[k] - i - 1;
-        out[b >> 6] |= uint64_t{1} << (b & 63);
+        set_bit(out, b);
     }
 }
 
@@ -122,7 +123,7 @@ private:
 
 class EdgesCursor final : public RowCursor {
 public:
-    explicit EdgesCursor(const Edges& e) : e_(e), row_(std::max<uint64_t>((e.rows() + 63) / 64, 1)) {}
+    explicit EdgesCursor(const Edges& e) : e_(e), row_(std::max<uint64_t>(words_of(e.rows()), 1)) {}
     const uint64_t* words(uint64_t i) override {
         const BitRows& L = e_.layout();
         expand_row(*e_.sparse(), i, row_.get(), (L.row_end(i) - L.offset(i)) / 8);

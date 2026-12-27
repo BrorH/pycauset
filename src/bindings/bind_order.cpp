@@ -3,6 +3,7 @@
 // (tests/engine/test_order_points.py). Private names; the public calls reach the families
 // through the matrix engine and, from M4 (#11), the causal set.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/Access.hpp"
 #include "bindings_common.hpp"
 
@@ -376,7 +377,7 @@ void bind_order(py::module_& m) {
             const uint64_t d = static_cast<uint64_t>(space->dimension()), n = static_cast<uint64_t>(pts.shape(0));
             if (i >= n || j0 > j1 || j1 > n) throw std::out_of_range("_row_test: indices out of range");
             const std::vector<double> c = coordinate_major(pts, d);
-            py::array_t<uint64_t> out(static_cast<py::ssize_t>((j1 - j0 + 63) / 64));
+            py::array_t<uint64_t> out(static_cast<py::ssize_t>(words_of(j1 - j0)));
             space->row_test(c.data(), n, i, j0, j1, later, out.mutable_data());
             return out;
         },
@@ -433,9 +434,9 @@ void bind_order(py::module_& m) {
             if (family == "count_product") {
                 const auto a = x.cast<py::array_t<bool, py::array::c_style | py::array::forcecast>>();
                 if (static_cast<uint64_t>(a.size()) != nx) throw std::invalid_argument("_order_family: x has the wrong length");
-                std::vector<uint64_t> bits((nx + 63) / 64 + 1, 0);
+                std::vector<uint64_t> bits(words_of(nx) + 1, 0);
                 for (uint64_t k = 0; k < nx; ++k)
-                    if (a.data()[k]) bits[k / 64] |= uint64_t{1} << (k % 64);
+                    if (a.data()[k]) set_bit(bits.data(), k);
                 py::array_t<int64_t> y(static_cast<py::ssize_t>(ny));
                 int64_t* yp = y.mutable_data();
                 py::gil_scoped_release nogil;
@@ -486,7 +487,7 @@ void bind_order(py::module_& m) {
                     L = family == "links" ? order::materialise(*order::links(R)) : order::materialise(R);
                 }
                 const uint64_t n = L->rows();
-                const uint64_t words = n < 2 ? 0 : (pycauset::access::layout_of(*L).offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;
+                const uint64_t words = n < 2 ? 0 : (pycauset::access::layout_of(*L).offset(n - 1) + words_of(L->row_bits(n - 1)) * 8) / 8;
                 py::array_t<uint64_t> y(static_cast<py::ssize_t>(words));
                 if (words) std::memcpy(y.mutable_data(), L->require_mapper()->get_data(PYCAUSET_READ), words * 8);
                 return y;

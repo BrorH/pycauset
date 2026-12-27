@@ -57,7 +57,7 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
     const std::atomic<bool>* stop = core::stop_flag();
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
     ParallelBlocks(threads, kParallelBlocksWork + n * n / 64 / threads, [&](size_t, size_t) {
-        core::PoolScratch<uint64_t> scratch((n + 63) / 64 + 1), back((n + 63) / 64);
+        core::PoolScratch<uint64_t> scratch(words_of(n) + 1), back(words_of(n));
         uint64_t* acc = scratch.get();
         try {
             auto direct = make_direct();
@@ -65,11 +65,11 @@ std::unique_ptr<TriangularMatrix<bool>> close_rows(uint64_t n, const MakeDirect&
                 if (!next.compare_exchange_weak(i, i - 1, std::memory_order_relaxed)) continue;
                 i -= 1;
                 if ((i & 255) == 0) core::throw_if_stopped(stop);
-                const uint64_t nb = n - 1 - i, nw = (nb + 63) / 64;
+                const uint64_t nb = n - 1 - i, nw = words_of(nb);
                 std::fill(acc, acc + nw + 1, uint64_t{0});
                 direct(i, static_cast<const uint64_t*>(acc), nb, [&](uint64_t j) {
                     const uint64_t s = j - i - 1;  // bit of column j in row i
-                    acc[s >> 6] |= uint64_t{1} << (s & 63);
+                    set_bit(acc, s);
                     const uint64_t jb = n - 1 - j;
                     if (jb == 0) return;
                     while (!done[j].load(std::memory_order_acquire)) {

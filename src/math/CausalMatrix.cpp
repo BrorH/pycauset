@@ -70,7 +70,7 @@ namespace {
 // Any labelling, on dense bits: R_1 = every element, R_{k+1} = the future of R_k (the OR of its
 // rows); j is in R_k iff a chain of length k ends at j. Parallel over the output's words.
 std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
-    const uint64_t n = d.rows(), nw = (n + 63) / 64, stride = d.stride_bytes() / 8;
+    const uint64_t n = d.rows(), nw = words_of(n), stride = d.stride_bytes() / 8;
     const uint64_t* x = d.data(PYCAUSET_READ);
     std::vector<uint32_t> r(n, 1);
     std::vector<uint64_t> cur(nw, ~uint64_t{0}), next(nw);
@@ -79,7 +79,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
     for (uint32_t k = 1;; ++k) {
         members.clear();
         for_each_bit(cur.data(), 64 * nw, [&](uint64_t i) { members.push_back(i); });
-        const uint64_t width = std::max<uint64_t>(1, (nw + 63) / 64);
+        const uint64_t width = std::max<uint64_t>(1, words_of(nw));
         std::atomic<bool> any{false};
         ParallelFor(0, (nw + width - 1) / width, [&](size_t b) {
             const uint64_t q0 = b * width, q1 = std::min(nw, q0 + width);
@@ -211,7 +211,7 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
         std::fill(row, row + words, uint64_t{0});
         successors(out.labels[a], [&](uint64_t w) {
             const uint64_t c = pos[w] - a - 1;  // pos[w] > a: a topological order
-            row[c / 64] |= uint64_t{1} << (c % 64);
+            set_bit(row, c);
         });
         words_out.put(row, a, 0, words);
     }

@@ -6,6 +6,7 @@
 // Representations: stored bits (StoredBits.hpp, M2 #9), embedded points (EmbeddedPoints.hpp, M3
 // #10), edges (Edges.hpp, M5 #12). Cell tiles come later (#13).
 #include <cstdint>
+#include "pycauset/core/BitWords.hpp"
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,7 +36,7 @@ struct BitRows {
     uint64_t origin = 0;
     bool triangle() const { return offsets != nullptr; }
     uint64_t offset(uint64_t i) const { return offsets ? offsets[i] : i * stride; }
-    uint64_t row_end(uint64_t i) const { return offset(i) + (nbits(i) + 63) / 64 * 8; }
+    uint64_t row_end(uint64_t i) const { return offset(i) + words_of(nbits(i)) * 8; }
     const uint64_t* words(uint64_t i) const {
         return reinterpret_cast<const uint64_t*>(base + (offset(i) - origin));
     }

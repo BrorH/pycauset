@@ -28,6 +28,7 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // kRunsAhead
 #include "pycauset/core/MemoryPlan.hpp"   // Plan::of
@@ -780,7 +781,7 @@ private:
         // 64 logical rows at a time: the word holding them of each group of 64 stored rows, as a
         // 64 x 64 bit block transposed (RawRows.hpp), so each logical row's bits over the piece are
         // whole words, turned into values by select_words.
-        const uint64_t groups = (w + 63) / 64;
+        const uint64_t groups = words_of(w);
         const core::PoolScratch<uint64_t> blk(groups * 64), bits(groups);
         // (Given the caller's block, each row's values straight into it: a float64 result's extra
         // copy of every value was a third of its time.)
