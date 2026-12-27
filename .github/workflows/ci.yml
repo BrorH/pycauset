@@ -12,11 +12,17 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   # The batch benchmark (batch-bench.yml) runs the whole of CI on r2 every 5 merged PRs.
   workflow_call:
+  workflow_dispatch:  # (a workflow's own PR, which starts no pull_request run: tools/bot_pr.sh)
+    inputs:
+      pr:
+        description: "The pull request's number"
+        required: true
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
-# four-hour sanitizer runs were queued at once).
+# four-hour sanitizer runs were queued at once). An edit that is not a base change has a group of its
+# own; a base change does not, or the next edit of the text would cancel its tests.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && '-edited' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edited' || '' }}
   # r2's cache builds queue instead (a cancelled build saves no cache); a newer one replaces a
   # waiting one.
   cancel-in-progress: ${{ github.ref != 'refs/heads/r2' }}
@@ -46,6 +52,7 @@ jobs:
       linux: ${{ steps.s.outputs.linux }}
       windows: ${{ steps.s.outputs.windows }}
       atlas: ${{ steps.s.outputs.atlas }}
+      judged: ${{ steps.s.outputs.judged }}
     steps:
       - uses: actions/checkout@v4  # tools/select_tests.py and the test tree it chooses from
       - id: s
@@ -56,23 +63,24 @@ jobs:
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
           BASE_CHANGED: ${{ github.event.changes.base != null }}
-          BASE: ${{ github.event.pull_request.base.ref }}
+          BASE: ${{ github.event.pull_request.base.ref || 'r2' }}  # (a workflow's own PR is into r2)
           DRAFT: ${{ github.event.pull_request.draft }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           run=true; engine=true; full=true; warm=false; atlas=true; linux=""; windows=""
+          judged=true  # false: this run does not decide whether the PR's tests pass (the `tests` job)
           # WORKFLOW is the caller's name in a workflow_call: the batch's run is not a warm build.
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/r2 ] && [ "$WORKFLOW" = CI ]; then
             run=false; full=false; warm=true; echo "push to r2: build only, to refresh the compiler caches"
-          elif [ "$EVENT" = pull_request ]; then
+          elif [ -n "$PR" ]; then
             full=$FULL_LABEL
             if [ "$ACTION" = edited ] && [ "$BASE_CHANGED" != true ]; then
-              run=false; engine=false; full=false; echo "an edit that is not a base change"
+              run=false; engine=false; full=false; judged=false; echo "an edit that is not a base change"
             elif [ "$DRAFT" = true ]; then
-              engine=false; echo "draft: engine jobs run when it is marked ready"
+              engine=false; judged=false; echo "draft: engine jobs run when it is marked ready"
             elif [ "$BASE" != r2 ] && [ "$BASE" != main ]; then
-              engine=false; echo "stacked on $BASE: engine jobs run when its base is r2 or main"
+              engine=false; judged=false; echo "stacked on $BASE: engine jobs run when its base is r2 or main"
             else
               files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" --jq '.[].filename') || files=""
               if [ -n "$files" ]; then
@@ -95,7 +103,7 @@ jobs:
             fi
             [ "$engine" = true ] || full=false
           fi
-          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"
+          { echo "run=$run"; echo "engine=$engine"; echo "full=$full"; echo "warm=$warm"; echo "atlas=$atlas"; echo "judged=$judged"
             echo "linux=$linux"; echo "windows=$windows"; } | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -347,6 +355,45 @@ jobs:
         # not a hard gate: shared CI runners are noisy and timing thresholds are
         # enforced locally/on a dedicated machine, not on the CI matrix.
         run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
+
+  tests:
+    # The one name r2's ruleset can require for the test jobs above: a skipped matrix job reports under
+    # its unexpanded name, so a PR with no engine change would wait forever for "ubuntu-latest · py3.12".
+    # Always runs: red when scope or a test job failed or was cancelled, green when they passed or the
+    # scope rule skipped them (no engine change). A run that skipped them for another reason (a draft, a
+    # stacked PR, an edit of the text) reports under another name: a second "tests" on the same commit
+    # would replace the real result.
+    name: ${{ needs.scope.outputs.judged == 'false' && 'tests (not judged by this run)' || 'tests' }}
+    needs: [scope, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: write  # (a workflow's own PR: the last step but one)
+    env:
+      OK: ${{ needs.scope.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.scope.outputs.engine == 'false')) }}
+    steps:
+      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, test ${{ needs.test.result }}"
+      - name: Report on a workflow's own PR
+        # GitHub does not count a workflow_dispatch run's check towards a required check (pr-rules.yml), so
+        # the result is also a commit status of the same name. Only on a PR github-actions[bot] opened from
+        # the branch and at the commit this run is on.
+        if: github.event_name == 'workflow_dispatch' && inputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          STATE: ${{ env.OK == 'true' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          own=$(gh api "repos/$REPO/pulls/$PR" --jq '.user.login == "github-actions[bot]" and .head.ref == env.GITHUB_REF_NAME and .head.sha == env.GITHUB_SHA')
+          if [ "$own" = true ]; then
+            gh api "repos/$REPO/statuses/$GITHUB_SHA" -f state="$STATE" -f context="tests" -f target_url="$RUN_URL" > /dev/null
+          fi
+      - name: Fail
+        if: env.OK != 'true'
+        run: exit 1
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW, the RangeWriter,

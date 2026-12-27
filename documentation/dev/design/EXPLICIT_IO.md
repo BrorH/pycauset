@@ -173,7 +173,8 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 
 `tools/check_memory.py` (CI: `ci.yml`, `pr-rules.yml`) keeps a count per file, in `tools/memory_ratchet.json`, of: `budget::`
 questions outside core, `is_file_backed()`, read hints and `RangeReader`, write-behind reports, raw file system calls,
-and the Python side asking the budget. A file above its count fails; a file below it fails until the ratchet is
+and the Python side asking the budget. (The access planner, `math/Access.hpp`, is a layer file: its own read hints and
+`is_file_backed()` are not counted.) A file above its count fails; a file below it fails until the ratchet is
 lowered in the same PR. So the list above can only shrink, and a new private read loop, write loop or fit question
 cannot merge. It does not see raw pointer arithmetic on a mapped file: the read gate counts those reads, and step 5
 removes them.
