@@ -23,7 +23,7 @@ namespace {
 // transposes cost more).
 static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
                                                          DataType rd) {
-    const uint64_t* x = cls::data<bool>(v);  // the packed words of a bool vector
+    const uint64_t* x = cls::data<bool>(v, PYCAUSET_READ);  // the packed words of a bool vector
     if (!x || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const uint64_t n = sb.rows();
     auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
