@@ -18,9 +18,8 @@
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
-#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "../compute/cpu/CpuKernelsCommon.hpp"  // floats_to_halves
 #include <algorithm>
 #include <initializer_list>
 
@@ -106,10 +105,8 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //   result:     a dense vector of a's dtype (NumPy's diagonal keeps the dtype), length
 //               diagonal_length(rows, cols, offset)
 //   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
-//               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
-//               complex128; complex64 as is)
-//   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16
-//               rounds once from the double they came from)
+//               diagonal) in the dtype itself (a bool as uint8, a half as single)
+//   kernel:     none; a bool's bytes compared with 0 and a half's singles converted, once
 namespace {
 // a + i * d for i < n, in the compute type C (NumPy's fill: `start + i * delta`).
 template <typename C>
@@ -122,9 +119,8 @@ std::unique_ptr<VectorBase> linear_of(const VectorBase& seed, uint64_t n, bool d
         UninitializedStorage u;  // every element is written below
         out = std::make_unique<DenseVector<C>>(n, std::string());
     }
-    C* p = out->data(PYCAUSET_RAW);
-    ParallelBlocks(n, 1, [&](size_t i0, size_t i1) {
-        for (size_t i = i0; i < i1; ++i) p[i] = R::add(a, R::mul(static_cast<C>(i), d));
+    io::write_rows<C>(*out, 1, [&](uint64_t i0, uint64_t i1, C* p) {
+        for (uint64_t i = i0; i < i1; ++i) p[i - i0] = R::add(a, R::mul(static_cast<C>(i), d));
     });
     return out;
 }
@@ -149,46 +145,20 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
     if (auto d = pending_product_diagonal(a, offset)) return d;  // the product stays pending (catalog 492)
     debug_trace::set_last("diagonal");
-    auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
+    std::unique_ptr<MatrixBase> row;
     visit_dtype(dt, [&](auto tag) {
+        // Read in the dtype itself; bits and halves, which the reader has no type for, in one that
+        // holds them exactly (a half under a factor: rounded to single, then to half, as T(double)
+        // rounds), then converted once.
         using T = typename decltype(tag)::type;
-        using W = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
-                                     std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
-        // The reader's type is the dtype (the wide types, and complex64): straight into the result.
-        if constexpr (std::is_same_v<T, W> || std::is_same_v<T, std::complex<float>>) {
-            if (n) read_diagonal(a, offset, static_cast<DenseMatrix<T>&>(*row).data(PYCAUSET_RAW));
-            return;
-        }
-        // The wide values: up to 2048 on the stack (a heap block of this size and its zeroing
-        // cost about a microsecond of a 4 us call on Windows), not initialized: the reader
-        // writes every one.
-        constexpr uint64_t kStack = 2048;
-        alignas(W) unsigned char stack[kStack * sizeof(W)];
-        std::unique_ptr<W[]> heap(n > kStack ? new W[n] : nullptr);
-        W* const buf = heap ? heap.get() : reinterpret_cast<W*>(stack);
-        if (n) read_diagonal(a, offset, buf);
-        if constexpr (rules::Rules<T>::is_bool) {
-            // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
-            uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data(PYCAUSET_RAW);
-            for (uint64_t j0 = 0; j0 < n; j0 += 64) {
-                uint64_t word = 0;
-                const uint64_t e = std::min<uint64_t>(64, n - j0);
-                for (uint64_t b = 0; b < e; ++b) word |= static_cast<uint64_t>(buf[j0 + b] != 0) << b;
-                w[j0 / 64] = word;
-            }
-        } else {
-            T* p = static_cast<DenseMatrix<T>&>(*row).data(PYCAUSET_RAW);
-            if constexpr (std::is_same_v<T, float16_t>) {
-                // Rounded as T(double) does (to float, then to half), the halves in bulk (F16C
-                // where present).
-                std::vector<float> f(n);
-                const double* src = reinterpret_cast<const double*>(buf);
-                for (uint64_t k = 0; k < n; ++k) f[k] = static_cast<float>(src[k]);
-                cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n);
-                return;
-            }
-            for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)
-        }
+        using R = rules::Rules<T>;
+        using W = std::conditional_t<R::is_bool, uint8_t, std::conditional_t<rules::float_part_bits(MatrixTraits<T>::data_type) != 16, T,
+                                     std::conditional_t<R::is_complex, std::complex<float>, float>>>;
+        auto wide = std::make_unique<DenseMatrix<W>>(1, n, std::string());
+        if (n) read_diagonal(a, offset, wide->data(PYCAUSET_RAW));
+        if constexpr (std::is_same_v<T, W>) row = std::move(wide);
+        else if constexpr (R::is_bool) row = compare(*wide, *one_element<W>(0), CompareOp::Ne);
+        else row = convert(*wide, dt);
     });
     return as_vector(std::move(row));
 }

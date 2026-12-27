@@ -855,10 +855,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                 std::vector<uint64_t> rows(left ? k : other.rows());
                 for (uint64_t i = 0; i < rows.size(); ++i) rows[i] = i;
                 if (auto part = window_copy(other, rows, 0, left ? other.cols() : k)) {
-                    auto sq = ObjectFactory::create_matrix(left ? id.rows() : k, left ? k : id.cols(), id.get_data_type(),
-                                                           Structure::IDENTITY, "");
-                    sq->set_scalar(id.get_scalar());
-                    sq->set_conjugated(id.is_conjugated());
+                    const auto sq = identity_matrix(left ? id.rows() : k, left ? k : id.cols(), id.get_data_type(),
+                                                    id.get_scalar(), id.is_conjugated());
                     return left ? dispatch_matmul(*sq, *part) : dispatch_matmul(*part, *sq);
                 }
             }
@@ -910,8 +908,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         // int64 with float32 is float64 (int64 @ (2 * identity((2, 3), float32)) must not be float32,
         // 2147483648 for 2147483650).
         const DataType pr = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
-        auto plain = ObjectFactory::create_matrix(id.rows(), id.cols(), pr == DataType::BIT ? id.get_data_type() : pr,
-                                                  Structure::IDENTITY, "");
+        const auto plain = identity_matrix(id.rows(), id.cols(), pr == DataType::BIT ? id.get_data_type() : pr);
         const ScalarArg arg = is_integer_or_bit(id.get_data_type()) && scalar::is_exact_int_factor(f)
                                   ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                               : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);

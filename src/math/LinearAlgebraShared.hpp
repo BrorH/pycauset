@@ -187,15 +187,16 @@ inline int128 int_at(const std::vector<int64_t>& x, bool u, uint64_t i) {
     return u ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
 }
 
-inline void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
-    visit_dtype(out.get_data_type(), [&](auto tag) {
+// n exact integers f(i) (int128, each known or checked by f to fit) as a vector of the integer dtype dt.
+template <typename F>
+std::unique_ptr<VectorBase> int_vector_of(DataType dt, uint64_t n, const F& f) {
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) {
-            if (bounded_int_dtype(IntRange{v, v}, out.get_data_type()) != out.get_data_type())
-                throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-            static_cast<DenseMatrix<T>&>(out).data(PYCAUSET_RAW)[idx] = static_cast<T>(v);
-        }
+        if constexpr (rules::Rules<T>::is_int) out = vector_of<T>(n, f);
     });
+    if (!out) throw std::logic_error("int_vector_of: not an integer dtype");
+    return out;
 }
 
 // A non-finite value of an operand outside its structural zeros (logical coordinates, value: W

@@ -36,7 +36,7 @@
 #include <string>
 #include <type_traits>
 
-#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -299,12 +299,8 @@ private:
         };
         const T v1 = val(one_), v0 = val(zero_);
         const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0
-        const access::Layout Lm = access::layout_of(*m), Lc = access::layout_of(*bits_);  // rows written, C's rows
-        // Rows on the pool, visited 0, n-1, 1, n-2, ... (row i holds n - i values: equal work per
-        // chunk). Parallel, as a serial pass over n^2 / 2 cells is slow.
-        ParallelFor(0, n, [&](size_t r) {
-            const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // row[j - i] is (i, j)
+        const access::Layout Lc = access::layout_of(*bits_);  // C's rows
+        io::write_each_row<T>(*m, n / 2, [&](uint64_t i, T* row) {  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
@@ -472,11 +468,8 @@ private:
         };
         const T v1 = val(one_), v0 = val(zero_);
         const T vd = diag_ ? val(*diag_) : T(0);
-        const access::Layout Lm = access::layout_of(*m), Lc = access::layout_of(*bits_);  // rows written, C's rows
-        // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk).
-        ParallelFor(0, n, [&](size_t r) {
-            const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(Lm.writable_row(i, PYCAUSET_RAW));  // from column has_diagonal_ ? i : i + 1
+        const access::Layout Lc = access::layout_of(*bits_);  // C's rows
+        io::write_each_row<T>(*m, n / 2, [&](uint64_t i, T* row) {  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
             const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);

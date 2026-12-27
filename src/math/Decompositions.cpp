@@ -257,12 +257,10 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
 {
     return cached_tuple<VectorBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
     const uint64_t m = a.rows();
-    auto p = ObjectFactory::create_vector(m, promotion::kInt, Structure::VECTOR, "");
     if (const auto r = diagonal_rule(a)) {
         // ?getrf pivots on the diagonal (each column's only nonzero; a zero column swaps nothing):
         // p = 0..n-1, L = I, U = A.
-        auto* pv = &cls::expect<DenseVector<int64_t>>(*p);
-        for (uint64_t i = 0; i < m; ++i) pv->data(PYCAUSET_RAW)[i] = static_cast<int64_t>(i);
+        auto p = vector_of<int64_t>(m, [](uint64_t i) { return static_cast<int64_t>(i); });
         debug_trace::set_last("lu.diagonal");
         return std::make_tuple(std::move(p), make_matrix(Structure::IDENTITY, r->dt, m, m),
                                diagonal_matrix_of(r->dt, r->d));
@@ -288,6 +286,7 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     const auto ft = f->transpose();
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
+    auto p = ObjectFactory::create_vector(m, promotion::kInt, Structure::VECTOR, "");
     int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data(PYCAUSET_RAW);
     visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -970,10 +969,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
 static std::unique_ptr<VectorBase> scaled(const VectorBase& w, std::complex<double> factor) {
     const uint64_t k = w.size();
     auto x = vector_values<std::complex<double>>(w);
-    auto out = std::make_unique<DenseVector<std::complex<double>>>(k, std::string());
-    auto& d = *out;
-    for (uint64_t i = 0; i < k; ++i) d.data(PYCAUSET_RAW)[i] = factor * x[i];
-    return out;
+    return vector_of<std::complex<double>>(k, [&](uint64_t i) { return factor * x[i]; });
 }
 
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor);
@@ -1063,9 +1059,7 @@ static std::unique_ptr<MatrixBase> real_parts(const MatrixBase& a, bool& real, b
         real = real && v->imag() == 0.0;
         imag = imag && v->real() == 0.0;
         if (!(real || imag)) return nullptr;
-        auto id = std::make_unique<IdentityMatrix<double>>(a.rows(), a.cols(), std::string());
-        id->set_scalar(real ? v->real() : v->imag());
-        return id;
+        return identity_matrix(a.rows(), a.cols(), MatrixTraits<double>::data_type, real ? v->real() : v->imag());
     }
     if (auto b = imaginary_closure_as_real(a)) {
         real = false;  // (all-zero imaginary values too: a grid's other leaves then must be imaginary)

@@ -98,7 +98,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
             double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read
             const uint64_t* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
-            for (uint64_t b = 0; b + i + 1 < n; ++b) r[i + 1 + b] = ((w[b / 64] >> (b % 64)) & 1u) ? 1.0 : 0.0;
+            select_words(w, 0, n - i - 1, 0.0, 1.0, r + i + 1);
         });
         debug_trace::set_last("cpu.compute_k.trtri");
         const lapack_int ln = static_cast<lapack_int>(n);

@@ -99,8 +99,6 @@ bool increasing(Positions p) {
     return up;
 }
 
-inline bool bit_of(const uint64_t* words, uint64_t b) { return ((words[b >> 6] >> (b & 63)) & 1u) != 0; }
-
 // A wide type that holds every value of T exactly (the bits' int64 rows; half precision), and back.
 template <typename T>
 using wide_t = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
@@ -334,7 +332,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                     for (size_t q = q0; q < q1; ++q) {
                         const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
                         uint64_t v = 0;
-                        for (uint64_t k = k0; k < k1; ++k) v |= static_cast<uint64_t>(bit_of(row, pos[k])) << (k - k0);
+                        for (uint64_t k = k0; k < k1; ++k) v |= static_cast<uint64_t>(bit_at(row, pos[k])) << (k - k0);
                         ow[q] = v;
                     }
                 });
@@ -346,7 +344,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                     uint64_t v = 0;
                     for (uint64_t k = k0; k < k1; ++k) {
                         const uint64_t i = rp[k * rs], j = cp[k * cs];
-                        v |= static_cast<uint64_t>(t ? bit_of(sw + j * ss, i) : bit_of(sw + i * ss, j)) << (k - k0);
+                        v |= static_cast<uint64_t>(t ? bit_at(sw + j * ss, i) : bit_at(sw + i * ss, j)) << (k - k0);
                     }
                     ow[q] = v;
                 }
@@ -447,16 +445,15 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
                     const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
                     uint64_t v = 0;
                     for (uint64_t k = k0; k < k1; ++k)
-                        v |= static_cast<uint64_t>(bit_of(row, static_cast<uint64_t>(start + static_cast<int64_t>(k) * step))) << (k - k0);
+                        v |= static_cast<uint64_t>(bit_at(row, static_cast<uint64_t>(start + static_cast<int64_t>(k) * step))) << (k - k0);
                     ow[q] = v;
                 }
                 return;
             }
-            const uint64_t* const w = sw + fixed / 64;  // (the word of `fixed` in stored row 0)
-            core::runs_ahead(&a, w + static_cast<int64_t>(start) * static_cast<int64_t>(ss), step * static_cast<int64_t>(ss * 8), 8,
+            core::runs_ahead(&a, sw + (fixed >> 6) + static_cast<int64_t>(start) * static_cast<int64_t>(ss), step * static_cast<int64_t>(ss * 8), 8,
                              64 * q0, std::min<uint64_t>(count, 64 * q1), [&](size_t c0, size_t c1) {  // (chunks of whole words)
                 for (uint64_t k = c0; k < c1; ++k)
-                    if ((w[static_cast<uint64_t>(start + static_cast<int64_t>(k) * step) * ss] >> (fixed & 63)) & 1u) ow[k >> 6] |= uint64_t{1} << (k & 63);
+                    if (bit_at(sw + static_cast<uint64_t>(start + static_cast<int64_t>(k) * step) * ss, fixed)) ow[k >> 6] |= uint64_t{1} << (k & 63);
             });
         });
     });
@@ -1007,9 +1004,7 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
                 std::memcpy(&v, r + k + 8 * q, 8);
                 word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * q);
             }
-            const uint64_t pos = i + k, sh = pos % 64;
-            w[pos / 64] |= word << sh;
-            if (sh) w[pos / 64 + 1] |= word >> (64 - sh);
+            or_bits(w, i + k, &word, 64);
         }
         for (; k < len; ++k)
             if (r[k]) w[(i + k) / 64] |= uint64_t{1} << ((i + k) % 64);
@@ -1138,7 +1133,7 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
                     for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
                         const uint64_t c1 = std::min(nc, c0 + 64);
                         uint64_t v = 0;
-                        for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_of(s, cp[c])) << (c - c0);
+                        for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_at(s, cp[c])) << (c - c0);
                         o[c0 >> 6] = v;
                     }
                     w.put(o, r, 0, tc);
@@ -1161,7 +1156,7 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
                         for (uint64_t r = r0; r < r1; ++r) {
                             const uint64_t i = rp[r];
                             uint64_t v = 0;
-                            for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_of(sw + cp[c] * ss, i)) << (c - c0);
+                            for (uint64_t c = c0; c < c1; ++c) v |= static_cast<uint64_t>(bit_at(sw + cp[c] * ss, i)) << (c - c0);
                             o[r - r0][q] = v;
                         }
                     }
@@ -1237,7 +1232,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
                         const uint64_t k = pt(q);
                         if (m && (k != from + m || m == 64)) sink.put(0, from, word, m), word = 0, m = 0;
                         if (!m) from = k;
-                        word |= static_cast<uint64_t>(bit_of(tr, col(k) - j0)) << m++;
+                        word |= static_cast<uint64_t>(bit_at(tr, col(k) - j0)) << m++;
                     }
                     if (m) sink.put(0, from, word, m);
                 }
@@ -1872,7 +1867,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
                     copy_bit_run(row, c0, src, nc);
                 } else {
                     const uint64_t vj = as_column ? (vc == 1 ? 0 : rr) : 0;
-                    fill_bit_run(row, c0, nc, bit_of(src, vj));
+                    fill_bit_run(row, c0, nc, bit_at(src, vj));
                 }
             }
             return true;
@@ -1892,7 +1887,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
                     // read-modify-write of memory per bit serialised the loop).
                     uint64_t cw = cp[c0] >> 6, acc = row[cw];
                     for (uint64_t cc = c0; cc < c1; ++cc) {
-                        const uint64_t x = bit_of(src, col_varies ? cc : vj0) ? 1 : 0;
+                        const uint64_t x = bit_at(src, col_varies ? cc : vj0) ? 1 : 0;
                         const uint64_t sj = cp[cc];
                         if ((sj >> 6) != cw) {
                             row[cw] = acc;
@@ -1929,7 +1924,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         }
         const auto put = [&](uint64_t i, uint64_t j, uint64_t rr, uint64_t cc) {
             const auto [vi, vj] = vpos(rr, cc);
-            const bool x = bit_of(vw + vi * vs, vj);
+            const bool x = bit_at(vw + vi * vs, vj);
             const uint64_t si = t ? j : i, sj = t ? i : j;
             uint64_t& word = w[si * ss + (sj >> 6)];
             const uint64_t bit = uint64_t{1} << (sj & 63);
