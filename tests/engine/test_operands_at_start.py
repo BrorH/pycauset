@@ -5,19 +5,25 @@ thread that writes the matrix meanwhile, a view of it alive, replaces that stora
 and the call read memory just freed: a crash now and then, a report every few seconds under the
 sanitizers. The one adapter (`without_gil`, src/bindings/bindings_common.hpp) hands the call a view
 of each operand taken before the GIL goes. Here one thread reads `b` while another writes b[1, 1],
-for the calls of every family; each result must be the one of a single state of `b`."""
+for the calls of every family; each result must be the one of a single state of `b`.
+
+The matrices are small and every call lets the GIL go (the watch threshold at 0), so 0.6 s holds
+many calls and writes. Under AddressSanitizer with the views switched off in the adapter, 18 of the
+32 tests fail; at n = 600 and the usual threshold only 2 did."""
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
 import pycauset as pc
+from pycauset import _pycauset as native
 
 import numpy as np
 import pytest
 
-N = 600  # 360,000 elements: past the size from which every call lets the GIL go (2^18)
+N = 96
 STATES = [float(k) for k in range(1, 8)]  # the values b[1, 1] takes
 SECONDS = 0.6
 
@@ -65,6 +71,18 @@ OPS = {
     "trace": (lambda b, c: b.trace(), lambda b, c: np.trace(b)),
     "solve": (lambda b, c: pc.solve(b, c), lambda b, c: np.linalg.solve(b, c)),
 }
+
+
+@pytest.fixture(autouse=True)
+def every_call_lets_the_gil_go():
+    interval = sys.getswitchinterval()
+    native._set_watch_from_elements(0)
+    sys.setswitchinterval(1e-5)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(interval)
+        native._set_watch_from_elements(float(1 << 18))
 
 
 def _race(b, call, write):
