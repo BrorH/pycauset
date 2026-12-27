@@ -45,10 +45,8 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = up->data(PYCAUSET_RAW);
     const int64_t* z = down->data(PYCAUSET_READ);
-    for (uint64_t i = 0; i < n; ++i) {
-        const uint64_t diag = *reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1;  // bit 0: (i, i)
-        y[i] += z[i] - static_cast<int64_t>(diag && bit_at(x, i));
-    }
+    for (uint64_t i = 0; i < n; ++i) y[i] += z[i];
+    for_each_bit(x, n, [&](uint64_t i) { y[i] -= static_cast<int64_t>(*reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1); });  // bit 0: (i, i)
     debug_trace::set_last("cpu.matvec.bool_symmetric");
     if (rd == DataType::INT64) return up;
     return as_vector(convert(*as_row_matrix(*up), rd));
@@ -721,9 +719,13 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
     auto bad = [tiny](double x) { return !std::isfinite(x) || (x != 0.0 && std::abs(x) < tiny); };
     // (The storage itself: an accessor call per element is the generic path.)
     if (y.get_scalar() != std::complex<double>(1.0, 0.0)) {  // (a view result: its values)
-        for (uint64_t i = 0; i < y.size(); ++i) {
-            const std::complex<double> z = y.get_element_as_complex(i);
-            if (bad(z.real()) || bad(z.imag())) return true;
+        constexpr uint64_t kPart = uint64_t{1} << 16;  // (a part at a time: the result may be on a file)
+        const auto row = as_row_matrix(y);
+        std::vector<std::complex<double>> z(std::min(y.size(), kPart));
+        for (uint64_t j = 0; j < y.size(); j += kPart) {
+            const uint64_t m = std::min(kPart, y.size() - j);
+            ooc::read_block<std::complex<double>>(*row, 0, 1, j, j + m, z.data(), nullptr);
+            if (std::any_of(z.begin(), z.begin() + m, [&](std::complex<double> x) { return bad(x.real()) || bad(x.imag()); })) return true;
         }
         return false;
     }

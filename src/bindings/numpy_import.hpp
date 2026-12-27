@@ -171,15 +171,7 @@ inline void pack_bool_rows(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t
             const uint64_t limit = std::min<uint64_t>(cols - j, 64);
             uint64_t word = 0, k = 0;
             if (s1 == 1) {
-                const bool* chunk = r + j;
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-                const __m128i zero = _mm_setzero_si128();
-                for (; k + 16 <= limit; k += 16) {
-                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(chunk + k));
-                    word |= static_cast<uint64_t>(static_cast<uint16_t>(~_mm_movemask_epi8(_mm_cmpeq_epi8(v, zero)))) << k;
-                }
-#endif
-                for (; k < limit; ++k) word |= static_cast<uint64_t>(chunk[k] != 0) << k;
+                word = pack_bytes(r + j, limit);
             } else {
                 for (; k < limit; ++k) word |= static_cast<uint64_t>(r[static_cast<ptrdiff_t>(j + k) * s1] != 0) << k;
             }

@@ -9,6 +9,9 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace pycauset {
 
@@ -47,6 +50,13 @@ inline void unpack_bits(const uint64_t* __restrict words, uint64_t b0, uint64_t 
 // lands in bit 56 + i of x * 0x0102040810204080; little-endian).
 inline uint64_t pack_bytes(const bool* x, uint64_t m) {
     uint64_t v = 0, t = 0;
+#if defined(__x86_64__) || defined(_M_X64)
+    const __m128i zero = _mm_setzero_si128();
+    for (; t + 16 <= m; t += 16) {
+        const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(x + t));
+        v |= static_cast<uint64_t>(static_cast<uint16_t>(~_mm_movemask_epi8(_mm_cmpeq_epi8(b, zero)))) << t;
+    }
+#endif
     for (; t + 8 <= m; t += 8) {
         uint64_t bytes;
         std::memcpy(&bytes, x + t, 8);

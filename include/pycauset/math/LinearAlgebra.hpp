@@ -74,7 +74,7 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m);
 //   product (64 for integers, a quarter of the blocks for floats); then the product is computed.
 // - pending_product_diagonal: diagonal(m, offset) of a float product, row i of A times column i of
 //   B (O(n k)), as sum(A[rows] * B.T[cols], axis=1) by bands; tier A (LAZY.md §3), as trace.
-std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& m, const std::vector<uint64_t>& rows, uint64_t c0,
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& m, Positions rows, uint64_t c0,
                                                    uint64_t width);
 std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& m, uint64_t i, uint64_t j);
 std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& m, int64_t offset);

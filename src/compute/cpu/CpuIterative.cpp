@@ -201,7 +201,7 @@ namespace {
 // float64 / complex128 otherwise: promotion::resolve_linalg's): value t and the vectors written from
 // double precision, rounded once.
 struct TopkOut {
-    std::function<void(uint64_t, std::complex<double>)> value;
+    VectorBase* values = nullptr;
     MatrixBase* vectors = nullptr;
     uint64_t n = 0;
     uint64_t k = 0;
@@ -214,7 +214,12 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
     if (factor != std::complex<double>(1.0, 0.0))
         for (std::complex<double>& z : vals) z *= factor;
     const std::vector<size_t> order = topk_order(vals);
-    for (uint64_t t = 0; t < out.k; ++t) out.value(t, vals[order[t]]);
+    visit_dtype(out.values->get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::Rules<T>::is_float)
+            cls::expect<DenseVector<T>>(*out.values).fill([&](uint64_t t) { return rules::Rules<T>::from_complex(vals[order[t]]); });
+        else throw std::logic_error("eig_topk: the values' vector is not of a float dtype");
+    });
     if (!out.vectors) return;
     visit_dtype(out.vectors->get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -260,23 +265,13 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     if (k > n) {
         throw std::invalid_argument(std::string(op) + ": k exceeds the matrix size");
     }
-    if (values.size() < static_cast<uint64_t>(k)) {
-        throw std::invalid_argument("eig_topk: output vector is too small");
+    if (values.size() != static_cast<uint64_t>(k)) {
+        throw std::invalid_argument("eig_topk: the values' vector must have k elements");
     }
     TopkOut out;
     out.n = static_cast<uint64_t>(n);
     out.k = static_cast<uint64_t>(k);
-    // The outputs the entry made: a dense float vector and matrix of a float dtype (cls::expect
-    // throws for another class).
-    visit_dtype(values.get_data_type(), [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_float) {
-            auto* w = &cls::expect<DenseVector<T>>(values);
-            out.value = [w](uint64_t t, std::complex<double> z) { w->set(t, rules::Rules<T>::from_complex(z)); };
-        } else {
-            throw std::logic_error("eig_topk: the values' vector is not of a float dtype");
-        }
-    });
+    out.values = &values;
     if (vectors) {
         if (vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() || vectors->is_transposed())
             throw std::runtime_error("eig_topk: eigenvectors must be a new n x k float matrix");

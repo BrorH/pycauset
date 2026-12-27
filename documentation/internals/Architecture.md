@@ -1370,11 +1370,10 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 32 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
-- `src/bindings/matrix_indexing.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
@@ -1433,11 +1432,10 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 47 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 46 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
-- `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuKernelsCommon.hpp`

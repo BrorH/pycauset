@@ -257,10 +257,8 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     } else if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) {
         // A cast view of causal bits (k C, C + cI): each cell from its bit's word, as cell() (the
         // bits' get() per cell: diagonal of 2.5 C at n = 1024 15 us, NumPy 1.7).
-        if (typed.is_materialized()) {
-            for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
-            return;
-        }
+        if (const auto* w = typed.written())
+            return typed.is_transposed() ? diagonal_values<W>(*w, a, c0, r0, n, dst) : diagonal_values<W>(*w, a, r0, c0, n, dst);
         const TriangularMatrix<bool>& b = typed.bits();
         const access::Layout L = access::layout_of(b);
         const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
@@ -323,8 +321,9 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         // C +- C^T over C's strict bits: each cell from its bit's word, as base_get (get() per cell:
         // diagonal(C + C.T, 1) at n = 1024 13 us, NumPy 2). Upper (i, j) is `one` / `zero` by
         // C(i, j), lower its mirror (negated for C - C^T); the diagonal `zero`, or 0 for C - C^T.
+        if (const auto* w = typed.written()) return diagonal_values<W>(*w, a, r0, c0, n, dst);
         const TriangularMatrix<bool>& b = typed.bits();
-        if (typed.is_materialized() || b.is_transposed() || b.has_diagonal()) {
+        if (b.is_transposed() || b.has_diagonal()) {
             for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
             return;
         }
