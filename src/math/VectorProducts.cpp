@@ -163,8 +163,8 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
         visit_dtype(a.get_data_type(), [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::Rules<T>::is_int) {
-                const T* x = cls::data<T>(a);
-                const T* y = cls::data<T>(b);
+                const T* x = cls::data<T>(a, PYCAUSET_READ);
+                const T* y = cls::data<T>(b, PYCAUSET_READ);
                 if (!x || !y) return;
                 run([x](uint64_t i) { return int128{x[i]}; }, [y](uint64_t i) { return int128{y[i]}; });
                 done = true;
@@ -215,8 +215,8 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
     std::unique_ptr<MatrixBase> out;
     auto run = [&](auto tag) {
         using C = typename decltype(tag)::type;
-        const C* pa = cls::data<C>(a);
-        const C* pb = cls::data<C>(b);
+        const C* pa = cls::data<C>(a, PYCAUSET_READ);
+        const C* pb = cls::data<C>(b, PYCAUSET_READ);
         if (!pa || !pb) return;
         // x . y with x the conjugated one when exactly one is (dotc conjugates its first operand).
         const C* x = (cb && !ca) ? pb : pa;
@@ -276,8 +276,8 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     // over the words in parallel blocks; matmul's int32 (the general 1 x n @ n x 1 bit product
     // transposed the column first: 11.7 ms at n = 2^20).
     if (da == DataType::BIT && db == DataType::BIT && r == DataType::INT32) {
-        const uint64_t* wa = cls::data<bool>(a);
-        const uint64_t* wb = cls::data<bool>(b);
+        const uint64_t* wa = cls::data<bool>(a, PYCAUSET_READ);
+        const uint64_t* wb = cls::data<bool>(b, PYCAUSET_READ);
         const auto one = std::complex<double>(1.0, 0.0);
         if (wa && wb && a.get_scalar() == one && b.get_scalar() == one && a.size() <= uint64_t{INT32_MAX}) {
             const uint64_t n = a.size(), words = n / 64, tail = n % 64;

@@ -246,17 +246,13 @@ inline const TriangularMatrix<bool>* view_bits(const MatrixBase& m) {
     return b != nullptr ? &b->bits() : nullptr;
 }
 
-// The stored elements of a dense matrix or vector of T (its storage: the view state, window,
-// factor and conjugation, is the caller's to apply), or nullptr when `o` is another class or dtype.
-template <typename T, typename B>
-auto data(const B& o) {  // const T* (const uint64_t*, the words, for bool)
-    if constexpr (std::is_base_of_v<VectorBase, B>) {
-        const auto* v = as<DenseVector<T>>(o);
-        return v != nullptr ? v->data(PYCAUSET_READ) : nullptr;
-    } else {
-        const auto* m = as<DenseMatrix<T>>(o);
-        return m != nullptr ? m->data() : nullptr;
-    }
+// The stored elements of a dense vector of T (its storage: the window, factor and conjugation are the
+// caller's to apply), or nullptr when `v` is another class or dtype. The caller's own read key
+// (Keys.hpp): a storage's bytes are never handed out without one.
+template <typename T>
+auto data(const VectorBase& v, key::Read read) {  // const T* (const uint64_t*, the words, for bool)
+    const auto* d = as<DenseVector<T>>(v);
+    return d != nullptr ? d->data(read) : nullptr;
 }
 
 namespace detail {
