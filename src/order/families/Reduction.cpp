@@ -115,15 +115,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
                 // covered |= future(j): row j bit b is column j + 1 + b.
                 const uint64_t jb = n - 1 - j;
                 if (jb == 0) return;
-                const uint64_t* rj = futures->words(j);
-                const uint64_t s = j + 1, sw = s >> 6, sh = s & 63;
-                for (uint64_t p = 0; p * 64 < jb; ++p) {
-                    uint64_t w = rj[p];
-                    const uint64_t r2 = jb - p * 64;
-                    w &= low_bits(r2);
-                    covered[sw + p] |= w << sh;
-                    if (sh != 0) covered[sw + p + 1] |= w >> (64 - sh);
-                }
+                or_bits(covered.data(), j + 1, futures->words(j), jb);
             });
             // Transitivity: a column of `covered` outside future(i) is a path i -> l -> j without
             // i -> j. Every non-transitive order shows one in some row: of the violations

@@ -48,13 +48,11 @@ static LuPivots pivots_of(const MatrixBase& a) {
         return out;
     }
     if ((st == Structure::DIAGONAL || st == Structure::TRIANGULAR) && !a.is_subview()) {  // (a window need not be)
-        out.pivots.resize(n);
-        read_diagonal(a, out.pivots.data());
+        out.pivots = diagonal_values<std::complex<double>>(a);
         return out;
     }
     const auto [f, piv] = lu_factor_u(a);  // (planned there, before anything is written; U alone is read)
-    out.pivots.resize(n);
-    read_diagonal(*f, out.pivots.data());
+    out.pivots = diagonal_values<std::complex<double>>(*f);
     const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i)
         if (ip[i] != static_cast<int32_t>(i)) out.odd_permutation = !out.odd_permutation;

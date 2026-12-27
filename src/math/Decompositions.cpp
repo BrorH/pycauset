@@ -375,9 +375,7 @@ static std::vector<std::complex<double>> lapack_diagonal(const MatrixBase& a, bo
     if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || a.is_subview()) return {};
     const DataType dt = promotion::resolve_linalg(a.get_data_type());
     single = dt == DataType::FLOAT32 || dt == DataType::COMPLEX64;
-    std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-    if (d.empty()) return {};
-    read_diagonal(a, d.data());
+    auto d = diagonal_values<std::complex<double>>(a);
     for (auto& z : d) {
         if (single) z = std::complex<double>(std::complex<float>(z));
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return {};

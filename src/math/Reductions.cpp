@@ -118,11 +118,7 @@ static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     const DataType dt = m.get_data_type();
     if (!pv || !(is_blas_dtype(dt) || product_counts(*pv, dt))) return std::nullopt;
     const ProductView* p = &*pv;
-    auto ones = [](uint64_t n) {
-        auto v = std::make_unique<DenseVector<double>>(n, std::string());
-        std::fill(v->data(PYCAUSET_RAW), v->data(PYCAUSET_RAW) + n, 1.0);
-        return v;
-    };
+    auto ones = [](uint64_t n) { return vector_of<double>(n, [](uint64_t) { return 1.0; }); };
     const auto col = vector_matrix_multiply(*ones(p->left->rows()), *p->left);  // 1^T L
     const auto row = matrix_vector_multiply(*p->right, *ones(p->right->cols()));  // R 1
     const uint64_t k = p->left->cols();

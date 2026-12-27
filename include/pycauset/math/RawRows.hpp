@@ -159,6 +159,26 @@ PYCAUSET_SCALAR_INLINE void for_each_bit(const uint64_t* words, uint64_t nbits, 
     for (uint64_t q = 0; q * 64 < nbits; ++q)
         for (uint64_t v = words[q] & low_bits(nbits - q * 64); v; v &= v - 1) f(q * 64 + static_cast<uint64_t>(std::countr_zero(v)));
 }
+// src's first nbits bits or-ed into dst from bit `at` on (padding bits of src's last word are not read;
+// no word of dst past the last bit is touched).
+inline void or_bits(uint64_t* __restrict dst, uint64_t at, const uint64_t* __restrict src, uint64_t nbits) {
+    uint64_t* const d = dst + at / 64;
+    const uint64_t sh = at % 64, full = nbits / 64, rest = nbits % 64;
+    if (sh == 0) {
+        for (uint64_t p = 0; p < full; ++p) d[p] |= src[p];
+        if (rest) d[full] |= src[full] & low_bits(rest);
+        return;
+    }
+    for (uint64_t p = 0; p < full; ++p) {
+        d[p] |= src[p] << sh;
+        d[p + 1] |= src[p] >> (64 - sh);
+    }
+    if (rest) {
+        const uint64_t w = src[full] & low_bits(rest);
+        d[full] |= w << sh;
+        if (sh + rest > 64) d[full + 1] |= w >> (64 - sh);
+    }
+}
 // A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
 // masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
 inline void transpose_bits64(uint64_t* a) {

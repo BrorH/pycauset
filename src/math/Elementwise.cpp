@@ -313,19 +313,8 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
     if (square_pair && (a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE) &&
         structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, rules::int_dtype(to_signed, 64)).structure ==
             Structure::DIAGONAL) {
-        auto diag_row = [n](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
-            const DataType dt = rules::int_dtype(m.get_data_type() != DataType::UINT64, 64);
-            auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
-            int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data(PYCAUSET_RAW))
-                                                  : static_cast<DenseMatrix<int64_t>&>(*row).data(PYCAUSET_RAW);
-            read_diagonal(m, dst);
-            return row;
-        };
-        const auto ra = diag_row(a), rb = diag_row(b);
-        if (ra && rb) {
-            auto r = checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range);
-            return diagonal_from_vector(*as_vector(std::move(r)));
-        }
+        const auto ra = as_row_matrix(*diagonal_of(a, 0)), rb = as_row_matrix(*diagonal_of(b, 0));
+        return diagonal_from_vector(*as_vector(checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range)));
     }
     return rule_structure(op, a, b, checked_int64_elementwise(op, a, b, to_signed, zip::broadcast_shape(a, b, name), range));
 }
