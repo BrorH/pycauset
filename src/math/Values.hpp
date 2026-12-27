@@ -230,11 +230,11 @@ inline bool typed_readable(const MatrixBase& a) {
 
 // Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
 // stored values in bulk (RawRows.hpp) where the class has a bulk reader, the rule over the span,
-// element by element otherwise. Not for windows of structured classes (typed_readable).
+// element by element otherwise. Not for windows of structured classes (typed_readable). Under the
+// view (s, conj): a's own, or a reader's other one.
 template <typename C, typename Src>
-void read_rows_into(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, C* dst) {
-    const std::complex<double> s = a.get_scalar();
-    const bool conj = a.is_conjugated(), anti = a.get_structure() == Structure::ANTISYMMETRIC;
+void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, bool conj, uint64_t i0, uint64_t i1, C* dst) {
+    const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
     const uint64_t cols = a.cols();
     using In = std::decay_t<decltype(m.get(0, 0))>;
     bool done = false;
@@ -685,7 +685,7 @@ private:
 
     template <typename Src>
     static bool rows_typed(const Reader& r, uint64_t i0, uint64_t i1, C* buf) {
-        read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, i0, i1, buf);
+        read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, r.s_, r.conj_, i0, i1, buf);
         return true;
     }
 
@@ -861,7 +861,7 @@ private:
             }
             return buf;
         }
-        read_rows_into<C>(m, r.a_, i, i + 1, buf);
+        read_rows_into<C>(m, r.a_, r.s_, r.conj_, i, i + 1, buf);
         return buf + j0;
     }
 

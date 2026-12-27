@@ -167,6 +167,8 @@ public:
     T zero() const { return zero_; }
     Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // The packed copy a write made (its stored values, no factor), or null.
+    const SymmetricMatrix<T>* written() const { return materialized_.get(); }
     // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
     std::shared_ptr<MemoryMapper> shared_mapper() const override {
         return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
@@ -350,6 +352,8 @@ public:
     const TriangularMatrix<bool>& bits() const override { return *bits_; }
     const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // The packed copy a write made (its stored values, no factor), or null.
+    const TriangularMatrix<T>* written() const { return materialized_.get(); }
     // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
     std::shared_ptr<MemoryMapper> shared_mapper() const override {
         return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
@@ -476,13 +480,5 @@ inline constexpr bool is_bit_scaled_cell_v =
     std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> || std::is_same_v<T, double>;
 template <typename T>
 inline constexpr bool is_bit_closure_cell_v = is_bit_scaled_cell_v<T> || std::is_same_v<T, std::complex<double>>;
-
-// The element type of a closure class (void for any other class).
-template <typename M>
-struct bit_closure_element { using type = void; };
-template <typename T>
-struct bit_closure_element<BitClosure<T>> { using type = T; };
-template <typename T>
-struct bit_closure_element<BitScaledMatrix<T>> { using type = T; };
 
 }  // namespace pycauset

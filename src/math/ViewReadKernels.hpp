@@ -89,7 +89,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     const uint64_t TILE = std::clamp<uint64_t>((i1 - i0) / 32, 1, 32);
     ParallelFor(0, (i1 - i0 + TILE - 1) / TILE, [&](size_t t) {
         const uint64_t r0 = i0 + t * TILE, r1 = std::min(i1, r0 + TILE);
-        read_rows_into<W>(m, a, r0, r1, dst + (r0 - i0) * cols);
+        read_rows_into<W>(m, a, s, conj, r0, r1, dst + (r0 - i0) * cols);
     });
 }
 

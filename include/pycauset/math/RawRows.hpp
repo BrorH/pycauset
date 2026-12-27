@@ -1,5 +1,6 @@
 #pragma once
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // Bulk reads of stored values: rows [i0, i1) of m.get(i, j) (the class's typed accessor:
@@ -10,9 +11,8 @@
 //
 // The values are those of m.get(i, j), except that the antisymmetric diagonal reads +0 (the
 // logical value; get() returns what is stored): callers apply the view rule
-// (math/ViewValue.hpp) to them as before. Returns false for classes without a bulk reader
-// (bit storage, identity, closures, windows of structured classes): callers
-// then read element by element.
+// (math/ViewValue.hpp) to them as before. Every matrix class has a bulk reader; false only for a
+// window of a structured class or of bits (values::typed_readable keeps those out).
 
 #include <algorithm>
 #include <array>
@@ -33,20 +33,19 @@
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
+#include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
 
+// (Every class with a kind of its own: ClassQuestions.hpp. T is the element type its get() returns.)
 template <typename T, typename Src>
-inline constexpr bool has_raw_rows_v =
-    (cls::kind_v<Src> == cls::Kind::Closure || cls::kind_v<Src> == cls::Kind::BitScaled)
-        ? std::is_same_v<T, typename bit_closure_element<Src>::type>  // views over causal bits
-        : std::is_same_v<T, bool>
-        ? (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>)
-        : (std::is_same_v<Src, DenseMatrix<T>> || std::is_same_v<Src, TriangularMatrix<T>> ||
-           std::is_same_v<Src, SymmetricMatrix<T>> || std::is_same_v<Src, DiagonalMatrix<T>>);
+inline constexpr bool has_raw_rows_v = false;
+template <typename T, typename Src>
+    requires(cls::kind_v<Src> != cls::Kind::Other)
+inline constexpr bool has_raw_rows_v<T, Src> = std::is_same_v<T, std::decay_t<decltype(std::declval<const Src&>().get(0, 0))>>;
 
 // Bit storage: bits [b0, b0 + len) of a packed row (64 per word, bit k of word w is element
 // 64 w + k) into bytes, eight at a time from a byte of the row (one table load: byte -> eight 0 / 1
@@ -274,9 +273,8 @@ void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, T* __restri
 
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
 // write has made it a packed copy (materialized), not a window, and for a closure only over a
-// strict, untransposed C. Every other class answers by its class alone. The one test of
-// raw_rows below (answering by class promised a written view, K = 3 * C; K[0, 1] = 5, a read
-// it could not give).
+// strict, untransposed C. Every other class answers by its class alone. (A
+// written view's packed copy is read by raw_rows as any other packed storage.)
 template <typename Src>
 bool bit_view_rows_readable(const Src& m) {
     if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) return !m.is_materialized() && !m.is_subview();
@@ -290,9 +288,17 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
     if constexpr (!has_raw_rows_v<T, Src>) {
         return false;
     } else {
+        constexpr cls::Kind kKind = cls::kind_v<Src>;
         const uint64_t cols = m.cols();
         const uint64_t nr = i1 - i0;
-        if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) {
+        if constexpr (kKind == cls::Kind::BitScaled) {
+            // Written since (K = 3 * C; K[0, 1] = 5): its packed copy, stored untransposed.
+            if (const auto* w = m.written(); w && !m.is_subview()) {
+                access::Layout L = access::layout_of(*w);
+                L.transposed = m.is_transposed();
+                planned_rows(L, i0, i1, dst, [](T v) { return v; });
+                return true;
+            }
             // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
@@ -328,10 +334,11 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             if (shift)  // the diagonal shift of a strict C (C + I)
                 for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = *shift;
             return true;
-        } else if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
+        } else if constexpr (kKind == cls::Kind::Closure) {
             // The stored values `one` / `zero` from C's strict upper bits, as get() (no view):
             // upper (i, j) is one where C(i, j) is set; lower (i, j) mirrors (j, i), negated for
             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).
+            if (const auto* w = m.written(); w && !m.is_subview()) return raw_rows<T>(*w, i0, i1, dst);
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
             const access::Layout L = access::layout_of(c);
@@ -346,7 +353,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 if (!len) continue;
                 const uint64_t* w = srow(i);
                 T* out = dst + (i - i0) * cols + (i + 1);
-                for (uint64_t b = 0; b < len; ++b) out[b] = bit_at(w, b) ? one : zero;
+                select_words(w, 0, len, zero, one, out);
             }
             for (uint64_t j = 0; j < std::min(i1, cols); ++j) {  // lower part: column i of row j
                 const uint64_t* w = srow(j);
@@ -354,11 +361,11 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     if (bit_at(w, i - (j + 1))) dst[(i - i0) * cols + j] = lower_one;
             }
             return true;
-        } else if constexpr (rules::Rules<T>::is_bool) {
+        } else if constexpr (kKind == cls::Kind::DenseBits || kKind == cls::Kind::TriangleBits) {
             // Bit storage (no windows: get() of the bit classes does not apply them).
             if (m.is_subview()) return false;
             const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data(PYCAUSET_READ));
-            if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits) {
+            if constexpr (kKind == cls::Kind::DenseBits) {
                 auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + r * m.stride_bytes()); };
                 if (!m.is_transposed()) {
                     for (uint64_t i = i0; i < i1; ++i) unpack_bits(srow(i), 0, cols, dst + (i - i0) * cols);
@@ -385,7 +392,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 }
             }
             return true;
-        } else if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
+        } else if constexpr (kKind == cls::Kind::Dense) {
             // Windows too: get() reads storage (row_offset + i, col_offset + j), swapped when
             // transposed.
             const uint64_t bc = m.base_cols();
@@ -401,7 +408,12 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
             }
             return true;
-        } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
+        } else if constexpr (kKind == cls::Kind::Identity) {
+            if (m.is_subview()) return false;
+            std::fill(dst, dst + nr * cols, T(0));
+            for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = T(1);
+            return true;
+        } else if constexpr (kKind == cls::Kind::Diagonal) {
             if (m.get_structure() != Structure::DIAGONAL || m.is_subview()) return false;
             std::fill(dst, dst + nr * cols, T(0));
             const T* d = m.data(PYCAUSET_READ);
@@ -409,7 +421,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             return true;
         } else {
             if (m.is_subview()) return false;
-            if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
+            if constexpr (kKind == cls::Kind::Triangle) {
                 planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
             } else {
                 // Symmetric family: (i, j) = stored(i, j) for j >= i, mirror(stored(j, i)) below
