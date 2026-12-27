@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 nat = pc._native
+pytestmark = pytest.mark.usefixtures("roomy")  # (the read gate takes RAM storage only)
 
 
 def _bool_symmetric(n, seed):

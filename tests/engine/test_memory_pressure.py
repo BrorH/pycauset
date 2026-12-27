@@ -89,7 +89,11 @@ def test_pressure_reading_is_sane():
     if sys.platform.startswith("linux"):
         # PSI where the kernel has it (-1 without): a share of the time.
         assert q["stall"] == -1 or 0.0 <= q["stall"] <= 1.0
-        assert q["full_stall"] == -1 or 0.0 <= q["full_stall"] <= q["stall"] + 1e-9 or q["stall"] == -1
+        # "full" is a part of "some", up to the kernel's rounding: each total is cut to whole
+        # microseconds on its own, so an increment of one can be 1 us ahead of the other's. The
+        # smoothing weighs an increment by 1e-6 / (dt + 1) a microsecond and the cuts cancel from
+        # one reading to the next: 2e-6 at most.
+        assert q["full_stall"] == -1 or 0.0 <= q["full_stall"] <= q["stall"] + 2e-6 or q["stall"] == -1
 
 
 def test_a_reserve_above_half_the_ram_never_makes_memory_short():

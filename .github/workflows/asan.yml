@@ -133,4 +133,4 @@ jobs:
           [ "$shards" -gt "$cores" ] && shards=$cores
           [ "$shards" -lt 1 ] && shards=1
           echo "test processes: $shards (cores: $cores)"
-          python tools/pytest_shards.py "$shards" -o pythonpath= -q -s -x --durations=8
+          python tools/pytest_shards.py "$shards" -o pythonpath= -q -s --durations=8

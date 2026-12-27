@@ -159,7 +159,7 @@ def test_an_operation_that_reads_every_element_builds_the_bits_once_with_a_notic
         _same(c.C @ c.C, r.C @ r.C)
 
 
-def test_the_path_count_builds_the_bits_as_planned(notice_every_build):
+def test_the_path_count_builds_the_bits_as_planned(notice_every_build, roomy):
     # C @ C reads its operands through the order layer (the paths family): B's rows on demand,
     # so the planner builds the bits first, as planned (no notice). It was the one operation
     # whose pool workers touched the bits first (announced after the operation).

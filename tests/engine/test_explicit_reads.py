@@ -101,9 +101,12 @@ def test_explicit_and_mapped_routes_give_the_same_values(n):
         assert _same(on, off)
         assert log_on == ["io.explicit"] and log_off == ["io.mapped: explicit reads off"]
         # And NumPy's values (the export reads through the mapping).
-        e = np.asarray(C).astype(np.float64)
-        np.testing.assert_allclose(on[0], e @ np.asarray(v), rtol=1e-12, atol=1e-9)
-        assert int(on[4][0]) == int(e.sum())
+        # A block of rows at a time: whole in float64 it is 8.7 GB at n = 33,001, and the other test
+        # processes on the machine were refused memory while it lived.
+        e, x = np.asarray(C), np.asarray(v)
+        ev = np.concatenate([e[i:i + 1024].astype(np.float64) @ x for i in range(0, n, 1024)])
+        np.testing.assert_allclose(on[0], ev, rtol=1e-12, atol=1e-9)
+        assert int(on[4][0]) == int(np.count_nonzero(e))
 
 
 @pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int32])
