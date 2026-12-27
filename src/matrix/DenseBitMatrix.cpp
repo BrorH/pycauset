@@ -1,4 +1,5 @@
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/core/Stored.hpp"
@@ -83,7 +84,7 @@ void DenseMatrix<bool>::fill(bool value) {
     set_conjugated(false);  // conj of real values is a no-op flag; the fill replaces them
     // Every stored word through the sink (core/Stored.hpp): a row's words past its last column
     // stay zero (padding to the end of the 64-byte row: kernels that count whole words rely on it).
-    const uint64_t words_per_row = stride_bytes_ / 8, used = (base_cols() + 63) / 64;
+    const uint64_t words_per_row = stride_bytes_ / 8, used = words_of(base_cols());
     const uint64_t last = last_word_mask(base_cols());
     if (is_subview()) {  // (a window's own storage: not written whole)
         for (uint64_t i = 0; i < rows(); ++i)
@@ -185,12 +186,12 @@ void DenseMatrix<bool>::fill_random(double density, std::optional<uint64_t> seed
     ensure_unique();
     io::Stored out(*this, /*whole=*/true);
     io::Bits bits = out.bits();
-    const uint64_t words = (c + 63) / 64;
+    const uint64_t words = words_of(c);
     for (uint64_t i = 0; i < r; ++i) {
         uint64_t* row = bits.get(i, 0, words);
         std::fill(row, row + words, uint64_t{0});
         for (uint64_t j = 0; j < c; ++j)
-            if (d(gen)) row[j / 64] |= uint64_t{1} << (j % 64);
+            if (d(gen)) set_bit(row, j);
         bits.put(row, i, 0, words);
     }
     out.finish();

@@ -21,6 +21,7 @@
 
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -79,7 +80,7 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, io::Stored& out) {
     core::PoolScratch<C> as(at * n), bs(bt * q);
     // Bits: b's rows packed once a tile (qw words each), each result row the or of b's row
     // shifted to every j where a[i, j] is set (a word a 64 values, not a byte).
-    const uint64_t qw = (q + 63) / 64;
+    const uint64_t qw = words_of(q);
     std::optional<core::PoolScratch<uint64_t>> bp;
     if constexpr (S == Store::Bits) bp.emplace(bt * qw);
     for (uint64_t i0 = 0; i0 < m; i0 += at) {

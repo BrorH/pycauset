@@ -5,6 +5,7 @@
 #include "matrix_indexing.hpp"
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -1112,14 +1113,14 @@ inline void write_bits(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, cons
     if (out_v) {
         uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data(PYCAUSET_RAW);
         for (uint64_t k = k0; k < k1; ++k)
-            if (chunk_value<bool>(chunk, k - k0)) w[k >> 6] |= uint64_t{1} << (k & 63);
+            if (chunk_value<bool>(chunk, k - k0)) set_bit(w, k);
     } else {
         auto& o = cls::expect<DenseMatrix<bool>>(*out_m);
         uint64_t* w = o.data(PYCAUSET_RAW);
         const uint64_t os = o.stride_bytes() / 8;
         for (uint64_t k = k0; k < k1; ++k) {
             const uint64_t r = k / cols, c = k % cols;
-            if (chunk_value<bool>(chunk, k - k0)) w[r * os + (c >> 6)] |= uint64_t{1} << (c & 63);
+            if (chunk_value<bool>(chunk, k - k0)) set_bit(w + r * os, c);
         }
     }
 }

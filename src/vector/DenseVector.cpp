@@ -1,4 +1,5 @@
 #include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include <cstring>
 #include <memory>
 #include <filesystem>
@@ -10,7 +11,7 @@ DenseVector<bool>::DenseVector(uint64_t n, const std::string& backing_file)
     : DenseVectorBase(n) {
     // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
     // over the same storage (math/VectorOps.hpp).
-    uint64_t size_in_bytes = (((n + 63) / 64) * 8 + 63) & ~63ULL;
+    uint64_t size_in_bytes = (words_of(n) * 8 + 63) & ~63ULL;
     
     initialize_storage(size_in_bytes, backing_file, "vector_bit", 8, 
                       pycauset::Structure::VECTOR, pycauset::DataType::BIT,
@@ -25,7 +26,7 @@ DenseVector<bool>::DenseVector(uint64_t n,
     : DenseVectorBase(n) {
     // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
     // over the same storage (math/VectorOps.hpp).
-    uint64_t size_in_bytes = (((n + 63) / 64) * 8 + 63) & ~63ULL;
+    uint64_t size_in_bytes = (words_of(n) * 8 + 63) & ~63ULL;
     
     initialize_storage(size_in_bytes, backing_file, "", 8, 
                       pycauset::Structure::VECTOR, pycauset::DataType::BIT,
@@ -44,25 +45,12 @@ void DenseVector<bool>::set(uint64_t i, bool value) {
     if (i >= n_) throw std::out_of_range("Index out of bounds");
     ensure_unique();  // copy-on-write (and the derived-value cache's invalidation gate)
 
-    uint64_t word_index = i / 64;
-    uint64_t bit_index = i % 64;
-
-    uint64_t* ptr = data(PYCAUSET_RAW);
-    if (value) {
-        ptr[word_index] |= (1ULL << bit_index);
-    } else {
-        ptr[word_index] &= ~(1ULL << bit_index);
-    }
+    put_bit(data(PYCAUSET_RAW), i, value);
 }
 
 bool DenseVector<bool>::get(uint64_t i) const {
     if (i >= n_) throw std::out_of_range("Index out of bounds");
-
-    uint64_t word_index = i / 64;
-    uint64_t bit_index = i % 64;
-
-    const uint64_t* ptr = data(PYCAUSET_READ);
-    return (ptr[word_index] >> bit_index) & 1ULL;
+    return bit_at(data(PYCAUSET_READ), i);
 }
 
 double DenseVector<bool>::element_as_double(uint64_t i) const {

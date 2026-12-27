@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pycauset/core/Keys.hpp"
+#include "pycauset/core/BitWords.hpp"
 // The access planner (documentation/dev/design/ACCESS_PLANNER.md §3): the one place that knows where
 // a matrix's stored values lie and in which order a region of them is read.
 //
@@ -326,7 +327,7 @@ void piece_runs(const Layout& L, const Region& g, const Piece& p, F&& f) {
         const uint64_t a = mirror_first(L, g, r);
         if (a >= g.i1) continue;
         if (L.elem) f(r, L.at(r, a), (g.i1 - a) * L.elem);
-        else f(r, L.stored_row(r).ptr + a / 64 * 8, ((g.i1 + 63) / 64 - a / 64) * 8);
+        else f(r, L.stored_row(r).ptr + a / 64 * 8, (words_of(g.i1) - a / 64) * 8);
     }
 }
 

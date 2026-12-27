@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "pycauset/math/EntryPlan.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "Pattern.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
@@ -289,7 +290,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     // takes its padding words with it).
     auto pack = [&](uint64_t i, uint64_t c, const Out* x, uint64_t len) {
         if constexpr (rules::Rules<Out>::is_bool) {
-            const uint64_t w0 = c / 64, w1 = w0 + (len + 63) / 64;
+            const uint64_t w0 = c / 64, w1 = w0 + words_of(len);
             uint64_t* w = words.get(i, w0, w1);
             for (uint64_t q = 0; 64 * q < len; ++q) w[w0 + q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
             words.put(w, i, w0, w1);

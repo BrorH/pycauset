@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -217,7 +218,7 @@ namespace detail {
 // The bytes of stored row i's values (bits: whole words), the row's padding after them.
 inline uint64_t row_value_bytes(const access::Layout& L, uint64_t i) {
     const uint64_t n = L.cols - L.first(i);
-    return L.elem ? n * L.elem : (n + 63) / 64 * 8;
+    return L.elem ? n * L.elem : words_of(n) * 8;
 }
 }  // namespace detail
 

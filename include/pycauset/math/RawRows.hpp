@@ -83,7 +83,6 @@ inline uint64_t pack_bytes(const bool* x, uint64_t m) {
 
 // The bits in use of the last word of a row of `nbits` bits (a multiple of 64: the whole word).
 inline constexpr uint64_t last_word_mask(uint64_t nbits) { return low_bits((nbits + 63) % 64 + 1); }
-inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
 // where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`
 // per element, or a value computed from a bit (bit * 2.5), became a branch on random bits that
@@ -204,13 +203,13 @@ inline void transpose_bits64(uint64_t* a) {
 inline constexpr uint64_t kMirrorBlocks = 256;  // (16,384 columns: a copy of 32 MB at most)
 template <typename ParallelForFn>
 inline void mirror_upper_bits(uint64_t* words, uint64_t stride, uint64_t n, ParallelForFn&& parallel_for) {
-    const uint64_t nb = (n + 63) / 64;
+    const uint64_t nb = words_of(n);
     std::vector<uint64_t> up(std::min(n, 64 * kMirrorBlocks) * std::min(nb, kMirrorBlocks));
     for (uint64_t i0 = 0; i0 < nb; i0 += kMirrorBlocks) {
         const uint64_t i1 = std::min(nb, i0 + kMirrorBlocks), w = i1 - i0;
         for (uint64_t j0 = 0; j0 <= i0; j0 += kMirrorBlocks) {  // tile (j0, i0) of the upper part into (i0, j0)
             const uint64_t j1 = std::min(i1, j0 + kMirrorBlocks), r0 = 64 * j0, r1 = std::min(n, 64 * j1);
-            parallel_for((r1 - r0 + 63) / 64, [&](size_t k) {  // rows [r0, r1)'s words [i0, i1)
+            parallel_for(words_of(r1 - r0), [&](size_t k) {  // rows [r0, r1)'s words [i0, i1)
                 for (uint64_t r = r0 + 64 * k; r < std::min(r1, r0 + 64 * (k + 1)); ++r)
                     std::memcpy(up.data() + (r - r0) * w, words + r * stride + i0, w * sizeof(uint64_t));
             });
@@ -247,7 +246,7 @@ inline uint64_t bits_from(const uint64_t* words, uint64_t nw, uint64_t first, ui
 // (the bits past width zero): the one copy between bit rows of different first columns (a
 // triangle's rows into dense words and back, a window of either).
 inline void row_window(const uint64_t* words, uint64_t nw, uint64_t first, uint64_t c0, uint64_t width, uint64_t* out) {
-    const uint64_t n = (width + 63) / 64;
+    const uint64_t n = words_of(width);
     for (uint64_t q = 0; q < n; ++q) out[q] = bits_from(words, nw, first, c0 + 64 * q);
     if (n) out[n - 1] &= last_word_mask(width);
 }

@@ -89,7 +89,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
         return out.finish();
     }
     std::atomic<bool> not_transitive{false};
-    const uint64_t full_words = (n + 63) / 64 + 1;
+    const uint64_t full_words = words_of(n) + 1;
     const std::unique_ptr<RowPass> pass = m.pass();  // on the calling thread (stored bits: the read route)
     ParallelForRange(0, n, [&](size_t i0, size_t i1) {
         InOrderRows rows(*pass, i0, i1);                       // row i, in order
