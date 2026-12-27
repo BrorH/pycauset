@@ -1,0 +1,117 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "21be4331ec42eafbda8b84211fb098be58b3c427",
+  "time": "2026-12-27T02:24:44Z",
+  "author_time": "2026-12-27T02:24:44Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Benchmark database: batch run at 6c6c0a22 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "confirm_writes_pc",
+   "name": "lu[op=lu,n=54000,room=26141057024]",
+   "fullname": "confirm_writes_pc::confirm_writes_pc::lu[op=lu,n=54000,room=26141057024]",
+   "params": {
+    "op": "lu",
+    "n": 54000,
+    "room": 26141057024
+   },
+   "param": "lu,54000,26141057024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "plan": "{\"refused\": false, \"work\": 16777216, \"peak\": 23345641216, \"read\": 23328000000.0, \"write\": 0.0}",
+    "device_read_bytes": 741488737792,
+    "device_written_bytes": 196590001152,
+    "peak_private_bytes": 27235856384,
+    "peak_wset_bytes": 26290737152,
+    "ledger_read_bytes": 0,
+    "ledger_written_bytes": 23328423936,
+    "ledger": "[{\"key\": 2112431394816, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 0, \"size\": 0, \"mapped_read\": 23328000000, \"mapped_written\": 0, \"route\": \"\"}, {\"key\": 2182449135680, \"read\": 0, \"put\": 23328000000, \"written\": 0, \"created\": 23328000000, \"size\": 23328000000, \"mapped_read\": 0, \"mapped_written\": 23328000000, \"route\": \"explicit\"}, {\"key\": 2205777199168, \"read\": 0, \"put\": 23328000000, \"written\": 0, \"created\": 23328000000, \"size\": 23328000000, \"mapped_read\": 0, \"mapped_written\": 23328000000, \"route\": \"explicit\"}, {\"key\": 2229105262656, \"read\": 0, \"put\": 11664216000, \"written\": 11664211968, \"created\": 11664216000, \"size\": 11664216000, \"mapped_read\": 0, \"mapped_written\": 4032, \"route\": \"\"}, {\"key\": 2240903708736, \"read\": 0, \"put\": 11664216000, \"written\": 11664211968, \"created\": 11664216000, \"size\": 11664216000, \"mapped_read\": 0, \"mapped_written\": 4032, \"route\": \"\"}]",
+    "check": "relative error of P L U x against A x: 1.6e-13"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1110.3139626000002,
+    "max": 1110.3139626000002,
+    "mean": 1110.3139626000002,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1110.3139626000002,
+    "iqr": 0.0,
+    "q1": 1110.3139626000002,
+    "q3": 1110.3139626000002,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1110.3139626000002,
+    "hd15iqr": 1110.3139626000002,
+    "ops": 0.0009006461538665332,
+    "total": 1110.3139626000002,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-27T11:12:28.061462+00:00",
+ "version": "5.1.0",
+ "suite": "confirm_writes_pc",
+ "argv": [
+  "r2-21be4331",
+  "lu"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-21be4331",
+  "pycauset": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2x\\python\\pycauset\\__init__.py",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "496"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-2003-g21be4331ec42"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 1.243
+}
