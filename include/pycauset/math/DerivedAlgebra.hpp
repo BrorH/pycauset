@@ -346,12 +346,12 @@ inline std::optional<int64_t> derive_scalar(int64_t v0, const Relation&, Rule, c
 // complex128).
 template <typename V>
 inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>& z) {
-    auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
-    const bool ok = with_blas_data(*out, PYCAUSET_RAW, [&](auto* p) {
-        using T = std::remove_pointer_t<decltype(p)>;
-        for (size_t i = 0; i < z.size(); ++i) p[i] = rules::Rules<T>::from_complex(std::complex<double>(z[i]));
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>)
+            out = vector_of<T>(z.size(), [&](uint64_t i) { return rules::Rules<T>::from_complex(std::complex<double>(z[i])); });
     });
-    if (!ok) return nullptr;
     return out;
 }
 

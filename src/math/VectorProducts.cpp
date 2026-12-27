@@ -323,18 +323,19 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
         // Integers: three elements, each exactly in 128 bits (value bounds; no wrapping).
         const auto x = vector_values<int64_t>(a), y = vector_values<int64_t>(b);
         const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
-        auto out = ObjectFactory::create_matrix(1, 3, plan->dt, Structure::DENSE, "");
         debug_trace::set_last("cpu.cross.int");
-        for (int k = 0; k < 3; ++k) {
-            const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
-            store_checked(*out, k, int_at(x, ua, i1) * int_at(y, ub, i2) - int_at(x, ua, i2) * int_at(y, ub, i1));
-        }
-        return as_vector(std::move(out));
+        return int_vector_of(plan->dt, 3, [&](uint64_t k) {
+            const uint64_t i1 = (k + 1) % 3, i2 = (k + 2) % 3;
+            const int128 z = int_at(x, ua, i1) * int_at(y, ub, i2) - int_at(x, ua, i2) * int_at(y, ub, i1);
+            if (bounded_int_dtype(IntRange{z, z}, plan->dt) != plan->dt)
+                throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+            return z;
+        });
     }
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     auto ra = convert(*as_row_matrix(a), c);
     auto rb = convert(*as_row_matrix(b), c);
-    auto out = ObjectFactory::create_matrix(1, 3, c, Structure::DENSE, "");
+    std::unique_ptr<VectorBase> out;
     debug_trace::set_last("cpu.cross");
     visit_dtype(c, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -342,7 +343,6 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
             using R = rules::Rules<T>;
             const T* x = static_cast<const DenseMatrix<T>&>(*ra).data(PYCAUSET_READ);
             const T* y = static_cast<const DenseMatrix<T>&>(*rb).data(PYCAUSET_READ);
-            T* z = static_cast<DenseMatrix<T>&>(*out).data(PYCAUSET_RAW);
             // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
             const bool half = rules::float_part_bits(r) == 16;
             const auto mul = [&](auto p, auto q) {  // (auto: MSVC, CLAUDE.md)
@@ -352,16 +352,15 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
                 const std::complex<double> w = Q::to_complex(v);
                 return Q::from_complex({rules::held_as(w.real(), r), rules::held_as(w.imag(), r)});
             };
-            for (int k = 0; k < 3; ++k) {
-                const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
-                z[k] = R::sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
-            }
+            out = vector_of<T>(3, [&](uint64_t k) {
+                const uint64_t i1 = (k + 1) % 3, i2 = (k + 2) % 3;
+                return R::sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
+            });
         } else {
             throw std::logic_error(std::string("cross: no kernel for ") + dtype_name(c));
         }
     });
-    std::unique_ptr<MatrixBase> res = c != r ? convert(*out, r, Keep::Structure) : std::move(out);
-    return as_vector(std::move(res));
+    return c != r ? as_vector(convert(*as_row_matrix(*out), r, Keep::Structure)) : std::move(out);
 }
 
 }  // namespace pycauset

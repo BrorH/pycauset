@@ -47,7 +47,7 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
                 auto* o = reinterpret_cast<uint64_t*>(row.p);
                 for (uint64_t b = a + 1; b < m; ++b) {
                     const uint64_t bit = idx[b] - i - 1;
-                    if ((w[bit >> 6] >> (bit & 63)) & 1) o[(b - a - 1) >> 6] |= uint64_t{1} << ((b - a - 1) & 63);
+                    if (bit_at(w, bit)) o[(b - a - 1) >> 6] |= uint64_t{1} << ((b - a - 1) & 63);
                 }
             }
             res.done(row);

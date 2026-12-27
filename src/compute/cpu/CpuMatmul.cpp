@@ -236,24 +236,10 @@ namespace {
         });
     }
 
-    // B^T as packed rows (n x k bits, `wpr` words each) from B's packed words, set bits only, in
-    // parallel over blocks of 64 rows of B (each block writes its own word of every B^T row). B is
-    // plain (the caller writes views out).
+    // B^T as packed rows (n x k bits). B is plain (the caller writes views out).
     std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
-        const uint64_t k = b.rows(), n = b.cols();
-        auto bt = std::make_unique<DenseBitMatrix>(n, k, "");
-        uint64_t* bt_data = bt->data(PYCAUSET_RAW);
-        const uint64_t wpr = bt->stride_bytes() / 8;  // k bits a row
-        const uint64_t* b_data = b.data(PYCAUSET_READ);
-        const uint64_t b_words = b.stride_bytes() / 8;
-        ParallelFor(0, (k + 63) / 64, [&](size_t blk) {
-            const uint64_t i1 = std::min<uint64_t>(k, (blk + 1) * 64);
-            for (uint64_t i = blk * 64; i < i1; ++i) {
-                const uint64_t* row = b_data + i * b_words;
-                const uint64_t bit = 1ULL << (i % 64);
-                for_each_bit(row, n, [&](uint64_t j) { bt_data[j * wpr + blk] |= bit; });
-            }
-        });
+        auto bt = std::make_unique<DenseBitMatrix>(b.cols(), b.rows(), "");
+        values::bit_words(*b.transposed_clone(), *bt);
         return bt;
     }
 

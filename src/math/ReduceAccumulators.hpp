@@ -385,18 +385,12 @@ inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v,
         fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
         fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
     }
-    if (is_signed && fit64) {
-        auto out = std::make_unique<DenseVector<int64_t>>(v.size(), std::string());
-        for (size_t q = 0; q < v.size(); ++q) out->data(PYCAUSET_RAW)[q] = static_cast<int64_t>(v[q]);
-        return out;
-    }
+    if (is_signed && fit64) return vector_of<int64_t>(v.size(), [&](uint64_t q) { return static_cast<int64_t>(v[q]); });
     if (!fitu)
         throw std::overflow_error(std::string(name) + ": a " + (axis == 1 ? "row" : "column") +
                                   (std::string(name) == "prod" ? " product" : " sum") + " does not fit " +
                                   (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
-    auto out = std::make_unique<DenseVector<uint64_t>>(v.size(), std::string());
-    for (size_t q = 0; q < v.size(); ++q) out->data(PYCAUSET_RAW)[q] = static_cast<uint64_t>(v[q]);
-    return out;
+    return vector_of<uint64_t>(v.size(), [&](uint64_t q) { return static_cast<uint64_t>(v[q]); });
 }
 
 template <typename W>
@@ -404,11 +398,8 @@ std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType 
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>) {  // T sums in W
-            auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
-            for (size_t q = 0; q < v.size(); ++q) o->data(PYCAUSET_RAW)[q] = T(v[q]);  // rounded once
-            out = std::move(o);
-        }
+        if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>)  // T sums in W
+            out = vector_of<T>(v.size(), [&](uint64_t q) { return T(v[q]); });  // rounded once
     });
     if (!out) throw std::logic_error("reduce_axis: no result dtype");
     return out;

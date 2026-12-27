@@ -87,7 +87,7 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
     core::PoolScratch<uint64_t> planes(K * nw);  // plane k - 1 at planes + (k - 1) * nw
     uint64_t* const U = planes.get();
     std::fill(U, U + K * nw, uint64_t{0});
-    const auto bit = [&](uint64_t k, uint64_t j) { return (U[(k - 1) * nw + (j >> 6)] >> (j & 63)) & 1ULL; };
+    const auto bit = [&](uint64_t k, uint64_t j) { return bit_at(U + (k - 1) * nw, j); };
     for (uint64_t i = i0; i < i1; ++i) {
         if ((i & 63) == 0) core::throw_if_stopped(stop);
         std::vector<uint64_t> found(layers, 0);
@@ -125,11 +125,7 @@ void walk_rows(const Relation& m, const RowPass& pass, uint64_t i0, uint64_t i1,
             }
         });
         for (uint64_t q = 0; q * 64 < nbits; ++q) {  // transitivity: plane 1 inside row i
-            const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
-            uint64_t w = U[sw] >> sh;
-            if (sh != 0) w |= U[sw + 1] << (64 - sh);
-            const uint64_t rem = nbits - q * 64;
-            w &= low_bits(rem);
+            const uint64_t w = bits64_at(U, nw, i + 1 + q * 64) & low_bits(nbits - q * 64);
             if (w & ~row[q]) {
                 not_transitive.store(true, std::memory_order_relaxed);
                 return;
@@ -255,7 +251,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
                     const uint64_t qe = (j - 1) >> 6;  // the last word holding a row below j
                     for (uint64_t i = b0; i < b1 && i < j; ++i) {
                         const uint64_t* a = abs.data() + (i - b0) * nw;
-                        if (!((a[q] >> (j & 63)) & 1)) continue;
+                        if (!bit_at(a, j)) continue;
                         const uint64_t q0 = (i + 1) >> 6;
                         // From the middle of (i, j) out: a sprinkle's interval is widest half way
                         // (label order is time), so a bounded count passes kmax soonest there.

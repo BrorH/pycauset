@@ -753,8 +753,7 @@ bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBas
         return false;
     std::vector<W> y(n);
     if (!packed_t<W>(m, read_x<W>(v, n, w.c0).data(), 1, y.data(), &w)) return false;
-    W* out = cls::expect<DenseVector<W>>(result).data(PYCAUSET_RAW);
-    std::copy(y.begin() + w.r0, y.begin() + w.r1, out);
+    cls::expect<DenseVector<W>>(result).fill([&](uint64_t i) { return y[w.r0 + i]; });
     result.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.packed_window");
     return true;

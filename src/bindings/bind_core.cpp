@@ -21,6 +21,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -119,9 +120,7 @@ void bind_core(py::module_& m) {
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
     m.def("_norm_axis", [](const pycauset::MatrixBase& mat, double p, int axis) {
         auto v = ::without_gil({&mat}, [&] { return pycauset::vector_norms(mat, p, axis); }, Release::Early);
-        auto out = std::make_shared<pycauset::DenseVector<double>>(v.size(), std::string());
-        if (!v.empty()) std::memcpy(out->data(PYCAUSET_RAW), v.data(), v.size() * sizeof(double));
-        return std::shared_ptr<pycauset::VectorBase>(out);
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::vector_of<double>(v.size(), [&](uint64_t i) { return v[i]; }));
     }, py::arg("x").none(false), py::arg("p"), py::arg("axis"),
           "Internal: NumPy's vector p-norm of each row (axis 1) or column (axis 0), float64 (pc.norm(x, ord, axis)).");
     // Running sums and products (Scans.hpp): python/pycauset/_internal/api/reductions.py's cumsum, ...

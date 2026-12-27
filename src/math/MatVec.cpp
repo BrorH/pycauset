@@ -59,7 +59,7 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     const int64_t* z = down->data(PYCAUSET_READ);
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t diag = *reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1;  // bit 0: (i, i)
-        y[i] += z[i] - static_cast<int64_t>(diag & (x[i / 64] >> (i % 64)));
+        y[i] += z[i] - static_cast<int64_t>(diag && bit_at(x, i));
     }
     debug_trace::set_last("cpu.matvec.bool_symmetric");
     if (rd == DataType::INT64) return up;
@@ -86,32 +86,22 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     const uint64_t n = v.size();
     auto x = vector_values<int64_t>(v);
     const bool ux = vd == DataType::UINT64;
-    DenseVector<int64_t> lo(n, std::string()), hi(n, std::string());
-    for (uint64_t j = 0; j < n; ++j) {
-        const uint64_t bits = static_cast<uint64_t>(x[j]);
-        lo.data(PYCAUSET_RAW)[j] = static_cast<int64_t>(bits & 0xFFFFFFFFull);
-        hi.data(PYCAUSET_RAW)[j] = ux ? static_cast<int64_t>(bits >> 32) : (x[j] >> 32);  // floor: x = hi 2^32 + lo
-    }
-    auto pass = [&](const DenseVector<int64_t>& part) -> std::vector<int64_t> {
+    // x = hi 2^32 + lo (hi: the floor)
+    const auto lo = vector_of<int64_t>(n, [&](uint64_t j) { return x[j] & int64_t{0xFFFFFFFF}; });
+    const auto hi = vector_of<int64_t>(n, [&](uint64_t j) { return ux ? static_cast<int64_t>(static_cast<uint64_t>(x[j]) >> 32) : (x[j] >> 32); });
+    auto pass = [&](const VectorBase& part) -> std::vector<int64_t> {
         auto y = bit_matvec_rule(m0, part, part.get_data_type());
         if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
         auto out = vector_values<int64_t>(*y);
         return out;
     };
-    const std::vector<int64_t> ylo = pass(lo), yhi = pass(hi);
+    const std::vector<int64_t> ylo = pass(*lo), yhi = pass(*hi);
     const uint64_t rows = ylo.size();
-    auto out = ObjectFactory::create_vector(rows, target, Structure::VECTOR, "");
-    visit_dtype(target, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) {
-            T* o = static_cast<DenseVector<T>&>(*out).data(PYCAUSET_RAW);
-            for (uint64_t i = 0; i < rows; ++i) {
-                const int128 value = int128{yhi[i]} * (int128{1} << 32) + int128{ylo[i]};
-                if (bounded_int_dtype(IntRange{value, value}, target) != target)
-                    throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-                o[i] = static_cast<T>(value);
-            }
-        }
+    auto out = int_vector_of(target, rows, [&](uint64_t i) {
+        const int128 value = int128{yhi[i]} * (int128{1} << 32) + int128{ylo[i]};
+        if (bounded_int_dtype(IntRange{value, value}, target) != target)
+            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+        return value;
     });
     debug_trace::set_last("cpu.matvec.bit_int_halves");
     return out;
@@ -233,23 +223,20 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     const bool cplx = is_complex_dtype(vd);
     if (!cplx && causal) return nullptr;  // the bit kernel takes float32
     const uint64_t n = v.size();
-    DenseVector<double> re(n, std::string()), im(cplx ? n : 0, std::string());
+    const auto vz = vector_values<std::complex<double>>(v);  // the vector's view values
     bool imag = false;
-    for (uint64_t i = 0; i < n; ++i) {
-        const std::complex<double> z = v.get_element_as_complex(i);  // the vector's view value
+    for (const std::complex<double>& z : vz) {
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return nullptr;  // NumPy's 0 * inf terms
-        re.data(PYCAUSET_RAW)[i] = z.real();
-        if (cplx) im.data(PYCAUSET_RAW)[i] = z.imag();
         imag |= z.imag() != 0.0;
     }
-    auto pass = [&](const DenseVector<double>& x) {
+    auto pass = [&](const VectorBase& x) {
         auto y = left ? vector_matrix_multiply(x, m) : matrix_vector_multiply(m, x);
         return y->get_data_type() == DataType::FLOAT64 ? std::move(y) : nullptr;
     };
-    auto yr = pass(re);
+    auto yr = pass(*vector_of<double>(n, [&](uint64_t i) { return vz[i].real(); }));
     if (!yr) return nullptr;
     std::unique_ptr<VectorBase> yi;
-    if (imag && !(yi = pass(im))) return nullptr;
+    if (imag && !(yi = pass(*vector_of<double>(n, [&](uint64_t i) { return vz[i].imag(); })))) return nullptr;
     const uint64_t len = yr->size();
     auto row = as_row_matrix(cplx ? *vector_of<std::complex<double>>(len, [&](uint64_t i) {
         return std::complex<double>(yr->get_element_as_double(i), yi ? yi->get_element_as_double(i) : 0.0);
@@ -394,26 +381,9 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     for (const int128& value : y)
         if (bounded_int_dtype(IntRange{value, value}, target) != target)
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-    auto out = ObjectFactory::create_vector(rows, target, Structure::VECTOR, "");
-    visit_dtype(target, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) {
-            T* o = static_cast<DenseVector<T>&>(*out).data(PYCAUSET_RAW);
-            for (uint64_t i = 0; i < rows; ++i) o[i] = static_cast<T>(y[i]);
-        }
-    });
+    auto out = int_vector_of(target, rows, [&](uint64_t i) { return y[i]; });
     debug_trace::set_last("cpu.matvec.int_exact");
     return out;
-}
-
-// y_i = d_i x_i stored as T, every product known to fit T (the caller's bound).
-template <typename T>
-static bool store_diagonal_products(const int128* d, const int64_t* x, bool ux, uint64_t n, T* o) {
-    for (uint64_t i = 0; i < n; ++i) {
-        const int128 c = ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]};
-        o[i] = static_cast<T>(d[i] * c);
-    }
-    return true;
 }
 
 // An integer or bool diagonal times an integer vector: y_i = d_i x_i, exact, n products in the
@@ -437,7 +407,8 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
     });
     auto x = vector_values<int64_t>(v);
     const bool ux = v.get_data_type() == DataType::UINT64;
-    auto out = ObjectFactory::create_vector(n, target, Structure::VECTOR, "");
+    const auto product = [&](uint64_t i) { return d[i] * (ux ? int128{static_cast<uint64_t>(x[i])} : int128{x[i]}); };
+    debug_trace::set_last("cpu.matvec.int_diagonal");
     // The products' bound from d's and x's ranges: inside the target, each product is stored
     // without its own range check (per element it cost 29 ms at n = 10^6, NumPy's d * x 0.3).
     if (n > 0) {
@@ -450,19 +421,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
             if (c < rx.lo) rx.lo = c;
             if (rx.hi < c) rx.hi = c;
         }
-        if (bounded_int_dtype(range_mul(rd, rx), target) == target) {
-            bool stored = false;
-            visit_dtype(target, [&](auto tag) {
-                using T = typename decltype(tag)::type;
-                if constexpr (rules::Rules<T>::is_int) {
-                    stored = store_diagonal_products(d.data(), x.data(), ux, n, static_cast<DenseVector<T>&>(*out).data(PYCAUSET_RAW));
-                }
-            });
-            if (stored) {
-                debug_trace::set_last("cpu.matvec.int_diagonal");
-                return out;
-            }
-        }
+        if (bounded_int_dtype(range_mul(rd, rx), target) == target) return int_vector_of(target, n, product);
     }
     std::vector<int128> y(n);
     for (uint64_t i = 0; i < n; ++i) {
@@ -470,15 +429,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
         if (mul_overflow(d[i], c, &y[i]) || bounded_int_dtype(IntRange{y[i], y[i]}, target) != target)
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     }
-    visit_dtype(target, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) {
-            T* o = static_cast<DenseVector<T>&>(*out).data(PYCAUSET_RAW);
-            for (uint64_t i = 0; i < n; ++i) o[i] = static_cast<T>(y[i]);
-        }
-    });
-    debug_trace::set_last("cpu.matvec.int_diagonal");
-    return out;
+    return int_vector_of(target, n, [&](uint64_t i) { return y[i]; });
 }
 
 // Integer matrix-vector products (not bit x bit: the bit rules), exactly in float64 when every
@@ -1204,7 +1155,7 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
     for (uint64_t c = 0; c < w; ++c) {
-        for (uint64_t i = 0; i < n; ++i) xv.data(PYCAUSET_RAW)[i] = x[i * w + c];
+        xv.fill([&](uint64_t i) { return x[i * w + c]; });
         const auto col = vector_values<double>(*matrix_vector_multiply(m, xv));
         for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
     }
@@ -1310,18 +1261,20 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     std::unique_ptr<MatrixBase> out;
     if (rd == DataType::FLOAT64) {
         auto o = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
-        for (uint64_t i = 0; i < rows; ++i)
-            for (uint64_t j = 0; j < cols; ++j) o->data(PYCAUSET_RAW)[i * cols + j] = s * L.real() * y[at(i, j)];
+        io::write_each_row<double>(*o, cols, [&](uint64_t i, double* row) {
+            for (uint64_t j = 0; j < cols; ++j) row[j] = s * L.real() * y[at(i, j)];
+        });
         out = std::move(o);
     } else {
         auto o = std::make_unique<DenseMatrix<Z>>(rows, cols, std::string());
         const bool unit_l = L == Z(1.0, 0.0);
-        for (uint64_t i = 0; i < rows; ++i)
+        io::write_each_row<Z>(*o, cols, [&](uint64_t i, Z* row) {
             for (uint64_t j = 0; j < cols; ++j) {
                 const uint64_t k = at(i, j);
                 const Z v(y[k], imag ? y[k + w] : 0.0);
-                o->data(PYCAUSET_RAW)[i * cols + j] = s * (unit_l ? v : scalar::multiply(L, v));
+                row[j] = s * (unit_l ? v : scalar::multiply(L, v));
             }
+        });
         out = std::move(o);
     }
     debug_trace::set_last("cpu.matmul.closure_block");

@@ -24,13 +24,6 @@ namespace {
 // (plane k holds bit k of every column's count; adding a row is a carry chain, about two word
 // operations). n = 1024: ~10 us, against 0.18 / 0.26 ms through the byte tables over x as int64.
 // x: nx bits, LSB first (DenseVector<bool>); y: ny counts.
-inline uint64_t bits_at(const uint64_t* x, uint64_t nwords, uint64_t pos) {  // 64 bits from bit pos
-    const uint64_t k = pos / 64, s = pos % 64;
-    if (k >= nwords) return 0;
-    uint64_t w = x[k] >> s;
-    if (s && k + 1 < nwords) w |= x[k + 1] << (64 - s);
-    return w;
-}
 // Worth the thread pool from n ~ 4096 (a pass is ~n^2 / 64 word operations).
 inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 24); }
 
@@ -44,7 +37,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         // integers, one pass over the rows in either direction (the bit-sliced counters below
         // read each selected row once per block of output words). The same integers.
         std::vector<int64_t> xi(nx);
-        for (uint64_t k = 0; k < nx; ++k) xi[k] = static_cast<int64_t>((x[k / 64] >> (k % 64)) & 1);
+        for (uint64_t k = 0; k < nx; ++k) xi[k] = bit_at(x, k);
         product_int<int64_t>(m, transposed, xi.data(), y);
         return;
     }
@@ -58,7 +51,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         if (b.triangle()) {
             shifted.resize(64 * xwords);
             for (uint64_t k = 0; k < 64; ++k)
-                for (uint64_t w = 0; w < xwords; ++w) shifted[k * xwords + w] = bits_at(x, xwords, w * 64 + k);
+                for (uint64_t w = 0; w < xwords; ++w) shifted[k * xwords + w] = bits64_at(x, xwords, w * 64 + k);
         }
         auto one_row = [&](uint64_t i) {
             const uint64_t f = b.first(i);
@@ -81,7 +74,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
     std::vector<uint64_t> sel;  // the selected rows
     for (uint64_t i = 0; i < rows; ++i)
-        if ((x[i / 64] >> (i % 64)) & 1) sel.push_back(i);
+        if (bit_at(x, i)) sel.push_back(i);
     const bool par = count_parallel(b) && ywords >= 32;
     const uint64_t block = par ? (ywords + 31) / 32 : ywords;
     const uint64_t blocks = (ywords + block - 1) / std::max<uint64_t>(block, 1);
