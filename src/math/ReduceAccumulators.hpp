@@ -390,7 +390,7 @@ inline std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v,
         throw std::overflow_error(std::string(name) + ": a " + (axis == 1 ? "row" : "column") +
                                   (std::string(name) == "prod" ? " product" : " sum") + " does not fit " +
                                   (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
-    return vector_of<uint64_t>(v.size(), [&](uint64_t q) { return static_cast<uint64_t>(v[q]); });
+    return vector_of<uint64_t>(v.size(), [&](uint64_t q) { return v[q]; });
 }
 
 template <typename W>
@@ -399,7 +399,7 @@ std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType 
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>)  // T sums in W
-            out = vector_of<T>(v.size(), [&](uint64_t q) { return T(v[q]); });  // rounded once
+            out = vector_of<T>(v.size(), [&](uint64_t q) { return v[q]; });  // rounded once
     });
     if (!out) throw std::logic_error("reduce_axis: no result dtype");
     return out;

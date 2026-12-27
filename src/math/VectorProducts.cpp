@@ -340,7 +340,6 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
     visit_dtype(c, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (values::is_compute_v<T>) {
-            using R = rules::Rules<T>;
             const T* x = static_cast<const DenseMatrix<T>&>(*ra).data(PYCAUSET_READ);
             const T* y = static_cast<const DenseMatrix<T>&>(*rb).data(PYCAUSET_READ);
             // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
@@ -352,9 +351,10 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
                 const std::complex<double> w = Q::to_complex(v);
                 return Q::from_complex({rules::held_as(w.real(), r), rules::held_as(w.imag(), r)});
             };
+            const auto sub = [](auto p, auto q) { return rules::Rules<decltype(p)>::sub(p, q); };
             out = vector_of<T>(3, [&](uint64_t k) {
                 const uint64_t i1 = (k + 1) % 3, i2 = (k + 2) % 3;
-                return R::sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
+                return sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
             });
         } else {
             throw std::logic_error(std::string("cross: no kernel for ") + dtype_name(c));

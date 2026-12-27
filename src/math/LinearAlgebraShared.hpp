@@ -193,7 +193,7 @@ std::unique_ptr<VectorBase> int_vector_of(DataType dt, uint64_t n, const F& f) {
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) out = vector_of<T>(n, [&](uint64_t i) { return static_cast<T>(f(i)); });
+        if constexpr (rules::Rules<T>::is_int) out = vector_of<T>(n, f);
     });
     if (!out) throw std::logic_error("int_vector_of: not an integer dtype");
     return out;

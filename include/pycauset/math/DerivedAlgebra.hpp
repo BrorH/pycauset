@@ -341,6 +341,11 @@ inline std::optional<double> derive_scalar(double v0, const Relation& rel, Rule,
 // rank
 inline std::optional<int64_t> derive_scalar(int64_t v0, const Relation&, Rule, const MatrixBase&) { return v0; }
 
+// The values z as a vector of T (a real T takes the real parts).
+template <typename T, typename V>
+inline std::unique_ptr<VectorBase> blas_vector(const std::vector<V>& z) {
+    return vector_of<T>(z.size(), [&](uint64_t i) { return rules::Rules<T>::from_complex(std::complex<double>(z[i])); });
+}
 // A new dense vector of `dt` holding `z` (doubles or complex128; real dtypes take the real
 // parts); nullptr for a dtype outside the LAPACK results' (float32 / float64 / complex64 /
 // complex128).
@@ -350,7 +355,7 @@ inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>)
-            out = vector_of<T>(z.size(), [&](uint64_t i) { return rules::Rules<T>::from_complex(std::complex<double>(z[i])); });
+            out = blas_vector<T>(z);
     });
     return out;
 }
