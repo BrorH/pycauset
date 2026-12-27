@@ -383,14 +383,15 @@ RULES = (
     ),
     Rule(
         "bit_words",
-        "bits are packed, unpacked, counted and masked as 64-bit words by the shared bit pieces "
-        "(math/RawRows.hpp, compute/cpu/Popcount.hpp, the value reader's bit words), not by hand here",
+        "bits are packed, unpacked, counted and masked as 64-bit words by the shared bit pieces (core/BitWords.hpp, "
+        "math/RawRows.hpp, compute/cpu/Popcount.hpp, the value reader's bit words), not by hand here",
         rx(
             r"\bpopcount(?:ll|64)?\s*\(|\bcount[lr]_zero\s*\(|(?:>>\s*6|/\s*64|%\s*64|&\s*63)(?![\w.])"
             r"|\bstd::(?:vector<bool>|bitset)\b"
         ),
         (
             *READER,
+            "core/BitWords.hpp",
             "compute/cpu/Popcount",
             *FAMILIES,
             "matrix/TriangularBitMatrix",

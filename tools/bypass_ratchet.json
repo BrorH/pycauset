@@ -1,6 +1,5 @@
 {
   "bit_words": {
-    "include/pycauset/core/BitWords.hpp": 9,
     "include/pycauset/core/Int128.hpp": 3,
     "include/pycauset/core/Stored.hpp": 1,
     "include/pycauset/math/ExactSum.hpp": 9,
