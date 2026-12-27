@@ -7,7 +7,10 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 nat = pc._native
+pytestmark = pytest.mark.usefixtures("roomy")  # (the read gate takes RAM storage only)
 
 
 def _antisymmetric(dtype, n=700, seed=3):
@@ -160,7 +163,8 @@ def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
 def large_mirrored():
     n = 6144
     b = np.random.default_rng(13).standard_normal((n, n)).astype(np.float32)
-    return {"symmetric": pc.symmetric(b + b.T), "antisymmetric": pc.antisymmetric(b - b.T)}
+    with pinned_room(4 << 30):  # (as `roomy`, a fixture of one test: made before it opens)
+        return {"symmetric": pc.symmetric(b + b.T), "antisymmetric": pc.antisymmetric(b - b.T)}
 
 
 @pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")

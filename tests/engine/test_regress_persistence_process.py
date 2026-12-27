@@ -998,6 +998,7 @@ def test_save_that_cannot_write_raises_oserror_naming_the_file(tmp_path):
         import pycauset as pc
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, resource.RLIM_INFINITY))
+        pc._native._set_thread_placement(-2)  # the operand in RAM whatever the room: its file met the limit first
         try:
             pc.save(pc.ones((1000, 1000)), {str(target)!r})
         except OSError as e:

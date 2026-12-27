@@ -158,6 +158,15 @@ def pinned_room(room):
         pc.set_memory_limit(limit)
 
 
+@pytest.fixture
+def roomy():
+    """The test runs as on a machine with 4 GiB of room. For a test of what a call does when the
+    memory is there (its operands in RAM, bits built as planned): next to the other processes of a
+    full run the machine's own room ran out, the operands went to files and another route was tested."""
+    with pinned_room(4 << 30):
+        yield
+
+
 def to_np(x):
     """Export any pycauset object (or scalar) to NumPy, bypassing the size guard."""
     if isinstance(x, (bool, int, float, complex, np.generic, np.ndarray)):

@@ -161,14 +161,20 @@ def test_bands_of_wide_rows_stay_within_what_they_hold(place):
     # RAM 231 MB: catalog 712).
     a = np.random.default_rng(7).integers(-50, 50, (70_000, 600)).astype(np.int8)
     file = place(lambda: pc.matrix(a))
-    with pinned_room(100 << 20):  # (half of it under 64 MB: no claim)
-        nat._set_derived_cache(False)
-        nat._debug_kernel_log_start()
-        try:
-            r = pc.materialize(file.T.astype(pc.float64))
-        finally:
-            log = nat._debug_kernel_log_stop()
-            nat._set_derived_cache(True)
+    # (No file pages to give back: the process's own, its libraries' code and earlier tests' files in
+    # them, grant a file's floor past 572 MB of them, and then the band rightly has it.)
+    nat._set_file_pages_override(1)
+    try:
+        with pinned_room(100 << 20):  # (half of it under 64 MB: no claim)
+            nat._set_derived_cache(False)
+            nat._debug_kernel_log_start()
+            try:
+                r = pc.materialize(file.T.astype(pc.float64))
+            finally:
+                log = nat._debug_kernel_log_stop()
+                nat._set_derived_cache(True)
+    finally:
+        nat._set_file_pages_override(0)
     assert "access.bands: below the floor" in log, log
     np.testing.assert_array_equal(np.asarray(r), a.T.astype(np.float64))
     del r

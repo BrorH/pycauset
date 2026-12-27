@@ -15,8 +15,9 @@ import numpy as np
 import pytest
 
 nat = pc._native
-pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported() or not os.path.exists("/proc/self/statm"),
-                                reason="Linux (the process's resident pages from /proc)")
+pytestmark = [pytest.mark.skipif(not nat._debug_read_gate_supported() or not os.path.exists("/proc/self/statm"),
+                                 reason="Linux (the process's resident pages from /proc)"),
+              pytest.mark.usefixtures("roomy")]  # (the gate takes RAM storage only)
 
 N = 1448  # float64: 16 MB an operand
 SLACK = 1.6  # a pass's partial pages at its blocks' edges at these sizes (rows of 3 pages), the

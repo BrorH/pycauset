@@ -51,23 +51,23 @@ def module_path(argv: list[str]) -> Path:
     return Path(spec.origin)
 
 
-def functions(path: Path) -> dict[str, list[str]]:
-    """Demangled function name -> its instruction lines."""
-    out = subprocess.run(
-        ["objdump", "-d", "-C", "--no-show-raw-insn", str(path)],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    funcs: dict[str, list[str]] = {}
-    cur: list[str] | None = None
+def functions(path: Path) -> dict[str, set[str]]:
+    """Demangled function name -> which of the instructions and calls looked for it has. Read line
+    by line: kept whole, the sanitized module's code took over 12 GB, beside the test processes."""
+    needles = (*FORBIDDEN_CALLS, *(insn for _, insn in REQUIRED))
+    funcs: dict[str, set[str]] = {}
+    cur: set[str] | None = None
     head = re.compile(r"^[0-9a-f]+ <(.*)>:$")
-    for line in out.splitlines():
-        m = head.match(line)
-        if m:
-            cur = funcs.setdefault(m.group(1), [])
-        elif cur is not None and line.startswith(" "):
-            cur.append(line)
+    cmd = ["objdump", "-d", "-C", "--no-show-raw-insn", str(path)]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as p:
+        for line in p.stdout:
+            if line.startswith(" "):
+                if cur is not None:
+                    cur.update(x for x in needles if x in line)
+            elif m := head.match(line):
+                cur = funcs.setdefault(m.group(1), set())
+    if p.returncode:
+        raise subprocess.CalledProcessError(p.returncode, cmd)
     return funcs
 
 
@@ -79,18 +79,18 @@ def main(argv: list[str]) -> int:
     if not calls_only and not any("pycauset::" in n for n in funcs):
         sys.exit(f"check_isa: {path} has no local symbols (stripped); pass the build directory's copy")
     problems: list[str] = []
-    for name, body in funcs.items():
+    for name, has in funcs.items():
         if name.endswith("@plt"):
             continue
         for bad in FORBIDDEN_CALLS:
-            if any(bad in ins for ins in body):
+            if bad in has:
                 problems.append(f"calls {bad}: {name}")
     for pattern, insn in [] if calls_only else REQUIRED:
         hits = {n: b for n, b in funcs.items() if pattern in n and not n.endswith("@plt")}
         if not hits:
             problems.append(f"missing kernel copy: no function matching {pattern!r}")
-        for n, body in hits.items():
-            if not any(insn in ins for ins in body):
+        for n, has in hits.items():
+            if insn not in has:
                 problems.append(f"{n}: no {insn!r} instruction (the target copy did not take)")
     if problems:
         print(f"check_isa: {len(problems)} finding(s) in {path.name}")

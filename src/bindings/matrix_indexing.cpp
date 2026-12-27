@@ -1013,9 +1013,15 @@ pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form)
 // mat[mask] of a dense matrix in one pass over the mask (math/Gather.hpp gather_dense_masked),
 // without the GIL for a large mask; null where that does not apply.
 std::unique_ptr<VectorBase> masked_values(const MatrixBase& mat, const MaskKey& m) {
-    if (m.matrix) return without_gil({&mat, m.matrix.get()}, [&] { return pycauset::gather_dense_masked(mat, *m.matrix); });
+    mat.require_open();
+    // The kernel asks its operand for its storage again and again (the plan, the pin, the layout):
+    // it reads a view taken here, with the GIL held. A write from another thread then copies (the
+    // view shares the storage) and replaces mat's storage, never the view's: read through mat, the
+    // plan read a storage that thread had freed (test_review_point_2 under the sanitizers).
+    const std::unique_ptr<MatrixBase> view = mat.view_clone();
+    if (m.matrix) return without_gil({&mat, m.matrix.get()}, [&] { return pycauset::gather_dense_masked(*view, *m.matrix); });
     return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
-                       [&] { return pycauset::gather_dense_masked(mat, m.bytes); });
+                       [&] { return pycauset::gather_dense_masked(*view, m.bytes); });
 }
 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise
