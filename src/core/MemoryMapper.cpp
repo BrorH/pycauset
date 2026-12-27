@@ -388,6 +388,8 @@ void MemoryMapper::set_runner(Runner runner) {
     g_realize_runner.store(runner, std::memory_order_release);
 }
 
+bool pycauset::computed_when_read(const std::shared_ptr<MemoryMapper>& storage) { return storage && storage->is_pending(); }
+
 void MemoryMapper::realize() const {
     // The recipe's notice first, on this thread and outside the runner (a causal matrix of points
     // announces building its bits: RelationMatrix.hpp); it may stop the computation.

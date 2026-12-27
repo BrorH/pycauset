@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include <optional>
@@ -301,12 +302,11 @@ std::pair<double, double> shape_of(const T& x) {
 
 // Whether an argument is an engine object whose storage is still to be computed.
 template <class T>
-bool pending(const T& x) {
+bool computed_when_read(const T& x) {
     if constexpr (is_engine_v<T>) {
-        const auto mp = x.shared_mapper();
-        return mp && mp->is_pending();
+        return pycauset::computed_when_read(x.shared_mapper());
     } else if constexpr (is_engine_ptr_v<T>) {
-        return x && pending(*x);
+        return x && computed_when_read(*x);
     } else {
         return false;
     }
@@ -358,7 +358,7 @@ auto without_gil(const GilPolicy& how, F f, const Args&... args) {
     }
     const double watch_from = pycauset::core::watch_from_elements();
     const bool keep = elements < (how.from == Release::Early ? std::min(watch_from, static_cast<double>(kGilFreeElements)) : watch_from);
-    if (keep && !(detail::pending(args) || ...)) return static_cast<R>(f(args...));
+    if (keep && !(detail::computed_when_read(args) || ...)) return static_cast<R>(f(args...));
     detail::Views<sizeof...(Args)> views;  // (before release: taken, and let go, with the GIL held)
     const Given given{detail::as_given(views, args)...};
     if (keep) return static_cast<R>(std::apply(f, given));

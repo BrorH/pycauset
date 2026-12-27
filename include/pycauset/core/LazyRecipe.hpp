@@ -5,6 +5,8 @@
 // computes them once (MemoryMapper::ensure). The concrete recipes live with their operations
 // (ProductRecipe in math/LinearAlgebra.hpp).
 
+#include <memory>
+
 class MemoryMapper;
 
 namespace pycauset {
@@ -24,5 +26,10 @@ struct LazyRecipe {
     // holds operands as large as its result keeps nothing, and says why. The version is current.
     virtual void realized(MemoryMapper& storage) const = 0;
 };
+
+// Whether reading this storage computes a lazy result first. That lets Python's GIL go even in a call
+// that holds it (MemoryMapper::set_runner), so the call's operands need a holder of their own
+// (without_gil's views, bindings_common.hpp). It picks no route: every value is the same.
+bool computed_when_read(const std::shared_ptr<MemoryMapper>& storage);
 
 }  // namespace pycauset
