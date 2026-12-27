@@ -16,7 +16,7 @@
     "src/bindings/matrix_indexing.cpp": 2,
     "src/bindings/numpy_import.hpp": 1,
     "src/compute/cpu/CpuBlockKrylov.cpp": 2,
-    "src/compute/cpu/CpuLinalg.cpp": 11,
+    "src/compute/cpu/CpuLinalg.cpp": 9,
     "src/compute/cpu/CpuMatmul.cpp": 6,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 6,
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
