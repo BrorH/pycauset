@@ -1726,7 +1726,8 @@ its line (and the matching cell of its chapter's adoption table).
   undeclared `std::vector`s (`Products.cpp:249-266`, `:539`, `:568`, `:584`); intervals'
   `Columns` copy is n^2 / 16 bytes (`Intervals.cpp:46-87`); the chart's `SweepPlan` (about 256 MB)
   is memoised outside the plan and the cache (`Sweeps.cpp:168-208`).
-- **Undeclared scratch storage.** Split DGEMM's digit matrices make "no RAM check"
+- **Undeclared scratch storage.** A bit product's transposed bits (`bit_transpose_rows`, a matrix
+  outside the plan: catalog 868); split DGEMM's digit matrices make "no RAM check"
   (`CpuMatmul.cpp:494-495`); `bool_symmetric_counts`, `closure_int_matvec` and
   `complex_closure_matvec` place scratch like results (`MatVec.cpp:33`, `:298`, `:191`).
 - **Memory decisions in Python and the bindings.** Placement from a Python byte estimate

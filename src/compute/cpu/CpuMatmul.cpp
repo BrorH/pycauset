@@ -236,24 +236,20 @@ namespace {
         });
     }
 
-    // B^T as packed rows (n x k bits: the working memory math's matmul claims, R2). B is plain
-    // (the caller writes views out).
-    struct BitTranspose {
-        explicit BitTranspose(const DenseMatrix<bool>& b)
-            : wpr(DenseMatrix<bool>::stride_for(b.rows()) / 8), words(b.cols() * wpr, /*zeroed=*/true) {
-            values::bit_words(*b.transposed_clone(), words.get(), wpr);
-        }
-        uint64_t wpr;
-        core::PoolScratch<uint64_t> words;
-    };
+    // B^T as packed rows (n x k bits). B is plain (the caller writes views out).
+    std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
+        auto bt = std::make_unique<DenseBitMatrix>(b.cols(), b.rows(), "");
+        values::bit_words(*b.transposed_clone(), *bt);
+        return bt;
+    }
 
     // Dense bit x dense bit, both plain (not transposed): A's rows and B^T's rows.
     inline void bit_popcount_matmul(const DenseMatrix<bool>& a, const DenseMatrix<bool>& b,
                                     DenseMatrix<int32_t>& c) {
         const uint64_t wpr = a.stride_bytes() / 8;
-        const BitTranspose bt(b);
-        if (bt.wpr != wpr) throw std::logic_error("bit matmul: row strides differ");
-        bit_rows_product(a.data(PYCAUSET_READ), bt.words.get(), a.rows(), b.cols(), wpr, a.cols(), false, c);
+        const auto bt = bit_transpose_rows(b);
+        if (bt->stride_bytes() / 8 != wpr) throw std::logic_error("bit matmul: row strides differ");
+        bit_rows_product(a.data(PYCAUSET_READ), bt->data(PYCAUSET_READ), a.rows(), b.cols(), wpr, a.cols(), false, c);
     }
 
 }  // namespace
@@ -931,8 +927,8 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
         if (!A->is_transposed()) {  // A A^T: A's own rows
             bit_rows_product(plain.data(PYCAUSET_READ), plain.data(PYCAUSET_READ), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
         } else {                    // B^T B with B plain: B's columns, as rows
-            const BitTranspose t(plain);
-            bit_rows_product(t.words.get(), t.words.get(), A->rows(), A->rows(), t.wpr, A->cols(), true, *C);
+            const auto t = bit_transpose_rows(plain);
+            bit_rows_product(t->data(PYCAUSET_READ), t->data(PYCAUSET_READ), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
         }
         C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
         return;

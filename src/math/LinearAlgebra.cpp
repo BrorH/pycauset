@@ -1455,15 +1455,13 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
             cpu::matmul(a, b, *res);
             return res;
         }
-        // (B^T's packed bits are the kernel's working memory; A A^T needs only A's own rows.)
-        const bool gram = a.shared_mapper() && a.shared_mapper() == b.shared_mapper() && a.is_transposed() != b.is_transposed();
-        const uint64_t bits = gram && !a.is_transposed() ? 0 : result_bytes_of<bool>(n, b.rows(), Structure::DENSE);
-        const core::Plan plan = route_plan(r, Structure::DENSE, bits);
+        const core::Plan plan = route_plan(r, Structure::DENSE);
         auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
         // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
         // operand its transposed view, so the kernel sees one storage (a symmetric product over
         // one set of packed rows).
-        if (gram && (sa != Structure::DENSE || sb != Structure::DENSE)) {
+        if (a.shared_mapper() && a.shared_mapper() == b.shared_mapper() && a.is_transposed() != b.is_transposed() &&
+            (sa != Structure::DENSE || sb != Structure::DENSE)) {
             const MatrixBase& stored = a.is_transposed() ? b : a;  // the untransposed one
             const auto d = write_out(stored);
             const auto dt = d->transpose();

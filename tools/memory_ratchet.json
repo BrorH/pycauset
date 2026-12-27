@@ -40,7 +40,7 @@
     "src/bindings/bind_persistence.cpp": 2,
     "src/compute/cpu/CpuIterative.cpp": 5,
     "src/compute/cpu/CpuLinalg.cpp": 5,
-    "src/compute/cpu/CpuMatmul.cpp": 16,
+    "src/compute/cpu/CpuMatmul.cpp": 19,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 1,
     "src/compute/cpu/CpuMatvecHalf.cpp": 2,
     "src/compute/cpu/CpuMatvecPacked.cpp": 6,

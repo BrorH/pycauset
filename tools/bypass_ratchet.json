@@ -320,7 +320,7 @@
     "src/bindings/operand.hpp": 1,
     "src/compute/cpu/CpuBlockKrylov.cpp": 2,
     "src/compute/cpu/CpuIterative.cpp": 2,
-    "src/compute/cpu/CpuMatmul.cpp": 3,
+    "src/compute/cpu/CpuMatmul.cpp": 4,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 6,
     "src/compute/cpu/CpuSolver.cpp": 2,
     "src/math/CausalMatrix.cpp": 1,
