@@ -156,12 +156,7 @@ bool walk_is_cheaper(const Relation& m, const RowPass& pass, uint64_t kmax) {
         for (uint64_t i = i0; i < i1; ++i) {
             const uint64_t nb = n - 1 - i;
             if (!nb) continue;
-            const uint64_t* w = rows.words(i);
-            for (uint64_t q = 0; q * 64 < nb; ++q) {
-                uint64_t v = w[q];
-                v &= low_bits(nb - q * 64);
-                c += cpu_detail::popcount_word(v);
-            }
+            c += cpu_detail::popcount_bits(rows.words(i), nb);
         }
         related += c;
     }, 64);
@@ -242,11 +237,10 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
                 or_bits(a, i + 1, rows.words(i), nb);  // (at absolute columns)
                 for (uint64_t q = (i + 1) >> 6; q < nw; ++q) any[q] |= a[q];
             }
-            for (uint64_t q = (b0 + 1) >> 6; q * 64 < n; ++q) {
-                uint64_t v = any[q];
-                while (v) {
-                    const uint64_t j = q * 64 + static_cast<uint64_t>(std::countr_zero(v));
-                    v &= v - 1;
+            const uint64_t j0 = (b0 + 1) / 64 * 64;  // the first word written
+            if (j0 < n)
+                for_each_bit(any.data() + j0 / 64, n - j0, [&](uint64_t b) {
+                    const uint64_t j = j0 + b;
                     const uint64_t* cj = cols.col(j);
                     const uint64_t qe = (j - 1) >> 6;  // the last word holding a row below j
                     for (uint64_t i = b0; i < b1 && i < j; ++i) {
@@ -264,8 +258,7 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
                         ++hist[size];
                         if (size < layers) found[(i - b0) * layers + size].push_back(static_cast<uint32_t>(j));
                     }
-                }
-            }
+                });
             for (uint64_t i = b0; i < b1; ++i)
                 for (uint64_t k = 0; k < layers; ++k) {
                     std::vector<uint32_t>& f = found[(i - b0) * layers + k];

@@ -2,6 +2,7 @@
 #include "pycauset/causet/Spacetime.hpp"
 
 #include "../compute/cpu/CpuKernelsCommon.hpp"
+#include "pycauset/math/RawRows.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -58,13 +59,7 @@ PYCAUSET_FORCE_INLINE void row_body(const double* __restrict coords, uint64_t n,
                 const double dt = L ? ti - t[b] : t[b] - ti;
                 hit[b] = static_cast<uint8_t>((dt > 0.0) & (dt * dt > dx2[b]));
             }
-            uint64_t word = 0;
-            for (int k = 0; k < 8; ++k) {
-                uint64_t v;
-                std::memcpy(&v, hit + 8 * k, 8);
-                word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
-            }
-            row[w] = word;
+            row[w] = pack_bytes(reinterpret_cast<const bool*>(hit), 64);
         } else {
             uint64_t word = 0;
             for (uint64_t b = 0; b < m; ++b) {
@@ -229,13 +224,7 @@ void DominanceCube::row_test(const double* coords, uint64_t n, uint64_t i, uint6
             else
                 for (uint64_t b = 0; b < m; ++b) hit[b] &= static_cast<uint8_t>(x[b] > xi);
         }
-        uint64_t word = 0;
-        for (int k = 0; k < 8; ++k) {
-            uint64_t v;
-            std::memcpy(&v, hit + 8 * k, 8);
-            word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
-        }
-        bits[w] = word;
+        bits[w] = pack_bytes(reinterpret_cast<const bool*>(hit), 64);
     }
 }
 

@@ -135,7 +135,7 @@ public:
     // Every visible element becomes `value`: the view's factor and conjugation are dropped
         // (they applied to the old values; a scaled view kept the factor and read 2x the fill).
     void fill(T value) {
-        const bool full_span = row_offset() == 0 && col_offset() == 0 && !is_transposed() && rows() == base_rows() && cols() == base_cols();
+        const bool full_span = !is_subview();  // (a transposition stores the same elements)
         if (full_span) ensure_unique_whole(); else ensure_unique();
         set_scalar(1.0);
         set_conjugated(false);

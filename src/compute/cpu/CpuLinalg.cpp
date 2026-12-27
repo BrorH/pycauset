@@ -14,6 +14,7 @@
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ScalarOps.hpp"  // is_plain
+#include "pycauset/math/ViewRead.hpp"   // vector_values
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
@@ -873,7 +874,7 @@ void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
         DenseMatrix<T> f(n, n, std::string());
         DenseVector<int32_t> piv(n, std::string());
         lu_factor_t<T>(a, f, piv);
-        const std::vector<int64_t> p(piv.data(PYCAUSET_READ), piv.data(PYCAUSET_READ) + n);
+        const auto p = vector_values<int64_t>(piv);
         lu_solve_t<T>(f, p, b, x, 0, true);
     });
 }

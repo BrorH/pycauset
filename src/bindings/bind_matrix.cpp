@@ -4,6 +4,7 @@
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Bitwise.hpp"
@@ -106,15 +107,16 @@ inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::
     if (source.is_transposed()) {
         throw py::value_error("from_triangular expects an upper triangle; this one is lower (use its .T)");
     }
-    return pycauset::visit_matrix(source, [&](const auto& tri) -> py::object {
-        using M = std::decay_t<decltype(tri)>;
-        using E = element_of_t<M>;
-        if constexpr (pycauset::cls::kind_v<M> == pycauset::cls::Kind::Triangle) {
-            return py::cast(std::shared_ptr<MatrixBase>(SymmetricMatrix<E>::from_triangular(tri, kind, "").release()));
-        } else {
-            throw py::type_error("from_triangular is not supported for " + describe(source));
+    if (pycauset::visit_matrix(source, [](const auto& tri) { return pycauset::cls::kind_v<std::decay_t<decltype(tri)>> != pycauset::cls::Kind::Triangle; }))
+        throw py::type_error("from_triangular is not supported for " + describe(source));
+    // pack_as drops the part of a diagonal the kind excludes (its callers checked the matrix): refused here.
+    const bool hermitian = kind == pycauset::Structure::HERMITIAN, skew = kind == pycauset::Structure::SKEW_HERMITIAN;
+    if ((hermitian || skew) && is_complex_dtype(source.get_data_type()))
+        for (const std::complex<double>& z : pycauset::diagonal_values<std::complex<double>>(source)) {
+            if (hermitian && z.imag() != 0) throw py::value_error("Diagonal of a Hermitian matrix must be real");
+            if (skew && z.real() != 0) throw py::value_error("Diagonal of a skew-Hermitian matrix must be imaginary");
         }
-    });
+    return py::cast(std::shared_ptr<MatrixBase>(pycauset::pack_as(source, kind).release()));
 }
 
 // A bit view's cell (stored exactly in complex128, BitView::cells) back in the view's dtype.

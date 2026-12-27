@@ -155,12 +155,12 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, co
 
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     using namespace pycauset_bindings::indexing;
-    // A slice of a dense vector: its 1 x n row's 1-D selection (math/Gather.hpp, in parallel),
+    // A slice (`...`: all of it) of a dense vector: its 1 x n row's 1-D selection (math/Gather.hpp, in parallel),
     // the view kept (element by element through get / set, `v[1:]` of 3e7 float64 took 0.37 s,
     // 9x NumPy's copy).
-    if (v.get_structure() == pycauset::Structure::VECTOR && py::isinstance<py::slice>(key)) {
+    if (v.get_structure() == pycauset::Structure::VECTOR && (py::isinstance<py::slice>(key) || key.is(py::ellipsis()))) {
         (void)v.require_mapper();  // a closed vector has no storage to share
-        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
+        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, vector_row_key(key)));
     }
     // An index array, mask or list of a dense vector: the row's gather too, its key parsed once
     // there (element by element through get / set, v[idx] of 1.4e6 positions in a 1e7 bool
@@ -196,7 +196,7 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
 // over the storage, NumPy's broadcasting, casts and warnings, all or nothing; element by element
 // through Python objects it was 50-80x NumPy). The row shares the vector's storage, so its write
 // copies it (copy on write) and the vector takes the written copy. False: not this case (a unit
-// vector, a short bool buffer).
+// vector).
 inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
     if (v.get_structure() != pycauset::Structure::VECTOR || v.size() == 0) return false;
@@ -213,7 +213,6 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
     vector_fold_value_view(v);
     const bool alone = v.holds_storage_alone();  // (before the row holds it too)
     auto row = pycauset::as_row_matrix(v);
-    if (row->shared_mapper() != v.shared_mapper()) return false;
     if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
     matrixbase_setitem_dispatch(*row, k, value);
     if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());

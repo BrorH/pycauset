@@ -190,13 +190,6 @@ inline void pack_bool_rows(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t
     else for (uint64_t i = 0; i < rows; ++i) row(i);
 }
 
-// The same into an existing matrix's words (assignment): without the GIL from without_gil's watch size.
-inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
-                       uint64_t stride_words) {
-    without_gil(sized(static_cast<double>(rows) * static_cast<double>(cols)), [](auto... a) { pack_bool_rows(a...); }, src, s0, s1, rows, cols,
-                words, stride_words);
-}
-
 // Copies a normalised array's elements into `out`, a dense matrix or vector of the array's dtype
 // the import made: through the shared band writer (io::write_rows), each band of stored rows
 // copied from the array (a bool matrix's rows packed into words), so a file past the memory gets

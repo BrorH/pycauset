@@ -32,23 +32,11 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     const access::Layout B = access::packed_layout(*U, 0, U->data(PYCAUSET_READ), U->require_mapper()->get_data_size(), false);
     {
         io::write_each_row<uint64_t>(*U, n / 8, [&](uint64_t i, uint64_t* w) {
-            const auto* r = reinterpret_cast<const uint8_t*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
+            const auto* r = reinterpret_cast<const bool*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
             const uint64_t len = n - i;
-            uint64_t k = 0, q = 0;
-            for (; k + 64 <= len; k += 64, ++q) {  // 8 bytes to 8 bits by one multiply (Conversions.cpp)
-                uint64_t word = 0;
-                for (uint64_t b = 0; b < 8; ++b) {
-                    uint64_t x;
-                    std::memcpy(&x, r + k + 8 * b, 8);
-                    word |= ((x * 0x0102040810204080ULL) >> 56) << (8 * b);
-                }
-                w[q] = word;
-            }
-            if (k < len) {
-                uint64_t word = 0;
-                for (uint64_t b = 0; k + b < len; ++b) word |= static_cast<uint64_t>(r[k + b] != 0) << b;
-                w[q] = word;
-            }
+            uint64_t k = 0;
+            for (; k + 64 <= len; k += 64) *w++ = pack_bytes(r + k, 64);  // (a constant 64: the packing unrolls)
+            if (k < len) *w = pack_bytes(r + k, len - k);
         });
     }
     auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());

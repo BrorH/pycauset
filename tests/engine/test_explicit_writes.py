@@ -206,6 +206,40 @@ def test_a_fill_takes_the_explicit_route_only_over_a_storage_never_written_throu
         np.testing.assert_array_equal(to_np(Z), np.full((n, n), 0.25))
 
 
+def test_the_moved_element_loops_write_through_the_shared_writer():
+    """The fill of a transposed matrix, `v[...]`, from_triangular, the copy of a written view over a causal
+    matrix's bits and a causal set's points go through the shared writer (they set element by element
+    through the mapping)."""
+    n = 1500
+    rng = np.random.default_rng(6)
+    a, bits = rng.standard_normal((n, n)), np.triu(rng.random((n, n)) < 0.5, 1)
+    x = rng.standard_normal(n * n)
+    points = pc.spacetime.MinkowskiDiamond(4).sprinkle(60_000, seed=1)._points
+    with _Explicit():
+        T, C, v = pc.triu(pc.matrix(a)), pc.triu(pc.matrix(bits), 1), pc.vector(x)
+
+        def fill():
+            Z = pc.zeros((n, n + 1)).T
+            Z.fill(0.5)
+            return Z
+
+        def written(view):
+            view[2, 5] = 7
+            return native._materialize_for_save(view)
+
+        closure, cast = 0.5 * (bits.astype(float) - bits.T), 0.5 * bits
+        closure[2, 5], closure[5, 2], cast[2, 5] = 7, -7, 7
+        for make, want in ((fill, np.full((n + 1, n), 0.5)), (lambda: (v * 2.0)[...], x * 2.0),
+                           (lambda: pc.SymmetricMatrix.from_triangular(T), np.triu(a) + np.triu(a, 1).T),
+                           (lambda: written((C - C.T) * 0.5), closure), (lambda: written(C * 0.5), cast),
+                           (lambda: native._points_matrix(points), None)):
+            (on, log_on, bytes_on), (off, _, _) = _routes(lambda make=make: np.asarray(make()))
+            assert "io.write.explicit" in log_on and bytes_on > 0
+            np.testing.assert_array_equal(on, off)
+            if want is not None:
+                np.testing.assert_array_equal(on, want)
+
+
 def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_mapped():
     """E4 step 2: a new file's write route is decided once, when it is mapped, by its call's plan
     (core::Plan::writes): past the room it keeps its write handle and is written explicitly; the

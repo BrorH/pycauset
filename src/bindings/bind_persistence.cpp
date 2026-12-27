@@ -3,6 +3,7 @@
 // the container through the shared writer (persistence.py is the caller).
 #include "bindings_common.hpp"
 #include "pycauset/core/Int128.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -277,11 +278,12 @@ void bind_persistence(py::module_& m) {
                 cols->get_data_type() != pycauset::DataType::UINT32 || ptr->size() == 0)
                 throw py::value_error("derived-value lists of the wrong type");
             const uint64_t rows = ptr->size() - 1;
-            const uint64_t* pd = static_cast<const uint64_t*>(ptr->require_mapper()->get_data(PYCAUSET_READ));
-            const uint32_t* cd = static_cast<const uint32_t*>(cols->require_mapper()->get_data(PYCAUSET_READ));
-            if (pd[rows] > cols->size()) throw py::value_error("derived-value lists of the wrong length");
+            auto pd = pycauset::vector_values<uint64_t>(*ptr);
+            auto cd = pycauset::vector_values<uint32_t>(*cols);
+            if (pd[rows] > cd.size()) throw py::value_error("derived-value lists of the wrong length");
+            cd.resize(pd[rows]);
             value = std::shared_ptr<const pycauset::order::Relation>(std::make_shared<pycauset::order::Edges>(
-                rows, std::vector<uint64_t>(pd, pd + rows + 1), std::vector<uint32_t>(cd, cd + pd[rows])));
+                rows, std::move(pd), std::move(cd)));
         }
         else throw py::value_error("derived-value objects of unknown signature: " + sig);
         mapper->cache_put(key, mapper->version(), std::move(value), checks);
