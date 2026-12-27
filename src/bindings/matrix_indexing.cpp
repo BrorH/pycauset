@@ -1013,8 +1013,7 @@ pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form)
 // mat[mask] of a dense matrix in one pass over the mask (math/Gather.hpp gather_dense_masked),
 // without the GIL for a large mask; null where that does not apply.
 std::unique_ptr<VectorBase> masked_values(const MatrixBase& mat, const MaskKey& m) {
-    if (mat.get_structure() != pycauset::Structure::DENSE) return nullptr;
-    (void)mat.require_mapper();  // a closed matrix has no storage
+    mat.require_open();
     // The kernel asks its operand for its storage again and again (the plan, the pin, the layout):
     // it reads a view taken here, with the GIL held. A write from another thread then copies (the
     // view shares the storage) and replaces mat's storage, never the view's: read through mat, the
