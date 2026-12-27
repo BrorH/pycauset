@@ -25,12 +25,13 @@ Two kinds of count:
      name (the plan decides at the entry; nothing below asks). The budget's
      setters bound for Python (`set_limit`, `limit`, `set_thread_request`, and the ledger's `hold` /
      `held` the tests set) are settings, not questions, and are not counted.
-   - `placement_questions`: `is_file_backed()` outside core: a kernel choosing its own route by where
-     an operand lives (the plan's `of()` answers that, E4).
+   - `placement_questions`: `is_file_backed()` outside core and the access planner: a kernel choosing its own
+     route by where an operand lives (the plan's `of()` answers that, E4).
    - `read_loops`: the I/O hints of a private read loop (`read_soon`, `read_soon_runs`, `read_done`,
      `read_ahead`, `resident_bytes`), a walk's knobs set by its caller (`read_by_pieces`,
-     `read_by_panels`, `in_memory`, `ask_band`, `AskedScope`) and `RangeReader` outside core: the next stored
-     rows belong to the one source.
+     `read_by_panels`, `in_memory`, `ask_band`, `AskedScope`) and `RangeReader` outside core and the access
+     planner: the next stored rows belong to the one source. (The planner, math/Access.hpp, is a file Keys.hpp's
+     kLayerFiles names: these two counts leave the files it names out; the others hold them.)
    - `write_loops`: a private writer of mapped storage reporting to the write-behind
      (`write_behind_account`, `write_behind_tracks`) outside core: a result past the memory is
      written through the sink.
@@ -131,6 +132,8 @@ RATCHETED_PY = {
     # The binding by any route: an attribute, an import, getattr's string.
     "python_fit": re.compile(r"\b_memory_(?:fits|budget)\b"),
 }
+# What the access planner does by right: it asks for the runs it plans, and records where a storage lives.
+PLANNER_OWN = ("read_loops", "placement_questions")
 KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer", "raw_keys", "read_keys")
 
 
@@ -195,9 +198,10 @@ def counts() -> dict[str, dict[str, int]]:
                 per_file["shared_layer"][rel] = 1
             continue
         python = rel.endswith(".py")
+        planner = rel in layer  # (a file kLayerFiles names itself, not one under a directory entry)
         code = _PY_COMMENT.sub("", text) if python else _strip_cpp(text)
         for key, pattern in (RATCHETED_PY if python else RATCHETED_CPP).items():
-            if key in NOT_STORED_DATA.get(rel, ()):
+            if key in NOT_STORED_DATA.get(rel, ()) or (planner and key in PLANNER_OWN):
                 continue
             if n := len(pattern.findall(code)):
                 per_file[key][rel] = n

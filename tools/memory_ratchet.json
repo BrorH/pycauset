@@ -1,7 +1,6 @@
 {
   "fit_questions": {},
   "placement_questions": {
-    "include/pycauset/math/Access.hpp": 2,
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
     "src/math/Decompositions.cpp": 5,
     "src/math/Gather.cpp": 3,
@@ -58,7 +57,6 @@
     "src/order/StoredBits.cpp": 1
   },
   "read_loops": {
-    "include/pycauset/math/Access.hpp": 6,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Gather.cpp": 1,
     "src/math/Reductions.cpp": 2,

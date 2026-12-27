@@ -59,5 +59,5 @@ The status is required on r2 only once it is in r2's ruleset ("r2 required check
 Only the commit status carries that name. The workflow's job is called `sign-off status`, because
 a required check is also met by a check run of the same name, and the job's run succeeds whenever
 it finishes, yellow or not. A workflow's own PR (`tools/bot_pr.sh`: the bug catalog, the benchmark
-runs) starts this workflow by hand, as it does the other two required checks, and merges only once
+runs) starts this workflow by hand, as it does the other required checks, and merges only once
 the status is green.

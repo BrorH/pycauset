@@ -56,7 +56,10 @@ core's C++ units); `full-ci-once.yml` removes it as that push's run starts (on 2
 engine jobs do not run for a draft (they run when it is marked ready), for a PR stacked on
 another branch (they run when its base becomes r2 or `main`), or for a PR changing only
 `documentation/`, Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or
-`benchmarks/db/`. A newer push to a pull request cancels its older runs in every PR
+`benchmarks/db/`. The job named **`tests`** always runs and gives the test jobs' result under one
+fixed name, the one a ruleset can require: red when `scope` or a test job failed or was cancelled,
+green when they passed or no engine change skipped them (a draft, a stacked PR or an edit of the
+text reports as `tests (not judged by this run)`). A newer push to a pull request cancels its older runs in every PR
 workflow except the batch benchmark. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those. Only r2 saves it: every push to r2 runs `ci.yml` as a
