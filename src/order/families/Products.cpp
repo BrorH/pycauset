@@ -259,7 +259,7 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
         for (uint64_t p = wave[v]; p < wave[v + 1]; ++p) sz += S ? (cols - lo[p]) * w : 0;
         wave_max = std::max(wave_max, sz);
     }
-    std::unique_ptr<int64_t[]> buf(S ? new int64_t[wave_max] : nullptr);
+    const core::PoolScratch<int64_t> buf(S ? wave_max : 0);
     if constexpr (S) std::fill(down, down + cols * w, int64_t(0));
     // Blocks of kRB rows, each by column tiles whose slices of x and of the buffer stay in L1 / L2.
     constexpr uint64_t kRB = 128;
@@ -450,13 +450,8 @@ void scatter_tables(const BitRows& b, const int64_t* x, int64_t* down) {
 bool tables_pay(const BitRows& b) {
     uint64_t set = 0, total = 0;
     for (uint64_t i = 0; i < b.rows; i += 16) {
-        const uint64_t* w = b.words(i);
         const uint64_t nb = b.nbits(i);
-        for (uint64_t q = 0; q * 64 < nb; ++q) {
-            uint64_t bits = w[q];
-            bits &= low_bits(nb - q * 64);
-            set += cpu_detail::popcount_word(bits);
-        }
+        set += cpu_detail::popcount_bits(b.words(i), nb);
         total += nb;
     }
     return total > 0 && double(set) >= 0.05 * double(total);

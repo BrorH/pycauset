@@ -2,7 +2,7 @@
   "class_named": {
     "include/pycauset/math/DerivedAlgebra.hpp": 3,
     "include/pycauset/math/DerivedCache.hpp": 3,
-    "include/pycauset/math/RawRows.hpp": 10,
+    "include/pycauset/math/RawRows.hpp": 4,
     "src/bindings/bind_math.cpp": 2,
     "src/bindings/bind_matrix.cpp": 9,
     "src/bindings/bind_order.cpp": 2,

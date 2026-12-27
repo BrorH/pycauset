@@ -818,7 +818,7 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
     const core::Plan held_scratch = core::Plan::loop(
         "reduce.mirrored_lines: blocks", nb,
         (th * n + (kLanes ? 0 : kS * kW) + (m == Mirror::Same && !kScale ? 0 : n)) * sizeof(C) +
-            (kLanes ? n * sizeof(Lane) : 0) + zip_scratch_bytes<C>(n, n, 1) + zip_scratch_bytes<C>(1, 1, 1));
+            (kLanes ? n * sizeof(Lane) : 0) + zip_scratch_bytes<C>(n, n, 1));
     // (On the pool below 32 blocks too, n < 1,024: ParallelFor ran those inline, one thread, and a
     // general p-norm of a packed n = 1,000, which takes this route at every size, was 3.7x slower.)
     ParallelForFew(nb, [&](size_t b) {
@@ -827,7 +827,7 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
         cols[b].reserve(n - i0);
         for (uint64_t q = i0; q < n; ++q) cols[b].push_back(init(q));
         Acc* col = cols[b].data() - i0;  // (col[q] for q > i0)
-        zip::Scratch<C> sc(n, n, 1), sd(1, 1, 1);
+        zip::Scratch<C> sc(n, n, 1);
         const zip::Side<C>& R = kScale ? *raw : S;  // the stored rows' reader
         const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(m == Mirror::Same && !kScale ? 0 : n);
         const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
@@ -855,7 +855,8 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
                 // Row part: the diagonal, then the rest (mirrored for a column).
                 at(out[i], i);
                 if constexpr (kScale) {
-                    out[i].values(zip::values_of(S, zip::piece_of(S, i, i, i + 1, sd.a), i, i, i + 1, sd.a, sd.sa,
+                    // (A whole row's scratch: a view over bits that was written reads its row there.)
+                    out[i].values(zip::values_of(S, zip::piece_of(S, i, i, i + 1, sc.a), i, i, i + 1, sc.a, sc.sa,
                                                  static_cast<const C*>(nullptr)), 1, Mirror::None);
                 } else {
                     out[i].values(dst + i, 1, Mirror::None);

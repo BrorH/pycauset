@@ -5,7 +5,6 @@
 "src/bindings/bind_diagnostics.cpp",
 "src/bindings/bind_matrix.cpp",
 "src/bindings/bind_order.cpp",
-"src/bindings/bind_persistence.cpp",
 "src/compute/cpu/CpuIterative.cpp",
 "src/compute/cpu/CpuLinalg.cpp",
 "src/compute/cpu/CpuMatmul.cpp",

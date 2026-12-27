@@ -993,17 +993,12 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
     uint64_t* const words = out.words;
     const uint64_t stride = out.stride;
     ParallelFor(0, n, [&](size_t i) {
-        const auto* r = reinterpret_cast<const uint8_t*>(L.at(i, i));  // columns i .., one 0 / 1 byte each
+        const auto* r = reinterpret_cast<const bool*>(L.at(i, i));  // columns i .., one 0 / 1 byte each
         uint64_t* w = words + i * stride;
         const uint64_t len = n - i;
         uint64_t k = 0;
         for (; k + 64 <= len; k += 64) {
-            uint64_t word = 0;
-            for (uint64_t q = 0; q < 8; ++q) {
-                uint64_t v;
-                std::memcpy(&v, r + k + 8 * q, 8);
-                word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * q);
-            }
+            const uint64_t word = pack_bytes(r + k, 64);
             or_bits(w, i + k, &word, 64);
         }
         for (; k < len; ++k)

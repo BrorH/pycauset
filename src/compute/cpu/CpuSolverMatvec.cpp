@@ -132,19 +132,18 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
     const core::PoolScratch<W> xs(n);
     read_rows(*as_row_matrix(v), 0, 1, xs.get());
     const W* x = xs.get();
-    W* y = out->data(PYCAUSET_RAW);
     const bool real_d = !is_complex_dtype(m.get_data_type()) && m.get_scalar().imag() == 0.0;
     if (real_d || !rules::Rules<W>::is_complex) {
         const core::PoolScratch<double> ds(n);
         read_diagonal(m, ds.get());
         const double* d = ds.get();
-        for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
+        out->fill([&](uint64_t i) { return d[i] * x[i]; });
     } else {
         const core::PoolScratch<std::complex<double>> ds(n);
         read_diagonal(m, ds.get());
         const std::complex<double>* d = ds.get();
         if constexpr (rules::Rules<W>::is_complex)
-            for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
+            out->fill([&](uint64_t i) { return d[i] * x[i]; });
     }
     out->set_scalar(1.0);
     debug_trace::set_last(rules::Rules<W>::is_complex ? "cpu.matvec.diagonal_c128" : "cpu.matvec.diagonal_f64");
@@ -221,9 +220,8 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             std::vector<double> acc(ny);
             debug_trace::set_last("cpu.matvec.bit_scaled");
             order::product<double>(*b, tr, x.data(), 1, acc.data());
-            double* y = out->data(PYCAUSET_RAW);
-            if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
-            else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];
+            if (u->D != 0.0) out->fill([&](uint64_t i) { return u->L * acc[i] + u->D * x[i]; });
+            else out->fill([&](uint64_t i) { return u->L * acc[i]; });
             out->set_scalar(1.0);
             return;
         }

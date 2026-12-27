@@ -411,7 +411,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
             } else {
                 eigvalsh(*plain, w);
             }
-            for (int64_t i = 0; i < n; ++i) vals.emplace_back(w.data(PYCAUSET_READ)[i], 0.0);
+            for (const double x : vector_values<double>(w)) vals.emplace_back(x, 0.0);
             const double* v = want ? V->data(PYCAUSET_READ) : nullptr;
             finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         } else if (skew) {
@@ -456,7 +456,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
             } else {
                 eigvals(*plain, w);
             }
-            for (int64_t i = 0; i < n; ++i) vals.push_back(w.data(PYCAUSET_READ)[i]);
+            for (const auto& x : vector_values<std::complex<double>>(w)) vals.push_back(x);
             const std::complex<double>* v = want ? V->data(PYCAUSET_READ) : nullptr;
             finish_topk(out, std::move(vals), factor, [&](size_t j, size_t i) { return v[i * nn + j]; });
         }

@@ -34,15 +34,7 @@ using cpu_detail::cpu_has_avx2;
 // are a branchless loop that the AVX2 build vectorises (4-5x the set-bit walk at densities
 // 0.05-0.5); the walk is the baseline and the MSVC path (no per-function target there).
 inline void add_bits_walk(int32_t* dst, const uint64_t* w, uint64_t nbits) {
-    for (uint64_t q = 0; q * 64 < nbits; ++q) {
-        uint64_t bits = w[q];
-        bits &= low_bits(nbits - q * 64);
-        int32_t* d = dst + q * 64;
-        while (bits) {
-            ++d[std::countr_zero(bits)];
-            bits &= bits - 1;
-        }
-    }
+    for_each_bit(w, nbits, [&](uint64_t b) { ++dst[b]; });
 }
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
 #define PYCAUSET_HAS_AVX2_BIT_ADD 1

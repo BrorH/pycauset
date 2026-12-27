@@ -39,7 +39,7 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
 bool StoredBits::pair(uint64_t i, uint64_t j) const {
     const uint64_t f = all_.first(i);
     if (j < f || j - f >= all_.nbits(i)) return false;
-    return (all_.words(i)[(j - f) / 64] >> ((j - f) % 64)) & 1;
+    return bit_at(all_.words(i), j - f);
 }
 
 namespace {

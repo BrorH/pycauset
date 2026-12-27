@@ -554,6 +554,20 @@ def test_F126_set_identity_of_a_window():
         a[0:2, 0:3].set_identity()
 
 
+@pytest.mark.parametrize("dtype", ["float16", "float32", "float64", "complex128"])
+@pytest.mark.parametrize("factor", [-1.0, float("inf"), float("nan")])
+def test_from_triangular_of_a_strict_scaled_view_has_a_zero_diagonal(dtype, factor):
+    """Catalog 870: a strict triangle's diagonal is a structural zero, +0.0 under every view; from_triangular
+    applied the factor to it (-0.0, nan)."""
+    a = np.arange(1, 26).reshape(5, 5).astype(dtype)
+    t = pc.triu(pc.matrix(a), 1) * factor
+    for cls in (pc.SymmetricMatrix, pc.AntiSymmetricMatrix):
+        s = to_np(cls.from_triangular(t))
+        np.testing.assert_array_equal(np.diag(s), np.zeros(5))
+        assert not np.signbit(np.diag(s).real).any()
+        np.testing.assert_array_equal(np.triu(s, 1), np.triu(to_np(t), 1))
+
+
 @pytest.mark.parametrize("cls, f", [(pc.SymmetricMatrix, lambda u: u + np.triu(u, 1).T),
                                     (pc.AntiSymmetricMatrix, lambda u: np.triu(u, 1) - np.triu(u, 1).T)])
 def test_F126_from_triangular_reads_the_view(cls, f):

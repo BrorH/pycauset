@@ -116,13 +116,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
                 if (step == 0) {
                     word = v[0] ? ~uint64_t{0} : 0;
                 } else {
-                    uint64_t q = 0;
-                    for (; q + 8 <= m; q += 8) {
-                        uint64_t x;
-                        std::memcpy(&x, v + q, 8);
-                        word |= ((x * 0x0102040810204080ULL) >> 56) << q;
-                    }
-                    for (; q < m; ++q) word |= static_cast<uint64_t>(v[q]) << q;
+                    word = pack_bytes(v, m);
                     v += m;
                 }
                 const uint64_t mask = low_bits(m), sh = b % 64;

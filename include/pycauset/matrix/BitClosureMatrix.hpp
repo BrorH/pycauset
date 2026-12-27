@@ -122,6 +122,10 @@ public:
     virtual Cells cells() const = 0;
 };
 
+// The eager result of a view written since: its written values (`written`, packed, no factor)
+// copied with the view's factor and conjugation applied (convert; defined in Conversions.cpp).
+std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, const MatrixBase& view);
+
 // What every closure has, whatever its element type (the bits, the sign, materialization).
 class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
@@ -163,6 +167,8 @@ public:
     T zero() const { return zero_; }
     Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // The packed copy a write made (its stored values, no factor), or null.
+    const SymmetricMatrix<T>* written() const { return materialized_.get(); }
     // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
     std::shared_ptr<MemoryMapper> shared_mapper() const override {
         return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
@@ -213,15 +219,7 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
-        if (materialized_) {
-            const uint64_t n = rows();
-            auto out = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
-            for (uint64_t i = 0; i < n; ++i) {
-                for (uint64_t j = sign_ < 0 ? i + 1 : i; j < n; ++j) out->set(i, j, value(i, j));
-            }
-            return out;
-        }
-        return packed(true);
+        return materialized_ ? written_copy(*materialized_, *this) : packed(true);
     }
 
     std::string cell_key() const override { return bit_cell_key(one_, zero_); }
@@ -354,6 +352,8 @@ public:
     const TriangularMatrix<bool>& bits() const override { return *bits_; }
     const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
+    // The packed copy a write made (its stored values, no factor), or null.
+    const TriangularMatrix<T>* written() const { return materialized_.get(); }
     // Its values' storage once materialized (MatrixBase::shared_mapper), C's bits until then.
     std::shared_ptr<MemoryMapper> shared_mapper() const override {
         return materialized_ ? materialized_->shared_mapper() : MatrixBase::shared_mapper();
@@ -400,21 +400,7 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
-        if (!materialized_) {
-            auto out = packed(true);
-            out->set_transposed(is_transposed());
-            return out;
-        }
-        const uint64_t n = rows();
-        auto out = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
-        for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
-                const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
-                const std::complex<double> v = view_value(raw, scalar_, false);
-                if constexpr (!rules::Rules<T>::is_float) out->set(i, j, static_cast<T>(v.real()));
-                else out->set(i, j, v.real());
-            }
-        }
+        std::unique_ptr<MatrixBase> out = materialized_ ? written_copy(*materialized_, *this) : packed(true);
         out->set_transposed(is_transposed());
         return out;
     }
@@ -494,13 +480,5 @@ inline constexpr bool is_bit_scaled_cell_v =
     std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> || std::is_same_v<T, double>;
 template <typename T>
 inline constexpr bool is_bit_closure_cell_v = is_bit_scaled_cell_v<T> || std::is_same_v<T, std::complex<double>>;
-
-// The element type of a closure class (void for any other class).
-template <typename M>
-struct bit_closure_element { using type = void; };
-template <typename T>
-struct bit_closure_element<BitClosure<T>> { using type = T; };
-template <typename T>
-struct bit_closure_element<BitScaledMatrix<T>> { using type = T; };
 
 }  // namespace pycauset

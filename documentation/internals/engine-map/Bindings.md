@@ -205,7 +205,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `TriangularMatrix(n, dtype, has_diagonal)`, `has_diagonal` | `:691-707` | `make_matrix` | - | |
 | `TriangularMatrix.random` | `:708` | `TriangularBitMatrix::random` | **-** | |
 | `DiagonalMatrix(n, dtype)`, `IdentityMatrix(rows, cols, dtype)` | `:718`, `:725` | `ObjectFactory::create_matrix` | - | |
-| `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (`__init__`, `from_triangular`) | `:739-766` | `ObjectFactory`, `SymmetricMatrix<E>::from_triangular` | **-** | |
+| `SymmetricMatrix`, `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (`__init__`, `from_triangular`) | `:739-766` | `ObjectFactory`, `pack_as` | **-** | |
 | `BlockMatrix(blocks, dtype)`, `row_partitions`, `col_partitions`, `block_rows`, `block_cols`, `get_block`, `set_block`, `refine_partitions` | `bind_block.cpp:58-103` | `BlockMatrix`, `block::cut` (BlockOps.cpp) | **-** | |
 | `_open_storage` | `:788` | `open_matrix`, `DenseVector` file constructor | - | |
 | `_storage_buffer` (matrix, vector) | `:813`, `:815` | `MemoryMapper::ensure` (runner) | runner: W | np (array over the mapping) |
@@ -365,7 +365,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
     (`:100-116`), `_diagonal_from_vector` (`:995-997`), `_linear_vector` (`bind_core.cpp:265-268`),
     `_bit_view_from` (`bind_matrix.cpp:882-908`), `BlockMatrix.set_block` / `refine_partitions`
     (`bind_block.cpp:84-103`, leaf copies and cuts), `_points_matrix` (`bind_order.cpp:319-329`,
-    element-wise `set`), the view folds above.
+    `io::write_rows`), the view folds above.
   - **element-wise functions do not use `kEarly`**: `_unary_math`, `_binary_function`, `_elementwise_params` and
     `_ternary` use the default `Release::Watched` (GIL kept up to 2^18 elements). `+ - * /`,
     `**`, the reductions and scans do pass it (`bind_matrix.cpp:258`, `:283`, `:298`,

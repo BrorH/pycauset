@@ -44,6 +44,7 @@
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ValueBounds.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset::derived_algebra {
@@ -362,12 +363,9 @@ inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>
 
 // eigvals / eigvalsh / svdvals.
 inline std::unique_ptr<VectorBase> derive_vector(const VectorBase& v0, const Relation& rel, Rule rule) {
-    const uint64_t n = v0.size();
-    std::vector<std::complex<double>> z(n);
-    for (uint64_t i = 0; i < n; ++i) {
-        z[i] = v0.get_element_as_complex(i);
-        if (!finite(z[i])) return nullptr;
-    }
+    auto z = vector_values<std::complex<double>>(v0);
+    for (const auto& x : z)
+        if (!finite(x)) return nullptr;
     if (rule == Rule::Svdvals) {
         const double a = std::abs(rel.r);
         if (a != 1.0)
