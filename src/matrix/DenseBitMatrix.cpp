@@ -111,19 +111,8 @@ void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
     i += row_offset();  // a window (windowed_clone): the offsets are stored indices
     j += col_offset();
 
-    uint64_t word_index = j / 64;
-    uint64_t bit_index = j % 64;
-
-    uint64_t byte_offset = i * stride_bytes_ + word_index * 8;
     auto* base_ptr = static_cast<char*>(require_mapper()->get_data(PYCAUSET_RAW));
-    uint64_t* data_ptr = reinterpret_cast<uint64_t*>(base_ptr + byte_offset);
-    
-    if (value) {
-        *data_ptr |= (1ULL << bit_index);
-    } else {
-        *data_ptr &= ~(1ULL << bit_index);
-    }
-
+    put_bit(reinterpret_cast<uint64_t*>(base_ptr + i * stride_bytes_), j, value);
 }
 
 bool DenseMatrix<bool>::get(uint64_t i, uint64_t j) const {
@@ -135,14 +124,8 @@ bool DenseMatrix<bool>::get(uint64_t i, uint64_t j) const {
     i += row_offset();  // a window (windowed_clone): the offsets are stored indices
     j += col_offset();
 
-    uint64_t word_index = j / 64;
-    uint64_t bit_index = j % 64;
-
-    uint64_t byte_offset = i * stride_bytes_ + word_index * 8;
     auto* base_ptr = static_cast<const char*>(require_mapper()->get_data(PYCAUSET_READ));
-    const uint64_t* data_ptr = reinterpret_cast<const uint64_t*>(base_ptr + byte_offset);
-    
-    return (*data_ptr >> bit_index) & 1ULL;
+    return bit_at(reinterpret_cast<const uint64_t*>(base_ptr + i * stride_bytes_), j);
 }
 
 double DenseMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {

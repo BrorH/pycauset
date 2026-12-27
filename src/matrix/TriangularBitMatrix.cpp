@@ -132,10 +132,7 @@ void TriangularMatrix<bool>::set_many(const Targets& targets, const bool* values
         if (t) std::swap(i, j);
         const uint64_t f = first_col(i);
         if (j < f) return;
-        const uint64_t b = j - f;
-        uint64_t& w = reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i])[b / 64];
-        const uint64_t bit = uint64_t{1} << (b % 64);
-        w = values[k * step] ? (w | bit) : (w & ~bit);
+        put_bit(reinterpret_cast<uint64_t*>(base + layout_->row_offsets[i]), j - f, values[k * step]);
     });
 }
 
@@ -149,15 +146,8 @@ bool TriangularMatrix<bool>::get(uint64_t i, uint64_t j) const {
     if (mapper_ && mapper_->is_pending())
         if (const auto r = order::pending_relation(*this)) return r->pair(i, j);
 
-    uint64_t bit_offset = j - first_col(i);
-    uint64_t word_index = bit_offset / 64;
-    uint64_t bit_index = bit_offset % 64;
-
-    uint64_t byte_offset = layout_->row_offsets[i] + word_index * 8;
     auto* base_ptr = static_cast<const char*>(require_mapper()->get_data(PYCAUSET_READ));
-    const uint64_t* data_ptr = reinterpret_cast<const uint64_t*>(base_ptr + byte_offset);
-    
-    return (*data_ptr >> bit_index) & 1ULL;
+    return bit_at(reinterpret_cast<const uint64_t*>(base_ptr + layout_->row_offsets[i]), j - first_col(i));
 }
 
 double TriangularMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
@@ -208,10 +198,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
         } else {
             std::fill(row, row + words, uint64_t{0});
             for (uint64_t j = i + 1; j < n; ++j) {
-                if (dist(gen)) {
-                    const uint64_t bit = j - (i + 1);
-                    row[bit / 64] |= (1ULL << (bit % 64));
-                }
+                if (dist(gen)) set_bit(row, j - (i + 1));
             }
         }
         bits.put(row, i, 0, words);

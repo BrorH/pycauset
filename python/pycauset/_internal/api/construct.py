@@ -221,6 +221,23 @@ def _refuse_sparse(source: Any) -> None:
             "(networkx: nx.to_numpy_array(G))")
 
 
+def _number_rows(source: Any, dtype: Any = None) -> Any:
+    """A list of equal rows of plain Python numbers as a 2-D ndarray, else None: one pass over
+    their types, then NumPy's import in `dtype` or the one the rules give (bool; any complex:
+    complex128; ints: int32; else float64). A check per element makes a 3000 x 3000 list 10-14x
+    NumPy's np.array."""
+    if not all(type(r) in (list, tuple) for r in source) or len({len(r) for r in source}) != 1:
+        return None
+    kinds = {type(v) for r in source for v in r}
+    if not kinds or not kinds <= _PY_NUMBERS:
+        return None
+    name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
+        "bool" if kinds == {bool} else "complex128" if complex in kinds
+        else _dtypes.python_int_dtype(min(map(min, source)), max(map(max, source)))
+        if kinds <= {int, bool} else "float64")
+    return _np.array(source, dtype=name) if name in _dtypes.ALL_DTYPES else None
+
+
 def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
     """A vector from 1-D data or a matrix from 2-D data (NumPy's `np.array`).
 
@@ -320,19 +337,9 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
                 raise TypeError("array(...) expects 1-D or 2-D input")
             if not all(isinstance(r, (list, tuple)) for r in source):
                 source = [list(r) if _is_sequence_like(r) else r for r in source]
-            # Rows of plain Python numbers: one pass over their types, then NumPy's import in the
-            # dtype the rules give (bool; any complex: complex128; ints: int32; else float64). A
-            # check per element makes a 3000 x 3000 list 10-14x NumPy's np.array.
-            kinds = {type(v) for r in source if type(r) in (list, tuple) for v in r}
-            if kinds and kinds <= _PY_NUMBERS and all(type(r) in (list, tuple) for r in source) and \
-                    len({len(r) for r in source}) == 1:
-                name = _matrix_api.dtype_or_raise(dtype) if dtype is not None else (
-                    "bool" if kinds == {bool} else "complex128" if complex in kinds
-                    else _dtypes.python_int_dtype(min(map(min, source)), max(map(max, source)))
-                    if kinds <= {int, bool} else "float64")
-                if name in _dtypes.ALL_DTYPES:
-                    return _matrix_api.Matrix(_np.array(source, dtype=name), dtype=name,
-                                              **kwargs)
+            rows = _number_rows(source, dtype)
+            if rows is not None:
+                return _matrix_api.Matrix(rows, **kwargs)
 
             # Block-grid construction:
             # - All elements are matrices -> BlockMatrix
@@ -1050,6 +1057,9 @@ def _input_array(data: Any) -> Any:
     """`data` as a NumPy array for the structured constructors. Python values follow the
     matrix rules (Python ints are int32; np.asarray made them int64)."""
     if isinstance(data, (list, tuple)):
+        rows = _number_rows(data)
+        if rows is not None:
+            return rows
         flat: list[Any] = []
 
         def walk(x: Any) -> None:

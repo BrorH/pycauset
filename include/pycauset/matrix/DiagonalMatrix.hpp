@@ -70,12 +70,6 @@ public:
         data(PYCAUSET_RAW)[i] = value;
     }
 
-    void set_diagonal(uint64_t i, T value) {
-        ensure_unique();
-        if (i >= rows()) throw std::out_of_range("Index out of bounds");
-        data(PYCAUSET_RAW)[i] = value;
-    }
-
     T get_diagonal(uint64_t i) const {
         if (i >= rows()) throw std::out_of_range("Index out of bounds");
         return data()[i];

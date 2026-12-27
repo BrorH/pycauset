@@ -37,7 +37,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         // integers, one pass over the rows in either direction (the bit-sliced counters below
         // read each selected row once per block of output words). The same integers.
         std::vector<int64_t> xi(nx);
-        for (uint64_t k = 0; k < nx; ++k) xi[k] = bit_at(x, k);
+        select_words(x, 0, nx, int64_t{0}, int64_t{1}, xi.data());
         product_int<int64_t>(m, transposed, xi.data(), y);
         return;
     }
@@ -73,8 +73,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     if (ywords == 0) return;  // no columns (an empty set): nothing to count
     const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
     std::vector<uint64_t> sel;  // the selected rows
-    for (uint64_t i = 0; i < rows; ++i)
-        if (bit_at(x, i)) sel.push_back(i);
+    for_each_bit(x, rows, [&](uint64_t i) { sel.push_back(i); });
     const bool par = count_parallel(b) && ywords >= 32;
     const uint64_t block = par ? (ywords + 31) / 32 : ywords;
     const uint64_t blocks = (ywords + block - 1) / std::max<uint64_t>(block, 1);

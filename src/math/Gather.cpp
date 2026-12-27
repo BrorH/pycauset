@@ -441,6 +441,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
         ParallelBlocks(words, 64, [&](size_t q0, size_t q1) {
             if (along_row) {
                 const uint64_t* row = sw + fixed * ss;
+                if (step == 1) return row_window(row, ss, 0, static_cast<uint64_t>(start) + 64 * q0, std::min<uint64_t>(count, 64 * q1) - 64 * q0, ow + q0);
                 for (size_t q = q0; q < q1; ++q) {
                     const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
                     uint64_t v = 0;
@@ -1468,10 +1469,7 @@ public:
                 for (size_t r = r0; r < r1; ++r) {
                     const uint8_t* b = m.bytes + (i0 + r) * m.byte_stride;
                     for (uint64_t q = 0; q < nw_; ++q) {
-                        const uint64_t j0 = 64 * q, j1 = std::min(cols_, j0 + 64);
-                        uint64_t v = 0;
-                        for (uint64_t j = j0; j < j1; ++j) v |= static_cast<uint64_t>(b[j] != 0) << (j - j0);
-                        t[r * nw_ + q] = v;
+                        t[r * nw_ + q] = nonzero_bits(b + 64 * q, std::min<uint64_t>(64, cols_ - 64 * q));
                     }
                 }
             });

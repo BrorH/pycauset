@@ -126,11 +126,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
                 for_each_bit(row_ptr, j - first, [&](uint64_t b) { sum += col_j[first + b]; });
             }
 
-            const uint64_t bit_offset_j = j - (static_cast<uint64_t>(i) + 1);
-            const uint64_t word_idx_j = bit_offset_j / 64;
-            const uint64_t bit_idx_j = bit_offset_j % 64;
-            const uint64_t word_j = row_ptr[word_idx_j];
-            const bool c_ij = ((word_j >> bit_idx_j) & 1ULL) != 0;
+            const bool c_ij = bit_at(row_ptr, j - (static_cast<uint64_t>(i) + 1));
 
             const double val = ((c_ij ? 1.0 : 0.0) - sum) / a;
             col_j[static_cast<uint64_t>(i)] = val;

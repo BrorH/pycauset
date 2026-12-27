@@ -226,8 +226,10 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     std::unique_ptr<VectorBase> yi;
     if (imag && !(yi = pass(*vector_of<double>(n, [&](uint64_t i) { return vz[i].imag(); })))) return nullptr;
     const uint64_t len = yr->size();
+    const auto re = cplx ? vector_values<double>(*yr) : std::vector<double>();
+    const auto im = yi ? vector_values<double>(*yi) : std::vector<double>();
     auto row = as_row_matrix(cplx ? *vector_of<std::complex<double>>(len, [&](uint64_t i) {
-        return std::complex<double>(yr->get_element_as_double(i), yi ? yi->get_element_as_double(i) : 0.0);
+        return std::complex<double>(re[i], yi ? im[i] : 0.0);
     }) : *yr);
     auto out = as_vector(rd == row->get_data_type() ? std::move(row) : convert(*row, rd));
     debug_trace::set_last(left ? "vecmat.bit_split" : "matvec.bit_split");
