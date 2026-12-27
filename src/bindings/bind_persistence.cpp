@@ -307,16 +307,16 @@ void bind_persistence(py::module_& m) {
     auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, const std::string& path, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const uint64_t size = mapper->get_data_size();
-        PayloadHash hash;
-        if (size == 0) return py::make_tuple(size, hash.finish());
-        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
-        std::unique_ptr<pycauset::DenseVector<uint8_t>> section;
-        {
-            const pycauset::SectionStorage writing;
-            section = std::make_unique<pycauset::DenseVector<uint8_t>>(size, path, offset, 0, 1.0);
-        }
-        pycauset::core::OperationPhase phase("writing");
-        without_gil(static_cast<double>(size) / 8.0, [&] {
+        if (size == 0) return py::make_tuple(size, PayloadHash().finish());
+        const uint64_t checksum = without_gil(sized(static_cast<double>(size) / 8.0), [](auto& mapper, auto& path, uint64_t offset, uint64_t size) {
+            PayloadHash hash;
+            const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
+            std::unique_ptr<pycauset::DenseVector<uint8_t>> section;  // (unmapped before the file is synced and renamed)
+            {
+                const pycauset::SectionStorage writing;
+                section = std::make_unique<pycauset::DenseVector<uint8_t>>(size, path, offset, 0, 1.0);
+            }
+            pycauset::core::OperationPhase phase("writing");
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
             const pycauset::io::StoredRows bytes = payload_bytes(route);
@@ -337,15 +337,15 @@ void bind_persistence(py::module_& m) {
             }
             out.finish();
             if (reported) pycauset::core::long_run_finish(started);
-        });
-        section.reset();  // unmapped before the file is synced and renamed
-        return py::make_tuple(size, hash.finish());
+            return hash.finish();
+        }, mapper, path, offset, size);
+        return py::make_tuple(size, checksum);
     };
     // The checksum of an object's storage on its own (load's check; a section of an identity).
     auto payload_checksum = [](const std::shared_ptr<MemoryMapper>& mapper) -> uint64_t {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         // `mapper` (by value) keeps the storage alive.
-        return without_gil(static_cast<double>(mapper->get_data_size()) / 8.0, [&] { return storage_hash(*mapper); });
+        return without_gil(sized(static_cast<double>(mapper->get_data_size()) / 8.0), [](auto& mapper) { return storage_hash(*mapper); }, mapper);
     };
     // A saved derived value's check (E6e): the storage's bytes against the checksum saved with
     // them, run by the value's first lookup, not by load (one read of the payload, against the
@@ -432,7 +432,7 @@ void bind_persistence(py::module_& m) {
             // Fresh: whichever routine makes the result, its new storage is the section (Destination.hpp).
             pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
             produced = mp->produce();
-            section_taken = into.taken();
+            section_taken = into.taken() != nullptr;
         }
         const bool taken = produced && produced == section->shared_mapper();
         // A step that took the section for a scratch of the result's class (not the result) must
@@ -481,17 +481,18 @@ void bind_persistence(py::module_& m) {
         const pycauset::MatrixBase* const in[] = {&mat};
         const pycauset::core::Plan plan = pycauset::entry_plan("save_npy", in, bytes, /*result_file=*/false);  // (as _save_pending's)
         if (pycauset::core::Plan::place(bytes)) return false;
-        py::gil_scoped_release nogil;
-        std::unique_ptr<pycauset::MatrixBase> out;
-        {
-            pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
-            out = pycauset::convert(mat, dt, pycauset::Keep::Dense);
-        }
-        if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once
-            if (out->shared_mapper()->get_data_size() != bytes || !pycauset::is_plain(*out))
-                throw std::logic_error("_write_dense_section: the write-out is not a plain dense storage");
-            pycauset::core::copy_into(*section->require_mapper(), *out->require_mapper());
-        }
+        without_gil([](auto& mat, auto section) {
+            std::unique_ptr<pycauset::MatrixBase> out;
+            {
+                pycauset::core::Destination into(*section, pycauset::core::Destination::Fresh::Yes);
+                out = pycauset::convert(mat, mat.get_data_type(), pycauset::Keep::Dense);
+            }
+            if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once
+                if (out->shared_mapper()->get_data_size() != section->shared_mapper()->get_data_size() || !pycauset::is_plain(*out))
+                    throw std::logic_error("_write_dense_section: the write-out is not a plain dense storage");
+                pycauset::core::copy_into(*section->require_mapper(), *out->require_mapper());
+            }
+        }, mat, own(*section));
         return true;
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));
     // The disk reserve's check for a write PyCauset does not make itself (save_npy, save_npz).

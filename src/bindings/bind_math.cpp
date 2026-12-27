@@ -20,20 +20,20 @@
 
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
-    m.def("_transitive_reduction", watched([](const std::shared_ptr<pycauset::MatrixBase>& c) {
-        const auto* tri = pycauset::cls::causal(*c);
+    m.def("_transitive_reduction", watched([](const pycauset::MatrixBase& c) {
+        const auto* tri = pycauset::cls::causal(c);
         if (tri == nullptr) {
             throw py::type_error("_transitive_reduction expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
     }), py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
-        const auto* tri = pycauset::cls::causal(*c);
-        if (tri == nullptr) {
+        if (pycauset::cls::causal(*c) == nullptr) {
             throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
-        auto r = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
-                                      [&] { return pycauset::interval_counts(*tri, kmax, layers); });
+        auto r = without_gil([](auto& c, auto kmax, auto layers) {
+            return pycauset::interval_counts(*pycauset::cls::causal(c), kmax, layers);
+        }, *c, kmax, layers);
         py::array_t<int64_t> counts(static_cast<py::ssize_t>(r.first.size()));
         for (size_t k = 0; k < r.first.size(); ++k) counts.mutable_data()[k] = static_cast<int64_t>(r.first[k]);
         py::list mats;
@@ -42,18 +42,14 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("C").none(false), py::arg("kmax"), py::arg("layers"),
        "Internal: interval abundances up to kmax and the first `layers` layer relations of a causal matrix.");
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
-        std::vector<uint32_t> r;
-        r = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
-                                 [&] { return pycauset::chain_ranks(*c); });
+        const std::vector<uint32_t> r = without_gil([](auto& c) { return pycauset::chain_ranks(c); }, *c);
         py::array_t<int64_t> out(static_cast<py::ssize_t>(r.size()));
         auto* p = out.mutable_data();
         for (size_t k = 0; k < r.size(); ++k) p[k] = r[k];
         return out;
     }, py::arg("C").none(false), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
     m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
-        std::vector<uint64_t> chain;
-        chain = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
-                                     [&] { return pycauset::longest_chain(*c); });
+        const std::vector<uint64_t> chain = without_gil([](auto& c) { return pycauset::longest_chain(c); }, *c);
         py::array_t<int64_t> out(static_cast<py::ssize_t>(chain.size()));
         auto* p = out.mutable_data();
         for (size_t k = 0; k < chain.size(); ++k) p[k] = static_cast<int64_t>(chain[k]);
@@ -65,17 +61,16 @@ void bind_math_ops(py::module_& m) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
         pycauset_bindings::OperationNamedAsNumpy op(pycauset::math_fn_name(*f));
-        auto r = without_gil(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
-                                      [&] { return pycauset::unary_math(*a, *f); });
+        auto r = without_gil([](auto& a, auto f) { return pycauset::unary_math(a, f); }, *a, *f);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("a").none(false), py::arg("name"), "Internal: an element-wise math function of a matrix (NumPy's name).");
     m.def("_unary_math", [](const std::shared_ptr<pycauset::VectorBase>& v, const std::string& name) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
         pycauset_bindings::OperationNamedAsNumpy op(pycauset::math_fn_name(*f));
-        auto r = without_gil(static_cast<double>(v->size()), [&] {
-            return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f));
-        });
+        auto r = without_gil([](auto& v, auto f) {
+            return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(v), f));
+        }, *v, *f);
         return std::shared_ptr<pycauset::VectorBase>(r.release());
     }, py::arg("v").none(false), py::arg("name"), "Internal: an element-wise math function of a vector (NumPy's name).");
 
@@ -101,7 +96,7 @@ void bind_math_ops(py::module_& m) {
         if (!b) b = scalar(y, *a);
         const double work = std::max(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
                                      static_cast<double>(b->rows()) * static_cast<double>(b->cols()));
-        auto r = without_gil(work, [&] { return pycauset::binary_function(*a, *b, *f); });
+        auto r = without_gil(sized(work), [](auto& a, auto& b, auto f) { return pycauset::binary_function(a, b, f); }, *a, *b, *f);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x"), py::arg("y"), "Internal: an element-wise function of two operands (NumPy's name).");
     // Element-wise functions with parameters (math/ElementwiseMath.hpp): np.round(M, d),
@@ -119,24 +114,24 @@ void bind_math_ops(py::module_& m) {
             if (o.is_none()) return std::nullopt;
             return o.cast<double>();
         };
-        std::function<std::unique_ptr<pycauset::MatrixBase>()> run;
+        std::unique_ptr<pycauset::MatrixBase> r;
         if (name == "round") {
             const int d = p[0].cast<int>();
-            run = [&a, d] { return pycauset::round_decimals(*a, d); };
+            r = without_gil([](auto& a, int d) { return pycauset::round_decimals(a, d); }, *a, d);
         } else if (name == "clip") {
             const auto lo = opt_scalar(p[0]), hi = opt_scalar(p[1]);
-            run = [&a, lo, hi] { return pycauset::clip(*a, lo, hi); };
+            r = without_gil([](auto& a, auto& lo, auto& hi) { return pycauset::clip(a, lo, hi); }, *a, lo, hi);
         } else if (name == "nan_to_num") {
             const double nan = p[0].cast<double>();
             const auto posinf = opt_double(p[1]), neginf = opt_double(p[2]);
-            run = [&a, nan, posinf, neginf] { return pycauset::nan_to_num(*a, nan, posinf, neginf); };
+            r = without_gil([](auto& a, double nan, auto posinf, auto neginf) { return pycauset::nan_to_num(a, nan, posinf, neginf); },
+                            *a, nan, posinf, neginf);
         } else if (name == "angle") {
             const bool deg = p[0].cast<bool>();
-            run = [&a, deg] { return pycauset::angle(*a, deg); };
+            r = without_gil([](auto& a, bool deg) { return pycauset::angle(a, deg); }, *a, deg);
         } else {
             throw py::type_error("'" + name + "' is not an element-wise function with parameters");
         }
-        auto r = without_gil(static_cast<double>(a->rows()) * static_cast<double>(a->cols()), run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("a").none(false), py::arg("params"), "Internal: round, clip, nan_to_num, angle of a matrix.");
     // Element-wise functions of three operands (math/Select.cpp): np.where(c, x, y) and np.clip
@@ -168,11 +163,12 @@ void bind_math_ops(py::module_& m) {
         double work = 0;
         for (const auto& x : m)
             if (x) work = std::max(work, static_cast<double>(x->rows()) * static_cast<double>(x->cols()));
-        std::function<std::unique_ptr<pycauset::MatrixBase>()> run;
-        if (name == "where") run = [&] { return pycauset::where(*m[0], *m[1], *m[2]); };
-        else if (name == "clip") run = [&] { return pycauset::clip(*m[0], m[1].get(), m[2].get()); };
+        std::unique_ptr<pycauset::MatrixBase> r;
+        if (name == "where")
+            r = without_gil(sized(work), [](auto& c, auto& x, auto& y) { return pycauset::where(c, x, y); }, *m[0], *m[1], *m[2]);
+        else if (name == "clip")  // (a bound may be missing)
+            r = without_gil(sized(work), [](auto& a, auto* lo, auto* hi) { return pycauset::clip(a, lo, hi); }, *m[0], m[1].get(), m[2].get());
         else throw py::type_error("'" + name + "' is not an element-wise function of three operands");
-        auto r = without_gil(work, run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x0"), py::arg("x1"), py::arg("x2"), "Internal: where(c, x, y) or clip(a, lo, hi) with matrix operands.");
     m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m) {
@@ -191,14 +187,14 @@ void bind_math_ops(py::module_& m) {
     }), py::arg("x"), "Compute the L2 norm of a vector");
 
     m.def("qr", [](const pycauset::MatrixBase& a, bool complete) {
-        auto [q, r] = without_gil(Work::Cubic, {&a}, [&] { return pycauset::qr(a, complete); });
+        auto [q, r] = without_gil(kCubic, [](auto& a, auto& complete) { return pycauset::qr(a, complete); }, a, complete);
         return py::make_tuple(
             std::shared_ptr<pycauset::MatrixBase>(q.release()),
             std::shared_ptr<pycauset::MatrixBase>(r.release()));
     }, py::arg("a"), py::arg("complete") = false, "QR (NumPy reduced/complete shapes; any dtype, structure, view)");
 
     m.def("pinv", [](const pycauset::MatrixBase& a) {
-        return std::shared_ptr<pycauset::MatrixBase>(without_gil(Work::Cubic, {&a}, [&] { return pycauset::pinv(a); }).release());
+        return std::shared_ptr<pycauset::MatrixBase>(without_gil(kCubic, [](auto& a) { return pycauset::pinv(a); }, a).release());
     }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's cutoff with rtol=None)");
 
     // Watched (bindings_common.hpp: Ctrl-C, the progress line; 2-norms and the rank are an SVD).
@@ -212,7 +208,7 @@ void bind_math_ops(py::module_& m) {
                                : what == "flatnonzero" ? IndexForm::Flat
                                : what == "count"       ? IndexForm::Count
                                                        : throw py::value_error("_index_positions: unknown result '" + what + "'");
-        auto r = without_gil({&a}, [&] { return pycauset::index_positions(a, form); });
+        auto r = without_gil([](auto& a, auto& form) { return pycauset::index_positions(a, form); }, a, form);
         const auto vec = [](std::unique_ptr<pycauset::VectorBase>& v) { return py::cast(std::shared_ptr<pycauset::VectorBase>(v.release())); };
         switch (form) {
             case IndexForm::Count: return py::int_(r.count);
@@ -230,27 +226,26 @@ void bind_math_ops(py::module_& m) {
         return index_result(*row, true, what);
     }, py::arg("x"), py::arg("what"));
     m.def("_matrix_norm", [](const pycauset::MatrixBase& a, const std::string& ord) {
-        return without_gil({&a}, [&] { return pycauset::matrix_norm(a, ord); });
+        return without_gil([](auto& a, auto& ord) { return pycauset::matrix_norm(a, ord); }, a, ord);
     }, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
     m.def("_vector_norm", [](const pycauset::VectorBase& v, double p) {
-        return without_gil({&v}, [&] { return pycauset::vector_norm(v, p); });
+        return without_gil([](auto& v, auto& p) { return pycauset::vector_norm(v, p); }, v, p);
     }, py::arg("v"), py::arg("p"), "NumPy vector p-norm");
     m.def("matrix_rank", [](const pycauset::MatrixBase& a, double tol) {
-        return without_gil(Work::Cubic, {&a}, [&] { return pycauset::matrix_rank(a, tol); });
+        return without_gil(kCubic, [](auto& a, auto& tol) { return pycauset::matrix_rank(a, tol); }, a, tol);
     }, py::arg("a"), py::arg("tol") = -1.0, "NumPy matrix_rank");
     m.def("_nonnegative_int_power", [](const pycauset::MatrixBase& a, uint64_t e) {
-        auto out = without_gil(Work::Cubic, {&a}, [&] { return pycauset::nonnegative_int_power(a, e); });
+        auto out = without_gil(kCubic, [](auto& a, auto& e) { return pycauset::nonnegative_int_power(a, e); }, a, e);
         return std::shared_ptr<pycauset::MatrixBase>(out.release());
     }, py::arg("a"), py::arg("e"),
        "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
        "(None when the bound fits: matmul squaring is exact then).");
 
     m.def("_kron", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
-        // (The work is the n^4 result's elements, the operands pinned.)
-        const PersistentObject* ops[] = {&a, &b};
+        // (The work is the n^4 result's elements.)
         const double work = static_cast<double>(a.rows()) * static_cast<double>(a.cols()) *
                             static_cast<double>(b.rows()) * static_cast<double>(b.cols());
-        auto out = without_gil_over(work, ops, 2, Release::Watched, [&] { return pycauset::kron(a, b); });
+        auto out = without_gil(sized(work), [](auto& a, auto& b) { return pycauset::kron(a, b); }, a, b);
         return std::shared_ptr<pycauset::MatrixBase>(out.release());
     }, py::arg("a"), py::arg("b"), "Internal: NumPy's kron of two matrices (pc.kron)");
 
@@ -263,7 +258,7 @@ void bind_math_ops(py::module_& m) {
     }), py::arg("a"), py::arg("b"), "Cross product of two 3-vectors (NumPy's multiply dtype)");
 
     m.def("lu", [](const pycauset::MatrixBase& a) {
-        auto [p, l, u] = without_gil(Work::Cubic, {&a}, [&] { return pycauset::lu(a); });
+        auto [p, l, u] = without_gil(kCubic, [](auto& a) { return pycauset::lu(a); }, a);
         return py::make_tuple(
             std::shared_ptr<pycauset::VectorBase>(p.release()),
             std::shared_ptr<pycauset::MatrixBase>(l.release()),
@@ -271,7 +266,7 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("a"), "LU decomposition: (p, L, U) with A = L[p] @ U");
 
     m.def("svd", [](const pycauset::MatrixBase& a, bool full_matrices, bool compute_uv) {
-        auto [u, s, vt] = without_gil(Work::Cubic, {&a}, [&] { return pycauset::svd(a, full_matrices, compute_uv); });
+        auto [u, s, vt] = without_gil(kCubic, [](auto& a, auto& full_matrices, auto& compute_uv) { return pycauset::svd(a, full_matrices, compute_uv); }, a, full_matrices, compute_uv);
         return py::make_tuple(
             std::shared_ptr<pycauset::MatrixBase>(u.release()),
             std::shared_ptr<pycauset::VectorBase>(s.release()),
@@ -280,7 +275,7 @@ void bind_math_ops(py::module_& m) {
        "SVD (NumPy shapes; any dtype, structure, view); compute_uv=False: S only");
 
     m.def("solve", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
-        auto out = without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::solve(a, b); });
+        auto out = without_gil(kCubic, [](auto& a, auto& b) { return pycauset::solve(a, b); }, a, b);
         return std::shared_ptr<pycauset::MatrixBase>(out.release());
     }, py::arg("a"), py::arg("b"), "Solve linear system AX=B");
     // b a vector: solved as an n x 1 column over the vector's storage, returned as a vector.
@@ -288,16 +283,16 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::solve(a, *col); })).release());
+            pycauset::as_vector(without_gil(kCubic, [](auto& a, auto& col) { return pycauset::solve(a, col); }, a, *col)).release());
     }, py::arg("a"), py::arg("b"), "Solve linear system Ax=b for a vector b");
     m.def("lu_factor", [](const pycauset::MatrixBase& a) {
-        auto [f, piv] = without_gil(Work::Cubic, {&a}, [&] { return pycauset::lu_factor(a); });
+        auto [f, piv] = without_gil(kCubic, [](auto& a) { return pycauset::lu_factor(a); }, a);
         return py::make_tuple(std::shared_ptr<pycauset::MatrixBase>(f.release()),
                               std::shared_ptr<pycauset::VectorBase>(piv.release()));
     }, py::arg("a"), "SciPy's lu_factor: (LU, piv), cached with the matrix");
     m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::MatrixBase& b,
                          int trans) {
-        auto out = without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, b, trans); });
+        auto out = without_gil([](auto& lu, auto& b, auto& piv, auto& trans) { return pycauset::lu_solve(lu, piv, b, trans); }, lu, b, piv, trans);
         return std::shared_ptr<pycauset::MatrixBase>(out.release());
     }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve");
     m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::VectorBase& b,
@@ -305,26 +300,26 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, *col, trans); })).release());
+            pycauset::as_vector(without_gil([](auto& lu, auto& col, auto& piv, auto& trans) { return pycauset::lu_solve(lu, piv, col, trans); }, lu, *col, piv, trans)).release());
     }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve for a vector b");
     m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::MatrixBase& b) {
-        auto out = without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, b); });
+        auto out = without_gil([](auto& c, auto& b, auto& lower) { return pycauset::cho_solve(c, lower, b); }, c, b, lower);
         return std::shared_ptr<pycauset::MatrixBase>(out.release());
     }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve");
     m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::VectorBase& b) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, *col); })).release());
+            pycauset::as_vector(without_gil([](auto& c, auto& col, auto& lower) { return pycauset::cho_solve(c, lower, col); }, c, *col, lower)).release());
     }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve for a vector b");
     m.def("lstsq", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
-        return std::shared_ptr<pycauset::MatrixBase>(without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::lstsq(a, b); }).release());
+        return std::shared_ptr<pycauset::MatrixBase>(without_gil(kCubic, [](auto& a, auto& b) { return pycauset::lstsq(a, b); }, a, b).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b (NumPy's lstsq x, ?gelsd)");
     m.def("lstsq", [](const pycauset::MatrixBase& a, const pycauset::VectorBase& b) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil(Work::Cubic, {&a, &b}, [&] { return pycauset::lstsq(a, *col); })).release());
+            pycauset::as_vector(without_gil(kCubic, [](auto& a, auto& col) { return pycauset::lstsq(a, col); }, a, *col)).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b for a vector b");
 
     // Eigen decompositions, the top-k and skew solvers, inv and compute_k.
@@ -333,7 +328,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "cholesky",
         [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil(Work::Cubic, {a.get()}, [&] { return pycauset::cholesky(*a); });
+            auto out = without_gil(kCubic, [](auto& a) { return pycauset::cholesky(a); }, *a);
             return std::shared_ptr<MatrixBase>(out.release());
         },
         py::arg("a").none(false));
@@ -341,7 +336,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eig",
         [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil(Work::Cubic, {a.get()}, [&] { return pycauset::eig(*a); });
+            auto out = without_gil(kCubic, [](auto& a) { return pycauset::eig(a); }, *a);
             return std::make_pair(
                 std::shared_ptr<VectorBase>(out.first.release()),
                 std::shared_ptr<MatrixBase>(out.second.release())
@@ -352,7 +347,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eigvals",
         [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil(Work::Cubic, {a.get()}, [&] { return pycauset::eigvals(*a); });
+            auto out = without_gil(kCubic, [](auto& a) { return pycauset::eigvals(a); }, *a);
             return std::shared_ptr<VectorBase>(out.release());
         },
         py::arg("a").none(false));
@@ -360,7 +355,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eigh",
         [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil(Work::Cubic, {a.get()}, [&] { return pycauset::eigh(*a); });
+            auto out = without_gil(kCubic, [](auto& a) { return pycauset::eigh(a); }, *a);
             return std::make_pair(
                 std::shared_ptr<VectorBase>(out.first.release()),
                 std::shared_ptr<MatrixBase>(out.second.release())
@@ -371,7 +366,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eigvalsh",
         [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil(Work::Cubic, {a.get()}, [&] { return pycauset::eigvalsh(*a); });
+            auto out = without_gil(kCubic, [](auto& a) { return pycauset::eigvalsh(a); }, *a);
             return std::shared_ptr<VectorBase>(out.release());
         },
         py::arg("a").none(false));
@@ -389,7 +384,7 @@ void bind_math_ops(py::module_& m) {
             const double* xp = x.data();
             double* yp = y.mutable_data();
             const auto sums = exact ? pycauset::BlockSums::Exact : pycauset::BlockSums::OneDigit;
-            without_gil({a.get()}, [&] { pycauset::matrix_block_multiply(*a, xp, w, yp, sums); return 0; });
+            without_gil([](auto& a, auto& xp, auto& w, auto& yp, auto& sums) { pycauset::matrix_block_multiply(a, xp, w, yp, sums); return 0; }, *a, xp, w, yp, sums);
             return y;
         },
         py::arg("a").none(false), py::arg("x"), py::arg("exact") = false);
@@ -406,7 +401,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eigvals_arnoldi",
         [](std::shared_ptr<MatrixBase> a, int k, int m, double tol) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_arnoldi(*a, k, m, tol); });
+            auto out = without_gil([](auto& a, auto& k, auto& m, auto& tol) { return pycauset::eigvals_arnoldi(a, k, m, tol); }, *a, k, m, tol);
             return std::shared_ptr<VectorBase>(out.release());
         },
         py::arg("a").none(false),
@@ -418,7 +413,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "_eig_topk",
         [](std::shared_ptr<MatrixBase> a, int k, int m, double tol, bool vectors, bool hermitian) {
-            auto wv = without_gil({a.get()}, [&] { return pycauset::eig_topk(*a, k, m, tol, vectors, hermitian); });
+            auto wv = without_gil([](auto& a, auto& k, auto& m, auto& tol, auto& vectors, auto& hermitian) { return pycauset::eig_topk(a, k, m, tol, vectors, hermitian); }, *a, k, m, tol, vectors, hermitian);
             py::object v = py::none();
             if (wv.second) v = py::cast(std::shared_ptr<MatrixBase>(wv.second.release()));
             return py::make_tuple(std::shared_ptr<VectorBase>(wv.first.release()), v);
@@ -429,7 +424,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eigvals_skew",
         [](std::shared_ptr<MatrixBase> a, int k) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_skew(*a, k); });
+            auto out = without_gil([](auto& a, auto& k) { return pycauset::eigvals_skew(a, k); }, *a, k);
             return std::shared_ptr<VectorBase>(out.release());
         },
         py::arg("a").none(false),
@@ -438,7 +433,7 @@ void bind_math_ops(py::module_& m) {
     m.def(
         "eig_skew",
         [](std::shared_ptr<MatrixBase> a, int k) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eig_skew(*a, k); });
+            auto out = without_gil([](auto& a, auto& k) { return pycauset::eig_skew(a, k); }, *a, k);
             return std::make_pair(
                 std::shared_ptr<VectorBase>(out.first.release()),
                 std::shared_ptr<MatrixBase>(out.second.release())
@@ -449,19 +444,19 @@ void bind_math_ops(py::module_& m) {
 
     // The matrix inverse (pycauset.inv). NumPy's `invert` is bitwise NOT, so there is no
     // .invert() / .inverse() method.
-    m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil(Work::Cubic, {&mat}, [&] { return pycauset::inverse(mat); }).release()); },
+    m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil(kCubic, [](auto& mat) { return pycauset::inverse(mat); }, mat).release()); },
           py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
 
     // Matrix functions (math/MatrixFunctions.cpp): pycauset.expm / sqrtm / logm. _sqrtm returns
     // (value, singular, ill_conditioned); the Python layer warns as scipy does.
-    m.def("_expm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil(Work::Cubic, {&a}, [&] { return pycauset::expm(a); }).release()); },
+    m.def("_expm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil(kCubic, [](auto& a) { return pycauset::expm(a); }, a).release()); },
           py::arg("a").none(false));
-    m.def("_logm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil(Work::Cubic, {&a}, [&] { return pycauset::logm(a); }).release()); },
+    m.def("_logm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil(kCubic, [](auto& a) { return pycauset::logm(a); }, a).release()); },
           py::arg("a").none(false));
     m.def(
         "_sqrtm",
         [](const MatrixBase& a) {
-            auto r = without_gil(Work::Cubic, {&a}, [&] { return pycauset::sqrtm(a); });
+            auto r = without_gil(kCubic, [](auto& a) { return pycauset::sqrtm(a); }, a);
             return py::make_tuple(std::shared_ptr<MatrixBase>(r.value.release()), r.singular, r.ill_conditioned);
         },
         py::arg("a").none(false));

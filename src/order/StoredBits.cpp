@@ -27,7 +27,8 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
     } else {
         return std::nullopt;
     }
-    s.mapper_ = m.require_mapper();
+    (void)m.require_mapper();  // closed: ValueError
+    s.mapper_ = m.shared_mapper();
     b.base = static_cast<const char*>(s.mapper_->get_data(PYCAUSET_READ));
     s.layout_ = b;
     s.layout_.base = nullptr;
@@ -111,7 +112,7 @@ private:
 
 }  // namespace
 
-std::unique_ptr<RowPass> StoredBits::pass() const { return std::make_unique<StoredPass>(all_, mapper_); }
+std::unique_ptr<RowPass> StoredBits::pass() const { return std::make_unique<StoredPass>(all_, mapper_.get()); }
 std::unique_ptr<RowCursor> StoredBits::cursor() const { return std::make_unique<StoredCursor>(all_); }
 
 }  // namespace pycauset::order

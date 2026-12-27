@@ -41,7 +41,8 @@ public:
     // none when m cannot be written into (see above); Fresh::Yes: m's storage is new (above)
     explicit Destination(MatrixBase& m, Fresh fresh = Fresh::No);
     ~Destination();
-    bool taken() const;  // a family wrote its result into the destination's storage
+    // The destination's storage if a family wrote its result into it, else null.
+    std::shared_ptr<MemoryMapper> taken() const;
     // Whether a Destination lives on this thread (writable or not): a call there computes its
     // result now (a lazy sum declines: the destination is written now).
     static bool open();
@@ -86,6 +87,9 @@ public:
     };
 
 private:
+    // The destination as it was when the scope opened (a view of it): families ask it for its
+    // storage without the GIL, and a write from another Python thread replaces m's own (catalog 866).
+    std::unique_ptr<MatrixBase> view_;
     MatrixBase* prev_;
     bool prev_taken_;
     bool prev_fresh_;
@@ -96,7 +100,9 @@ private:
 // differ in what a state cannot carry over (a window, a bit view, a grid, another layout):
 // the caller writes the values instead. A storage the result shares with `dest` (a family wrote
 // into it) is `dest`'s own already: its version moves (the derived values of the old ones go).
-bool assign(MatrixBase& dest, const MatrixBase& result, bool taken);  // taken: Destination::taken()
+// `taken`: Destination::taken(). (Another storage than dest's when another thread wrote dest during
+// the call, which copied it: the result still becomes dest's.)
+bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<MemoryMapper>& taken);
 bool assign(VectorBase& dest, const VectorBase& result);
 
 }  // namespace pycauset::core

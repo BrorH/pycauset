@@ -32,7 +32,8 @@ bool same_tag(const MatrixBase& d, uint64_t rows, uint64_t cols, DataType dtype,
 }  // namespace
 
 Destination::Destination(MatrixBase& m, Fresh fresh) : prev_(g_dest), prev_taken_(g_taken), prev_fresh_(g_fresh) {
-    g_dest = writable_in_place(m) ? &m : nullptr;
+    if (writable_in_place(m)) view_ = m.view_clone();
+    g_dest = view_.get();
     g_taken = false;
     g_fresh = g_dest && fresh == Fresh::Yes;
     ++g_open;
@@ -58,7 +59,7 @@ std::shared_ptr<MemoryMapper> Destination::take_new_storage(Structure structure,
 
 bool Destination::open() { return g_open > 0; }
 
-bool Destination::taken() const { return g_taken; }
+std::shared_ptr<MemoryMapper> Destination::taken() const { return g_taken ? view_->shared_mapper() : nullptr; }
 
 std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
                                               bool has_diagonal, bool written_whole,
@@ -151,15 +152,16 @@ std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t col
 }
 
 namespace {
-bool take_state(PersistentObject& dest, const PersistentObject& r) {
+bool take_state(PersistentObject& dest, const PersistentObject& r, bool taken) {
     if (dest.get_rows() != r.get_rows() || dest.get_cols() != r.get_cols()) return false;  // (another layout)
     const auto storage = r.shared_mapper();
     if (storage != dest.shared_mapper()) {
         if (!storage || !dest.shared_mapper()) return false;
         dest.adopt_storage(storage);  // (throws for another size: the caller checked class, dtype and shape)
-    } else if (storage) {
-        storage->bump_version();  // a family wrote into dest's own storage: its derived values go
+    } else {
+        taken = storage != nullptr;
     }
+    if (taken) storage->bump_version();  // a family wrote into the storage dest had: its derived values go
     dest.set_scalar(r.get_scalar());
     dest.set_conjugated(r.is_conjugated());
     dest.set_transposed(r.is_transposed());
@@ -169,7 +171,7 @@ bool take_state(PersistentObject& dest, const PersistentObject& r) {
 }
 }  // namespace
 
-bool assign(MatrixBase& dest, const MatrixBase& result, bool taken) {
+bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<MemoryMapper>& taken) {
     if (dest.get_structure() == Structure::BLOCK && result.get_structure() == Structure::BLOCK &&
         dest.get_data_type() == result.get_data_type()) {  // a grid takes the result's grid (the class's own state)
         static_cast<BlockMatrix&>(dest).take_grid(static_cast<const BlockMatrix&>(result));
@@ -177,18 +179,18 @@ bool assign(MatrixBase& dest, const MatrixBase& result, bool taken) {
     }
     // A family that took the destination wrote the result there: any other object is a route
     // that wrote an intermediate over the destination and may have read it after (a bug).
-    if (taken && result.shared_mapper() != dest.shared_mapper())
+    if (taken && result.shared_mapper() != taken)
         throw std::logic_error("in place: a result other than the call's was written into the destination");
     if (dest.is_subview() || result.is_subview() || cls::bit_view(dest) || cls::bit_view(result) ||
         dest.get_structure() == Structure::BLOCK || result.get_structure() != dest.get_structure() ||
         result.get_data_type() != dest.get_data_type() || cls::stored_diagonal(dest) != cls::stored_diagonal(result))
         return false;
-    return take_state(dest, result);
+    return take_state(dest, result, taken != nullptr);
 }
 
 bool assign(VectorBase& dest, const VectorBase& result) {
     if (result.get_structure() != dest.get_structure() || result.get_data_type() != dest.get_data_type()) return false;
-    return take_state(dest, result);
+    return take_state(dest, result, false);
 }
 
 }  // namespace pycauset::core

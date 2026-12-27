@@ -102,23 +102,23 @@ void bind_core(py::module_& m) {
     // (norm is bound in bind_math.cpp.)
 
     m.def("sum", [](const pycauset::VectorBase& v) {
-        return pycauset_bindings::reduction_to_py(::without_gil({&v}, [&] { return pycauset::sum(v); }, Release::Early));
+        return pycauset_bindings::reduction_to_py(::without_gil(kEarly, [](auto& v) { return pycauset::sum(v); }, v));
     },
           py::arg("x"));
     m.def("sum", [](const pycauset::MatrixBase& mat) {
         return pycauset_bindings::reduction_to_py(
-            ::without_gil({&mat}, [&] { return pycauset::sum(mat); }, Release::Early));
+            ::without_gil(kEarly, [](auto& mat) { return pycauset::sum(mat); }, mat));
     },
           py::arg("x"));
 
     m.def("_reduce_axis", [](const pycauset::MatrixBase& mat, const std::string& op, int axis) -> py::object {
-        auto out = ::without_gil({&mat}, [&] { return pycauset::reduce_axis(mat, op, axis); }, Release::Early);
+        auto out = ::without_gil(kEarly, [](auto& mat, auto& op, auto& axis) { return pycauset::reduce_axis(mat, op, axis); }, mat, op, axis);
         if (!out) return py::none();
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
     m.def("_norm_axis", [](const pycauset::MatrixBase& mat, double p, int axis) {
-        auto v = ::without_gil({&mat}, [&] { return pycauset::vector_norms(mat, p, axis); }, Release::Early);
+        auto v = ::without_gil(kEarly, [](auto& mat, auto& p, auto& axis) { return pycauset::vector_norms(mat, p, axis); }, mat, p, axis);
         auto out = std::make_shared<pycauset::DenseVector<double>>(v.size(), std::string());
         if (!v.empty()) std::memcpy(out->data(PYCAUSET_RAW), v.data(), v.size() * sizeof(double));
         return std::shared_ptr<pycauset::VectorBase>(out);
@@ -148,7 +148,7 @@ void bind_core(py::module_& m) {
     m.def("_scan", [scan_op, scan_dtype](const pycauset::MatrixBase& mat, const std::string& op, int axis, const py::object& dtype) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
-        auto out = ::without_gil({&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); }, Release::Early);
+        auto out = ::without_gil(kEarly, [](auto& mat, auto& o, auto& axis, auto& dt) { return pycauset::accumulate(mat, o, axis, dt); }, mat, o, axis, dt);
         if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out)).release()));
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none(),
@@ -157,16 +157,16 @@ void bind_core(py::module_& m) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
         return std::shared_ptr<pycauset::VectorBase>(
-            ::without_gil({&v}, [&] { return pycauset::accumulate(v, o, dt); }, Release::Early).release());
+            ::without_gil(kEarly, [](auto& v, auto& o, auto& dt) { return pycauset::accumulate(v, o, dt); }, v, o, dt).release());
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none());
     // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
     // without the GIL, to_py converts with it.
     const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {
         m.def(name, [f, to_py](const pycauset::MatrixBase& mat) {
-            return to_py(::without_gil({&mat}, [&] { return f(mat); }, Release::Early));
+            return to_py(::without_gil(kEarly, [](auto& mat, auto& f) { return f(mat); }, mat, f));
         }, py::arg("x"), doc);
         m.def(name, [f, to_py](const pycauset::VectorBase& v) {
-            return to_py(::without_gil({&v}, [&] { return f(v); }, Release::Early));
+            return to_py(::without_gil(kEarly, [](auto& v, auto& f) { return f(v); }, v, f));
         }, py::arg("x"));
     };
     const auto value_to_py = [](const pycauset::ReductionValue& r) { return pycauset_bindings::reduction_to_py(r); };
@@ -179,7 +179,7 @@ void bind_core(py::module_& m) {
           [](const pycauset::NanSumCount& r) { return py::make_tuple(pycauset_bindings::reduction_to_py(r.sum), r.count); },
           "Internal: (nansum, the count of elements not nan) in one pass (pc.nanmean).");
     m.def("_nansum_count_axis", [](const pycauset::MatrixBase& mat, int axis) {
-        auto r = ::without_gil({&mat}, [&] { return pycauset::nansum_count_axis(mat, axis); }, Release::Early);
+        auto r = ::without_gil(kEarly, [](auto& mat, auto& axis) { return pycauset::nansum_count_axis(mat, axis); }, mat, axis);
         return py::make_tuple(std::shared_ptr<pycauset::VectorBase>(r.first.release()),
                               std::shared_ptr<pycauset::VectorBase>(r.second.release()));
     }, py::arg("x").none(false), py::arg("axis"),
@@ -189,31 +189,31 @@ void bind_core(py::module_& m) {
     whole("_sq_deviations", [](const auto& x) { return pycauset::sq_deviations(x); }, [](double s) { return py::float_(s); },
           "Internal: the sum of |x - mean|^2 (pc.var / pc.std).");
     m.def("_count", [](const pycauset::MatrixBase& mat, bool not_nan) {
-        return ::without_gil({&mat}, [&] { return pycauset::count(mat, not_nan); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& mat, auto& not_nan) { return pycauset::count(mat, not_nan); }, mat, not_nan);
     }, py::arg("x"), py::arg("not_nan"), "Internal: the non-zero elements (pc.count_nonzero), or those not nan.");
     m.def("_count", [](const pycauset::VectorBase& v, bool not_nan) {
-        return ::without_gil({&v}, [&] { return pycauset::count(v, not_nan); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& v, auto& not_nan) { return pycauset::count(v, not_nan); }, v, not_nan);
     }, py::arg("x"), py::arg("not_nan"));
     m.def("_arg_extreme", [](const pycauset::MatrixBase& mat, bool max) {
-        return ::without_gil({&mat}, [&] { return pycauset::arg_extreme(mat, max); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& mat, auto& max) { return pycauset::arg_extreme(mat, max); }, mat, max);
     }, py::arg("x"), py::arg("max"), "Internal: the flat position of the first largest / least element (pc.argmax / pc.argmin).");
     m.def("_arg_extreme", [](const pycauset::VectorBase& v, bool max) {
-        return ::without_gil({&v}, [&] { return pycauset::arg_extreme(v, max); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& v, auto& max) { return pycauset::arg_extreme(v, max); }, v, max);
     }, py::arg("x"), py::arg("max"));
     m.def("_extremes", [](const pycauset::MatrixBase& mat) {
-        const auto e = ::without_gil({&mat}, [&] { return pycauset::extremes(mat); }, Release::Early);
+        const auto e = ::without_gil(kEarly, [](auto& mat) { return pycauset::extremes(mat); }, mat);
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
     }, py::arg("x"), "Internal: (min, max) of the logical values, exact (pc.min / pc.max, value_bounds).");
     m.def("_extremes", [](const pycauset::VectorBase& v) {
-        const auto e = ::without_gil({&v}, [&] { return pycauset::extremes(v); }, Release::Early);
+        const auto e = ::without_gil(kEarly, [](auto& v) { return pycauset::extremes(v); }, v);
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
     }, py::arg("x"));
 
     m.def("_contains", [](const pycauset::MatrixBase& mat, bool zero) {
-        return ::without_gil({&mat}, [&] { return pycauset::contains(mat, zero); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& mat, auto& zero) { return pycauset::contains(mat, zero); }, mat, zero);
     }, py::arg("x"), py::arg("zero"), "Internal: whether a logical value is zero (zero=True) or non-zero (pc.any / pc.all).");
     m.def("_contains", [](const pycauset::VectorBase& v, bool zero) {
-        return ::without_gil({&v}, [&] { return pycauset::contains(v, zero); }, Release::Early);
+        return ::without_gil(kEarly, [](auto& v, auto& zero) { return pycauset::contains(v, zero); }, v, zero);
     }, py::arg("x"), py::arg("zero"));
 
     // --- Internal / test-only helpers ---
@@ -244,19 +244,19 @@ void bind_core(py::module_& m) {
     m.def("_cast", [](const pycauset::MatrixBase& a, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
-        return without_gil({&a}, [&] {
+        return without_gil([](auto& a, auto dt) {
             return std::shared_ptr<pycauset::MatrixBase>(pycauset::convert(a, dt, pycauset::Keep::Structure).release());
-        });
+        }, a, dt);
     }, py::arg("a"), py::arg("dtype"));
     m.def("_cast", [](const pycauset::VectorBase& v, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
         // Through the vector's row (the one conversion), back to a vector of the same orientation.
-        return without_gil({&v}, [&] {
+        return without_gil([](auto& v, auto dt) {
             auto row = pycauset::as_row_matrix(v);
             return std::shared_ptr<pycauset::VectorBase>(
                 pycauset::as_vector(pycauset::convert(*row, dt)).release());
-        });
+        }, v, dt);
     }, py::arg("a"), py::arg("dtype"));
 
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {

@@ -225,9 +225,9 @@ void bind_order(py::module_& m) {
         "_sprinkle_points",
         [](const std::shared_ptr<CausalSpacetime>& space, uint64_t n, uint64_t seed) {
             if (!space) throw std::invalid_argument("spacetime must not be None");
-            return without_gil(static_cast<double>(n), [&] {
+            return without_gil(sized(static_cast<double>(n)), [](auto& space, uint64_t n, uint64_t seed) {
                 return std::make_shared<order::EmbeddedPoints>(space, Sprinkler::sprinkle_points(*space, n, seed), n);
-            });
+            }, space, n, seed);
         },
         py::arg("spacetime"), py::arg("n"), py::arg("seed"));
 
@@ -259,8 +259,9 @@ void bind_order(py::module_& m) {
         [](const std::shared_ptr<MatrixBase>& before, const std::shared_ptr<order::EmbeddedPoints>& moved,
            const std::vector<uint64_t>& changed) -> std::shared_ptr<MatrixBase> {
             if (!before || !moved) throw std::invalid_argument("_moved_matrix: arguments must not be None");
-            py::gil_scoped_release nogil;
-            return std::shared_ptr<MatrixBase>(order::moved_matrix(*before, moved, changed).release());
+            return without_gil([](auto& before, auto& moved, auto& changed) {
+                return std::shared_ptr<MatrixBase>(order::moved_matrix(before, moved, changed).release());
+            }, *before, moved, changed);
         },
         py::arg("matrix"), py::arg("points"), py::arg("changed"));
 
@@ -270,8 +271,7 @@ void bind_order(py::module_& m) {
         "_natural_labelling",
         [](const std::shared_ptr<MatrixBase>& b) {
             if (!b) throw std::invalid_argument("_natural_labelling: matrix must not be None");
-            NaturalLabelling r = without_gil(static_cast<double>(b->rows()) * static_cast<double>(b->rows()),
-                                                      [&] { return natural_labelling(*b); });
+            NaturalLabelling r = without_gil([](auto& b) { return natural_labelling(b); }, *b);
             py::array_t<int64_t> labels(static_cast<py::ssize_t>(r.labels.size()));
             std::copy(r.labels.begin(), r.labels.end(), labels.mutable_data());
             return py::make_tuple(std::shared_ptr<MatrixBase>(r.matrix.release()), labels);
@@ -287,8 +287,8 @@ void bind_order(py::module_& m) {
             const auto r = order::relation_of(*mat);
             if (!r) throw std::invalid_argument("_closure: a causal matrix (strict upper bool triangle)");
             return std::shared_ptr<MatrixBase>(
-                without_gil(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows()),
-                                     [&] { return order::closure(*r); })
+                without_gil(sized(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows())),
+                            [](auto& r) { return order::closure(*r); }, r)
                     .release());
         },
         py::arg("matrix"));
@@ -297,8 +297,8 @@ void bind_order(py::module_& m) {
         "_percolation",
         [](uint64_t n, double p, uint64_t key) -> std::shared_ptr<MatrixBase> {
             return std::shared_ptr<MatrixBase>(
-                without_gil(static_cast<double>(n) * static_cast<double>(n),
-                                     [&] { return order::percolation(n, p, key); })
+                without_gil(sized(static_cast<double>(n) * static_cast<double>(n)),
+                            [](uint64_t n, double p, uint64_t key) { return order::percolation(n, p, key); }, n, p, key)
                     .release());
         },
         py::arg("n"), py::arg("p"), py::arg("key"));
@@ -325,8 +325,7 @@ void bind_order(py::module_& m) {
         "_build_bits",
         [](const std::shared_ptr<MatrixBase>& c) {
             if (!order::pending_relation(*c)) return false;
-            return without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->rows()),
-                                        [&] { return order::build_planned(*c); });
+            return without_gil([](auto& c) { return order::build_planned(c); }, *c);
         },
         py::arg("matrix"));
 

@@ -106,7 +106,7 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
 inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
     pycauset::core::OperationName name("vector-matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
-    return without_gil({&a, &m}, [&] { return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release()); });
+    return without_gil([](auto& a, auto& m) { return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release()); }, a, m);
 }
 
 // --- NumPy -> engine: one importer -------------------------------------
@@ -192,7 +192,8 @@ inline void pack_bool_rows(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t
 // The same into an existing matrix's words (assignment): without the GIL from without_gil's watch size.
 inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, uint64_t* words,
                        uint64_t stride_words) {
-    without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pack_bool_rows(src, s0, s1, rows, cols, words, stride_words); });
+    without_gil(sized(static_cast<double>(rows) * static_cast<double>(cols)), [](auto... a) { pack_bool_rows(a...); }, src, s0, s1, rows, cols,
+                words, stride_words);
 }
 
 // Copies a normalised array's elements into `out`, a dense matrix or vector of the array's dtype
@@ -202,13 +203,15 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
 // bool vector's words are written in place: the writer takes no bit vector.)
 template <typename Obj>
 void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
-    constexpr bool matrix = std::is_base_of_v<MatrixBase, Obj>;
+    static constexpr bool matrix = std::is_base_of_v<MatrixBase, Obj>;
     pycauset::visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<matrix, typename pycauset::DenseMatrixOf<T>::type, typename pycauset::DenseVectorOf<T>::type>;
         auto& o = pycauset::cls::expect<Target>(out);
         if (rows == 0 || cols == 0) return;
-        const auto copy = [&] {
+        without_gil(sized(static_cast<double>(rows) * static_cast<double>(cols)),  // (it keeps the GIL below its watch size)
+                    [](auto to, const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols) {
+            auto& o = *to;
             if constexpr (pycauset::rules::Rules<T>::is_bool) {
                 const bool* b = static_cast<const bool*>(src);
                 if constexpr (matrix) {
@@ -227,8 +230,7 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
                     else copy_strided_body(w + static_cast<ptrdiff_t>(i0) * s1, 0, s1, 1, i1 - i0, dst);
                 });
             }
-        };
-        without_gil(static_cast<double>(rows) * static_cast<double>(cols), copy);  // (it keeps the GIL below its watch size)
+        }, own(o), src, s0, s1, rows, cols);
     });
 }
 

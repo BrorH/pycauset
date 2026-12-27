@@ -46,7 +46,7 @@ namespace {
 // a Python scalar. It warns about dtype under-promotion as the matrix products do.
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
     maybe_warn_float_underpromotion("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
-    const auto r = without_gil({&a, &b}, [&] { return pycauset::dot(a, b); });
+    const auto r = without_gil([](auto& a, auto& b) { return pycauset::dot(a, b); }, a, b);
     return pycauset_bindings::indexing::element_get(*r, 0, 0);
 }
 
@@ -334,7 +334,7 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     pycauset_bindings::check_vector_broadcast(a, o, false);
     auto ra = pycauset::as_row_matrix(a);
     const auto b = pycauset_bindings::bitwise_operand(*ra, o);
-    auto out = without_gil({ra.get(), b.get()}, [&] { return pycauset::bitwise(*ra, *b, op); });
+    auto out = without_gil([](auto& ra, auto& b, auto& op) { return pycauset::bitwise(ra, b, op); }, *ra, *b, op);
     return vector_result(o, std::move(out));
 }
 
@@ -342,7 +342,7 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
 inline py::object vector_invert(const VectorBase& a) {
     pycauset::core::OperationName name("bitwise operation");
     auto ra = pycauset::as_row_matrix(a);
-    auto out = without_gil({ra.get()}, [&] { return pycauset::bitwise_not(*ra); });
+    auto out = without_gil([](auto& ra) { return pycauset::bitwise_not(ra); }, *ra);
     return py::cast(std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(out)).release()));
 }
 
@@ -368,13 +368,13 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
         const VectorBinaryOp vop = op == Arith::Add ? VectorBinaryOp::Add
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
                                  : op == Arith::Mul ? VectorBinaryOp::Mul : VectorBinaryOp::Div;
-        auto out = without_gil({&x, &y}, [&] { return pycauset::binary_op(x, y, vop); }, Release::Early);
+        auto out = without_gil(kEarly, [](auto& x, auto& y, auto& vop) { return pycauset::binary_op(x, y, vop); }, x, y, vop);
         if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
         return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
     const ScalarArg& s = o.number();
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
-    auto out = without_gil({&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); }, Release::Early);
+    auto out = without_gil(kEarly, [](auto& a, auto& op, auto& reflected, auto& s) { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); }, a, op, reflected, s);
     if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == ScalarArg::Kind::Int, out->get_data_type());
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
@@ -389,9 +389,9 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other, bool 
     const ScalarArg& s = o.number();
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
-    auto out = without_gil({&a}, [&] {
+    auto out = without_gil(kEarly, [](auto& a, auto& s, bool reflected, bool operator_form) {
         return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form));
-    }, Release::Early);
+    }, a, s, reflected, operator_form);
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 
@@ -407,7 +407,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     if (!out) {
         const auto b = pycauset_bindings::compare_operand(*row, o);
         if (!b) return not_implemented();
-        out = without_gil({row.get(), b.get()}, [&] { return pycauset::compare(*row, *b, op); });
+        out = without_gil([](auto& row, auto& b, auto& op) { return pycauset::compare(row, b, op); }, *row, *b, op);
     }
     return vector_result(o, std::move(out));
 }
@@ -639,9 +639,11 @@ void bind_vector_classes(py::module_& m) {
 
     // pycauset.materialize of a vector: a view (a factor, a conjugation) written out; a stored vector
     // as it is.
-    m.def("materialize", watched([](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
+    m.def("materialize", [](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
         if (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()) return v;
-        auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
-        return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row)).release());
-    }), py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
+        return without_gil([](auto& v) {
+            auto row = pycauset::convert(*pycauset::as_row_matrix(v), v.get_data_type(), pycauset::Keep::Structure);
+            return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row)).release());
+        }, *v);
+    }, py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
 }

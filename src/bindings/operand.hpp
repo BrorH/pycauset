@@ -139,7 +139,7 @@ inline std::unique_ptr<pycauset::MatrixBase> huge_int_compare(const pycauset::Ma
     const pycauset::DataType dt = a.get_data_type();
     if (pycauset::is_complex_dtype(dt) || pycauset::is_real_float_dtype(dt)) {
         const auto b = compare_scalar(dt, o.number());  // (float(k): NumPy's OverflowError past float64)
-        return without_gil({&a}, [&] { return pycauset::compare(a, *b, op); });
+        return without_gil([](auto& a, auto& b, auto& op) { return pycauset::compare(a, b, op); }, a, *b, op);
     }
     using C = pycauset::CompareOp;
     const bool above = o.scalar.f > 0;  // k above every element

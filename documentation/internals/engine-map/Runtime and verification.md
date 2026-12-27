@@ -14,7 +14,7 @@ them, and the build.
 ```mermaid
 sequenceDiagram
     participant PY as "Python thread"
-    participant BD as "binding: without_gil_over"
+    participant BD as "binding: without_gil"
     participant LR as "LongRun: run_watched (same thread)"
     participant EN as "entry + core::Plan"
     participant PF as "ParallelFor / parallel_for_chunks"
@@ -23,7 +23,7 @@ sequenceDiagram
     participant ST as "blocking-step thread"
     participant OB as "OpenBLAS pool (blas_threads)"
     PY->>BD: "pc.op(...) under _operation_enter(name)"
-    BD->>BD: "pin operands; size by elements or Work::Cubic"
+    BD->>BD: "size by elements or work; views of the operands"
     BD->>BD: "below 2^14 / 2^18: keep GIL, call directly"
     BD->>BD: "release GIL; BlasTurn if Cubic and work at least 2^24"
     BD->>LR: "from 2^18 elements: run_watched"
@@ -104,12 +104,12 @@ flowchart LR
 | Thread pool | `core/ParallelUtils.hpp/.cpp` | one pool per process (rebuilt after fork), `hardware_concurrency` workers, the budget count, 200 us spin | `ThreadPool::instance`, `set_num_threads`, `get_num_threads`, `on_worker_thread` | the loop helpers only | `std::thread` | `Build System.md` ("A parallel loop compiled once") |
 | Loop helpers | `core/ParallelUtils.hpp` | inline or pooled, block sizes (32 items, 2^17 steps, 2^14 block), copy split | `ParallelFor`, `ParallelForRange`, `ParallelForFew`, `ParallelBlocks`, `ParallelBlockMap`, `ParallelCopy` | about 60 engine files | `parallel_for_chunks` | this page |
 | Chunk scheduler | `src/core/ParallelUtils.cpp` | chunk size, piece doubling, error propagation, carrying the plan | `detail::parallel_for_chunks`, `one_thread`, `run_chunks`, `pool_loops` | the helpers | `long_run_tick`, `write_behind_wait`, `Plan::OnWorker` | this page |
-| Long calls | `core/LongRun.hpp/.cpp` | Ctrl-C (100 ms poll), stop flag, progress line from 5 s, blocking steps, phases | `run_watched`, `run_step_watched`, `long_run_tick`, `long_run_check_interrupt`, `stop_flag`, `OwnProgress`, `OperationName`, `OperationPhase`, `begin_blocking_step` | bindings (`without_gil_over`), `cpu::blocking`, kernels | the bindings' poll / report / notice hooks, `write_behind_wait`, `Plan::OnWorker`, `debug_trace::use_state` | `Out of Core.md` "Ctrl-C and progress" |
-| Binding adapter | `src/bindings/bindings_common.hpp` | GIL release thresholds (2^14, 2^18), pins, `Work::Cubic` sizing, the turn | `without_gil`, `without_gil_over`, `watched`, `GilKept` | every `bind_*.cpp` but `bind_block`, `bind_causet` | `run_watched`, `BlasTurn` | `Bindings & Dispatch.md` |
+| Long calls | `core/LongRun.hpp/.cpp` | Ctrl-C (100 ms poll), stop flag, progress line from 5 s, blocking steps, phases | `run_watched`, `run_step_watched`, `long_run_tick`, `long_run_check_interrupt`, `stop_flag`, `OwnProgress`, `OperationName`, `OperationPhase`, `begin_blocking_step` | bindings (`without_gil`), `cpu::blocking`, kernels | the bindings' poll / report / notice hooks, `write_behind_wait`, `Plan::OnWorker`, `debug_trace::use_state` | `Out of Core.md` "Ctrl-C and progress" |
+| Binding adapter | `src/bindings/bindings_common.hpp` | GIL release thresholds (2^14, 2^18), the operands' views, `kCubic` sizing, the turn | `without_gil`, `watched`, `own`, `GilKept` | every `bind_*.cpp` but `bind_block`, `bind_causet` | `run_watched`, `BlasTurn` | `Bindings & Dispatch.md` |
 | Python hooks | `src/bindings.cpp` | the stderr line, signal poll, GIL audit, lazy runner, operation names | `python_interrupt_pending`, `python_progress`, `write_stderr`, `_operation_enter` | LongRun, DebugTrace, `operation_names.py` | Python C API | [[internals/engine-map/Python package|Python package]] |
 | Work estimate | `compute/cpu/WorkEstimate.hpp/.cpp` | seconds of one LAPACK call (12 kinds), learned factors, the dgemm rate probe | `cpu::blocking`, `blocking_step`, `estimate_seconds`, `learn` | `CpuLinalg`, `CpuMatrixFunctions`, `LuFactor.hpp`, `SlabLu` | `run_watched`, `run_step_watched`, `begin_blocking_step`, `cblas_dgemm` | `Compute Architecture.md` |
 | BLAS wrappers | `compute/cpu/Blas.hpp`, `BlasFunctions.def` | the 118 ILP64 symbols, typed overloads, workspace queries | `blas::gemm`, `getrf`, ..., `gesdd_workspace`, `BlasCall` | every BLAS / LAPACK user | scipy-openblas64 | `ONE_OPENBLAS.md` |
-| BLAS process state | `compute/cpu/BlasGuard.cpp`, `BlasSpin.cpp` | OpenBLAS's count, the turn, fork and exit waits, spin of every OpenBLAS | `set_num_threads`, `init_thread_budget`, `BlasTurn`, `install_blas_guard`, `limit_blas_spin`, `blas_spin` | module init, `without_gil_over`, `_blas_info` | `openblas_set_num_threads`, `pthread_atfork`, `dl_iterate_phdr` | `Compute Architecture.md` |
+| BLAS process state | `compute/cpu/BlasGuard.cpp`, `BlasSpin.cpp` | OpenBLAS's count, the turn, fork and exit waits, spin of every OpenBLAS | `set_num_threads`, `init_thread_budget`, `BlasTurn`, `install_blas_guard`, `limit_blas_spin`, `blas_spin` | module init, `without_gil`, `_blas_info` | `openblas_set_num_threads`, `pthread_atfork`, `dl_iterate_phdr` | `Compute Architecture.md` |
 | Kernel and IO traces | `core/DebugTrace.hpp/.cpp` | per-thread last kernel, nested log, last I/O hint, the event sink | `set_last`, `log_only`, `start_log`, `stop_log`, `set_last_io`, `event`, `use_state` | 27 kernel files, core I/O, order layer | the event sink (stderr) | `Testing & Benchmarks.md` |
 | Access counter | `core/AccessCounter.hpp`, `src/core/ProcessState.cpp` | counts virtual per-element calls | `access_counter::hit` | `MatrixBase.hpp`, `VectorBase.hpp` | none | `ATLAS.md` |
 | Read gate | `core/ReadGate.hpp/.cpp` | page faults through a FIFO window over RAM operands | `read_gate::start`, `stop`, `covers` | `tests/atlas/reads.py` via `bind_diagnostics.cpp`; `Plan::of` | mprotect / VirtualProtect | `ACCESS_PLANNER.md` §2 |
@@ -207,8 +207,7 @@ flowchart LR
   OpenBLAS threads them.
 - **`BlasTurn`** (`BlasGuard.cpp:33-65`): held only when `blas_threads() > 1`, the work is at least
   2^24 and the thread holds no turn. It is taken in exactly one place,
-  `without_gil_over` for `Work::Cubic` calls (`src/bindings/bindings_common.hpp:228-229`; 27
-  `Work::Cubic` sites in the bindings). A kernel reached another way (a lazy product computed on read,
+  `without_gil` for `kCubic` calls (`src/bindings/bindings_common.hpp`). A kernel reached another way (a lazy product computed on read,
   `MemoryMapper::set_runner`, `src/bindings.cpp:221-232`) takes no turn.
 - **Every BLAS wrapper marks its thread busy** (`BlasCall`, `include/pycauset/compute/cpu/Blas.hpp:56-72`),
   from one list of 118 functions (`BlasFunctions.def`, expanded twice). The fork and exit guard
@@ -230,16 +229,15 @@ flowchart LR
   estimated at 0.5 s or more runs on a thread of its own (`cpu::blocking`,
   `include/pycauset/compute/cpu/WorkEstimate.hpp:53-64`, then `run_step_watched`,
   `LongRun.cpp:304-349`).
-- **Not every engine call runs watched.** `without_gil_over` (`src/bindings/bindings_common.hpp:212-238`):
-  below `watch_from_elements()` (2^18, `LongRun.cpp:34`) the call is not watched; `Release::Early`
+- **Not every engine call runs watched.** `without_gil` (`src/bindings/bindings_common.hpp`):
+  below `watch_from_elements()` (2^18, `LongRun.cpp:34`) the call is not watched; `kEarly`
   calls release the GIL from 2^14 elements (`kGilFreeElements`, `:207`) but are watched only from
   2^18; below both the GIL stays held. Below the threshold a `ParallelFor` polls and reports itself
   (the outside-an-operation path, `LongRun.cpp:174-185`).
-- **Bindings that release the GIL without the adapter** (no `run_watched`, no operand pins, no turn):
-  `_order_line` (`CausalSet.past` / `future`, `src/bindings/bind_order.cpp:249`,
-  `python/pycauset/causet.py:714`), `_restrict_bits` (restriction, `bind_order.cpp:170`,
-  `causet.py:758`), `_moved_matrix` (coordinate edits, `bind_order.cpp:269`, `causet.py:985`),
-  `_order_family` (`bind_order.cpp:425-455`), `save_npy`'s write (`src/bindings/bind_persistence.cpp:477`),
+- **Bindings that release the GIL without the adapter** (no `run_watched`, no turn; their operand is
+  an `order::Relation`, which owns what it reads):
+  `_order_line` (`CausalSet.past` / `future`), `_restrict_bits` (restriction), `_order_family`
+  (`src/bindings/bind_order.cpp`),
   `_write_behind_flush_now` (`src/bindings/bind_diagnostics.cpp:47`). The GIL audit
   (`tests/engine/test_gil_audit.py`) records only work done while the GIL is held, so it passes these.
   `bind_block.cpp` (4 defs) and `bind_causet.cpp` (12 defs) use no adapter at all.
@@ -431,7 +429,7 @@ carried, sizes, scratch and progress.
 | expm, sqrtm, logm | `CpuMatrixFunctions.cpp:491,727,779` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes: blocking + 10 checks | n/a |
 | top-k eigen (Krylov, Arnoldi) | `CpuIterative.cpp:79`, `CpuBlockKrylov.cpp:559` | n/a | n/a | n/a | n/a | n/a | n/a | vector per pass | yes: `OwnProgress`, `report_progress`, checks | n/a |
 | save | `bind_persistence.cpp:96,327` | n/a | n/a | n/a | yes (`entry_plan`) | n/a | n/a | n/a | yes: tick per piece, phases | n/a |
-| `save_npy` write | `bind_persistence.cpp:470-480` | n/a | n/a | n/a | yes (`entry_plan("save_npy")`) | n/a | Destination | n/a | no: raw `gil_scoped_release`, not watched | n/a |
+| `save_npy` write | `bind_persistence.cpp:470-480` | n/a | n/a | n/a | yes (`entry_plan("save_npy")`) | n/a | Destination | n/a | yes: `without_gil` | n/a |
 | `CausalSet.past`, `future` | `_order_line` (`bind_order.cpp:249`) | n/a | n/a | relation cursor | no | n/a | n/a | n/a | no: raw GIL release, serial loop, no check | n/a |
 | restriction | `_restrict_bits` (`bind_order.cpp:170`) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | part: pooled loops poll by the outside path; no name, no pins | n/a |
 | coordinate edits | `_moved_matrix` (`bind_order.cpp:269`) | n/a | n/a | n/a | n/a | n/a | n/a | n/a | part: as above | n/a |
@@ -450,7 +448,7 @@ carried, sizes, scratch and progress.
   `parallel_for_chunks` (about 16 chunks a thread, pieces that double under 10 ms) -> each claim
   waits on `write_behind_throttled()` -> workers carry the governing plan (`Plan::OnWorker`) ->
   `long_run_tick` from the calling thread.
-- **A long binding call**: `without_gil_over` -> from 2^18 elements `run_watched` (the work on the
+- **A long binding call**: `without_gil` -> from 2^18 elements `run_watched` (the work on the
   calling thread; Ctrl-C poll, progress after 5 s) -> a blocking LAPACK step estimated at 0.5 s or
   more -> `cpu::blocking` -> `run_step_watched` (its own thread, carrying plan, trace state,
   placement request and operation name).
