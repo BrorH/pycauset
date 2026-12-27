@@ -330,7 +330,7 @@ progress ticks), **Lazy** (deferred or cached).
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader; the factor by StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
-| triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv`, `compute_k` yes; `solve` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
+| triangular `solve` / `inv`, `compute_k` (LA) | yes | yes | `?trsm`, `?trtri` | mapping | `inv` yes; `solve`, `compute_k` **no** | own (512-wide blocks) | raw | yes (`cpu::blocking`) | `inv` cached |
 | LAPACK in RAM: `qr`, `svd`, `eig`, `eigh`, `lstsq`, `pinv` (LA) | yes | yes | `CpuLinalg.cpp` | `convert` copies | yes (`lapack_cost`) | n/a | sink (`io::write_rows`); dense solves raw | yes (`cpu::blocking`) | cached (`pinv` with inv's algebra) |
 | top-k eigen (LA) | yes | n/a | block Krylov-Schur, Spectra | block products | block: yes (passes 1.0); Spectra: no | own | basis raw | yes (`OwnProgress`) | cached (k, m, tol) |
 | matrix functions `expm`, `sqrtm`, `logm` (LA) | yes | yes | `CpuMatrixFunctions.cpp` | `convert` | yes (`lapack_cost`) | own (`panel_count`) | raw | yes | not cached |
@@ -368,7 +368,7 @@ progress ticks), **Lazy** (deferred or cached).
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
 - **No plan** for axis reductions, `dot`, scatters, the diagonal products,
-  triangular solve, the order families other than the products'
+  triangular solve, `compute_k`, the order families other than the products'
   scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
 ## 5. The subsystems
@@ -471,7 +471,7 @@ flowchart TB
     mv --> obit["order::product, closure_block_product"]
     sol["solve, inverse, lu, cholesky, det (Decompositions.cpp, Determinant.cpp)"] --> slab["ooc::slab_lu_factor, slab_cholesky, solve_by_chunks (SlabLu)"]
     slab --> luf["LuFactor.hpp: the recursive leaf, ?getrf, ?trsm, ?gemm"]
-    sol --> tri["triangular solve (no plan) and inverse, compute_k"]
+    sol --> tri["triangular solve and inverse, compute_k (no plan)"]
     sol --> lap["cpu:: LAPACK kernels (CpuLinalg.cpp): Plan(lapack_cost)"]
     eig["eig_topk (CpuIterative.cpp)"] --> bk["block_krylov_schur (CpuBlockKrylov.cpp)"]
     eig --> spec["Spectra GenEigsSolver"]
@@ -1241,13 +1241,12 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/order/StoredBits.cpp`
 
-**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 21 files outside its own.
+**`plan.entry`**: a core::Plan made at the entry (core/MemoryPlan, math/EntryPlan); 20 files outside its own.
 
 - `include/pycauset/order/Families.hpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
-- `src/compute/cpu/CpuSolver.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Gather.cpp`
@@ -1278,12 +1277,11 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
-- `src/compute/cpu/CpuSolver.cpp`
 - `src/core/MemoryMapper.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`
@@ -1371,7 +1369,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ZipFamily.hpp`
 
-**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 34 files outside its own.
+**`run.scratch`**: per-tile scratch from the buffer pool (core/BufferPool); 33 files outside its own.
 
 - `include/pycauset/core/StoredRows.hpp`
 - `include/pycauset/math/RawRows.hpp`
@@ -1380,7 +1378,6 @@ date.
 - `src/compute/cpu/CpuMatvecHalf.cpp`
 - `src/compute/cpu/CpuMatvecPacked.cpp`
 - `src/compute/cpu/CpuProductPanels.cpp`
-- `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
 - `src/compute/ooc/SlabLu.cpp`
@@ -1721,7 +1718,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`CpuIterative.cpp:384-391`).
 - **No plan at all.** `dot`, the diagonal product rules
   (`LinearAlgebra.cpp:1395-1593`), triangular `solve` (`Decompositions.cpp:701-713`),
-  Spectra's basis (`CpuIterative.cpp:488-555`), the symmetric
+  `compute_k` (`CpuSolver.cpp:48-148`), Spectra's basis (`CpuIterative.cpp:488-555`), the symmetric
   matrix functions (`MatrixFunctions.cpp:99-124`), scatters (`Gather.cpp:1831-1840`),
   `index_positions` (`Gather.cpp:1596-1620`), the save payload (`bind_persistence.cpp:307-343`).
 - **Undeclared memory in the order layer.** The products' row pass plans only when it scatters,

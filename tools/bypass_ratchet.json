@@ -322,7 +322,7 @@
     "src/compute/cpu/CpuIterative.cpp": 2,
     "src/compute/cpu/CpuMatmul.cpp": 3,
     "src/compute/cpu/CpuMatrixFunctions.cpp": 6,
-    "src/compute/cpu/CpuSolver.cpp": 1,
+    "src/compute/cpu/CpuSolver.cpp": 2,
     "src/math/CausalMatrix.cpp": 1,
     "src/math/Conversions.cpp": 2,
     "src/math/Decompositions.cpp": 40,

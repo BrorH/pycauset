@@ -239,7 +239,7 @@ the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k`
 $\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
 times its strict upper triangle in a `TriangularMatrix` (`cpu::compute_k_matrix`; n = 2000
 in ~35 ms). The `?trtri` is one unblocked call (n <= 16,384, the 2 GiB scratch bound), which runs
-to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB or half the free memory, it solves
+to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB, it solves
 $X(\alpha I + C) = C$ column by column instead: back
 substitution, $X_{ij} = (C_{ij} - \sum_{i<m<j} C_{im} X_{mj}) / \alpha$, the sum over the set bits
 of row $i$ of $C$; columns in parallel, each with one column of workspace.

@@ -22,7 +22,7 @@
     "src/compute/cpu/CpuMatvecHalf.cpp": 1,
     "src/compute/cpu/CpuMatvecPacked.cpp": 2,
     "src/compute/cpu/CpuProductPanels.cpp": 1,
-    "src/compute/cpu/CpuSolver.cpp": 1,
+    "src/compute/cpu/CpuSolver.cpp": 2,
     "src/compute/cpu/CpuSolverMatvec.cpp": 5,
     "src/compute/ooc/PanelProduct.cpp": 3,
     "src/math/Decompositions.cpp": 11,
