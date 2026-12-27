@@ -1,0 +1,118 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "93ab976d1b9478bc08049a6f9d0a54f794060ac6",
+  "time": "2026-12-27T15:16:29+01:00",
+  "author_time": "2026-12-27T15:16:29+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge pull request #984 from BrorH/claude/project-thread-o523mv"
+ },
+ "benchmarks": [
+  {
+   "group": "moved_writes_pc",
+   "name": "tri_complex[op=tri_complex]",
+   "fullname": "moved_writes_pc::moved_writes_pc::tri_complex[op=tri_complex]",
+   "params": {
+    "op": "tri_complex"
+   },
+   "param": "tri_complex",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_bytes": 11364038656,
+    "device_written_bytes": 18463520256,
+    "peak_wset_bytes": 22087831552,
+    "peak_private_bytes": 7216394240,
+    "ledger_read_bytes": 0,
+    "ledger_written_bytes": 0,
+    "ledger_mapped_read_bytes": 0,
+    "ledger_mapped_written_bytes": 0,
+    "check": "equals NumPy: True",
+    "digest": "38d01a115579c1bb",
+    "error": "",
+    "ledger": "[{\"key\": 2485255733312, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 9216000000, \"size\": 9216000000, \"mapped_read\": 0, \"mapped_written\": 0, \"route\": \"\"}, {\"key\": 2494471798848, \"read\": 0, \"put\": 0, \"written\": 0, \"created\": 9216000000, \"size\": 9216000000, \"mapped_read\": 0, \"mapped_written\": 0, \"route\": \"\"}, {\"key\": 2476039274496, \"read\": 0, \"put\": 4608192000, \"written\": 0, \"created\": 0, \"size\": 0, \"mapped_read\": 0, \"mapped_written\": 0, \"route\": \"\"}]"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 154.01665149999826,
+    "max": 154.01665149999826,
+    "mean": 154.01665149999826,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 154.01665149999826,
+    "iqr": 0.0,
+    "q1": 154.01665149999826,
+    "q3": 154.01665149999826,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 154.01665149999826,
+    "hd15iqr": 154.01665149999826,
+    "ops": 0.0064928044484853075,
+    "total": 154.01665149999826,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-27T15:29:50.783652+00:00",
+ "version": "5.1.0",
+ "suite": "moved_writes_pc",
+ "argv": [
+  "r2-21be4331",
+  "tri_complex"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-21be4331",
+  "pycauset": "C:\\Users\\ireal\\Documents\\Projects\\pc_21be\\python\\pycauset\\__init__.py",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "6192"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "cores": 20,
+   "ram": 34202464256,
+   "git": "review-archive-2003-g21be4331ec42"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 0.454
+}
