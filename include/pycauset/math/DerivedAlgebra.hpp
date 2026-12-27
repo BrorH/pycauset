@@ -363,7 +363,6 @@ inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>
 
 // eigvals / eigvalsh / svdvals.
 inline std::unique_ptr<VectorBase> derive_vector(const VectorBase& v0, const Relation& rel, Rule rule) {
-    const uint64_t n = v0.size();
     auto z = vector_values<std::complex<double>>(v0);
     for (const auto& x : z)
         if (!finite(x)) return nullptr;
