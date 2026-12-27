@@ -679,18 +679,12 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         }
         require_blas_dims({n}, "matmul");
         const uint64_t b = std::max<uint64_t>(128, ((n / 8 + 63) / 64) * 64);
-        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7): every
-        // element a product reads is written (A's part left of the diagonal block is not read).
-        std::unique_ptr<DenseMatrix<T>> ad_m, bd_m, cd_m;
-        {
-            UninitializedStorage u;
-            ad_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
-            bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
-            cd_m = std::make_unique<DenseMatrix<T>>(std::min(b, n), n, std::string());
-        }
-        T* const ad = ad_m->data(PYCAUSET_RAW);
-        T* const bd = bd_m->data(PYCAUSET_RAW);
-        T* const cd = cd_m->data(PYCAUSET_RAW);
+        // The call's working memory (its plan's: math's matmul, R3). Every element a product reads is
+        // written (A's part left of the diagonal block is not read).
+        const core::PoolScratch<T> ad_m(n * n), bd_m(n * n), cd_m(std::min(b, n) * n);
+        T* const ad = ad_m.get();
+        T* const bd = bd_m.get();
+        T* const cd = cd_m.get();
         const access::Layout La = access::layout_of(A), Lb = access::layout_of(B), Lc = access::layout_of(C);
         auto unpack = [&](size_t i) {
             // A: from its block's first column, zeros up to its row of the triangle.

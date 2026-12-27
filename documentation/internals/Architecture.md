@@ -326,7 +326,7 @@ progress ticks), **Lazy** (deferred or cached).
 | structure checks, `kron`, `outer`, `dot`, `cross`, `diagonal` (EW) | part: `kron_dtype`, local mixed rules | no: dense | own | `read_rows` | structure checks, `kron`, `outer` yes; `dot` **no** | own | raw (`kron`, `outer`), `make_unique` (`dot`) | part | no cache |
 | dense `A @ B` (RAM, tiled, thin) ([[internals/engine-map/Linear algebra|LA]]) | yes | yes | `gemm_watched`, `tiled_gemm`, `panel_gemm` | mapping; StoredRows on the tiled route | yes (`matmul_cost`) | part: `tiled_work` only on `ooc.tiled_gemm` | private writer; split DGEMM raw | yes | pending product |
 | integer products (LA) | yes + bounds | yes | `int_product_panels` | yes | yes | **yes** (`working()`) | yes | yes | yes |
-| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power yes; bits, triangles, diagonals **no** | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
+| structured products: bits, triangles, diagonals, `int_matmul_exact`, capped power (LA) | yes | yes | own | mapping by pointer | `int_matmul_exact`, capped power, bits, triangles yes; diagonals **no** | own | sink; popcount products and the capped power raw | part | `C @ C` pending |
 | `A @ v`, `v @ A`, block products (LA) | yes | n/a | gemv, packed, half, order layer | StoredRows + ReadRoute | yes (`matvec_cost`), never read back | own (16 / 64 MB) | RAM vector | yes | reads recipes |
 | `lu`, `cholesky`, `det`, `slogdet` (LA) | yes | yes | `slab_lu_factor`, `slab_cholesky` | reader; the factor by StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`working()`: groups of slabs) | private writer | yes | cached |
 | `solve`, `inv` past one slab (LA) | part | yes | `solve_by_chunks` | StoredRows (windowed chunks, explicit reads past the memory) | yes (`passes_at`) | yes (`solve_group`: X's blocks a group per pass, from the plan's work; `inv` one plan of two parts, F kept before X by their sweeps) | private writer | yes | `inv` cached |
@@ -367,7 +367,7 @@ progress ticks), **Lazy** (deferred or cached).
   layer's writers.** GEMM, the slab LU and solves report to the write-behind as private writers;
   about 30 kernels (`kron`, structured and bit products, split DGEMM, the dense solves, matrix
   functions, the Krylov basis, NumPy import, the binding's gathers) write raw.
-- **No plan** for axis reductions, `dot`, scatters, the bit, triangular and diagonal products,
+- **No plan** for axis reductions, `dot`, scatters, the diagonal products,
   triangular solve, `compute_k`, the order families other than the products'
   scatter, the bindings' indexing and the save payload. `eig_topk` makes its result before its plan.
 
@@ -1716,7 +1716,7 @@ its line (and the matching cell of its chapter's adoption table).
   `ReduceFamily.hpp:917`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
   Arnoldi or block Krylov is picked by `Plan::of` with no governing plan
   (`CpuIterative.cpp:384-391`).
-- **No plan at all.** `dot`, the bit, triangular and diagonal product rules
+- **No plan at all.** `dot`, the diagonal product rules
   (`LinearAlgebra.cpp:1395-1593`), triangular `solve` (`Decompositions.cpp:701-713`),
   `compute_k` (`CpuSolver.cpp:48-148`), Spectra's basis (`CpuIterative.cpp:488-555`), the symmetric
   matrix functions (`MatrixFunctions.cpp:99-124`), scatters (`Gather.cpp:1831-1840`),
@@ -1726,8 +1726,8 @@ its line (and the matching cell of its chapter's adoption table).
   undeclared `std::vector`s (`Products.cpp:249-266`, `:539`, `:568`, `:584`); intervals'
   `Columns` copy is n^2 / 16 bytes (`Intervals.cpp:46-87`); the chart's `SweepPlan` (about 256 MB)
   is memoised outside the plan and the cache (`Sweeps.cpp:168-208`).
-- **Undeclared scratch storage.** `triangular_gemm` makes three `DenseMatrix` blocks up to 2 GiB
-  (`CpuMatmul.cpp:680-748`); split DGEMM's digit matrices make "no RAM check"
+- **Undeclared scratch storage.** A bit product's transposed bits (`bit_transpose_rows`, a matrix
+  outside the plan: catalog 868); split DGEMM's digit matrices make "no RAM check"
   (`CpuMatmul.cpp:494-495`); `bool_symmetric_counts`, `closure_int_matvec` and
   `complex_closure_matvec` place scratch like results (`MatVec.cpp:33`, `:298`, `:191`).
 - **Memory decisions in Python and the bindings.** Placement from a Python byte estimate
