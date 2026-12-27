@@ -102,21 +102,9 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
                 w = carry;
             }
         };
-        // Row i's word reaching output word c: its word c - first / 64 shifted up by first % 64,
-        // with the top bits of the word before (disjoint bits: one word).
+        // Row i's bits of output word c (every row ends at column ny: the padding past it masked).
         auto reach = [&](uint64_t i, uint64_t c) -> uint64_t {
-            const uint64_t nb = b.nbits(i), f = b.first(i), s = f % 64, rc = f / 64;
-            if (c < rc) return 0;
-            const uint64_t q = c - rc, nw = words_of(nb);
-            const uint64_t* r = b.words(i);
-            auto word = [&](uint64_t t) {
-                uint64_t w = r[t];
-                w &= low_bits(nb - t * 64);
-                return w;
-            };
-            uint64_t w = q < nw ? word(q) << s : 0;
-            if (s && q >= 1 && q - 1 < nw) w |= word(q - 1) >> (64 - s);
-            return w;
+            return bits_from(b.words(i), words_of(b.nbits(i)), b.first(i), 64 * c) & low_bits(ny - 64 * c);
         };
         auto csa = [](uint64_t& h, uint64_t& l, uint64_t a, uint64_t b2, uint64_t c) {
             const uint64_t u = a ^ b2;

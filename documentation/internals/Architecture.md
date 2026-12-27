@@ -1290,7 +1290,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 30 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 29 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1317,7 +1317,6 @@ date.
 - `src/math/ZipFamily.hpp`
 - `src/matrix/DenseBitMatrix.cpp`
 - `src/matrix/TriangularBitMatrix.cpp`
-- `src/order/RelationMatrix.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Materialise.cpp`
 - `src/order/families/Paths.cpp`
@@ -1433,7 +1432,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 48 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 47 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1472,7 +1471,6 @@ date.
 - `src/math/ViewReadKernels.hpp`
 - `src/math/ZipFamily.hpp`
 - `src/order/EmbeddedPoints.cpp`
-- `src/order/RelationMatrix.cpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`

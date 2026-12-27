@@ -289,31 +289,22 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     std::vector<uint64_t> moved_ones(changed);
     std::sort(moved_ones.begin(), moved_ones.end());
     moved_ones.erase(std::unique(moved_ones.begin(), moved_ones.end()), moved_ones.end());
-    // Each row whole, once, through the result's stored-data object (core/Stored.hpp; explicit
+    // Each row whole, once, through the shared row writer (io::write_each_row; explicit
     // writes past the memory): row k is the moved relation's own row where k moved, else the old
     // matrix's row with its bits at the moved columns m > k (column m: bit m - k - 1) set from the
     // moved relation. The old copy (the whole matrix through the mapping, then the moved rows and
     // columns patched over it) wrote the result's pages twice, out of order on Windows.
     const auto old = relation_of(before);
-    io::Stored res(*out, true);
-    ParallelForRange(0, n, [&](size_t k0, size_t k1) {
-        const std::unique_ptr<RowCursor> cur = moved->cursor(), was = old->cursor();
-        for (size_t k = k0; k < k1; ++k) {
-            const io::Span row = res.write({k, k + 1});
-            const bool is_moved = std::binary_search(moved_ones.begin(), moved_ones.end(), k);
-            const uint64_t values = k + 1 < n ? L.row_end(k) - L.offset(k) : 0;
-            if (values) std::memcpy(row.p, (is_moved ? cur : was)->words(k), values);
-            std::memset(row.p + values, 0, static_cast<size_t>(row.bytes - values));
-            if (!is_moved) {
-                auto* w = reinterpret_cast<uint64_t*>(row.p);
-                for (auto m = std::upper_bound(moved_ones.begin(), moved_ones.end(), k); m != moved_ones.end(); ++m) {
-                    put_bit(w, *m - k - 1, moved->pair(k, *m));
-                }
-            }
-            res.done(row);
+    io::write_each_row<uint64_t>(*out, n, [&](uint64_t k, uint64_t* w) {
+        const bool is_moved = std::binary_search(moved_ones.begin(), moved_ones.end(), k);
+        if (const uint64_t nb = L.nbits(k)) {
+            const std::unique_ptr<RowCursor> rows = (is_moved ? *moved : *old).cursor();
+            std::copy_n(rows->words(k), words_of(nb), w);
         }
-    }, 16);
-    res.finish();
+        if (is_moved) return;
+        for (auto m = std::upper_bound(moved_ones.begin(), moved_ones.end(), k); m != moved_ones.end(); ++m)
+            put_bit(w, *m - k - 1, moved->pair(k, *m));
+    });
     out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);
     return out;
 }

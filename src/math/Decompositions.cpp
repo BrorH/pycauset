@@ -1221,9 +1221,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(con
 
 static std::vector<double> singular_values(const MatrixBase& a) {
     auto s = std::get<1>(svd(a, false, false));
-    std::vector<double> out(s->size());
-    for (uint64_t i = 0; i < s->size(); ++i) out[i] = s->get_element_as_double(i);
-    return out;
+    return vector_values<double>(*s);
 }
 
 // NumPy's matrix norms: 'fro', 'nuc', 2 / -2 (largest / smallest singular value), 1 / -1

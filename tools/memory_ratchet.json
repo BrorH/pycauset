@@ -36,7 +36,6 @@
     "src/bindings/bind_diagnostics.cpp": 2,
     "src/bindings/bind_matrix.cpp": 1,
     "src/bindings/bind_order.cpp": 1,
-    "src/bindings/bind_persistence.cpp": 2,
     "src/compute/cpu/CpuIterative.cpp": 3,
     "src/compute/cpu/CpuLinalg.cpp": 3,
     "src/compute/cpu/CpuMatmul.cpp": 19,
