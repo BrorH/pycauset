@@ -20,6 +20,7 @@
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/EntryPlan.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
@@ -218,21 +219,6 @@ std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
 constexpr uint64_t kPaysFromPasses = 4;
 
 namespace {
-// 64 bits of a row (nbits bits from w, LSB first) starting at bit `off` (may be negative or past
-// the end: those positions read 0).
-uint64_t bits_at(const uint64_t* w, uint64_t nbits, int64_t off) {
-    auto word = [&](int64_t q) -> uint64_t {
-        if (q < 0 || static_cast<uint64_t>(q) * 64 >= nbits) return 0;
-        uint64_t v = w[q];
-        const uint64_t rest = nbits - static_cast<uint64_t>(q) * 64;
-        v &= low_bits(rest);
-        return v;
-    };
-    const int64_t q = off >= 0 ? off / 64 : -((-off + 63) / 64);
-    const int s = static_cast<int>(off - q * 64);  // 0..63
-    const uint64_t lo = word(q), hi = word(q + 1);
-    return s == 0 ? lo : (lo >> s) | (hi << (64 - s));
-}
 }  // namespace
 
 std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool related) {
@@ -262,7 +248,7 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
     {
         const uint64_t* w = cur->words(j);
         const uint64_t nb = n - j - 1;  // row j: columns j + 1 ..
-        for (uint64_t q = (j + 1) / 64; q < nw; ++q) F[q] |= bits_at(w, nb, static_cast<int64_t>(q * 64) - static_cast<int64_t>(j + 1));
+        or_bits(F.data(), j + 1, w, nb);
     }
     // Every a in past(i) and i itself must reach all of F ((i, j) is the pair being set).
     for (uint64_t a = 0; a <= i; ++a) {
@@ -272,7 +258,7 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
         for (uint64_t q = j / 64; q < nw; ++q) {
             uint64_t need = F[q];
             if (a == i && q == j / 64) need &= ~(uint64_t{1} << (j % 64));
-            const uint64_t have = bits_at(w, nb, static_cast<int64_t>(q * 64) - static_cast<int64_t>(a + 1));
+            const uint64_t have = bits_from(w, (nb + 63) / 64, a + 1, q * 64);
             if (const uint64_t miss = need & ~have) {
                 const uint64_t b = q * 64 + static_cast<uint64_t>(std::countr_zero(miss));
                 return "relating " + name(i, j) + " needs " + name(a, b) + " too (transitivity: " +

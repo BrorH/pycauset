@@ -64,12 +64,13 @@ public:
         data(PYCAUSET_RAW)[i] = value;
     }
 
-    // Every element i = f(i), in order.
+    // Every element i = f(i) as a T, in order (converted here: in a visitor's lambda, a lambda that
+    // names the visitor's T is read wrongly by MSVC).
     template <typename F>
     void fill(const F& f) {
         ensure_unique();  // (once: set() asks at every element)
         T* const p = data(PYCAUSET_RAW);
-        for (uint64_t i = 0; i < n_; ++i) p[i] = f(i);
+        for (uint64_t i = 0; i < n_; ++i) p[i] = static_cast<T>(f(i));
     }
 
     T get(uint64_t i) const {

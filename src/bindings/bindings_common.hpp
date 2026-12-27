@@ -287,6 +287,9 @@ constexpr bool hides_an_object() {
     else return false;
 }
 
+static_assert(hides_an_object<std::shared_ptr<pycauset::MatrixBase>>() && hides_an_object<std::unique_ptr<pycauset::VectorBase>>() &&
+              hides_an_object<py::object>() && !hides_an_object<pycauset::MatrixBase>());
+
 // An argument's rows and columns as the call sees them (a window's own, not its storage's); none: 0 x 0.
 template <class T>
 std::pair<double, double> shape_of(const T& x) {

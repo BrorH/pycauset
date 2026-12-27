@@ -1007,8 +1007,9 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 42 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 43 files outside its own.
 
+- `include/pycauset/math/DerivedAlgebra.hpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
 - `src/bindings/bindings_common.hpp`
@@ -1289,7 +1290,7 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 28 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 29 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1311,6 +1312,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/ScanFamily.hpp`
+- `src/math/VectorOps.cpp`
 - `src/math/ZipFamily.hpp`
 - `src/matrix/DenseBitMatrix.cpp`
 - `src/matrix/TriangularBitMatrix.cpp`
@@ -1430,10 +1432,9 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 50 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 48 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
-- `include/pycauset/matrix/BitClosureMatrix.hpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`
@@ -1466,7 +1467,6 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ScanFamily.hpp`
 - `src/math/StructureChecks.cpp`
-- `src/math/VectorOps.cpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ViewReadKernels.hpp`
 - `src/math/ZipFamily.hpp`

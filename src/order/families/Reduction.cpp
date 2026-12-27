@@ -110,7 +110,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
             std::fill(covered.begin(), covered.end(), uint64_t{0});
             for_each_bit(row, nbits, [&](uint64_t b) {
                 const uint64_t j = i + 1 + b;
-                if ((covered[j >> 6] >> (j & 63)) & 1ULL) return;
+                if (bit_at(covered.data(), j)) return;
                 range.cols.push_back(static_cast<uint32_t>(j));  // (i, j) is a link (j increasing)
                 // covered |= future(j): row j bit b is column j + 1 + b.
                 const uint64_t jb = n - 1 - j;
@@ -123,11 +123,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
             // covered), or is covered by a link l of i with l -> k, and then l -> j (else
             // l -> k -> j were a violation with k - l < k - i), so j is covered.
             for (uint64_t q = 0; q * 64 < nbits; ++q) {
-                const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
-                uint64_t w = covered[sw] >> sh;
-                if (sh != 0) w |= covered[sw + 1] << (64 - sh);
-                const uint64_t rem = nbits - q * 64;
-                w &= low_bits(rem);
+                const uint64_t w = bits64_at(covered.data(), full_words, i + 1 + q * 64) & low_bits(nbits - q * 64);
                 if (w & ~row[q]) {
                     not_transitive.store(true, std::memory_order_relaxed);
                     return;

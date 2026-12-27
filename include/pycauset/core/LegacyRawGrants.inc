@@ -1,6 +1,4 @@
 // The files still granted key::Raw (core/Keys.hpp): one quoted path per line, shrink only.
-"include/pycauset/math/DerivedAlgebra.hpp",
-"src/bindings/bind_core.cpp",
 "src/bindings/bind_matrix.cpp",
 "src/bindings/matrix_indexing.cpp",
 "src/bindings/numpy_import.hpp",
@@ -17,9 +15,6 @@
 "src/math/Decompositions.cpp",
 "src/math/Gather.cpp",
 "src/math/LinearAlgebra.cpp",
-"src/math/LinearAlgebraShared.hpp",
 "src/math/MatVec.cpp",
-"src/math/ReduceAccumulators.hpp",
 "src/math/VectorOps.cpp",
-"src/math/VectorProducts.cpp",
 "src/math/ZipFamily.hpp",
