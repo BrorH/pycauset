@@ -3,6 +3,7 @@
 // (tests/engine/test_order_points.py). Private names; the public calls reach the families
 // through the matrix engine and, from M4 (#11), the causal set.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Stored.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/Access.hpp"
 #include "bindings_common.hpp"
@@ -316,8 +317,10 @@ void bind_order(py::module_& m) {
             const uint64_t n = p.rows(), d = static_cast<uint64_t>(p.space().dimension());
             auto out = std::make_shared<DenseMatrix<double>>(n, d);
             const double* c = p.coords();
-            for (uint64_t k = 0; k < n; ++k)
-                for (uint64_t a = 0; a < d; ++a) out->set(k, a, c[a * n + k]);
+            pycauset::io::write_rows<double>(*out, d, [&](uint64_t k0, uint64_t k1, double* o) {
+                for (uint64_t k = k0; k < k1; ++k)
+                    for (uint64_t a = 0; a < d; ++a) o[(k - k0) * d + a] = c[a * n + k];
+            });
             return out;
         },
         py::arg("points"));

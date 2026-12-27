@@ -243,32 +243,6 @@ public:
         return out;
     }
 
-    // The matrix of the given kind whose upper triangle (strict for antisymmetric) is `source`'s.
-    static std::unique_ptr<SymmetricMatrix<T>> from_triangular(const TriangularMatrix<T>& source, Structure kind,
-                                                                const std::string& backing_file = "") {
-        const uint64_t n = source.rows();
-        auto mat = std::make_unique<SymmetricMatrix<T>>(n, backing_file, kind);
-        // The source's values, through its view (T * 2, T.conj()): it copied the stored
-        // triangle. Integer views carry exact integer factors (wrap like
-        // NumPy); real storage carries real factors; conj of real values is a no-op.
-        const std::complex<double> s = source.get_scalar();
-        const bool conj = source.is_conjugated();
-        const bool plain = s == std::complex<double>(1.0, 0.0) && (!conj || !kComplex);
-        auto value = [&](uint64_t i, uint64_t j) -> T {
-            const T raw = source.get(i, j);
-            if (plain) return raw;
-            if constexpr (rules::Rules<T>::is_int) return scalar::wrap_scale(raw, static_cast<int64_t>(s.real()));
-            else if constexpr (kComplex) return static_cast<T>(view_value(raw, s, conj));
-            else return static_cast<T>(view_value(raw, s, false).real());
-        };
-        for (uint64_t i = 0; i < n; ++i) {
-            // The diagonal too: set() refuses a non-zero antisymmetric diagonal, as it refuses
-            // a non-real Hermitian one, so no value is dropped silently.
-            for (uint64_t j = i; j < n; ++j) mat->set(i, j, value(i, j));
-        }
-        return mat;
-    }
-
 private:
     // The mirror's negation is -v: -0.0 below a stored 0, where NumPy's a - a.T has +0.0
     // (documented in Differences from NumPy). 0 - v would give +0.0 there, but it does not

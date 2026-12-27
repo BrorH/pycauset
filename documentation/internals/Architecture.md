@@ -1290,10 +1290,11 @@ date.
 - `src/math/Values.hpp`
 - `src/order/RelationMatrix.cpp`
 
-**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 29 files outside its own.
+**`write.sink`**: results written through the one sink (core/Stored, core/RangeWriter); 30 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_matrix.cpp`
+- `src/bindings/bind_order.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/bindings/matrix_indexing.cpp`
 - `src/bindings/numpy_import.hpp`

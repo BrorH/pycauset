@@ -606,9 +606,7 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
     const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy, &lu, {&lu, &b});
     // The positions through the shared reader (any integer dtype and view), as int64.
-    const auto row = convert_to<int64_t>(*as_row_matrix(piv));
-    const int64_t* pv = std::as_const(*row).data(PYCAUSET_READ);
-    std::vector<int64_t> p(pv, pv + n);
+    const auto p = vector_values<int64_t>(piv);
     for (uint64_t i = 0; i < n; ++i)
         if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
             throw std::invalid_argument("lu_solve: piv[" + std::to_string(i) + "] = " + std::to_string(p[i]) +
@@ -698,9 +696,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
         const auto pa = copy ? convert(a, dt) : nullptr;
         const auto [f, piv] = lu_factor(pa ? *pa : a);
-        std::vector<int64_t> p(piv->size());
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
-        std::copy(ip, ip + p.size(), p.begin());
+        const auto p = vector_values<int64_t>(*piv);
         return lu_solve_with(*f, p, b, 0, true, plan);
     }
     if (sa == Structure::TRIANGULAR && !cls::stored_diagonal(a) && a.rows() > 0) {
@@ -861,8 +857,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cost.why = solving.why;
         const core::Plan plan = entry_plan({&a}, cost);
         const auto [f, piv] = lu_factor_u(a);
-        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data(PYCAUSET_READ);
-        const std::vector<int64_t> p(ip, ip + n);
+        const auto p = vector_values<int64_t>(*piv);
         const core::Plan solve_part = solve_plan(n, n, dt, "inv", nn + n * 4, f.get(), {f.get()}, true);
         x = slab_solve_with(*f, p, nullptr, dt, 0, true, solve_part, true);
     } else {
@@ -1546,13 +1541,16 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
             const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data(PYCAUSET_READ);
             auto vs = std::make_unique<DenseMatrix<T>>(n, k, std::string());
             auto uh = std::make_unique<DenseMatrix<T>>(k, m, std::string());
-            T* vsp = vs->data(PYCAUSET_RAW);
-            T* uhp = uh->data(PYCAUSET_RAW);
-            for (uint64_t l = 0; l < k; ++l) {
-                const R inv = sp[l] > cutoff ? R(1) / sp[l] : R(0);
-                for (uint64_t i = 0; i < n; ++i) vsp[i * k + l] = conj(vp[l * n + i]) * inv;
-                for (uint64_t j = 0; j < m; ++j) uhp[l * m + j] = conj(up[j * k + l]);
-            }
+            io::write_rows<T>(*vs, k, [&](uint64_t i0, uint64_t i1, T* p) {
+                for (uint64_t l = 0; l < k; ++l) {
+                    const R inv = sp[l] > cutoff ? R(1) / sp[l] : R(0);
+                    for (uint64_t i = i0; i < i1; ++i) p[(i - i0) * k + l] = conj(vp[l * n + i]) * inv;
+                }
+            });
+            io::write_rows<T>(*uh, m, [&](uint64_t l0, uint64_t l1, T* p) {
+                for (uint64_t l = l0; l < l1; ++l)
+                    for (uint64_t j = 0; j < m; ++j) p[(l - l0) * m + j] = conj(up[j * k + l]);
+            });
             u.reset(), vt.reset();  // (V S^+ and U^H hold what the product needs)
             debug_trace::set_last("cpu.pinv.svd");
             if (k == 0) return make_matrix(Structure::DENSE, dt, n, m);

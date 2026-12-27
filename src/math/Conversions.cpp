@@ -282,6 +282,13 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
     return out;
 }
 
+std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, const MatrixBase& view) {
+    const auto a = written.view_clone();
+    a->set_scalar(view.get_scalar());
+    a->set_conjugated(view.is_conjugated());
+    return convert_operand(*a, a->get_data_type(), Keep::Structure);
+}
+
 std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType dt = m.get_data_type();

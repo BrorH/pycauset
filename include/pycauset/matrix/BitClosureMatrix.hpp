@@ -122,6 +122,10 @@ public:
     virtual Cells cells() const = 0;
 };
 
+// The eager result of a view written since: its written values (`written`, packed, no factor)
+// copied with the view's factor and conjugation applied (convert; defined in Conversions.cpp).
+std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, const MatrixBase& view);
+
 // What every closure has, whatever its element type (the bits, the sign, materialization).
 class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
@@ -213,15 +217,7 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
-        if (materialized_) {
-            const uint64_t n = rows();
-            auto out = std::make_unique<SymmetricMatrix<T>>(n, "", sign_ < 0 ? Structure::ANTISYMMETRIC : Structure::SYMMETRIC);
-            for (uint64_t i = 0; i < n; ++i) {
-                for (uint64_t j = sign_ < 0 ? i + 1 : i; j < n; ++j) out->set(i, j, value(i, j));
-            }
-            return out;
-        }
-        return packed(true);
+        return materialized_ ? written_copy(*materialized_, *this) : packed(true);
     }
 
     std::string cell_key() const override { return bit_cell_key(one_, zero_); }
@@ -400,21 +396,7 @@ public:
     void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
     std::unique_ptr<MatrixBase> materialized_copy() const override {
-        if (!materialized_) {
-            auto out = packed(true);
-            out->set_transposed(is_transposed());
-            return out;
-        }
-        const uint64_t n = rows();
-        auto out = std::make_unique<TriangularMatrix<T>>(n, "", has_diagonal_);
-        for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
-                const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
-                const std::complex<double> v = view_value(raw, scalar_, false);
-                if constexpr (!rules::Rules<T>::is_float) out->set(i, j, static_cast<T>(v.real()));
-                else out->set(i, j, v.real());
-            }
-        }
+        std::unique_ptr<MatrixBase> out = materialized_ ? written_copy(*materialized_, *this) : packed(true);
         out->set_transposed(is_transposed());
         return out;
     }

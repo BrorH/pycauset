@@ -307,8 +307,8 @@
     "src/math/StructureChecks.cpp": 1
   },
   "own_storage": {
-    "include/pycauset/matrix/BitClosureMatrix.hpp": 8,
-    "include/pycauset/matrix/SymmetricMatrix.hpp": 2,
+    "include/pycauset/matrix/BitClosureMatrix.hpp": 6,
+    "include/pycauset/matrix/SymmetricMatrix.hpp": 1,
     "include/pycauset/matrix/TriangularMatrix.hpp": 1,
     "src/bindings/bind_block.cpp": 1,
     "src/bindings/bind_matrix.cpp": 4,
@@ -336,7 +336,7 @@
     "src/math/ScalarOps.cpp": 1,
     "src/math/ValueBounds.cpp": 2,
     "src/math/Values.hpp": 1,
-    "src/math/VectorOps.cpp": 3,
+    "src/math/VectorOps.cpp": 2,
     "src/matrix/DenseBitMatrix.cpp": 1,
     "src/matrix/TriangularBitMatrix.cpp": 3,
     "src/order/RelationMatrix.cpp": 2,

@@ -1,5 +1,4 @@
 #include "pycauset/core/ClassQuestions.hpp"
-#include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
@@ -32,18 +31,8 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         using T = typename decltype(tag)::type;
         using M = typename DenseMatrixOf<T>::type;
         const auto& mapper = static_cast<const typename DenseVectorOf<T>::type&>(v).shared_mapper();
-        std::unique_ptr<MatrixBase> out;
-        if constexpr (rules::Rules<T>::is_bool) {
-            // A bit-matrix row is padded to 64 bytes; vectors are too (DenseVector<bool>), but
-            // check, so a short buffer is copied instead of over-read.
-            const uint64_t row_bytes = (words_of(n) * 8 + 63) & ~63ULL;
-            if (!mapper || mapper->get_data_size() < row_bytes) {
-                auto copy = std::make_unique<DenseMatrix<bool>>(1, n, std::string());
-                for (uint64_t i = 0; i < n; ++i) copy->set(0, i, v.get_element_as_double(i) != 0.0);
-                return copy;
-            }
-        }
-        out = std::make_unique<M>(1, n, mapper);
+        // (A bool vector's storage is padded to 64 bytes, as a bit matrix's row: DenseVector<bool>.)
+        std::unique_ptr<MatrixBase> out = std::make_unique<M>(1, n, mapper);
         out->set_scalar(v.get_scalar());
         out->set_conjugated(v.is_conjugated());
         return out;
