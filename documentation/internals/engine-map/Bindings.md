@@ -5,7 +5,7 @@ Chapter of the [[internals/Architecture|engine map]]. The bindings (`src/binding
 side of an operator is), scalars, NumPy import and export, indexing, the destination of `out=`,
 persistence helpers, the order-layer entry points and the diagnostics. Every engine call should go
 through one adapter (`without_gil` / `watched` in `bindings_common.hpp`), which lets the GIL go,
-pins the operands' storage, takes a BLAS turn for cubic work and runs the call under `run_watched`
+gives the call a view of each operand, takes a BLAS turn for cubic work and runs the call under `run_watched`
 from 2^18 elements; this chapter lists where that holds and where bindings bypass it or hold engine
 logic themselves.
 
@@ -28,7 +28,7 @@ flowchart TB
     end
     subgraph COMMON["bindings_common.hpp"]
         hook["class hook: Structure tag to Python class"]
-        adapter["without_gil / watched: pin, size, release, BlasTurn, run_watched"]
+        adapter["without_gil / watched: size, views, release, BlasTurn, run_watched"]
         kept["GilKept, GilRelease, dtype_arg, dim_arg"]
     end
     subgraph FRONT["operand front"]
@@ -93,14 +93,14 @@ sequenceDiagram
     participant S as bound method or CPython slot
     participant O as operand_of
     participant W as dtype warnings
-    participant G as without_gil_over
+    participant G as without_gil
     participant E as engine entry
     P->>S: MatrixBase.__add__(other)
     S->>O: matrix, vector, list via numpy.asarray, ndarray import, scalar (NEP 50)
     O-->>S: Operand (or None: NotImplemented)
     S->>W: maybe_warn_float_underpromotion (Python warning, GIL held)
-    S->>G: operands pinned, sized by elements or work
-    G->>G: below 2^14 or 2^18 keep GIL; else release, BlasTurn if cubic
+    S->>G: operands, sized by elements or work
+    G->>G: below 2^14 or 2^18 keep GIL; else views of the operands, release, BlasTurn if cubic
     G->>E: from 2^18: core::run_watched (Ctrl-C, progress)
     E-->>G: result object
     G-->>S: GIL taken back, exceptions translated
@@ -113,7 +113,7 @@ sequenceDiagram
 |---|---|---|---|---|---|---|
 | Module setup | `src/bindings.cpp` | the core's Python hooks, the lazy runner, the exception translator, BLAS setup, the order of registration | `PYBIND11_MODULE(_pycauset)`, `python_progress`, `gil_probe`, `operation_enter` | import of `pycauset` (`context.py`) | `core::set_interrupt_poll`, `set_progress_report`, `set_notice_report`, `set_gil_probe`, `MemoryMapper::set_runner`, `init_thread_budget` | `documentation/internals/Bindings & Dispatch.md` |
 | Class hook | `bindings_common.hpp:63-121` | every engine object's Python class from its Structure tag | `polymorphic_type_hook`, `structure_class_of` | every binding returning an object | `cls::expect` | Bindings & Dispatch.md |
-| Call adapter | `bindings_common.hpp:162-320` | GIL release threshold, pins, BLAS turn, watched calls | `without_gil` (4 forms), `watched`, `GilKept`, `GilRelease` | every `bind_*.cpp`, `numpy_import.hpp`, `matrix_indexing.cpp` | `core::run_watched`, `BlasTurn`, `shared_mapper` | Bindings & Dispatch.md, `include/pycauset/core/LongRun.hpp` |
+| Call adapter | `bindings_common.hpp:162-320` | GIL release threshold, the operands' views, BLAS turn, watched calls | `without_gil`, `watched`, `own`, `GilKept`, `GilRelease` | every `bind_*.cpp`, `numpy_import.hpp`, `matrix_indexing.cpp` | `core::run_watched`, `BlasTurn`, `shared_mapper` | Bindings & Dispatch.md, `include/pycauset/core/LongRun.hpp` |
 | Operand front | `operand.hpp` | what the other side of an operator is; comparison and bitwise scalar operands | `operand_of`, `compare_operand`, `bitwise_operand`, `huge_int_compare`, `check_vector_broadcast` | matrix and vector operators, `_binary_function`, `_ternary` | `numpy_import`, `to_scalar_arg`, `scalar_operand` | `documentation/dev/design/VECTORS_AS_MATRICES.md` |
 | Scalar reader | `scalar_args.hpp` | NEP 50 weak and strong scalars | `to_scalar_arg`, `scalar_arg_from_pyint`, `scalar_kind` | operand front, `_elementwise_params` | `numpy_dtypes.hpp` | DType System docs |
 | Size and dtype args | `size_arg.hpp`, `bindings_common.hpp:324-339` | a size argument; a dtype argument through Python's parser | `SizeArg`, `dim_arg`, `dtype_arg` | constructors, `_cast`, `_scan` | `pycauset._internal.dtypes.normalize_dtype` | |
@@ -138,7 +138,7 @@ sequenceDiagram
 
 ### Every name `pycauset._pycauset` exposes
 
-Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` = `without_gil(..., Release::Early)` (released from 2^14, watched from 2^18), `W` = released and watched from 2^18 elements, `C` = `Work::Cubic` (sized by work, BLAS turn), `S` = sized only, no pin, `R` = raw `gil_scoped_release` (no watch, no pin), `K` = `GilKept`, `-` = GIL held, unwatched; **Op/NP**: `op` takes an `Operand`, `np` imports or calls NumPy.
+Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` = `without_gil(kEarly, ...)` (released from 2^14, watched from 2^18), `W` = released and watched from 2^18 elements, `C` = `kCubic` (sized by work, BLAS turn), `S` = `sized(x)`, `R` = raw `gil_scoped_release` (no watch, no views), `K` = `GilKept`, `-` = GIL held, unwatched; **Op/NP**: `op` takes an `Operand`, `np` imports or calls NumPy.
 
 #### Module functions and settings (`bindings.cpp`, `bind_core.cpp`)
 
@@ -330,18 +330,19 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 
 ### The call adapter (`bindings_common.hpp`)
 
-- **Not every engine call runs under `run_watched`.** `without_gil_over`
+- **Not every engine call runs under `run_watched`.** `without_gil`
   (`bindings_common.hpp:211-239`) has three tiers: below `core::watch_from_elements()` (2^18, settable
   by `_set_watch_from_elements`) operand elements the call runs with the GIL held and unwatched
-  (`:225-226`); with `Release::Early` it lets the GIL go from `kGilFreeElements` = 2^14 (`:207`) but
+  (`:225-226`); with `kEarly` it lets the GIL go from `kGilFreeElements` = 2^14 (`:207`) but
   still runs unwatched below 2^18 (`:230`); only from 2^18 does it go through `run_watched`
   (`:233`, `:236`). Below the watch threshold only `ParallelFor`'s own ticks poll Ctrl-C.
-- **Four forms, not one.** `without_gil({ops}, f, Release)` (pinned, sized by elements, `:247`),
-  `without_gil(Work::Cubic, {ops}, f, blas)` (sized by rows x cols x min(rows, cols), takes a
-  `BlasTurn` once the GIL is gone, `:229`, `:253`), `without_gil(double, f)` (sized only, **pins
-  nothing**, `:259`), `without_gil(double, {pinned}, f)` (pinned, sized by the given work, `:264`),
-  plus `watched(lambda)` (`:287-320`), which pins and sizes every engine-object argument and refuses
-  at compile time a body that takes a Python object (`:308`).
+- **One form**: `without_gil(policy, body, arguments...)`, and `watched(body)` for a binding that is
+  all engine work. The body captures nothing; an engine object among the arguments reaches it as a
+  view taken before the GIL goes (`detail::Views`: one object given twice is one view), so a write or
+  `close()` from another thread never reaches the storage it reads. A smart pointer to an engine
+  object, a lambda with captures and a Python object do not compile; a new object the body writes is
+  `own(x)`. The policy: none (sized by the operands' elements), `kEarly`, `kCubic` (a `BlasTurn` once
+  the GIL is gone), `sized(x)`.
 - **`GilRelease` parks a thread instead of retaking the GIL during finalization**
   (`bindings_common.hpp:170-183`, `must_not_retake_gil` `:153-160`); every release is counted in
   `g_gil_releases` (`bindings.cpp:36`), read by `_gil_releases`.
@@ -351,10 +352,9 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   `matrix_indexing.cpp:710-788`, `bind_vector.cpp:89-115`; `setitem_elementwise`) carry no
   `GilKept`, so the GIL audit records them as violations whenever they reach a fan-out point.
 - **Bypasses of the one adapter**:
-  - raw `py::gil_scoped_release` (no pin, no watch, released at any size): `_restrict_bits`
-    (`bind_order.cpp:170`), `_order_line` (`:249`), `_moved_matrix` (`:269`), every branch of
-    `_order_family` (`:425`, `:436`, `:448`, `:455`, `:463`, `:474`, `:492`), `_write_dense_section`
-    (`bind_persistence.cpp:477`); raw `GilRelease` in `_write_behind_flush_now`
+  - raw `py::gil_scoped_release` (no watch, released at any size), over an `order::Relation`, which owns
+    what it reads, never an engine object: `_restrict_bits`, `_order_line` and every branch of
+    `_order_family` (`bind_order.cpp`); raw `GilRelease` in `_write_behind_flush_now`
     (`bind_diagnostics.cpp:47`).
   - **no release at all, engine work of O(n^2) or more with the GIL held and unwatched**:
     matrix `__neg__` (`bind_matrix.cpp:516-521`, `negate` is a map-family pass), matrix `__pos__`
@@ -366,14 +366,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
     `_bit_view_from` (`bind_matrix.cpp:882-908`), `BlockMatrix.set_block` / `refine_partitions`
     (`bind_block.cpp:84-103`, leaf copies and cuts), `_points_matrix` (`bind_order.cpp:319-329`,
     element-wise `set`), the view folds above.
-  - **sized-only form, no pins** (the storage can be freed by another thread's `close()` while
-    the call runs without the GIL): `_unary_math` (`bind_math.cpp:68`, `:76`), `_binary_function`
-    (`:104`), `_elementwise_params` (`:139`), `_ternary` (`:175`), `_interval_counts` (`:35`),
-    `_chain_ranks` (`:46`), `_longest_chain` (`:55`), `_natural_labelling` (`bind_order.cpp:280`),
-    `_closure` (`:297`), `_build_bits` (`:335`), `_sprinkle_points` (`:228`, no operands),
-    `copy_strided` / `pack_bools` (`numpy_import.hpp:166`, `:197`), `export_copy`
-    (`bind_matrix.cpp:161`), the lazy runner (`bindings.cpp:238`).
-  - **element-wise functions do not use `Release::Early`**: `_unary_math`, `_binary_function`, `_elementwise_params` and
+  - **element-wise functions do not use `kEarly`**: `_unary_math`, `_binary_function`, `_elementwise_params` and
     `_ternary` use the default `Release::Watched` (GIL kept up to 2^18 elements). `+ - * /`,
     `**`, the reductions and scans do pass it (`bind_matrix.cpp:258`, `:283`, `:298`,
     `bind_core.cpp:105-199`). Comparisons and bitwise operators do not (`bind_matrix.cpp:78`,
@@ -397,7 +390,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   GIL probe (`set_gil_probe`, `:196`, `gil_probe` `:43-64`: records the innermost three Python
   frames of engine work done while the GIL is held), the debug-event sink (`_set_debug_events`,
   `:208-210`), and **the lazy runner** `MemoryMapper::set_runner` (`:233-243`): a pending product
-  computed on its first read inside a call that holds the GIL runs through `without_gil(1e18, ...)`
+  computed on its first read inside a call that holds the GIL runs through `without_gil(sized(1e18), ...)`
   (always released, always watched) under `OperationName` / `OperationPhase` "computing a lazy
   result". Every stderr line goes through `write_stderr` (`:85-106`), which re-raises a
   KeyboardInterrupt the write swallowed (`PyErr_SetInterrupt`).
@@ -574,7 +567,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   then only ask the static `Plan::place(bytes)` (`:428`, `:476`). `_save_pending` runs
   `mp->produce()` (the whole lazy product) with the GIL held and no adapter (`:431-433`), then
   reads the payload back for its checksum (`:440`). **`_write_dense_section` writes raw into the
-  section's mapping** (`std::memcpy`, `:486`) under a raw `gil_scoped_release`.
+  section's mapping** (`copy_into`) under `without_gil`.
 
 ### Order bindings (`bind_order.cpp`)
 
@@ -641,11 +634,11 @@ progress, lazy.
 ## Key call paths
 
 - **`A @ B`**: `matmul_mm` (`bind_matrix.cpp`) opens `OperationName("matrix product")` ->
-  `operand_of(B)` -> `without_gil(Work::Cubic, {A, B}, ..., blas)` (pins, `BlasTurn` from 2^24 work,
+  `operand_of(B)` -> `without_gil` (`Work::Cubic`; views of A and B, `BlasTurn` from 2^24 work,
   `run_watched` from 2^18) -> `dispatch_matmul` -> the result cast to its structure's class
   (`structure_class_of`).
 - **`A + 2`**: `matrix_arith` -> `operand_of` (a weak Python int, `to_scalar_arg`) -> `scalar_op`
-  under `without_gil(..., Release::Early)`.
+  under `without_gil(kEarly, ...)`.
 - **`M[i, j]`**: the CPython slot (`fast_subscript.hpp`) -> `pending_product_value`, else
   `element_get`; `M[i, j] = v`: `element_set_checked` (the order check for an `Order` set).
 - **`M[rows, cols]`**: `matrixbase_getitem_dispatch` (`matrix_indexing.cpp`) -> a view, a
@@ -655,7 +648,7 @@ progress, lazy.
 - **`np.asarray(M)`**: `__array__` -> `_to_numpy_fast` -> the export guard (`Plan::require_export`)
   -> `export_numpy` (`bind_matrix.cpp`).
 - **A lazy result read under the GIL**: the runner installed by `MemoryMapper::set_runner`
-  (`bindings.cpp`) computes it through `without_gil(1e18, ...)` ("computing a lazy result").
+  (`bindings.cpp`) computes it through `without_gil(sized(1e18), ...)` ("computing a lazy result").
 
 ## Where to read more
 

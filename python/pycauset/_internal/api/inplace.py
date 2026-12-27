@@ -37,11 +37,11 @@ def into(out: Any, compute: Callable[[], Any], name: str, window: bool = False) 
         raise TypeError(f"{name}: out= must be a PyCauset matrix or vector, not {type(out).__name__}")
     if not getattr(out, "writeable", True):
         raise ValueError(f"{name}: the output is read-only")
-    taken = False
+    computed = ()  # (a matrix's scope: whether its storage took the result)
     if isinstance(out, _native.MatrixBase):
         with _native._Destination(out) as scope:
             r = compute()
-        taken = scope.taken
+        computed = (scope,)
     else:
         r = compute()
     if r is NotImplemented:
@@ -59,7 +59,7 @@ def into(out: Any, compute: Callable[[], Any], name: str, window: bool = False) 
         raise TypeError(f"{name}: the result is a triangle with its diagonal; the output is one without (no casting)")
     if tuple(r.shape) != tuple(out.shape):
         raise ValueError(f"{name}: the result's shape {tuple(r.shape)} is not the output's {tuple(out.shape)}")
-    if _native._assign(out, r, taken):
+    if _native._assign(out, r, *computed):
         return out
     if window:
         return r

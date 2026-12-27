@@ -271,8 +271,8 @@ sequenceDiagram
 2. **Binding** (`bind_matrix.cpp` and the other `bind_*.cpp`): one helper per spelling of an
    operation (`A @ B`, `pc.matmul`, NumPy operands); the other operand is an `Operand`
    (`operand.hpp`); NumPy arrays are imported first (`numpy_import.hpp`). The call adapter
-   (`without_gil`, `watched` in `bindings_common.hpp`) pins the operands' storage, lets the GIL go
-   (from 2^14 elements with `Release::Early`, else 2^18), takes a `BlasTurn` for `Work::Cubic`
+   (`without_gil`, `watched` in `bindings_common.hpp`) takes a view of each operand, lets the GIL go
+   (from 2^14 elements with `kEarly`, else 2^18), takes a `BlasTurn` for `kCubic`
    calls of 2^24 work or more, and from `watch_from_elements()` (2^18) runs the call under
    `run_watched`, on the calling thread. Below that the call is not watched (a `ParallelFor`
    still polls Ctrl-C); a few bindings bypass the adapter (the
@@ -593,7 +593,7 @@ Chapter: [[internals/engine-map/Runtime and verification|Runtime and verificatio
 
 ```mermaid
 flowchart TB
-    bind["binding: without_gil_over"] --> lr["run_watched (calling thread, from 2^18 elements)"]
+    bind["binding: without_gil"] --> lr["run_watched (calling thread, from 2^18 elements)"]
     lr --> poll["interrupt poll, progress line (hooks from bindings.cpp)"]
     kern["kernel"] --> pf["ParallelFor, ParallelForRange, ParallelForFew, ParallelBlocks, ParallelBlockMap, ParallelCopy"]
     pf --> sched["parallel_for_chunks: one scheduler, plan carried to workers"]
@@ -1829,16 +1829,15 @@ its line (and the matching cell of its chapter's adoption table).
   state (`DebugTrace.cpp:61-64`) or the operation name, so `stop_flag()` is null there and
   `long_run_check_interrupt` polls Python on every call without the rate limit
   (`LongRun.cpp:188-195`).
-- **Bindings that bypass the adapter.** Raw `py::gil_scoped_release` (no pin, no watch) in
-  `_restrict_bits`, `_order_line`, `_moved_matrix`, `_order_family` (`bind_order.cpp:170`, `:249`,
-  `:269`, `:425-492`) and `_write_dense_section` (`bind_persistence.cpp:477`); O(n^2) or cubic work
+- **Bindings that bypass the adapter.** Raw `py::gil_scoped_release` (no watch) over an
+  `order::Relation`, which owns what it reads, in `_restrict_bits`, `_order_line` and
+  `_order_family` (`bind_order.cpp`); O(n^2) or cubic work
   with the GIL held and unwatched in `__neg__` / `__pos__` (`bind_matrix.cpp:516-529`),
   `_compute_k_matrix` (`bind_math.cpp:469-475`), the `random` constructors
   (`bind_matrix.cpp:681-715`), the view folds; `bind_block.cpp` and `bind_causet.cpp` use no
   adapter. The GIL audit (`tests/engine/test_gil_audit.py`) passes raw releases.
-- **The adapter's forms.** The sized-only form pins nothing (`bindings_common.hpp:259`) and is used
-  by `_unary_math`, `_binary_function`, `_elementwise_params`, `_ternary` and the order entries;
-  those element-wise functions keep the GIL up to 2^18 elements (no `Release::Early`); `eig_skew`,
+- **The adapter's policies.** `_unary_math`, `_binary_function`, `_elementwise_params` and `_ternary`
+  keep the GIL up to 2^18 elements (no `kEarly`); `eig_skew`,
   `_eig_topk`, `eigvals_arnoldi`, `lu_solve`, `cho_solve` and `_matrix_norm` are sized by elements,
   so they take no `BlasTurn` (`bind_math.cpp:232-233`, `:300`, `:311`, `:409`, `:421`, `:432`,
   `:441`), nor does a lazy product computed on read (`bindings.cpp:221-232`). `GilKept` is held by

@@ -304,7 +304,7 @@ PYBIND11_MODULE(_pycauset, m) {
             // Watched: a lazy product computed on its first read is the long part of that read.
             pycauset::core::OperationName name("computing a lazy result");
             pycauset::core::OperationPhase phase("computing a lazy result");  // inside another call's name
-            without_gil(1e18, [&] { body(); });
+            without_gil(sized(1e18), [](auto* body) { (*body)(); }, &body);
         } else {
             pycauset::core::OperationPhase phase("computing a lazy result");
             body();

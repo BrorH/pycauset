@@ -64,12 +64,16 @@ kernel) is [[internals/Compute Architecture]].
   array's bytes; it is no longer exported through Python. The integer-tuple key never reaches
   this (the slots above, and the mask check returns at once for tuples, ints and slices).
 - **Engine calls release the GIL and are watched.** Engine calls go through one adapter,
-  `without_gil` (`bindings_common.hpp`), given their engine operands or, for work with none, a
-  size (that form pins nothing); `+ - * /`, `**`, scalar operations, reductions and scans pass
-  `Release::Early` (the GIL released from 2^14 elements instead of 2^18), and most
-  factorizations and products `Work::Cubic` (sized by their work, rows x cols x min(rows, cols)
-  per operand: `det` from n = 64). The operands' storage is pinned and the GIL released, and a
-  `Work::Cubic` call takes its turn on the BLAS budget (`BlasTurn`,
+  `without_gil(policy, body, arguments...)` (`bindings_common.hpp`). **A call works on its operands as
+  they were when it started**: the body gets each engine object among its arguments as a view of it
+  taken before the GIL goes (`clone()`, O(1)), so another thread's write or `close()` never reaches
+  the storage it reads (catalog 865, 866). The body captures nothing and gets no smart pointer to an
+  engine object: neither compiles. A new object the binding made and the body writes is passed as
+  `own(x)`; an in-place or `out=` call's destination is a view too (`core::Destination`). The policy:
+  `sized(x)` for work the operands' elements do not measure; `+ - * /`, `**`, scalar operations,
+  reductions and scans pass `kEarly` (the GIL released from 2^14 elements instead of 2^18), and most
+  factorizations and products `kCubic` (sized by their work, rows x cols x min(rows, cols)
+  per operand: `det` from n = 64). A `kCubic` call takes its turn on the BLAS budget (`BlasTurn`,
   [[internals/Compute Architecture|Compute Architecture]]); from 2^18 operand elements the call
   runs through `core::run_watched`, on the calling thread, which polls Ctrl-C and draws the
   progress line ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). The bindings that
@@ -77,8 +81,7 @@ kernel) is [[internals/Compute Architecture]].
   [[internals/engine-map/Bindings|Bindings]] chapter. Nothing in the call may touch
   Python: warnings are emitted before it, exceptions propagate after the GIL is back.
   A binding whose body is engine work on its arguments says so once: `watched([](const
-  MatrixBase& a, ...) { ... })` pins and sizes its engine-object arguments and runs the body as
-  `without_gil`'s (a Python parameter does not compile). The GIL audit
+  MatrixBase& a, ...) { ... })` runs the body as `without_gil`'s (a Python parameter does not compile). The GIL audit
   (`core::set_gil_audit`, `tests/engine/test_gil_audit.py`) records each parallel loop, copy past
   4 MB and blocking step that runs while its thread holds the GIL; a binding that keeps it by
   rule (a write, below) should hold a `GilKept` (`fill` does).
