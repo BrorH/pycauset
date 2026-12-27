@@ -344,8 +344,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     } else {
         std::vector<T> wr(n), wi(n);
         info = cpu::blocking(kind, blas::units<T>(blas::cost::geev(jobvr != 'N', n)), [&] { return geev_call<T>(jobvr, n, a.data(), wr.data(), wi.data(), vr.data(), ldvr); });
-        C* wp = wv.data(PYCAUSET_RAW);
-        for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
+        wv.fill([&](uint64_t i) { return C(wr[i], wi[i]); });
         // The vectors row-major, in the factored copy's buffer. A complex pair (j, j+1) stores
         // v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
         if (v) {
@@ -435,8 +434,7 @@ void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
     debug_trace::set_last("cpu.lu_factor");
     if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
-    int32_t* p = out_vector<int32_t>(piv).data(PYCAUSET_RAW);
-    for (lapack_int i = 0; i < k; ++i) p[i] = static_cast<int32_t>(ipiv[i] - 1);
+    out_vector<int32_t>(piv).fill([&](uint64_t i) { return static_cast<int32_t>(ipiv[i] - 1); });
 }
 
 }  // namespace
