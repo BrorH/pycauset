@@ -54,11 +54,11 @@ double cpu::dot(const VectorBase& a, const VectorBase& b) {
         for (double q : part) sum += q;
         return sum;
     };
-    if (const double *x = cls::data<double>(a), *y = cls::data<double>(b); x && y) {
+    if (const double *x = cls::data<double>(a, PYCAUSET_READ), *y = cls::data<double>(b, PYCAUSET_READ); x && y) {
         debug_trace::set_last("cpu.dot.f64");
         return dense_dot(x, y);
     }
-    if (const float *x = cls::data<float>(a), *y = cls::data<float>(b); x && y) {
+    if (const float *x = cls::data<float>(a, PYCAUSET_READ), *y = cls::data<float>(b, PYCAUSET_READ); x && y) {
         debug_trace::set_last("cpu.dot.f32");
         return dense_dot(x, y);
     }

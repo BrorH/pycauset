@@ -28,7 +28,7 @@ permissions:
   contents: write  # the database's branch, and the merge
   pull-requests: write  # its PR (tools/bot_pr.sh)
   issues: write
-  statuses: write  # (ci.yml's `tests` job asks for it; a called workflow gets no more than its caller has)
+  statuses: write  # (ci.yml's scope and `tests` jobs ask for it; a called workflow gets no more than its caller has)
   actions: write  # (read the runs; start the required checks on its PR: tools/bot_pr.sh)
 
 env:

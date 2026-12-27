@@ -53,7 +53,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
     R* y = out->data(PYCAUSET_RAW);
     if constexpr (!rules::Rules<R>::is_float) {
-        const uint64_t* xb = cls::data<bool>(v);  // the packed words of a bool vector
+        const uint64_t* xb = cls::data<bool>(v, PYCAUSET_READ);  // the packed words of a bool vector
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
             std::vector<int64_t> acc(ny);
             order::count_product(*b, tr, xb, nx, acc.data());  // counts: at most nx, no overflow

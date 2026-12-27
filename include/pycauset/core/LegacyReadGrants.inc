@@ -11,6 +11,8 @@
 "src/compute/cpu/CpuMatrixFunctions.cpp",
 "src/compute/cpu/CpuMatvecHalf.cpp",
 "src/compute/cpu/CpuMatvecPacked.cpp",
+"src/compute/cpu/CpuSolver.cpp",
+"src/compute/cpu/CpuSolverMatvec.cpp",
 "src/compute/ooc/PanelProduct.cpp",
 "src/math/CausalMatrix.cpp",
 "src/math/Conversions.cpp",

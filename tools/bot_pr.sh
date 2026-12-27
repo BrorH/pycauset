@@ -3,8 +3,8 @@
 #
 #     tools/bot_pr.sh BRANCH "TITLE"     # HEAD: one commit on top of origin/r2
 #
-# r2 takes no direct push: its ruleset requires "R2 rules" and "Layer guards" to pass (and "tests", once it is
-# added there), with no bypass for anyone. So a workflow that commits to r2 (a rebuilt page, the benchmark database's
+# r2 takes no direct push: its ruleset requires "R2 rules", "Layer guards", "Bror's sign-off" and "tests" to pass,
+# with no bypass for anyone. So a workflow that commits to r2 (a rebuilt page, the benchmark database's
 # runs) pushes its commit to BRANCH, opens a PR into r2, starts the required checks on it, and
 # squash-merges it when all pass. The checks are started with workflow_dispatch because a PR
 # opened with the workflow's GITHUB_TOKEN starts no pull_request workflow (GitHub's rule against
@@ -26,24 +26,19 @@ echo "PR #$pr: $title"
 for wf in pr-rules.yml layer-guards.yml bror-signoff.yml ci.yml; do
     gh workflow run "$wf" --repo "$REPO" --ref "$branch" -f pr="$pr"
 done
-# The required checks on the commit (three check runs, and the status "Bror's sign-off": a workflow's own
-# commit holds no exception, so anything but success there stops it): merge when all pass, stop when one
-# fails (about 20 min at most).
+# The required checks, as the four commit statuses GitHub counts on such a PR (each workflow writes its own;
+# "Bror's sign-off" pending: a workflow's own commit holds no exception, so waiting for him stops it too):
+# merge when all pass, stop when one fails (about 20 min at most).
 for _ in $(seq 1 60); do
     sleep 20
-    runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
-        --jq '[.check_runs[] | select(.name == "R2 rules" or .name == "Layer guards" or .name == "tests")]')
-    failed=$(jq -r '[.[] | select(.conclusion != null and .conclusion != "success") | .name] | join(", ")' <<<"$runs")
-    passed=$(jq -r '[.[] | select(.conclusion == "success") | .name] | unique | length' <<<"$runs")
+    states=$(gh api "repos/$REPO/commits/$sha/status?per_page=100" --jq '[.statuses[]
+        | select(.context | IN("R2 rules", "Layer guards", "Bror'"'"'s sign-off", "tests"))
+        | {context, state: (if .context != "tests" and .state == "pending" then "failure" else .state end)}]')
+    failed=$(jq -r '[.[] | select(.state == "failure" or .state == "error") | .context] | join(", ")' <<<"$states")
     if [ -n "$failed" ]; then
         echo "::error::PR #$pr: $failed did not pass; the PR stays open"; exit 1
     fi
-    signoff=$(gh api "repos/$REPO/commits/$sha/status" \
-        --jq '[.statuses[] | select(.context == "Bror'"'"'s sign-off") | .state][0] // "none"')
-    if [ "$signoff" = pending ] || [ "$signoff" = failure ] || [ "$signoff" = error ]; then
-        echo "::error::PR #$pr: \"Bror's sign-off\" is $signoff; the PR stays open"; exit 1
-    fi
-    if [ "$passed" = 3 ] && [ "$signoff" = success ]; then
+    if [ "$(jq '[.[] | select(.state == "success")] | length' <<<"$states")" = 4 ]; then
         gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$sha" \
             -f commit_title="$title" -f commit_message="" > /dev/null
         gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" > /dev/null || true
