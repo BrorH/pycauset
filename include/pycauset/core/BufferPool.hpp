@@ -62,7 +62,7 @@ ScratchTally* scratch_charge(size_t bytes);
 void scratch_discharge(ScratchTally* tally, size_t bytes);
 
 // A kernel's scratch buffer of `count` T (a tile of rows read out of a structured operand),
-// from the pool and back to it: not initialized, T a plain value type. The C library's heap is
+// from the pool and back to it: not initialized (`zeroed`: all zero), T a plain value type. The C library's heap is
 // the wrong place for these on Windows: it gives back the pages of a freed block of 128 KiB or
 // more, so every tile's buffer faulted its pages in again (allocate, write, free: 33 us for
 // 128 KiB against 2.7 us for the write alone, 200 us for 1 MiB), and the same comparison of two
@@ -71,8 +71,8 @@ void scratch_discharge(ScratchTally* tally, size_t bytes);
 template <typename T>
 class PoolScratch {
 public:
-    explicit PoolScratch(size_t count)
-        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, false))) {
+    explicit PoolScratch(size_t count, bool zeroed = false)
+        : bytes_(std::max<size_t>(count, 1) * sizeof(T)), p_(static_cast<T*>(pool_acquire(PYCAUSET_SCRATCH, bytes_, zeroed))) {
         static_assert(std::is_trivially_copyable_v<T>, "PoolScratch holds plain values");
         if (!p_) throw std::bad_alloc();
         tally_ = scratch_charge(bytes_);

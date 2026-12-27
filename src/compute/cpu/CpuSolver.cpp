@@ -11,7 +11,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/math/Access.hpp"
-#include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -76,24 +76,23 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
     }
 
     const uint64_t n = C.rows();
-    auto K = std::make_unique<TriangularMatrix<double>>(n, output_path);
-
-    const access::Layout Lc = access::layout_of(C), Lk = access::layout_of(*K);
-
     // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
     // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C.
-    // The back substitution below where the dense scratch would pass 2 GiB, for
-    // n < 64, and for a = 0 or non-finite (pc.compute_k raises for a = 0 before this).
-    if (n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
-        n <= static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7); the part
-        // below the diagonal is never read.
-        std::unique_ptr<DenseMatrix<double>> mm;
-        {
-            UninitializedStorage u;
-            mm = std::make_unique<DenseMatrix<double>>(n, n, std::string());
-        }
-        double* const m = mm->data(PYCAUSET_RAW);
+    // The back substitution below where the dense scratch would pass 2 GiB or half the room
+    // (core::Plan::derived_fits), for n < 64, and for a = 0 or non-finite (pc.compute_k raises for
+    // a = 0 before this).
+    const bool dense = n >= 64 && a != 0.0 && std::isfinite(a) && 8.0 * double(n) * double(n) <= double(uint64_t{1} << 31) &&
+                       core::Plan::derived_fits(n * n * sizeof(double));
+    const MatrixBase* const in[] = {&C};
+    const core::Plan plan = entry_plan("compute_k", in, result_bytes_of<double>(n, n, Structure::TRIANGULAR), output_path.empty(),
+                                       dense ? n * n * sizeof(double) : 0);
+
+    auto K = std::make_unique<TriangularMatrix<double>>(n, output_path);
+    const access::Layout Lc = access::layout_of(C), Lk = access::layout_of(*K);
+
+    if (dense) {
+        const core::PoolScratch<double> mm(n * n);  // (below the diagonal never read)
+        double* const m = mm.get();
         ParallelFor(0, n, [&](size_t i) {
             double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read

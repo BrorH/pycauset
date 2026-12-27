@@ -39,6 +39,9 @@ def operands():
         "v": pc.vector(rng.standard_normal(N)),
     }
     ops["sym"] = pc.symmetric(ops["s"])  # (packed: the mirrored line kernel)
+    ops["tri"] = pc.triu(ops["a"])
+    ops["bits"] = pc.matrix(rng.random((N, N)) < 0.5)
+    ops["causal"] = pc.causal_matrix(np.triu(rng.random((N, N)) < 0.01, 1))
     # (the limit counts the whole process: the room is what the process holds plus 400 MB, the
     # same in any test process)
     psutil = pytest.importorskip("psutil")
@@ -75,6 +78,10 @@ CASES = {
     "sum of a symmetric matrix, axis 0": lambda o: np.asarray(pc.sum(o["sym"], axis=0)),
     "transpose + 0": lambda o: pc.materialize(o["a"].T + 0),
     "cumsum, axis 1": lambda o: pc.materialize(pc.cumsum(o["a"], axis=1)),
+    "triangle product": lambda o: pc.materialize(o["tri"] @ o["tri"]),  # (two dense copies and a row block)
+    "bit product": lambda o: pc.materialize(o["bits"] @ o["bits"]),  # (the transposed bits)
+    "bit product with its transpose": lambda o: pc.materialize(o["bits"].T @ o["bits"]),
+    "compute_k": lambda o: pc.compute_k(o["causal"], 0.5),  # (one dense copy)
 }
 
 KNOWN = {}
@@ -98,3 +105,18 @@ def test_the_meter_sees_scratch_under_a_plan(operands):
     pc.solve(operands["a"], operands["b"])
     r = nat._plan_scratch(False)
     assert r["op"] == "linear solve" and r["peak"] > MB and r["claimed"] >= r["peak"]
+
+
+def test_compute_k_without_room_for_its_dense_copy(operands):
+    """(Its dense copy in RAM only where that takes at most half the room; else back substitution.)"""
+    c = operands["causal"]
+    with_room = np.asarray(pc.compute_k(c, 2.0))
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(limit - (nat._memory_budget()[0] - 100 * MB))  # (room for K's 36 MB, not for 72 more)
+    try:
+        nat._plan_scratch(True)
+        k = pc.compute_k(c, 2.0)
+        assert nat._plan_scratch(False)["peak"] <= SLACK
+    finally:
+        pc.set_memory_limit(limit)
+    np.testing.assert_allclose(np.asarray(k), with_room, rtol=1e-9, atol=1e-12)

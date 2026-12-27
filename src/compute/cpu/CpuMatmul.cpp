@@ -236,20 +236,24 @@ namespace {
         });
     }
 
-    // B^T as packed rows (n x k bits). B is plain (the caller writes views out).
-    std::unique_ptr<DenseBitMatrix> bit_transpose_rows(const DenseMatrix<bool>& b) {
-        auto bt = std::make_unique<DenseBitMatrix>(b.cols(), b.rows(), "");
-        values::bit_words(*b.transposed_clone(), *bt);
-        return bt;
-    }
+    // B^T as packed rows (n x k bits: the working memory math's matmul claims, R2). B is plain
+    // (the caller writes views out).
+    struct BitTranspose {
+        explicit BitTranspose(const DenseMatrix<bool>& b)
+            : wpr(DenseMatrix<bool>::stride_for(b.rows()) / 8), words(b.cols() * wpr, /*zeroed=*/true) {
+            values::bit_words(*b.transposed_clone(), words.get(), wpr);
+        }
+        uint64_t wpr;
+        core::PoolScratch<uint64_t> words;
+    };
 
     // Dense bit x dense bit, both plain (not transposed): A's rows and B^T's rows.
     inline void bit_popcount_matmul(const DenseMatrix<bool>& a, const DenseMatrix<bool>& b,
                                     DenseMatrix<int32_t>& c) {
         const uint64_t wpr = a.stride_bytes() / 8;
-        const auto bt = bit_transpose_rows(b);
-        if (bt->stride_bytes() / 8 != wpr) throw std::logic_error("bit matmul: row strides differ");
-        bit_rows_product(a.data(PYCAUSET_READ), bt->data(PYCAUSET_READ), a.rows(), b.cols(), wpr, a.cols(), false, c);
+        const BitTranspose bt(b);
+        if (bt.wpr != wpr) throw std::logic_error("bit matmul: row strides differ");
+        bit_rows_product(a.data(PYCAUSET_READ), bt.words.get(), a.rows(), b.cols(), wpr, a.cols(), false, c);
     }
 
 }  // namespace
@@ -679,18 +683,12 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         }
         require_blas_dims({n}, "matmul");
         const uint64_t b = std::max<uint64_t>(128, ((n / 8 + 63) / 64) * 64);
-        // Scratch as storage (placed like any matrix, RAM or file; Adding Operations §7): every
-        // element a product reads is written (A's part left of the diagonal block is not read).
-        std::unique_ptr<DenseMatrix<T>> ad_m, bd_m, cd_m;
-        {
-            UninitializedStorage u;
-            ad_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
-            bd_m = std::make_unique<DenseMatrix<T>>(n, n, std::string());
-            cd_m = std::make_unique<DenseMatrix<T>>(std::min(b, n), n, std::string());
-        }
-        T* const ad = ad_m->data(PYCAUSET_RAW);
-        T* const bd = bd_m->data(PYCAUSET_RAW);
-        T* const cd = cd_m->data(PYCAUSET_RAW);
+        // The call's working memory (its plan's: math's matmul, R3). Every element a product reads is
+        // written (A's part left of the diagonal block is not read).
+        const core::PoolScratch<T> ad_m(n * n), bd_m(n * n), cd_m(std::min(b, n) * n);
+        T* const ad = ad_m.get();
+        T* const bd = bd_m.get();
+        T* const cd = cd_m.get();
         const access::Layout La = access::layout_of(A), Lb = access::layout_of(B), Lc = access::layout_of(C);
         auto unpack = [&](size_t i) {
             // A: from its block's first column, zeros up to its row of the triangle.
@@ -933,8 +931,8 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
         if (!A->is_transposed()) {  // A A^T: A's own rows
             bit_rows_product(plain.data(PYCAUSET_READ), plain.data(PYCAUSET_READ), A->rows(), A->rows(), plain.stride_bytes() / 8, A->cols(), true, *C);
         } else {                    // B^T B with B plain: B's columns, as rows
-            const auto t = bit_transpose_rows(plain);
-            bit_rows_product(t->data(PYCAUSET_READ), t->data(PYCAUSET_READ), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
+            const BitTranspose t(plain);
+            bit_rows_product(t.words.get(), t.words.get(), A->rows(), A->rows(), t.wpr, A->cols(), true, *C);
         }
         C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
         return;
