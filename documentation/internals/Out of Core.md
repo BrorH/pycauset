@@ -377,7 +377,8 @@ off, to the automatic rule (the default) or on for every fresh file (tests), and
 A producer with no operand that writes a storage whole (`full`, `ones`, `fill` of a whole dense or
 bit storage, so a vector's too) goes through the same object: `io::write_whole(m, align, body)`
 (`core/Stored.hpp`) hands out the stored bytes in chunks taken in order by the pool's workers,
-`body` writes each, and every byte is put once; `io::fill_whole` is its form for one value. Its
+`body` writes each, and every byte is put once; `io::fill_whole` is its form for one value,
+`io::write_elements` for a value per stored element (a diagonal result). Its
 chunks depend on the storage's size only. A bit matrix's padding words past its last column are
 written as zeros in the same chunk, never in a second loop over the rows (that loop read a 10.5 GB
 result back past the memory).

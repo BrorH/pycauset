@@ -302,9 +302,9 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     // large causal set was far too slow, and its constructor checks the matrix).
     if (const auto b = values::Reader<std::complex<double>>(a).bit_storage(); b.words && b.v0 == 0.0 && b.v1 == 1.0) {
         if (b.triangle) {
-            bool diag = false;
-            for (uint64_t i = 0; i < std::min(rows, cols) && b.has_diagonal && !diag; ++i) diag = a.get_element_as_double(i, i) != 0.0;
-            return {false, diag};
+            if (!b.has_diagonal) return {false, false};
+            const auto d = diagonal_values<int8_t>(a);  // (0 or 1 each)
+            return {false, std::any_of(d.begin(), d.end(), [](int8_t x) { return x != 0; })};
         }
         ParallelFor(0, rows, [&](size_t i) {
             if (lower.load(std::memory_order_relaxed)) return;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pycauset/core/Keys.hpp"
+#include "pycauset/core/BitWords.hpp"
 
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -113,7 +114,14 @@ public:
     void set(uint64_t i, bool value);
     template <typename F>
     void fill(const F& f) {
-        for (uint64_t i = 0; i < n_; ++i) set(i, f(i));
+        ensure_unique();
+        uint64_t* const w = data(PYCAUSET_RAW);
+        bool x[64];
+        for (uint64_t q = 0; q < words_of(n_); ++q) {
+            const uint64_t m = std::min<uint64_t>(64, n_ - 64 * q);
+            for (uint64_t k = 0; k < m; ++k) x[k] = f(64 * q + k);
+            w[q] = pack_bytes(x, m);
+        }
     }
     bool get(uint64_t i) const;
     double element_as_double(uint64_t i) const override;

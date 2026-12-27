@@ -307,9 +307,7 @@ std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         const auto& src = static_cast<const typename DenseMatrixOf<T>::type&>(*row);
-        auto& dst = static_cast<typename ClassOf<Structure::DIAGONAL, T>::type&>(*out);
-        using E = T;
-        for (uint64_t i = 0; i < n; ++i) dst.set_diagonal(i, E(src.get(0, i)));
+        io::write_elements<T>(*out, [&](uint64_t i) { return src.get(0, i); });
     });
     return out;
 }

@@ -5,7 +5,6 @@
     "include/pycauset/math/ExactSum.hpp": 9,
     "src/bindings/numpy_import.hpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 1,
-    "src/compute/cpu/CpuSolver.cpp": 2,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/core/MemoryMapper.cpp": 2,
     "src/core/ParallelUtils.cpp": 1,

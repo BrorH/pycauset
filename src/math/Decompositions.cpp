@@ -403,7 +403,10 @@ static std::optional<DiagonalRule> diagonal_rule(const MatrixBase& a) {
 static std::unique_ptr<MatrixBase> diagonal_matrix_of(DataType dt, const std::vector<std::complex<double>>& d) {
     const uint64_t n = d.size();
     auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
-    for (uint64_t i = 0; i < n; ++i) set_complex(*out, i, i, d[i]);
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        io::write_elements<T>(*out, [&](uint64_t i) { return rules::Rules<T>::from_complex(d[i]); });
+    });
     return out;
 }
 
@@ -798,12 +801,11 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     if (st == Structure::TRIANGULAR && !cls::stored_diagonal(a)) return singular();
     if (st == Structure::DIAGONAL && !a.is_subview()) {  // (a window of a diagonal need not be diagonal)
         auto d = diagonal_values<std::complex<double>>(a);
-        auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
-        for (uint64_t i = 0; i < n; ++i) {
-            if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
-            set_complex(*out, i, i, scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]));
+        for (auto& z : d) {
+            if (z == std::complex<double>(0.0, 0.0)) return singular();
+            z = scalar::true_divide(std::complex<double>(1.0, 0.0), z);
         }
-        return out;
+        return diagonal_matrix_of(dt, d);
     }
 
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
@@ -1489,7 +1491,7 @@ std::unique_ptr<VectorBase> eigvalsh(const MatrixBase& in) {
 static std::unique_ptr<MatrixBase> diagonal_pinv(const MatrixBase& a) {
     if (a.rows() != a.cols()) return nullptr;
     bool single = false;
-    const auto d = lapack_diagonal(a, single);
+    auto d = lapack_diagonal(a, single);
     if (d.empty()) return nullptr;
     const uint64_t n = a.rows();
     double smax = 0.0;
@@ -1498,14 +1500,12 @@ static std::unique_ptr<MatrixBase> diagonal_pinv(const MatrixBase& a) {
     const double cutoff = single ? static_cast<double>(static_cast<float>(n) * static_cast<float>(eps) * static_cast<float>(smax))
                                  : static_cast<double>(n) * eps * smax;
     const DataType dt = promotion::resolve_linalg(a.get_data_type());
-    auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
-    for (uint64_t i = 0; i < n; ++i) {
-        const double mag = single ? static_cast<double>(static_cast<float>(std::abs(d[i]))) : std::abs(d[i]);
-        const std::complex<double> r = mag > cutoff ? scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]) : 0.0;
-        set_complex(*out, i, i, r);
+    for (auto& z : d) {
+        const double mag = single ? static_cast<double>(static_cast<float>(std::abs(z))) : std::abs(z);
+        z = mag > cutoff ? scalar::true_divide(std::complex<double>(1.0, 0.0), z) : 0.0;
     }
     debug_trace::set_last("cpu.pinv.diagonal");
-    return out;
+    return diagonal_matrix_of(dt, d);
 }
 
 static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a);

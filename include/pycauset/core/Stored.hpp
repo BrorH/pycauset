@@ -266,6 +266,15 @@ void write_whole(MatrixBase& m, uint64_t align, const F& body) {
     s.finish();
 }
 
+// The same by element: f(k) is the k-th stored element (a diagonal's entries).
+template <typename T, typename F>
+void write_elements(MatrixBase& m, const F& f) {
+    write_whole(m, sizeof(T), [&](char* p, uint64_t pos, uint64_t len) {
+        T* const d = reinterpret_cast<T*>(p);
+        for (uint64_t k = 0, k0 = pos / sizeof(T); k < len / sizeof(T); ++k) d[k] = static_cast<T>(f(k0 + k));
+    });
+}
+
 // A storage made with no values of its own (pc.zeros, pc.empty, a class's constructor): a new
 // storage's bytes are zero (calloc'd RAM, a freshly sized file: the device holds no block of it),
 // and those zeros are its whole content. Nothing is written; the ledger counts the content as put

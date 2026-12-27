@@ -959,7 +959,9 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                 if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return write_out(m);
                 auto d = ObjectFactory::create_matrix(m.rows(), m.cols(), m.get_data_type(), Structure::DIAGONAL, "");
                 const double val = m.rows() > 0 ? m.get_element_as_double(0, 0) : 0.0;
-                for (uint64_t i = 0; i < m.rows(); ++i) d->set_element_as_double(i, i, val);
+                visit_dtype(m.get_data_type(), [&](auto tag) {
+                    io::write_elements<typename decltype(tag)::type>(*d, [&](uint64_t) { return val; });
+                });
                 return d;
             };
             const std::unique_ptr<MatrixBase> wa = fa ? nullptr : written(a);
@@ -1520,13 +1522,9 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         !a.is_subview() && !b.is_subview()) {
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DIAGONAL);
         auto write = [&](auto&& value_at) {
-            visit_matrix(*res, [&](auto& typed) {
-                using E = std::decay_t<decltype(typed.get(0, 0))>;
-                if constexpr (requires { typed.set_diagonal(uint64_t{0}, E{}); }) {
-                    for (uint64_t i = 0; i < m; ++i) typed.set_diagonal(i, value_at.template operator()<E>(i));
-                } else {
-                    throw std::logic_error("matmul: diagonal result has no typed setter");
-                }
+            visit_dtype(r, [&](auto tag) {
+                using E = typename decltype(tag)::type;
+                io::write_elements<E>(*res, [&](uint64_t i) { return value_at.template operator()<E>(i); });
             });
         };
         if (mm_int(r)) {
