@@ -1364,3 +1364,48 @@ def test_a_write_through_the_transpose_of_a_bit_view_is_read_by_both(base):
     s, v = to_np(S), to_np(V)
     np.testing.assert_array_equal(to_np(V - S), v - s)
     np.testing.assert_array_equal(to_np(V @ S), v @ s)
+
+
+def _written(name, c):
+    """The view of the causal bits c and its NumPy values after view[0, n - 1] = 7."""
+    make, mirror = _WRITTEN_VIEWS[name]
+    view, a = make(pc.causal_matrix(c), c.astype(int))
+    view[0, -1] = a[0, -1] = 7
+    a[-1, 0] = mirror * 7
+    return view, a
+
+
+_WRITTEN_VIEWS = {
+    "2.5 * C": (lambda C, c: (2.5 * C, 2.5 * c), 0),
+    "C + I": (lambda C, c: (C + pc.identity(len(c), dtype="int8"), c + np.eye(len(c), dtype=int)), 0),
+    "C - C.T": (lambda C, c: (C - C.T, c - c.T), -1),
+    "C + C.T": (lambda C, c: (C + C.T, c + c.T), 1),
+    "1j * (C - C.T)": (lambda C, c: (1j * (C - C.T), 1j * (c - c.T)), -1),
+}  # (the view, and its mirror's sign)
+
+
+@pytest.mark.parametrize("n", [3, 65, 200])
+@pytest.mark.parametrize("name", list(_WRITTEN_VIEWS))
+def test_a_written_view_over_bits_is_read_in_bulk(name, n):
+    """A view over causal bits that was written holds a packed copy: the bulk reader (raw_rows)
+    reads that copy, transposed and scaled too, as it reads any packed storage."""
+    rng = np.random.default_rng(n)
+    c = np.triu(rng.random((n, n)) < 0.4, 1)
+    x, a = _written(name, c)
+    f = rng.random((n, n))
+    F = pc.matrix(f)
+    for got, want in [(x, a), (x.T, a.T), (2.5 * x, 2.5 * a), (2.5 * x.T, 2.5 * a.T)]:
+        np.testing.assert_allclose(to_np(got + F), want + f, rtol=1e-14)
+        np.testing.assert_array_equal(to_np(got == F), want == f)
+        np.testing.assert_allclose(to_np(pc.cumsum(got, axis=1)), np.cumsum(want, axis=1), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [3, 65, 200])
+def test_axis_reductions_of_a_scaled_written_closure(n):
+    """Catalog 872: the diagonal of a complex closure that was written and has a factor was read,
+    a whole row at a time, into a buffer of one value."""
+    c = np.triu(np.random.default_rng(n).random((n, n)) < 0.4, 1)
+    x, a = _written("1j * (C - C.T)", c)
+    for axis in (0, 1):
+        np.testing.assert_allclose(to_np((-2 * x).sum(axis=axis)), (-2 * a).sum(axis=axis), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(to_np((-2 * x).mean(axis=axis)), (-2 * a).mean(axis=axis), rtol=1e-12, atol=1e-12)
