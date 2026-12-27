@@ -28,11 +28,11 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
     }), py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
-        if (pycauset::cls::causal(*c) == nullptr) {
-            throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
-        }
         auto r = without_gil([](auto& c, auto kmax, auto layers) {
-            return pycauset::interval_counts(*pycauset::cls::causal(c), kmax, layers);
+            const auto* tri = pycauset::cls::causal(c);
+            if (tri == nullptr)
+                throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
+            return pycauset::interval_counts(*tri, kmax, layers);
         }, *c, kmax, layers);
         py::array_t<int64_t> counts(static_cast<py::ssize_t>(r.first.size()));
         for (size_t k = 0; k < r.first.size(); ++k) counts.mutable_data()[k] = static_cast<int64_t>(r.first[k]);

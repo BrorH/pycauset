@@ -927,20 +927,18 @@ void bind_matrix_classes(py::module_& m) {
         return mat;
     }, py::arg("matrix").none(false));
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
-        if (pycauset::cls::bit_view(*mat)) {
-            // A closure's packed result; a cast view k * C's, then as a materialized triangular matrix.
-            return without_gil([](auto& mat) {
-                std::shared_ptr<MatrixBase> out(pycauset::cls::bit_view(mat)->materialized_copy().release());
+        auto written = without_gil([](auto& mat) -> std::shared_ptr<MatrixBase> {
+            if (const auto* c = pycauset::cls::bit_view(mat)) {
+                // A closure's packed result; a cast view k * C's, then as a materialized triangular matrix.
+                std::shared_ptr<MatrixBase> out(c->materialized_copy().release());
                 if (!pycauset::cls::closure(mat) && out->is_transposed())
                     out.reset(pycauset::convert(*out, out->get_data_type(), pycauset::Keep::Structure).release());
                 return out;
-            }, *mat);
-        }
-        if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
-            return without_gil([](auto& mat) {
-                return std::shared_ptr<MatrixBase>(pycauset::convert(mat, mat.get_data_type(), pycauset::Keep::Structure).release());
-            }, *mat);
-        }
+            }
+            if (mat.get_scalar() == std::complex<double>(1.0, 0.0) && !mat.is_transposed() && !mat.is_conjugated()) return nullptr;
+            return std::shared_ptr<MatrixBase>(pycauset::convert(mat, mat.get_data_type(), pycauset::Keep::Structure).release());
+        }, *mat);
+        if (written) return written;
         // A deferred product or sum: compute its storage now (through the runner, which releases
         // the GIL); a grid's, each deferred leaf's (G @ G's leaves are deferred sums).
         if (const auto mp = mat->shared_mapper(); mp && mp->is_pending()) mp->ensure();
