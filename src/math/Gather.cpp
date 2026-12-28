@@ -127,8 +127,12 @@ int64_t folded_int_factor(const MatrixBase& a) {
 
 // Rows [0, nr) of a transposed grid into dst (nc a row): (r, c) is base[cp[c] * bc + rp[r]], in
 // 32 x 32 tiles (the writes down a tile's columns stay in cache). Not inlined: inlined into the
-// band writer's loop it ran 2.3x slower (GCC 13 -O3; A.T[p] at n = 3,000: 10 ms -> 23 ms).
+// band writer's loop it ran 2.3x slower (GCC 13 -O3; A.T[p] at n = 3,000: 10 ms -> 23 ms). At a
+// cache line: the same instructions with the inner loop across two lines ran 1.5x slower.
 template <typename T>
+#if defined(__GNUC__)
+__attribute__((aligned(64)))
+#endif
 PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, Positions rp, uint64_t nr, Positions cp, T* dst) {
     const uint64_t nc = cp.size();
     constexpr uint64_t kTile = 32;
@@ -240,13 +244,13 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             for (uint64_t i0 = 0; i0 < nr; i0 += band.rows) {
                 const uint64_t i1 = std::min(nr, i0 + band.rows), m = i1 - i0;
                 for (uint64_t k = 0; k < m; ++k) o[k] = k;
-                std::sort(o.begin(), o.begin() + m, [&](uint64_t x, uint64_t y) { return rp[i0 + x] < rp[i0 + y]; });
+                std::sort(o.begin(), o.begin() + m, [p = rp.from(i0)](uint64_t x, uint64_t y) { return p[x] < p[y]; });
                 const io::Span sp = s.write({i0, i1});
                 T* const dst = reinterpret_cast<T*>(sp.p);
                 // Output columns [c0, c1): stored row cols[c] at s0 + (cols[c] - cols[c0]) * bc (a
                 // piece of a run) or at base + cols[c] * bc (s0 null).
                 auto columns = [&](uint64_t c0, uint64_t c1, const T* s0) {
-                    ParallelBlocks((m + kTile - 1) / kTile, kTile * (c1 - c0), [&](size_t b0, size_t b1) {
+                    ParallelBlocks((m + kTile - 1) / kTile, kTile * (c1 - c0), [&, rp, cp](size_t b0, size_t b1) {
                         uint64_t at[kTile];
                         T* d[kTile];
                         for (size_t b = b0; b < b1; ++b) {
