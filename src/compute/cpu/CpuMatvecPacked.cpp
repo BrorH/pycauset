@@ -91,9 +91,6 @@ namespace {
     ar[0] += a0r; ai[0] += a0i; ar[1] += a1r; ai[1] += a1i;                                                    \
     ar[2] += a2r; ai[2] += a2i; ar[3] += a3r; ai[3] += a3i;
 
-template <typename W> struct real_part_of { using type = W; };
-template <typename V> struct real_part_of<std::complex<V>> { using type = V; };
-
 // G: the gather (a[q] += row_q . x); S: the scatter (ds += sum_q m(row_q) x_q).
 template <typename W, bool G, bool S>
 void fused4_real(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2, const W* __restrict p3,
@@ -353,10 +350,10 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 // One call of the four-row loop (w = 1): rows pr[0..3] over `len` columns, x's values xs there,
 // the rows' own x values xq[0..3]; the gathers into a, the scatter into ds (G, S as fused4_real's).
 template <typename W, bool G, bool S>
-void fused4_call(const W* const* pr, const W* xs, W* ds, uint64_t len, const W* xq, typename real_part_of<W>::type cs,
+void fused4_call(const W* const* pr, const W* xs, W* ds, uint64_t len, const W* xq, typename rules::Rules<W>::Real cs,
                  W* a) {
     if constexpr (rules::Rules<W>::is_complex) {
-        using R = typename real_part_of<W>::type;
+        using R = typename rules::Rules<W>::Real;
         static const auto f4 = pick_fused4_complex<R, G, S>();
         const R xr4[4] = {xq[0].real(), xq[1].real(), xq[2].real(), xq[3].real()};
         const R xi4[4] = {xq[0].imag(), xq[1].imag(), xq[2].imag(), xq[3].imag()};
@@ -383,7 +380,7 @@ template <typename W, typename T>
 void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
     if constexpr (rules::Rules<T>::is_half) {
         constexpr uint64_t kParts = rules::Rules<T>::parts;
-        using R = typename real_part_of<W>::type;
+        using R = typename rules::Rules<W>::Real;
         halves_to_floats(reinterpret_cast<const uint16_t*>(t), f, len * kParts);
         R* dr = reinterpret_cast<R*>(d);
         for (uint64_t k = 0; k < len * kParts; ++k) dr[k] = static_cast<R>(f[k]);
@@ -517,7 +514,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         }
         part.assign(S ? qchunks : 0, {});
         if (mags) mags_c.assign(qchunks, {});
-        using R = typename real_part_of<W>::type;
+        using R = typename rules::Rules<W>::Real;
         const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
         // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
         // nested ones.)

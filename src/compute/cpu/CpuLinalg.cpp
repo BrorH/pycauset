@@ -53,7 +53,6 @@ namespace {
     return true;
 }();
 
-using cpu_detail::real_of_t;  // the kernels' element traits (CpuKernelsCommon.hpp)
 using cpu_detail::require_blas_dims;
 
 [[noreturn]] void contract(const char* op) {
@@ -286,7 +285,7 @@ namespace {
 // buffer, A^T, gave the same values but vectors that differed at rounding level and could differ
 // in sign).
 template <typename T>
-lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
+lapack_int heevd(char jobz, lapack_int n, T* a, typename rules::Rules<T>::Real* w) {
     return blas::heevd(LAPACK_COL_MAJOR, jobz, 'L', n, a, std::max<lapack_int>(1, n), w);
 }
 
@@ -297,7 +296,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
     copy_input<T>(in, a, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
-    auto& wv = out_vector<real_of_t<T>>(w);
+    auto& wv = out_vector<typename rules::Rules<T>::Real>(w);
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
     // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
@@ -325,7 +324,7 @@ lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_
 
 template <typename T>
 void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
-    using C = std::complex<real_of_t<T>>;
+    using C = std::complex<typename rules::Rules<T>::Real>;
     std::vector<T> a;
     copy_input<T>(in, a, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
@@ -476,7 +475,7 @@ namespace {
 // outputs are written from them (write_rows), the input's copy freed first.
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     auto* s = &cls::expect<DenseVector<R>>(S);
     debug_trace::set_last("cpu.svd.gesdd");
     const uint64_t m = in.rows(), n = in.cols();
@@ -550,7 +549,7 @@ void gemm_subtract(CBLAS_TRANSPOSE tb, int m, int n, int k, const T* a, int lda,
 // 3.2x NumPy at n = 9,000. The ?gemm updates run at the machine's full rate.
 template <typename T>
 void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
-    constexpr bool cplx = !std::is_floating_point_v<T>;
+    constexpr bool cplx = rules::Rules<T>::is_complex;
     const double flops = double(nrhs) * double(n) * double(n) * (cplx ? 4.0 : 1.0);
     constexpr int nb = 512;
     if (flops < 2e10 || n <= 2 * nb) {
@@ -663,7 +662,7 @@ namespace {
 // copied back: O(mn) next to the O(mn min(m, n)) solve.
 template <typename T>
 bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     debug_trace::set_last("cpu.lstsq.gelsd");
     const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
     if (m == 0 || n == 0 || k == 0) {

@@ -118,7 +118,7 @@ class BitClosure final : public BitClosureMatrix {
     static_assert(std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
                       std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>>,
                   "closures are int8 / int16 / int32, float64 or complex128");
-    static constexpr bool kComplex = std::is_same_v<T, std::complex<double>>;
+    static constexpr bool kComplex = rules::Rules<T>::is_complex;
 
 public:
     BitClosure(const TriangularMatrix<bool>& bits, int sign, T one = T(1), T zero = T(0))

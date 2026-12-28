@@ -11,6 +11,7 @@
 #include <type_traits>
 
 #include "MapFamily.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 
 namespace pycauset::detail {
@@ -78,10 +79,10 @@ inline C complex_fn(C z) {
 template <MathFn F>
 struct Fn {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_float;
     template <typename C>
     C operator()(C x) const {
-        if constexpr (values::is_complex_v<C>) return complex_fn<F>(x);
+        if constexpr (rules::Rules<C>::is_complex) return complex_fn<F>(x);
         else return real_fn<F>(x);
     }
 };

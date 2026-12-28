@@ -49,8 +49,7 @@ namespace pycauset::zip {
 template <typename T>
 void pick4(const bool* __restrict x, const bool* __restrict y, uint64_t n, const T* tab, T* __restrict out) {
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) % 8 == 0);
-    using U = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t,
-              std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
+    using U = pattern_word_t<T>;
     constexpr uint64_t P = sizeof(T) / sizeof(U);  // words per value: 2 for complex128
     U t[4][P];
     for (int q = 0; q < 4; ++q) std::memcpy(t[q], tab + q, sizeof(T));

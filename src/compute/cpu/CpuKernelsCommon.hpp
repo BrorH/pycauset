@@ -174,11 +174,6 @@ namespace pycauset::cpu_detail {
     inline bool cpu_has_popcnt() { return false; }
 #endif
 
-    // The element traits of the kernels (one definition: CpuLinalg.cpp and CpuSolver.cpp had their own).
-    template <typename T> struct real_of { using type = T; };
-    template <typename T> struct real_of<std::complex<T>> { using type = T; };
-    template <typename T> using real_of_t = typename real_of<T>::type;
-
     // Spans of IEEE halves (raw bits) to floats and back, round-to-nearest-even: F16C (eight per
     // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
     // which agree bit for bit except that the hardware quiets a signalling NaN (an arithmetic
