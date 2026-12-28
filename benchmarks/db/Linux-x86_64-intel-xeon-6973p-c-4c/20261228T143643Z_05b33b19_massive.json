@@ -1,0 +1,803 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "7.0.0-1024-azure",
+  "machine": "x86_64",
+  "processor": "",
+  "python_implementation": "CPython",
+  "python_version": "3.12.16",
+  "python_compiler": "GCC 15.2.0",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) 6973P-C",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16758362112,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "05b33b19edadda3475628a27bf5a01d68d7af5b5",
+  "time": "2026-12-28T14:37:59+01:00",
+  "author_time": "2026-12-28T14:37:59+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Merge pull request #1040 from BrorH/claude/project-thread-w1ps9c"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "dense A + A[n=20000]",
+   "fullname": "massive::dense::dense A + A[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 390418432,
+    "files_bytes": 3200000000,
+    "read_bytes": 3151241216,
+    "written_bytes": 3200008192,
+    "passes": 0.492,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 84824862720
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 20.6645460310001,
+    "max": 20.6645460310001,
+    "mean": 20.6645460310001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 20.6645460310001,
+    "iqr": 0.0,
+    "q1": 20.6645460310001,
+    "q3": 20.6645460310001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 20.6645460310001,
+    "hd15iqr": 20.6645460310001,
+    "ops": 0.04839206235161621,
+    "total": 20.6645460310001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense sum[n=20000]",
+   "fullname": "massive::dense::dense sum[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 134246400,
+    "files_bytes": 0,
+    "read_bytes": 3144839168,
+    "written_bytes": 0,
+    "passes": 0.983,
+    "result": "float",
+    "disk_free_bytes": 81624854528
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.355439337000007,
+    "max": 7.355439337000007,
+    "mean": 7.355439337000007,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.355439337000007,
+    "iqr": 0.0,
+    "q1": 7.355439337000007,
+    "q3": 7.355439337000007,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.355439337000007,
+    "hd15iqr": 7.355439337000007,
+    "ops": 0.1359538097159891,
+    "total": 7.355439337000007,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense sum(axis=1)[n=20000]",
+   "fullname": "massive::dense::dense sum(axis=1)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1134592,
+    "files_bytes": 0,
+    "read_bytes": 3144716288,
+    "written_bytes": 0,
+    "passes": 0.983,
+    "result": "DenseVector",
+    "disk_free_bytes": 84824862720
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.5841169790001,
+    "max": 7.5841169790001,
+    "mean": 7.5841169790001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.5841169790001,
+    "iqr": 0.0,
+    "q1": 7.5841169790001,
+    "q3": 7.5841169790001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.5841169790001,
+    "hd15iqr": 7.5841169790001,
+    "ops": 0.13185450630164744,
+    "total": 7.5841169790001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense sum(A.T, axis=1)[n=20000]",
+   "fullname": "massive::dense::dense sum(A.T, axis=1)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 10350592,
+    "files_bytes": 0,
+    "read_bytes": 2998968320,
+    "written_bytes": 0,
+    "passes": 0.937,
+    "result": "DenseVector",
+    "disk_free_bytes": 84824862720
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.259170915000141,
+    "max": 7.259170915000141,
+    "mean": 7.259170915000141,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.259170915000141,
+    "iqr": 0.0,
+    "q1": 7.259170915000141,
+    "q3": 7.259170915000141,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.259170915000141,
+    "hd15iqr": 7.259170915000141,
+    "ops": 0.13775677852323726,
+    "total": 7.259170915000141,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense A @ v[n=20000]",
+   "fullname": "massive::dense::dense A @ v[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 20480,
+    "files_bytes": 0,
+    "read_bytes": 2861170688,
+    "written_bytes": 0,
+    "passes": 0.894,
+    "result": "DenseVector",
+    "disk_free_bytes": 84824862720
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.921342715999799,
+    "max": 6.921342715999799,
+    "mean": 6.921342715999799,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.921342715999799,
+    "iqr": 0.0,
+    "q1": 6.921342715999799,
+    "q3": 6.921342715999799,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.921342715999799,
+    "hd15iqr": 6.921342715999799,
+    "ops": 0.14448063634940933,
+    "total": 6.921342715999799,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense eigvalsh(S, k=4)[n=20000]",
+   "fullname": "massive::dense::dense eigvalsh(S, k=4)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 10047488,
+    "files_bytes": 0,
+    "read_bytes": 24246444032,
+    "written_bytes": 0,
+    "passes": 7.577,
+    "result": "DenseVector",
+    "disk_free_bytes": 84824862720
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 67.84285008400002,
+    "max": 67.84285008400002,
+    "mean": 67.84285008400002,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 67.84285008400002,
+    "iqr": 0.0,
+    "q1": 67.84285008400002,
+    "q3": 67.84285008400002,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 67.84285008400002,
+    "hd15iqr": 67.84285008400002,
+    "ops": 0.014739946785281635,
+    "total": 67.84285008400002,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense det (past RAM)[n=20000]",
+   "fullname": "massive::dense::dense det (past RAM)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 166203392,
+    "files_bytes": 3200000000,
+    "read_bytes": 15031517184,
+    "written_bytes": 3236593664,
+    "passes": 4.697,
+    "result": "float",
+    "disk_free_bytes": 84824854528
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 60.44398557800014,
+    "max": 60.44398557800014,
+    "mean": 60.44398557800014,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 60.44398557800014,
+    "iqr": 0.0,
+    "q1": 60.44398557800014,
+    "q3": 60.44398557800014,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 60.44398557800014,
+    "hd15iqr": 60.44398557800014,
+    "ops": 0.016544243243350437,
+    "total": 60.44398557800014,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense solve (past RAM)[n=20000]",
+   "fullname": "massive::dense::dense solve (past RAM)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 568975360,
+    "files_bytes": 3200160000,
+    "read_bytes": 10996637696,
+    "written_bytes": 3222548480,
+    "passes": 3.436,
+    "result": "DenseVector",
+    "disk_free_bytes": 84824854528
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 62.63532951799971,
+    "max": 62.63532951799971,
+    "mean": 62.63532951799971,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 62.63532951799971,
+    "iqr": 0.0,
+    "q1": 62.63532951799971,
+    "q3": 62.63532951799971,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 62.63532951799971,
+    "hd15iqr": 62.63532951799971,
+    "ops": 0.015965430495781568,
+    "total": 62.63532951799971,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense",
+   "name": "dense inv (past RAM)[n=20000]",
+   "fullname": "massive::dense::dense inv (past RAM)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 563593216,
+    "files_bytes": 9600000000,
+    "read_bytes": 26689241088,
+    "written_bytes": 9743220736,
+    "passes": 8.34,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 84824694784
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 170.333925035,
+    "max": 170.333925035,
+    "mean": 170.333925035,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 170.333925035,
+    "iqr": 0.0,
+    "q1": 170.333925035,
+    "q3": 170.333925035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 170.333925035,
+    "hd15iqr": 170.333925035,
+    "ops": 0.0058708210932996545,
+    "total": 170.333925035,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid",
+   "name": "grid 2x2 dense @ v[n=20000]",
+   "fullname": "massive::grid::grid 2x2 dense @ v[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 4096,
+    "files_bytes": 0,
+    "read_bytes": 26215612416,
+    "written_bytes": 0,
+    "passes": 8.192,
+    "result": "DenseVector",
+    "disk_free_bytes": 81624453120
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 63.30855954400022,
+    "max": 63.30855954400022,
+    "mean": 63.30855954400022,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 63.30855954400022,
+    "iqr": 0.0,
+    "q1": 63.30855954400022,
+    "q3": 63.30855954400022,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 63.30855954400022,
+    "hd15iqr": 63.30855954400022,
+    "ops": 0.01579565239207485,
+    "total": 63.30855954400022,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "causal C @ v[n=20000]",
+   "fullname": "massive::causal::causal C @ v[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1413120,
+    "files_bytes": 0,
+    "read_bytes": 90112,
+    "written_bytes": 0,
+    "passes": 0.004,
+    "result": "DenseVector",
+    "disk_free_bytes": 88024829952
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08429557499994189,
+    "max": 0.08429557499994189,
+    "mean": 0.08429557499994189,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.08429557499994189,
+    "iqr": 0.0,
+    "q1": 0.08429557499994189,
+    "q3": 0.08429557499994189,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.08429557499994189,
+    "hd15iqr": 0.08429557499994189,
+    "ops": 11.863018906991137,
+    "total": 0.08429557499994189,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "causal sum(C, axis=1)[n=20000]",
+   "fullname": "massive::causal::causal sum(C, axis=1)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 167936,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseVector",
+    "disk_free_bytes": 91224838144
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00210439900001802,
+    "max": 0.00210439900001802,
+    "mean": 0.00210439900001802,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00210439900001802,
+    "iqr": 0.0,
+    "q1": 0.00210439900001802,
+    "q3": 0.00210439900001802,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00210439900001802,
+    "hd15iqr": 0.00210439900001802,
+    "ops": 475.1950556864154,
+    "total": 0.00210439900001802,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "causal C & (C @ C)[n=20000]",
+   "fullname": "massive::causal::causal C & (C @ C)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 762064896,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "TriangularMatrix",
+    "disk_free_bytes": 91224838144
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.658358517000124,
+    "max": 17.658358517000124,
+    "mean": 17.658358517000124,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.658358517000124,
+    "iqr": 0.0,
+    "q1": 17.658358517000124,
+    "q3": 17.658358517000124,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.658358517000124,
+    "hd15iqr": 17.658358517000124,
+    "ops": 0.05663040531413359,
+    "total": 17.658358517000124,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid",
+   "name": "grid diag(4 causal) @ v[n=20000]",
+   "fullname": "massive::grid::grid diag(4 causal) @ v[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1736704,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseVector",
+    "disk_free_bytes": 91224825856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015023624999685126,
+    "max": 0.015023624999685126,
+    "mean": 0.015023624999685126,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.015023624999685126,
+    "iqr": 0.0,
+    "q1": 0.015023624999685126,
+    "q3": 0.015023624999685126,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.015023624999685126,
+    "hd15iqr": 0.015023624999685126,
+    "ops": 66.56183178300567,
+    "total": 0.015023624999685126,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid",
+   "name": "grid diag(4 causal) sum(axis=1)[n=20000]",
+   "fullname": "massive::grid::grid diag(4 causal) sum(axis=1)[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 7024640,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseVector",
+    "disk_free_bytes": 91224825856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024549998000111373,
+    "max": 0.024549998000111373,
+    "mean": 0.024549998000111373,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024549998000111373,
+    "iqr": 0.0,
+    "q1": 0.024549998000111373,
+    "q3": 0.024549998000111373,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024549998000111373,
+    "hd15iqr": 0.024549998000111373,
+    "ops": 40.7332008742104,
+    "total": 0.024549998000111373,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid",
+   "name": "grid [[0, C], [C^T, 0]] eigvalsh k=4[n=20000]",
+   "fullname": "massive::grid::grid [[0, C], [C^T, 0]] eigvalsh k=4[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 146391040,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseVector",
+    "disk_free_bytes": 91224825856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.335384195000188,
+    "max": 1.335384195000188,
+    "mean": 1.335384195000188,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.335384195000188,
+    "iqr": 0.0,
+    "q1": 1.335384195000188,
+    "q3": 1.335384195000188,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.335384195000188,
+    "hd15iqr": 1.335384195000188,
+    "ops": 0.748848162007683,
+    "total": 1.335384195000188,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid",
+   "name": "grid diag(iD1, iD2) eigvalsh k=4[n=20000]",
+   "fullname": "massive::grid::grid diag(iD1, iD2) eigvalsh k=4[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 102400,
+    "files_bytes": 0,
+    "read_bytes": 0,
+    "written_bytes": 0,
+    "passes": 0.0,
+    "result": "DenseVector",
+    "disk_free_bytes": 91224825856
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.18834166199985702,
+    "max": 0.18834166199985702,
+    "mean": 0.18834166199985702,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.18834166199985702,
+    "iqr": 0.0,
+    "q1": 0.18834166199985702,
+    "q3": 0.18834166199985702,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.18834166199985702,
+    "hd15iqr": 0.18834166199985702,
+    "ops": 5.309499711225651,
+    "total": 0.18834166199985702,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-28T14:36:43.399203+00:00",
+ "version": "5.1.0",
+ "suite": "massive",
+ "argv": [
+  "--preset",
+  "ci",
+  "--dir",
+  "/mnt/massive",
+  "--db",
+  "/home/runner/work/pycauset/pycauset/benchmarks/db"
+ ],
+ "profile": {
+  "name": "ci",
+  "timer": "time.perf_counter",
+  "n": 20000,
+  "n_causal": 20000,
+  "k": 4,
+  "memory_limit_bytes": 1073741824,
+  "ram_bytes": 16758362112,
+  "backing_dir_free_bytes": 91225030656,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "6367",
+   "PYCAUSET_MASSIVE_CHILD": "1073741824"
+  }
+ },
+ "software": {
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "pycauset": "0.7.1.dev3001",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 2
+  },
+  "writer": {
+   "pycauset": "0.7.1.dev3001",
+   "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+   "machine": "x86_64",
+   "python": "3.12.16",
+   "numpy": "2.5.5",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 1073741824
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 530.347
+}
