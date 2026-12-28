@@ -1056,7 +1056,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
     // (bits: no conjugation; a grid has no bit storage of its own: its values)
     if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_subview() && a.get_structure() != Structure::BLOCK) {
         const Structure st = a.get_structure();
-        if (const int cs = nc == 1 ? 1 : run_step(cols); (st == Structure::DIAGONAL || st == Structure::IDENTITY) && cs != 0) {
+        if (const int cs = nc == 1 ? 1 : run_step(cols); is_diagonal_family(st) && cs != 0) {
             // Its n diagonal bits where a selected row meets the columns (a run either way), O(n)
             // (through int64 rows it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11).
             debug_trace::set_last("bit_words.diagonal");
@@ -2227,7 +2227,7 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, Positions rows, uin
 std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len) {
     const Structure st = m.get_structure();
     const DataType dt = m.get_data_type();
-    if ((st != Structure::TRIANGULAR && !is_symmetric_family(st)) || dt == DataType::BIT || cls::bit_view(m) ||
+    if (!is_packed_triangle(st) || dt == DataType::BIT || cls::bit_view(m) ||
         cls::closure(m) || m.is_subview() || (st == Structure::TRIANGULAR && m.is_transposed()) || len == 0 ||
         a + len > m.rows() || !m.shared_mapper() || m.shared_mapper()->is_pending())
         return nullptr;

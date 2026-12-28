@@ -97,7 +97,7 @@ inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint6
 // form). A family's loop walks them: its work (core/WorkCount.hpp, kernels), one unit a value.
 inline uint64_t stored_count(Structure st, bool has_diagonal, uint64_t rows, uint64_t n) {
     if (st == Structure::DENSE || st == Structure::VECTOR || rows != n) return rows * n;
-    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return n;
+    if (is_diagonal_family(st)) return n;
     if (st == Structure::TRIANGULAR && !has_diagonal) return n * (n - (n > 0)) / 2;
     return n * (n + 1) / 2;  // packed-ok (a count: the triangle with its diagonal, the symmetric family)
 }

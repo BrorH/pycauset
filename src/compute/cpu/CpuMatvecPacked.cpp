@@ -422,7 +422,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         if (st != Structure::SYMMETRIC) return false;
     if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0) || n != m.cols() ||
         m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m) ||
-        (st != Structure::TRIANGULAR && !is_symmetric_family(st)) || w < 1 ||
+        !is_packed_triangle(st) || w < 1 ||
         (w > 1 && (rules::Rules<W>::is_complex || (w != 4 && w != 8 && w != 16))) || (win && (w != 1 || kConvert)) ||
         (mags && (kConvert || win || w != 1)))
         return false;

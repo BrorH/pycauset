@@ -18,8 +18,7 @@ namespace pycauset::structure {
 namespace {
 
 bool is_diagonal_like(const MatrixBase& m) {
-    const Structure t = m.get_structure();
-    return t == Structure::DIAGONAL || t == Structure::IDENTITY;
+    return is_diagonal_family(m.get_structure());
 }
 
 // An upper triangle as stored (not viewed transposed).

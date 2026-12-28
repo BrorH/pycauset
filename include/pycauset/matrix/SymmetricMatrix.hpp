@@ -48,10 +48,14 @@ public:
     using HermitianMatrixBase::HermitianMatrixBase;
 };
 
-inline bool is_symmetric_family(Structure s) {
+constexpr bool is_symmetric_family(Structure s) {
     return s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC || s == Structure::HERMITIAN ||
            s == Structure::SKEW_HERMITIAN;
 }
+// Stored as a packed upper triangle: a triangle, or a symmetric kind's stored half (bits or a view over them too).
+constexpr bool is_packed_triangle(Structure s) { return s == Structure::TRIANGULAR || is_symmetric_family(s); }
+// Only diagonal elements by its class: diagonal or identity. (A window of one need not be diagonal: ask is_subview().)
+constexpr bool is_diagonal_family(Structure s) { return s == Structure::DIAGONAL || s == Structure::IDENTITY; }
 
 template <typename T>
 class SymmetricMatrix : public SkewHermitianMatrixBase {

@@ -526,7 +526,7 @@ std::unique_ptr<MatrixBase> lazy_zip(Ew op, const MatrixBase& a, const MatrixBas
     auto whole = [st](const MatrixBase& x) {
         return x.get_structure() == st && !x.is_subview() && !cls::lazy_closure(x);
     };
-    if ((st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)) || !whole(a) || !whole(b))
+    if ((st != Structure::DENSE && !is_packed_triangle(st)) || !whole(a) || !whole(b))
         return nullptr;
     // The eager entry's orientation rule (A.T - B.T is (A - B).T): the same result of the transposes.
     if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs)) {

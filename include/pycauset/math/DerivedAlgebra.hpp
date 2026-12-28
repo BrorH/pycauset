@@ -209,7 +209,7 @@ inline std::optional<Relation> relation(const Basis& b0, const Basis& b, Rule ru
     if (rule == Rule::Eigvalsh) {
         if (rel.r.imag() != 0.0) return std::nullopt;
         if (rel.tau && b.structure != Structure::SYMMETRIC && b.structure != Structure::HERMITIAN &&
-            b.structure != Structure::DIAGONAL && b.structure != Structure::IDENTITY)
+            !is_diagonal_family(b.structure))
             return std::nullopt;
     }
     if (rule == Rule::Inv) {

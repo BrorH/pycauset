@@ -139,7 +139,7 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
     if (f != Fn::Exp && (contains(*unary_math(a, MathFn::Isnan), false) || contains(*unary_math(a, MathFn::Isinf), false)))
         throw std::invalid_argument("array must not contain infs or NaNs");
     const Structure st = a.get_structure();
-    if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
+    if (is_diagonal_family(st) && !a.is_subview()) {
         res.value = diagonal_fn(a, f);
         return res;
     }

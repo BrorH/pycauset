@@ -99,7 +99,7 @@ struct Tag<BitClosureMatrix> {
 template <>
 struct Tag<TriangularMatrixBase> {  // packed upper triangles: triangular and every mirrored kind
     static bool of(const MatrixBase& m) {
-        return m.get_structure() == Structure::TRIANGULAR || mirrored(m.get_structure());
+        return is_packed_triangle(m.get_structure());
     }
 };
 template <>
@@ -305,7 +305,7 @@ inline bool holds_structure(const MatrixBase& m, Structure s, bool finite = fals
     if (m.rows() != m.cols() || is_complex_dtype(m.get_data_type())) return false;
     const Structure st = m.get_structure();
     const bool held = s == Structure::SYMMETRIC
-                          ? st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL
+                          ? st == Structure::SYMMETRIC || is_diagonal_family(st)
                           : s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !m.is_subview();
     if (!held || !finite) return held;
     const BitClosureMatrix* c = as<BitClosureMatrix>(m);

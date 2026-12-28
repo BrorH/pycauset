@@ -810,7 +810,7 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
 std::unique_ptr<VectorBase> measured_packed_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const Structure st = m.get_structure();
     const DataType md = m.get_data_type();
-    if ((st != Structure::TRIANGULAR && !is_symmetric_family(st)) || m.is_subview() || !view_range_unknown(m) ||
+    if (!is_packed_triangle(st) || m.is_subview() || !view_range_unknown(m) ||
         factor_not_finite(m) || !lazy_float(md) || m.rows() != m.cols() ||
         promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, v.get_data_type()).result_dtype != md)
         return nullptr;
@@ -991,7 +991,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT));
         const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX64) && !m.is_subview() &&
                             single_storage && !cls::bit_view(m) &&
-                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || is_symmetric_family(st));
+                            (is_packed_triangle(st) || st == Structure::DIAGONAL);
         // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
         // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
         // in the result's type, not written out whole in it on every call.

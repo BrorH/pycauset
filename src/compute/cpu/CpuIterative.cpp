@@ -293,7 +293,7 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     // eigenvectors are the unit vectors; a triangular matrix's are not computed here.
     {
         const Structure st = a.get_structure();
-        if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) &&
+        if ((st == Structure::TRIANGULAR || is_diagonal_family(st)) &&
             !a.is_subview()) {
             if (want && st == Structure::TRIANGULAR)
                 throw std::invalid_argument(

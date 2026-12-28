@@ -122,7 +122,7 @@ static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
     const Structure st = a.get_structure();
     if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
         cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 || a.rows() * a.cols() < (uint64_t{1} << 16) ||
-        (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
+        (st != Structure::DENSE && !is_packed_triangle(st)))
         return nullptr;
     const int depth = 1 + recipe_depth(a);
     if (depth > 8) return nullptr;
@@ -292,7 +292,7 @@ std::unique_ptr<MatrixBase> written_copy(const TriangularMatrixBase& written, co
 std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType dt = m.get_data_type();
-    if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || m.is_subview() || m.rows() != m.cols() ||
+    if (!is_diagonal_family(st) || m.is_subview() || m.rows() != m.cols() ||
         (dt != DataType::BIT && !is_signed_int_dtype(dt)))
         return nullptr;
     return as_row_matrix(*diagonal_of(m, 0));
