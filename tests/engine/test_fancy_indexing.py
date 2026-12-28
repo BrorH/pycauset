@@ -593,7 +593,8 @@ def test_slices_reach_the_kernels_without_a_list(dtype, transposed):
     ones, integers and index arrays reads and writes NumPy's elements."""
     rng = np.random.default_rng(4)
     x = (rng.random((130, 70)) * 5 - 2).astype(dtype)
-    keys = [slice(None), slice(3, 60), slice(None, None, -1), slice(60, 2, -3), slice(1, None, 2), slice(9, 9), [5, 0, 5], 7]
+    keys = [slice(None), slice(3, 60), slice(None, None, -1), slice(60, 2, -3), slice(1, None, 2), slice(9, 9),
+            [5, 0, 5], 7]
     for r in keys:
         for c in keys:
             if isinstance(r, int) and isinstance(c, int):
