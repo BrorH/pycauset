@@ -199,12 +199,16 @@ def test_3_6_C12_norm_of_empty_matrices_as_numpy(shape):
 
 
 def test_3_7_C15_operator_details_as_numpy():
-    """+B of a bool matrix returned bool (NumPy 2: TypeError)."""
+    """+B of a bool matrix is a bool matrix of its own, whichever NumPy is installed (NumPy returns it
+    from 2.6 on and raised TypeError before)."""
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=1).C
+    for x in (pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.eye(3, 2, dtype=bool)).T, C, C.T):
+        assert (type(+x), (+x).dtype) == (type(x), x.dtype)
+        np.testing.assert_array_equal(np.asarray(+x), np.asarray(x))
     B = pc.matrix(np.eye(2, dtype=bool))
-    with pytest.raises(TypeError):
-        +B
-    with pytest.raises(TypeError):
-        +np.eye(2, dtype=bool)
+    P = +B
+    B[0, 0] = False
+    assert P[0, 0] and not B[0, 0]
     v = pc.vector([1.0, 2.0, 3.0])
     assert len(v) == len(v.T) == 3
     assert pc.MatrixBase.__array_priority__ == pc.VectorBase.__array_priority__ == 1e6  # set once (Python)
