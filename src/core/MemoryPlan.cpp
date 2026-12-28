@@ -1150,6 +1150,7 @@ void Plan::require_export(const std::string& what, uint64_t bytes, const char* h
 Plan Plan::loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared) {
     const uint64_t at_once = std::min<uint64_t>(parts, std::max<size_t>(ThreadPool::get_num_threads(), 1));
     const uint64_t need = at_once * per_part + shared;
+    if (need < budget::kSmallBytes) return Plan();  // (a small call reads no figure, as entry_plan's)
     return step(op, need, 0, need);
 }
 

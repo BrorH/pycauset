@@ -336,12 +336,6 @@ inline Parts parts_of(uint64_t rows, uint64_t n, bool bits) {
     return {tile, spans, span, (rows + tile - 1) / tile};
 }
 
-// The pool scratch a part's zip::Scratch(width, wa, wb) takes at most (its buffers are taken on use).
-template <typename C>
-constexpr uint64_t zip_scratch_bytes(uint64_t width, uint64_t wa, uint64_t wb) {
-    return (wa + wb + 2 * width) * sizeof(C);
-}
-
 // The reduction of a pending element-wise result whose stored rows its operands give
 // (elementwise_rows): those rows made a panel at a time and reduced as run reduces the stored
 // result (the same parts, the same calls in the same order: the same value, bit for bit), each
@@ -594,7 +588,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     const core::Plan held_scratch = core::Plan::loop(
         "reduce: parts", parts,
         std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + mir_values * sizeof(C) +
-            zip_scratch_bytes<C>(span, S.r.segments_cheap() ? span : n, 1));
+            zip::scratch_bytes<C>(span, S.r.segments_cheap() ? span : n, 1));
     std::atomic<bool> stop{false};
     const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;
@@ -818,7 +812,7 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
     const core::Plan held_scratch = core::Plan::loop(
         "reduce.mirrored_lines: blocks", nb,
         (th * n + (kLanes ? 0 : kS * kW) + (m == Mirror::Same && !kScale ? 0 : n)) * sizeof(C) +
-            (kLanes ? n * sizeof(Lane) : 0) + zip_scratch_bytes<C>(n, n, 1));
+            (kLanes ? n * sizeof(Lane) : 0) + zip::scratch_bytes<C>(n, n, 1));
     // (On the pool below 32 blocks too, n < 1,024: ParallelFor ran those inline, one thread, and a
     // general p-norm of a packed n = 1,000, which takes this route at every size, was 3.7x slower.)
     ParallelForFew(nb, [&](size_t b) {
@@ -993,7 +987,7 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows);
     const core::Plan held_scratch = core::Plan::loop(
         "reduce.rows: tiles", (rows + tile - 1) / tile,
-        std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + zip_scratch_bytes<C>(n, n, 1));
+        std::max(file.scratch_bytes(1), (bulk ? tile * n : 0) * sizeof(C)) + zip::scratch_bytes<C>(n, n, 1));
     const auto one_tile = [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
         zip::Scratch<C> sc(n, n, 1);
@@ -1151,7 +1145,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         ((bulk && !walk ? hm * n : 0) + (!flat && !bulk && !walk ? hm * std::min(wm, pw) : 0) +
          (lanes_v<Acc> ? 0 : kS * std::min(wm, kW)) + 2 * nkm) * sizeof(C) +
             (walk ? file.scratch_bytes(th) : 0) + hm * sizeof(const C*) + nkm * (2 * 64 * sizeof(uint64_t) + 1) +
-            zip_scratch_bytes<C>(wm, S.r.segments_cheap() ? wm : n, 1),
+            zip::scratch_bytes<C>(wm, S.r.segments_cheap() ? wm : n, 1),
         lanes_v<Acc> ? nb * n * sizeof(Lane) : 0);
     const bool accs = !lanes_v<Acc> || S.bits || per >= kLaneRows;
     std::vector<std::vector<Acc>> later(accs ? nb - 1 : 0);

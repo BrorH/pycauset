@@ -247,6 +247,9 @@ std::unique_ptr<MatrixBase> rows(const MatrixBase& a, const F& f, bool flat, Str
             }
         }
     };
+    // (One tile's rows and row buffers for each thread at once.)
+    const core::Plan held_scratch = core::Plan::loop("scan.rows: tiles", (rows + tile - 1) / tile,
+                                                     (whole ? tile * n * sizeof(R) : 0) + zip::scratch_bytes<R>(n, n, 1));
     // The tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
     values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
         ParallelBlocks(t1 - t0, tile * n, [&](size_t b0, size_t b1) {

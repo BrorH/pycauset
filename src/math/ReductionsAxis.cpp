@@ -232,6 +232,8 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> nansum_count
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     const bool by_rows = lines_are_rows(m, axis);
+    const MatrixBase* const in[] = {&a};
+    const core::Plan plan = entry_plan("nansum_count_axis", in, 0);  // (as reduce_axis's)
     std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<VectorBase>> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);

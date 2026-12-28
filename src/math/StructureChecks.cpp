@@ -123,18 +123,25 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
     const values::Reader<W> rt(*yt);  // rt's (i, j) is y(j, i)
     std::atomic<bool> ok{true};
     const auto tiled = [](const values::Reader<W>& r) { return r.tiles() || r.segments_cheap(); };
-    if (tiled(rx) && tiled(rt)) {
+    const auto scratch = [](const values::Reader<W>& r, uint64_t count) { return r.tiles() || !r.contiguous() ? count : 0; };
+    const bool by_tiles = tiled(rx) && tiled(rt);
+    // The blocks every worker holds, claimed for the step (core::Plan::step): two tiles, or two blocks
+    // of whole rows, with fewer rows a block where 64 are not there. (64 rows on every worker with
+    // no claim: 40 GB at n = 10^6 on 20 threads, past the machine.)
+    constexpr uint64_t b = access::kTile, bw = 256, kRows = 64, kSmall = uint64_t{1} << 20;
+    const uint64_t spans = (cols + bw - 1) / bw, tiles = (rows + b - 1) / b * spans;
+    const uint64_t threads = std::max<size_t>(1, ThreadPool::get_num_threads()), per_row = 2 * cols * sizeof(W) * threads;
+    const uint64_t a_tile = std::min(rows, b) * std::min(cols, bw);
+    const uint64_t in_tiles = (scratch(rx, a_tile) + scratch(rt, a_tile)) * sizeof(W) * std::min(tiles, threads);
+    const core::Plan held = core::Plan::step("structure check: blocks", by_tiles ? in_tiles : per_row, kSmall,
+                                             by_tiles ? in_tiles : kRows * per_row);
+    if (by_tiles) {
         // Dense values: tiles of x and y^T side by side (access::kTile rows, 256 columns: a mirror
         // tile's runs are its rows, so a narrower one reads the same pages and holds 1 MB), the
         // tiles in parallel. One of them is a transposed dense operand, read by mirror tiles
         // (math/Access.hpp: each stored page about once, out of core too), the other as
         // segments of its stored rows (in place where it is stored as W). Each element is read once.
-        constexpr uint64_t b = access::kTile, bw = 256;
-        const uint64_t spans = (cols + bw - 1) / bw;
-        const auto scratch = [](const values::Reader<W>& r, uint64_t count) {
-            return r.tiles() || !r.contiguous() ? count : 0;
-        };
-        ParallelFor(0, (rows + b - 1) / b * spans, [&](size_t k) {
+        ParallelFor(0, tiles, [&](size_t k) {
             const uint64_t i0 = k / spans * b, i1 = std::min(rows, i0 + b), j0 = k % spans * bw, j1 = std::min(cols, j0 + bw);
             if ((same && j1 <= i0) || !ok.load(std::memory_order_relaxed)) return;  // (wholly below the diagonal)
             const core::PoolScratch<W> bx(scratch(rx, (i1 - i0) * (j1 - j0))), by(scratch(rt, (i1 - i0) * (j1 - j0)));
@@ -149,12 +156,7 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
         });
         return ok.load();
     }
-    // Otherwise blocks of whole rows of x and of y's transpose side by side: two blocks a worker,
-    // claimed for the step (core::Plan::step), with fewer rows a block where 64 are not there. (64
-    // rows on every worker with no claim: 40 GB at n = 10^6 on 20 threads, past the machine.)
-    constexpr uint64_t kRows = 64, kSmall = uint64_t{1} << 20;
-    const uint64_t per_row = 2 * cols * sizeof(W) * std::max<size_t>(1, ThreadPool::get_num_threads());
-    const core::Plan held = core::Plan::step("structure check: row blocks", per_row, kSmall, kRows * per_row);
+    // Otherwise blocks of whole rows of x and of y's transpose side by side.
     const uint64_t br = kRows * per_row <= kSmall ? kRows : std::clamp<uint64_t>(held.claimed() / per_row, 1, kRows);
     ParallelFor(0, (rows + br - 1) / br, [&](size_t b) {
         const uint64_t i0 = b * br, i1 = std::min(rows, i0 + br);

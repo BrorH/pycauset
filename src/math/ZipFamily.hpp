@@ -402,6 +402,11 @@ struct Scratch {
     Lazy<C> a, b, sa, sb;
     Scratch(uint64_t width, uint64_t wa, uint64_t wb) : a(wa), b(wb), sa(width), sb(width) {}
 };
+// The pool scratch a part's Scratch(width, wa, wb) takes at most (its buffers are taken on use).
+template <typename C>
+constexpr uint64_t scratch_bytes(uint64_t width, uint64_t wa, uint64_t wb) {
+    return (wa + wb + 2 * width) * sizeof(C);
+}
 
 // Operand values over row i's columns [j0, j1) as C, whatever the piece's mode (a block holds the
 // row's columns from bj as the tile read them in bulk).
