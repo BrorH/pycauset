@@ -155,41 +155,11 @@ inline pycauset_bindings::indexing::SliceInfo vector_key(const VectorBase& v, co
 
 inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     using namespace pycauset_bindings::indexing;
-    // A slice (`...`: all of it) of a dense vector: its 1 x n row's 1-D selection (math/Gather.hpp, in parallel),
-    // the view kept (element by element through get / set, `v[1:]` of 3e7 float64 took 0.37 s,
-    // 9x NumPy's copy).
-    if (v.get_structure() == pycauset::Structure::VECTOR && (py::isinstance<py::slice>(key) || key.is(py::ellipsis()))) {
-        (void)v.require_mapper();  // a closed vector has no storage to share
-        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, vector_row_key(key)));
-    }
-    // An index array, mask or list of a dense vector: the row's gather too, its key parsed once
-    // there (element by element through get / set, v[idx] of 1.4e6 positions in a 1e7 bool
-    // vector took 22-32 ms, NumPy 1.2-3.5). (A tuple key keeps this path: the row would read its
-    // parts as two axes; a 0-d array is a scalar.)
-    if (v.get_structure() == pycauset::Structure::VECTOR &&
-        (PyList_Check(key.ptr()) || (py::isinstance<py::array>(key) && py::reinterpret_borrow<py::array>(key).ndim() >= 1))) {
-        (void)v.require_mapper();
-        return matrixbase_getitem_dispatch(*pycauset::as_row_matrix(v), py::make_tuple(0, key));
-    }
-    const SliceInfo s = vector_key(v, key);
+    SliceInfo s = vector_key(v, key);
     if (s.is_scalar) return vector_element_get(v, s.index);
-    const std::vector<uint64_t> pos = slice_positions(s);
-    const DataType dt = v.get_data_type();
-    std::shared_ptr<VectorBase> out = pycauset::ObjectFactory::create_vector(pos.size(), dt, pycauset::Structure::VECTOR);
-    const std::complex<double> f = v.get_scalar();
-    const bool conj = v.is_conjugated() && is_complex_dtype(dt);
-    pycauset::visit_dense_vector(v, [&](const auto& typed) {
-        using V = std::decay_t<decltype(typed)>;
-        using E = vec_element_t<V>;
-        auto& o = pycauset::cls::expect<V>(*out);
-        for (size_t k = 0; k < pos.size(); ++k) {
-            if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
-                o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));
-            else  // integers wrap (NumPy's); bool vectors carry no factor
-                o.set(k, pycauset::rules::Rules<E>::scale_int(typed.get(pos[k]), static_cast<int64_t>(f.real())));
-        }
-    });
-    return py::cast(out);
+    // Any other key: its 1 x n row's selection (math/Gather.hpp, in parallel), the view kept.
+    (void)v.require_mapper();  // a closed vector has no storage to share
+    return matrixbase_getitem_parsed(*pycauset::as_row_matrix(v), {make_scalar_index(0, 1), std::move(s)});
 }
 
 // A dense vector's selection written through its 1 x n row (the matrix's bulk writes: one pass

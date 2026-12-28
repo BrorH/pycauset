@@ -377,7 +377,10 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                             : (cs == 0 && rs == 1 && t && rows.is_run()) ? base + cp[0] * bc + rp[0]
                                                                          : nullptr;
         // Points of a file: each one's page asked for first, a chunk ahead of the reads (a
-        // fault's read-around read 32 pages a point: catalog 551).
+        // fault's read-around read 32 pages a point: catalog 551). As many points as pages:
+        // the whole span once, where it stays in memory.
+        const uint64_t span = (((t ? a.cols() : a.rows()) - 1) * bc + (t ? a.rows() : a.cols())) * sizeof(T);
+        const PersistentObject* asked = !run_from && core::read_soon_whole(a, base, span, count) ? nullptr : &a;
         auto at = [&](size_t q) {
             const uint64_t i = rp[q * rs], j = cp[q * cs];
             return base + (t ? j * bc + i : i * bc + j);
@@ -388,7 +391,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                 T* __restrict d = dst;
                 if (run_from) std::memcpy(d, run_from + k0, (k1 - k0) * sizeof(T));
                 else
-                    core::runs_ahead_at(&a, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
+                    core::runs_ahead_at(asked, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
                         for (size_t q = c0; q < c1; ++q) d[q - k0] = *at(q);
                     });
                 if (k != 1)

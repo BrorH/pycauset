@@ -123,7 +123,7 @@ sequenceDiagram
 | NumPy export | `bind_matrix.cpp:153-224`, `numpy_export_guard.hpp` | export routes, the size guard | `export_numpy`, `_to_numpy_fast`, `_export_check`, `ensure_numpy_export_bytes_allowed` | `export_guard.py`, `methods.py` `__array__` | `convert`, `write_out`, `access::layout_of`, `Plan::require_export` | [[internals/engine-map/Python package|Python package]] |
 | Element slots | `fast_subscript.hpp`, `bind_matrix.cpp:302-362`, `bind_vector.cpp:415-485` | the integer-key fast path | `install`, `matrix_subscript`, `vector_item` | CPython | `element_get`, `element_set_checked`, `vector_element_*` | Bindings & Dispatch.md |
 | Subscript parser | `matrix_indexing.cpp:68-308` | NumPy keys: ints, slices, ellipsis, index arrays in place, lists, masks, `np.ix_` | `slice_from_object`, `parse_matrix_subscript`, `array_slice`, `int_list_slice` | get / set dispatch, vector keys | `index_positions` (bool vectors), `numpy.asarray` for other lists | Bindings & Dispatch.md |
-| Get dispatch | `matrix_indexing.cpp:1262-1349`, `bind_vector.cpp:156-193` | which read route a key takes | `matrixbase_getitem_dispatch`, `dense_getitem`, `principal_window`, `gather`, `vector_getitem` | `__getitem__`, slots | `math/Gather.hpp`, `lazy_selection`, `pending_product_window`, `window_copy`, `pack_as` | `documentation/dev/design/` (Gather), Bindings & Dispatch.md |
+| Get dispatch | `matrix_indexing.cpp:1262-1349`, `bind_vector.cpp:156-163` | which read route a key takes | `matrixbase_getitem_dispatch`, `dense_getitem`, `principal_window`, `gather`, `vector_getitem` | `__getitem__`, slots | `math/Gather.hpp`, `lazy_selection`, `pending_product_window`, `window_copy`, `pack_as` | `documentation/dev/design/` (Gather), Bindings & Dispatch.md |
 | Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:195-283` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
 | Destination binding | `bind_matrix.cpp:533-555` | in-place / `out=` scope from Python | `_Destination`, `_assign` | `api/inplace.py` | `core::Destination`, `core::assign` | `documentation/dev/design/MEMORY_PLAN.md` §3.6 |
 | bind_core | `src/bindings/bind_core.cpp` | settings, reductions, scans, casts, shape helpers, governor | `set_num_threads`, `sum`, `_reduce_axis`, `_scan`, `_cast`, `_ravel`, `MemoryGovernor` | `api/reductions.py`, `shapes.py`, `settings.py` | reductions, scans, Gather, budget setters | |
@@ -497,7 +497,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   directly; every other key goes to the bound method. The matrix read slot also asks
   `pending_product_value` first (`bind_matrix.cpp:322`), so a lazy product answers one element from
   its operands' rows.
-- **Get path** (`matrixbase_getitem_dispatch`, `matrix_indexing.cpp:1262-1349`), in order:
+- **Get path** (`matrixbase_getitem_dispatch`, then `matrixbase_getitem_parsed`, which a vector's
+  keys enter; `matrix_indexing.cpp:1262-1352`), in order:
   a 2-D mask (`mask_key`, `:986-1015`) -> `gather_dense_masked` (dense) or positions then
   `gather_dense_points` or `gather_rows_points` (chosen by the binding's own heuristic
   `pos.count * 64 >= touched * cols`, `:1277`), or the element gather; one element
@@ -541,8 +542,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 - **Structure decisions in the binding**: `principal_window` decides which structures keep their
   class under a principal window or `np.ix_(idx, idx)` (mirrored kinds in any order, triangles and
   diagonals only increasing, identity a new identity, lower triangle dense: `:1193-1219`).
-- `vector_getitem` (`bind_vector.cpp:156-193`) sends dense slices and arrays to the matrix gather of
-  the row, but keeps a per-element loop for other keys (`:174-192`); `vector_setitem_as_row`
+- `vector_getitem` (`bind_vector.cpp:156-163`): one integer is read directly; every other key is parsed
+  once and read as the vector's 1 x n row (`matrixbase_getitem_parsed`); `vector_setitem_as_row`
   (`:200-221`) writes through the row and `adopt_storage`s a copied one.
 
 ### `_Destination` (in place and `out=`)
@@ -614,7 +615,6 @@ progress, lazy.
 | mask get (`:1265-1283`) | a's dtype | no: dense vector | `gather_dense_masked`, `index_positions`, `gather_rows_points` | engine | engine | part: own route rule `:1277` | engine | engine | W | no |
 | dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | no | n/a | pointer writes after `ensure_unique` (not the sink) | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
 | structured scatter (`setitem_elementwise`, `:905`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | own | `get` for rollback | no | n/a | class `set` / `set_many` | `std::vector<py::object>`, `unique_ptr<E[]>` | **no** | n/a |
-| vector slice read (`vector_getitem`, `bind_vector.cpp:174-192`) | yes (view rule) | n/a | own | `get` per element | no | n/a | class `set` per element | none | no | n/a |
 | vector write (`vector_setitem`, `bind_vector.cpp:224`) | part: NumPy `asarray` / `tolist` | n/a | through the row, else own | n/a | no | n/a | class `set` | `std::vector<py::object>` | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |
 | `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | **raw** memcpy | `std::vector` | E | n/a |

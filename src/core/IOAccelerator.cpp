@@ -1,5 +1,6 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -21,6 +22,14 @@ namespace pycauset {
 namespace core {
 
 bool detail::in_file(const PersistentObject* storage) { return storage && storage->is_file_backed(); }
+
+bool read_soon_whole(const PersistentObject& storage, const void* p, uint64_t span, uint64_t points) {
+    if (points < span / 4096 || !detail::in_file(&storage)) return false;
+    if (resident_bytes(p, span) == span) return true;
+    if (Plan::of(*storage.shared_mapper()) == Residency::Streamed) return false;
+    read_soon(p, span);
+    return true;
+}
 
 namespace {
 // The ranges asked whole on this thread (AskedScope), innermost last.

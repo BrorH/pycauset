@@ -66,7 +66,7 @@ using namespace pycauset_bindings::numpy_import;
 
 using pycauset_bindings::coerce_bit_value;
 
-inline SliceInfo make_scalar_index(py::ssize_t idx, uint64_t dim) {
+SliceInfo make_scalar_index(py::ssize_t idx, uint64_t dim) {
     if (idx < 0) {
         idx += static_cast<py::ssize_t>(dim);
     }
@@ -1264,8 +1264,10 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
         }
         return gather(mat, select(mask_parsed(pos)));
     }
-    // The key is parsed once, here (dense_getitem parsed it again: ~1 us).
-    const ParsedIndex parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
+    return matrixbase_getitem_parsed(mat, parse_matrix_subscript(key, mat.rows(), mat.cols()));
+}
+
+py::object matrixbase_getitem_parsed(const MatrixBase& mat, const ParsedIndex& parsed) {
     if (parsed.rows.is_scalar && parsed.cols.is_scalar) {
         if (auto v = pending_product_value(mat, parsed.rows.index, parsed.cols.index)) return *v;
         return element_get(mat, parsed.rows.index, parsed.cols.index);
