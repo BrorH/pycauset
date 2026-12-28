@@ -3,8 +3,9 @@
 **Status:** authoritative (R2 operator layer). PyCauset runs on the CPU only.
 
 **Objective:** an operation that is correct for *every* dtype × structure × view × storage
-combination by construction, as fast as NumPy or faster, and that adds no code per dtype or per
-class. Most operations are a few lines: a functor and an entry function.
+combination by construction, that meets the speed rule ([[internals/Architecture|Architecture]],
+"The two halves of an operation"), and that adds no code per dtype or per class. Most operations
+are a few lines: a functor and an entry function.
 
 ## 0. Before you start
 
@@ -14,9 +15,8 @@ class. Most operations are a few lines: a functor and an entry function.
    `_internal/api/binary.py`), the atlas's `OPS` (`tests/atlas/atlas.py`) and
    [[guides/Differences from NumPy|Differences from NumPy]]. Changing an operation that exists
    follows this page too: its entry, its gates and its rows in §1b.
-2. **Is it in scope now?** The plan of record (`documentation/dev/FINISH_R2_WEEK.md` until
-   2026-12-24, then `documentation/dev/R2.md` §0) decides what is built when. New functions wait
-   unless it lists them.
+2. **Is it in scope now?** The plan of record (named in `CLAUDE.md`) decides what is built when. New
+   functions wait unless it lists them.
 3. **Read §1b** before you design anything: the systems listed there are the ones an operation
    breaks without an error at its own tests.
 
@@ -286,7 +286,7 @@ changes what such a gate measures (the read path, lazy evaluation) carries the l
 | Correctness | CI (Linux) | `pytest tests/atlas` | 0 ✗ cells, no correct cell on the `generic` or `numpy` path outside `KNOWN_SLOW`, no regression against `documentation/dev/atlas/atlas.json.gz` |
 | Reads | CI (batch, Linux): bool, int8, float64 at one engine thread, against the snapshot; **local**: every dtype | `python -m tests.atlas.reads [op ...]` | every O(n²) cell at ≤ 1.5 reads per stored page, or a `KNOWN` budget with its reason (`documentation/dev/atlas/READS.md`). CI fails a cell that passed in the committed snapshot (`reads.json.gz`) and now reads past 2.5, or one it can no longer measure; a PR that improves cells regenerates it, so the next PR is held to the new level |
 | Memory | CI (Linux) | `pytest tests/scale/test_no_quadratic_ram.py`; `python tools/check_memory.py` (PR rules) | the operation's case added to the first; no memory figure read outside the budget |
-| Speed | **local**; the batch benchmark every ~5 PRs | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
+| Speed | **local**; the batch benchmark every ~5 PRs | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, and the speed rule against NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
 | Suites | CI: `pytest` (engine, blockmatrix); CI (batch): `PYCAUSET_LAZY=0 pytest tests/engine` | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
 | Routes | CI | `pytest tests/engine/test_operation_routes.py` | the operation has a row in `core/Operators.inc` that names its shared routes, and a case in the test; the call's work went through those routes, on all of the operand. A row that names none (`Unrouted`, `Moves`) waits for Bror's sign-off |
 | Dispatch | CI | `python tools/check_dispatch.py` | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family; and, per file (`tools/dispatch_ratchet.json`, it only goes down), no new `get_structure()` comparison, comparison with a named `DataType`, or named `cls::` question outside the shared layer |
@@ -386,7 +386,7 @@ rest with engine tests, or say in the PR why it does not apply:
 - [ ] Atlas entry (and the mixed-pair lists for two operands); `pytest tests/atlas` and
       `python -m tests.atlas.reads <op>` (every dtype: CI runs three) pass.
 - [ ] Engine tests for what the atlas does not see (§6): NaN / inf / extremes, past the memory, `out=`.
-- [ ] Benchmarks in the PR: no case slower than r2 or NumPy, bit matrices included; the runs in `benchmarks/db/`.
+- [ ] Benchmarks in the PR: no case slower than r2, the speed rule against NumPy met, bit matrices included; the runs in `benchmarks/db/`.
 - [ ] Suites pass in both lazy modes; `check_dispatch` passes.
 - [ ] Docstring, then `python tools/gen_api_docs.py`; the signature in `__init__.pyi`; `CHANGELOG.md`;
       the guide of its area and, for a deviation, [[guides/Differences from NumPy|Differences from NumPy]];

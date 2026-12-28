@@ -236,6 +236,47 @@ read gate (`tests/atlas`, `core/ReadGate.hpp`: how often each cell reads its ope
 section 6, "Verification"), and `tools/check_layers.py` with `tools/check_bypasses.py` (every layer
 blocked: no new place that goes around one).
 
+### The two halves of an operation
+
+- **The mathematics** lives in the operation's own place (its functor, accumulator, entry or solver)
+  and may be as clever as it likes: a formula, an algorithm, "the determinant of a triangle is the
+  product of its diagonal".
+- **The access half** (how data is read, written, typed, placed and planned) belongs to the shared
+  layers. An operation reaches it only by stating what a step needs: "only the diagonal", "rows
+  once, in order", "all of it in memory, for LAPACK". That statement is an access style.
+
+**The path rule.** A path inside a shared layer may depend on how the data is stored or selected
+(bits, a packed triangle, a file, a transposed view, a dense or sparse selection), never on which
+operation asks. Every path is one cell of a table, access style x storage class. A shared layer's
+entry takes no argument that names the operation, so no path can branch on it; the name strings
+some entries take today are for refusals, traces and matching a nested plan to its part of a
+composed cost, and choose no path. How to add a path:
+[[project/protocols/Adding Shared Layers|Adding Shared Layers]] §4.
+
+**The speed rule** is stated as what a user waits for. Under 10 ms the speed against NumPy does not
+matter. Above it we match NumPy, and from about 500 ms a longer wait than NumPy's is a defect. Calls
+people make in loops, or that the rest of the package leans on (one element read or written,
+iteration, arithmetic on tiny matrices, attributes), are judged by their cost per call: at NumPy's
+level or better, however small that cost is.
+
+### The access styles: the target
+
+**This is the accepted target of the cleanup's Part B, not how the code is today**; the last
+column says what exists. Two rules go with it. Every *step* has exactly one style, and an
+operation may be a short sequence of steps (an inverse is slabs, then slabs again). The matrix's
+class picks the style, in one shared place, so a shortcut for a class reaches every operation.
+
+| Style | What the step does | Today |
+|---|---|---|
+| No read | the answer comes from the class, a recipe or a kept value | in pieces (`zero_result`, the derived cache, the order layer's charts); not a declared style |
+| Once through | each operand front to back, one time | exists as four separate loops (map, zip, reduce, scan); the target is one general loop |
+| Tiles | blocks of two operands make a block of the result | exists for dense products (`TiledGemm`, `PanelProduct`); bit products read whole operands |
+| Slabs that rewrite | thick chunks that read back and change what was written | the algorithms exist (`SlabLu`) with writers of their own; the sink can read back (`read_back`) but not rewrite |
+| Sweeps | the whole operand many times, small state in memory | exists (the Krylov solvers); the number of sweeps is not known before the call |
+| Scattered pages | rows, columns or entries picked by position, read **and** write | exists as separate loops in `Gather.cpp` and the binding's indexing |
+| In memory | the whole matrix in memory, guaranteed, or the call refuses | partly: LAPACK routines plan and refuse (`lapack_cost`); a pointer into a matrix carries no such promise |
+| Runs and merge | sorted runs written, then read back merging: a sort or a relabelling larger than memory | missing |
+
 ## 3. An operation end to end
 
 ```mermaid
