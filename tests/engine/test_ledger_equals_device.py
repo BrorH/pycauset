@@ -63,13 +63,23 @@ CHILD = textwrap.dedent(
         import psutil
         return psutil.disk_io_counters().write_bytes
 
-    A = pc.load(path)
+    A = pc.load(path + ".warm")
     # Past the memory, where the rule holds (in RAM a value that fits is mapped whole): the
     # operand and the result do not fit in the room. (Pinned. A limit over the private memory of
     # this moment let the room grow when that memory fell: under ASan the operand then fit, was
     # mapped whole, and the ledger rightly had none of its 70.6 MiB. For the process's life.)
     pinned = pinned_room(int(os.environ.get("ROOM_MIB", "48")) * (1 << 20))
     pinned.__enter__()
+    # What the device reads beside the call's own bytes, kept out of the figure (each measured alone):
+    # - the system's read-ahead past a thread's piece, dropped with the neighbour's pages and read again:
+    #   0.5 to 3.9 MiB for a sum along an axis on 2 or 4 threads, 0.0 on one. One thread, then: the
+    #   ledger's own bytes do not depend on it.
+    # - the engine's code, read from the disk by an operation's first call when it is not in the page
+    #   cache: 1.5 MiB for a sum. Once on another file first.
+    if kind == "read":
+        pc.set_num_threads(1)
+        eval(expr)
+    A = pc.load(path)
     if kind == "read" and sys.platform.startswith("linux"):
         fd = os.open(path, os.O_RDONLY)
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
@@ -100,6 +110,7 @@ CHILD = textwrap.dedent(
 def _measure(tmp_path, operand, expr: str, kind: str, room_mib: int = 48) -> dict:
     p = tmp_path / "a.pycauset"
     pc.save(operand, p)
+    pc.save(operand, f"{p}.warm")
     env = dict(own_memory_env(), ROOM_MIB=str(room_mib))
     r = subprocess.run([sys.executable, "-c", CHILD, str(p), expr, kind], env=env, cwd=ROOT,
                        capture_output=True, text=True, timeout=300)
