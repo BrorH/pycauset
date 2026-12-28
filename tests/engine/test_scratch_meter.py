@@ -75,6 +75,10 @@ CASES = {
     "sum of a symmetric matrix, axis 0": lambda o: np.asarray(pc.sum(o["sym"], axis=0)),
     "transpose + 0": lambda o: pc.materialize(o["a"].T + 0),
     "cumsum, axis 1": lambda o: pc.materialize(pc.cumsum(o["a"], axis=1)),
+    "cumsum of a symmetric matrix, axis 1": lambda o: pc.materialize(pc.cumsum(o["sym"], axis=1)),
+    "nanmean of a symmetric matrix, axis 0": lambda o: np.asarray(pc.nanmean(o["sym"], axis=0)),
+    "structure check": lambda o: nat._has_structure(o["s"], "symmetric", 1e-5, 1e-8),
+    "sprinkle": lambda o: pc.spacetime.MinkowskiDiamond(4).sprinkle(100_000, seed=1),
 }
 
 KNOWN = {}
