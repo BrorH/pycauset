@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
@@ -60,6 +61,12 @@ public:
     uint64_t operator[](uint64_t k) const { return list_ ? list_[k] : first_ + k * static_cast<uint64_t>(step_); }
     int64_t step() const { return list_ ? 0 : step_; }  // 0: a list
     std::span<const uint64_t> list() const { return {list_, list_ ? n_ : 0}; }  // (empty: a slice) a loop over it vectorizes
+    // One axis of pairs (rows[k], cols[k]): a list, or one position for every pair (then this
+    // object's own: keep it alive). Plain, so that no pair asks whether its axis is a slice.
+    const uint64_t* pair_axis() const {
+        if (!list_ && n_ > 1) throw std::invalid_argument("Positions: an axis of pairs is a list or one position");
+        return list_ ? list_ : &first_;
+    }
     // p[0], p[0] + 1, ...: one memcpy instead of a gather, no list to read for a slice.
     bool is_run() const {
         if (!list_) return n_ == 1 || (n_ > 0 && step_ == 1);

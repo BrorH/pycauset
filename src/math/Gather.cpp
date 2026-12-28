@@ -90,9 +90,9 @@ std::pair<uint64_t, uint64_t> ends(Positions p) {
 }
 
 void check_positions(Positions p, uint64_t dim, const char* what) {
-    bool out = !p.empty() && p.step() && ends(p).second >= dim;
-    for (const uint64_t x : p.list()) out |= x >= dim;  // (no list needs its ends here: a third of their time)
-    if (out) throw std::out_of_range(std::string(what) + ": position out of range");
+    uint64_t top = p.step() ? ends(p).second : 0;
+    for (const uint64_t x : p.list()) top = std::max(top, x);  // (no list needs both ends here: a third of their time)
+    if (!p.empty() && top >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
 }
 
 // Strictly increasing positions (no two equal: pieces of them can be written in parallel).
@@ -101,6 +101,16 @@ bool increasing(Positions p) {
     const auto x = p.list();
     bool up = true;
     for (size_t k = 1; k < x.size(); ++k) up &= x[k] > x[k - 1];
+    return up;
+}
+// The same of pairs (r[k], c[k]), by row and then column. No branch per pair (with one, the time moved
+// by a third with where the compiler placed the loop); a block at a time: pairs out of order end it early.
+bool increasing(const uint64_t* r, const uint64_t* c, uint64_t n) {
+    bool up = true;
+    for (uint64_t k = 1, end; up && k < n; k = end) {
+        end = std::min(n, k + 1024);
+        for (uint64_t q = k; q < end; ++q) up &= (r[q] > r[q - 1]) | ((r[q] == r[q - 1]) & (c[q] > c[q - 1]));
+    }
     return up;
 }
 
@@ -322,8 +332,8 @@ template <typename T>
 std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, uint64_t count,
                                          LoopRunner run) {
     const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
-    const Positions rp = rows;
-    const Positions cp = cols;
+    const uint64_t* const rp = rows.pair_axis();
+    const uint64_t* const cp = cols.pair_axis();
     const bool t = a.is_transposed();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
@@ -343,7 +353,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
             const bool one_row = t ? (cs == 0 && rs == 1) : (rs == 0 && cs == 1);
             if (one_row) {
                 const uint64_t* row = sw + (t ? cp[0] : rp[0]) * ss;
-                const Positions pos = t ? rp : cp;
+                const uint64_t* const pos = t ? rp : cp;
                 ParallelBlocks(words, 64, [&](size_t q0, size_t q1) {
                     for (size_t q = q0; q < q1; ++q) {
                         const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
@@ -1764,8 +1774,10 @@ std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Posi
     if (paired) {
         if (count > (uint64_t{1} << 20)) return {WriteRun{0, d.require_mapper()->get_data_size(), 0, 1}};
         runs.reserve(count);
+        const uint64_t* const rp = rows.pair_axis();
+        const uint64_t* const cp = cols.pair_axis();
         for (uint64_t k = 0; k < count; ++k) {
-            const uint64_t i = rows[nr == 1 ? 0 : k], j = cols[nc == 1 ? 0 : k];
+            const uint64_t i = rp[nr == 1 ? 0 : k], j = cp[nc == 1 ? 0 : k];
             runs.push_back(t ? run_of(j, i, i) : run_of(i, j, j));
         }
         return runs;
@@ -1819,14 +1831,9 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     // Positions that cannot repeat write in parallel: increasing row positions of a grid, or
     // increasing (row, column) pairs (a mask's positions). Otherwise in order (the last of
     // repeated positions wins, as NumPy).
-    bool distinct = true;
-    if (paired) {
-        if (nr != count || nc != count) distinct = count == 1;
-        for (uint64_t k = 1; distinct && k < count; ++k)
-            distinct = rows[k] > rows[k - 1] || (rows[k] == rows[k - 1] && cols[k] > cols[k - 1]);
-    } else {
-        distinct = increasing(rows);
-    }
+    const uint64_t* const ri = paired ? rows.pair_axis() : nullptr;
+    const uint64_t* const ci = paired ? cols.pair_axis() : nullptr;
+    const bool distinct = !paired ? increasing(rows) : nr == nc && increasing(ri, ci, count);
     // The write gate, once (copy on write: a view sharing the storage keeps its values), told what it writes.
     d->ensure_unique(scatter_runs(*d, rows, cols, paired, count));
     const Positions rp = rows;
@@ -1913,7 +1920,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             put_bit(w + si * ss, sj, x);
         };
         if (paired) {
-            for (uint64_t k = 0; k < count; ++k) put(rp[nr == 1 ? 0 : k], cp[nc == 1 ? 0 : k], 0, k);
+            for (uint64_t k = 0; k < count; ++k) put(ri[nr == 1 ? 0 : k], ci[nc == 1 ? 0 : k], 0, k);
         } else {
             for (uint64_t rr = 0; rr < nr; ++rr)
                 for (uint64_t cc = 0; cc < nc; ++cc) put(rp[rr], cp[cc], rr, cc);
@@ -1927,9 +1934,9 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             return vp[vi * vc + vj];
         };
         if (paired) {
-            const auto body = [&, rp, cp](size_t k0, size_t k1) {
+            const auto body = [&, ri, ci](size_t k0, size_t k1) {  // (by value: no reload beside the writes)
                 for (size_t k = k0; k < k1; ++k) {
-                    const uint64_t i = rp[nr == 1 ? 0 : k], j = cp[nc == 1 ? 0 : k];
+                    const uint64_t i = ri[nr == 1 ? 0 : k], j = ci[nc == 1 ? 0 : k];
                     (t ? base[j * bc + i] : base[i * bc + j]) = at(0, k);
                 }
             };
@@ -1940,7 +1947,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             const uint64_t c0 = cols[0];
             const bool row_values = !as_column && vc == nc && nc > 1;
             const bool one_per_row = as_column || vc == 1;
-            const auto body = [&, rp, cp](size_t r0, size_t r1) {  // (by value: no reload beside the writes)
+            const auto body = [&, rp, cp](size_t r0, size_t r1) {
                 for (size_t rr = r0; rr < r1; ++rr) {
                     if (contiguous) {  // a row of the value copied, or one value filled
                         T* s = base + rp[rr] * bc + c0;
@@ -1971,12 +1978,13 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             if (nr == 1 && !t && !contiguous && nc >= 2 * kPiece && (row_values || one_per_row) && increasing(cols)) {
                 T* s = base + rp[0] * bc;
                 const T* src = &at(0, 0);
-                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&](size_t p0, size_t p1) {
+                ParallelBlocks((nc + kPiece - 1) / kPiece, kPiece, [&, cp, s, src](size_t p0, size_t p1) {
                     const uint64_t c0 = p0 * kPiece, c1 = std::min<uint64_t>(nc, p1 * kPiece);
+                    const T x = *src;
                     if (row_values)
                         for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = src[cc];
                     else
-                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = *src;
+                        for (uint64_t cc = c0; cc < c1; ++cc) s[cp[cc]] = x;
                 });
             } else if (distinct && nr > 1) {
                 ParallelBlocks(nr, nc, body);
