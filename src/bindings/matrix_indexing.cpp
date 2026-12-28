@@ -425,14 +425,42 @@ struct AssignmentValue {
     bool is_scalar = true;
     T scalar{};
     std::shared_ptr<DenseMatrix<T>> mat;  // a 1-D value is stored 1 x n
-    uint64_t rows = 1;
-    uint64_t cols = 1;
-    int ndim = 0;
-    bool as_column = false;  // a 1-D value filling a column target: rows = n, cols = 1
 };
 
+// Two paired index arrays pick this many elements: equal lengths, or one of length 1 repeated.
+inline uint64_t paired_length(uint64_t len_r, uint64_t len_c) {
+    if (len_r == len_c) return len_r;
+    if (len_r == 1) return len_c;
+    if (len_c == 1) return len_r;
+    throw py::index_error("shape mismatch: indexing arrays could not be broadcast together with shapes (" +
+                          std::to_string(len_r) + ",) (" + std::to_string(len_c) + ",)");  // NumPy's error
+}
+
+// The shape a value is written into: rows x cols, or one axis (paired positions; an integer index
+// drops its axis, A[:, 0] and A[[0, 1], 1] are 1-D).
+struct AssignmentTarget {
+    uint64_t rows, cols;
+    bool paired, line, column;  // line: one axis; column: it runs down a column
+    bool basic, mask;           // the key: integers and slices alone; a 2-D mask
+    uint64_t width() const { return paired ? paired_length(rows, cols) : column ? rows : cols; }
+    // NumPy's broadcast of a value of vr x vc (1-D: 1 x vc) into it, or NumPy's error. A 1-D value or
+    // a (1, n) one fills an axis; an (n, 1) value does not.
+    void check(uint64_t vr, uint64_t vc, int ndim) const {
+        if (mask && ndim > 1) throw py::type_error("a mask's values are a scalar or 1-D");
+        const uint64_t tr = line ? 1 : rows, tc = width();
+        if ((vr == 1 || vr == tr) && (vc == 1 || vc == tc)) return;
+        const auto text = [](bool one, uint64_t r, uint64_t c) {
+            return "(" + (one ? std::to_string(c) + "," : std::to_string(r) + "," + std::to_string(c)) + ")";
+        };
+        throw py::value_error("could not broadcast input array from shape " + text(ndim == 1, vr, vc) + " into shape " +
+                              text(line, tr, tc));
+    }
+};
+
+// The value converted to T, its shape checked against the target: an array's before its cast (a
+// refused array gives no cast warning or error, and is not copied), a list's after, as NumPy.
 template <typename T>
-inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in) {
+inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in, const AssignmentTarget& target) {
     AssignmentValue<T> out;
     py::object value = value_in;
     // Sequences and pycauset objects are array-likes, as in NumPy (they were rejected).
@@ -444,15 +472,13 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
     // Other dtypes go through NumPy below: its casting rules and warning are NumPy's.
     if (is_matrix_object(value)) {
         const auto& src = value.cast<const pycauset::MatrixBase&>();
+        target.check(src.rows(), src.cols(), 2);
         if (src.get_data_type() == MatrixTraits<T>::data_type) {
             auto dense = std::shared_ptr<MatrixBase>(pycauset::convert(src, src.get_data_type()).release());
             auto typed = std::dynamic_pointer_cast<DenseMatrix<T>>(dense);
             if (typed && pycauset::is_plain(*typed) && typed->rows() == typed->base_rows() &&
                 typed->cols() == typed->base_cols()) {
                 out.is_scalar = false;
-                out.rows = typed->rows();
-                out.cols = typed->cols();
-                out.ndim = 2;
                 out.mat = std::move(typed);
                 return out;
             }
@@ -466,6 +492,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             const uint64_t rows = arr.ndim() == 2 ? static_cast<uint64_t>(arr.shape(0)) : 1;
             const uint64_t cols = arr.ndim() == 2 ? static_cast<uint64_t>(arr.shape(1))
                                                   : (arr.ndim() == 1 ? static_cast<uint64_t>(arr.shape(0)) : 1);
+            if (target.basic && target.line && arr.ndim() > 1)
+                throw py::value_error("setting an array element with a sequence: the target has one dimension");
             py::list flat = np.attr("asarray")(value, py::arg("dtype") = "object").attr("ravel")().attr("tolist")();
             auto m = std::make_shared<DenseMatrix<T>>(rows, cols);
             for (uint64_t k = 0; k < rows * cols; ++k) m->set(k / cols, k % cols, py_to_element<T>(flat[k]));
@@ -473,11 +501,9 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
                 out.scalar = m->get(0, 0);
                 return out;
             }
+            target.check(rows, cols, static_cast<int>(arr.ndim()));
             out.is_scalar = false;
             out.mat = std::move(m);
-            out.rows = rows;
-            out.cols = cols;
-            out.ndim = static_cast<int>(arr.ndim());
             return out;
         }
         value = arr;
@@ -498,6 +524,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
         if (buf.ndim == 1 || buf.ndim == 2) {
             const uint64_t rows = (buf.ndim == 1) ? 1 : static_cast<uint64_t>(buf.shape[0]);
             const uint64_t cols = (buf.ndim == 1) ? static_cast<uint64_t>(buf.shape[0]) : static_cast<uint64_t>(buf.shape[1]);
+            target.check(rows, cols, static_cast<int>(buf.ndim));
             // NumPy casts the array (forcecast: its unsafe astype) into the element's wire type.
             using Wire = typename NumpyWire<T>::type;
             const py::object wire_src = NumpyWire<T>::array(arr);
@@ -517,9 +544,6 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             fill_from_numpy(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->get_data_type(), *m);
             out.is_scalar = false;
             out.mat = std::move(m);
-            out.rows = rows;
-            out.cols = cols;
-            out.ndim = static_cast<int>(buf.ndim);
             return out;
         }
         throw py::value_error("Assignment array rank must be 0, 1, or 2");
@@ -528,25 +552,6 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
     out.scalar = py_to_element<T>(value);  // the element setter's conversion
     out.is_scalar = true;
     return out;
-}
-
-template <typename T>
-inline bool can_broadcast_to(uint64_t target_rows, uint64_t target_cols, const AssignmentValue<T>& v) {
-    if (v.is_scalar) {
-        return true;
-    }
-    const bool rows_ok = (v.rows == target_rows) || (v.rows == 1);
-    const bool cols_ok = (v.cols == target_cols) || (v.cols == 1);
-    return rows_ok && cols_ok;
-}
-
-// Two paired index arrays pick this many elements: equal lengths, or one of length 1 repeated.
-inline uint64_t paired_length(uint64_t len_r, uint64_t len_c) {
-    if (len_r == len_c) return len_r;
-    if (len_r == 1) return len_c;
-    if (len_c == 1) return len_r;
-    throw py::index_error("shape mismatch: indexing arrays could not be broadcast together with shapes (" +
-                          std::to_string(len_r) + ",) (" + std::to_string(len_c) + ",)");  // NumPy's error
 }
 
 template <typename T>
@@ -582,29 +587,14 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
 // target is 1-D then).
 template <typename T>
 inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset::Positions cols, bool paired, bool row_scalar,
-                         bool col_scalar, const py::object& value) {
-    AssignmentValue<T> vinfo = normalize_assignment_value<T>(value);
-    // NumPy's target shape drops an integer axis: A[:, 0] and A[[0, 1], 1] are 1-D. A 1-D value
-    // (or a (1, n) one) fills it along that axis; an (n, 1) value does not broadcast into (n,).
-    if (!vinfo.is_scalar && row_scalar != col_scalar) {
-        const uint64_t target = row_scalar ? cols.size() : rows.size();
-        if (vinfo.ndim == 2 && vinfo.rows != 1) {
-            throw py::value_error("could not broadcast input array from shape (" + std::to_string(vinfo.rows) + "," +
-                                  std::to_string(vinfo.cols) + ") into shape (" + std::to_string(target) + ",)");
-        }
-        if (col_scalar) {  // a column target: the 1-D value runs down it
-            vinfo.as_column = true;
-            vinfo.rows = vinfo.cols;
-            vinfo.cols = 1;
-        }
-    }
-    const uint64_t out_r = paired ? 1 : rows.size();
-    const uint64_t out_c = paired ? paired_length(rows.size(), cols.size()) : cols.size();
-    if (!can_broadcast_to(out_r, out_c, vinfo)) throw py::value_error("Right-hand side cannot broadcast to the indexed slice");
+                         bool col_scalar, const py::object& value, bool basic = false, bool mask = false) {
+    const AssignmentTarget target{rows.size(), cols.size(), paired, paired || row_scalar || col_scalar, col_scalar && !paired, basic, mask};
+    const AssignmentValue<T> vinfo = normalize_assignment_value<T>(value, target);
+    (void)target.width();  // (positions that do not pair: an error for a scalar too, after its own)
     pycauset::ScatterValues values;
     values.matrix = vinfo.is_scalar ? nullptr : vinfo.mat.get();
     values.scalar = vinfo.is_scalar ? static_cast<const void*>(&vinfo.scalar) : nullptr;
-    values.as_column = vinfo.as_column;
+    values.as_column = !vinfo.is_scalar && target.column;
     if (!pycauset::scatter_dense(mat, rows, cols, paired, values))  // the GIL held: Gather.hpp
         throw std::logic_error("scatter_dense did not write a dense matrix");
 }
@@ -613,7 +603,8 @@ template <typename T>
 inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const py::object& value) {  // not both scalar
     const SliceInfo& r = parsed.rows;
     const SliceInfo& c = parsed.cols;
-    dense_assign(mat, axis_positions(r), axis_positions(c), parsed.paired(), r.is_scalar, c.is_scalar, value);
+    dense_assign(mat, axis_positions(r), axis_positions(c), parsed.paired(), r.is_scalar, c.is_scalar, value,
+                 !r.is_array && !c.is_array);
 }
 
 
@@ -1347,7 +1338,7 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
         // classes: element by element, all or nothing (their structural rules).
         const bool dense = pycauset::visit_matrix(mat, [&](auto& typed) -> bool {
             if constexpr (requires { dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value); }) {
-                dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value);
+                dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value, false, true);
                 return true;
             } else {
                 return false;

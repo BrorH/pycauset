@@ -124,7 +124,7 @@ sequenceDiagram
 | Element slots | `fast_subscript.hpp`, `bind_matrix.cpp:302-362`, `bind_vector.cpp:415-485` | the integer-key fast path | `install`, `matrix_subscript`, `vector_item` | CPython | `element_get`, `element_set_checked`, `vector_element_*` | Bindings & Dispatch.md |
 | Subscript parser | `matrix_indexing.cpp:68-308` | NumPy keys: ints, slices, ellipsis, index arrays in place, lists, masks, `np.ix_` | `slice_from_object`, `parse_matrix_subscript`, `array_slice`, `int_list_slice` | get / set dispatch, vector keys | `index_positions` (bool vectors), `numpy.asarray` for other lists | Bindings & Dispatch.md |
 | Get dispatch | `matrix_indexing.cpp:1262-1349`, `bind_vector.cpp:156-163` | which read route a key takes | `matrixbase_getitem_dispatch`, `dense_getitem`, `principal_window`, `gather`, `vector_getitem` | `__getitem__`, slots | `math/Gather.hpp`, `lazy_selection`, `pending_product_window`, `window_copy`, `pack_as` | `documentation/dev/design/` (Gather), Bindings & Dispatch.md |
-| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:169-187` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
+| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:169-182` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
 | Destination binding | `bind_matrix.cpp:533-555` | in-place / `out=` scope from Python | `_Destination`, `_assign` | `api/inplace.py` | `core::Destination`, `core::assign` | `documentation/dev/design/MEMORY_PLAN.md` §3.6 |
 | bind_core | `src/bindings/bind_core.cpp` | settings, reductions, scans, casts, shape helpers, governor | `set_num_threads`, `sum`, `_reduce_axis`, `_scan`, `_cast`, `_ravel`, `MemoryGovernor` | `api/reductions.py`, `shapes.py`, `settings.py` | reductions, scans, Gather, budget setters | |
 | bind_matrix | `src/bindings/bind_matrix.cpp` | the ten matrix classes, operators, export, storage open, pickling, materialize | class constructors, operators, `_open_storage`, `_storage_buffer`, `_storage_from`, `materialize`, `_pack_as` | everything in Python | entry functions, `ObjectFactory`, `open_matrix`, `copy_into` | |
@@ -533,8 +533,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   unwatched, unplanned. `vector_fold_value_view` (`bind_vector.cpp:89-115`) is its second copy.
 - **The value of an assignment is converted through NumPy** when it is not a same-dtype PyCauset
   matrix: `normalize_assignment_value` exports a PyCauset matrix or vector of another dtype through
-  `numpy.asarray` (`matrix_indexing.cpp:454-476`), and casts arrays with NumPy's `forcecast`
-  (`:497`); `setitem_elementwise` calls `numpy.asarray`, `astype`, `broadcast_to`, `ravel`,
+  `numpy.asarray` (`matrix_indexing.cpp:488-489`), and casts arrays with NumPy's `forcecast`
+  (`:536`), each after `AssignmentTarget::check` has compared its shape with the target's; `setitem_elementwise` calls `numpy.asarray`, `astype`, `broadcast_to`, `ravel`,
   `tolist` (`:926-943`). A PyCauset value of
   another dtype is thus exported, which the export guard can refuse.
 - A list value is made into a `DenseMatrix<T>` by `std::make_shared` and per-element `set`
@@ -544,7 +544,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   diagonals only increasing, identity a new identity, lower triangle dense: `:1193-1219`).
 - `vector_getitem` (`bind_vector.cpp:156-163`): one integer is read directly; every other key is parsed
   once and read as the vector's 1 x n row (`matrixbase_getitem_parsed`); `vector_setitem`
-  (`:169-187`) writes one integer's element directly and every other key through the row, whose
+  (`:169-182`) writes one integer's element directly and every other key through the row, whose
   copied storage the vector takes (`adopt_storage`).
 
 ### `_Destination` (in place and `out=`)

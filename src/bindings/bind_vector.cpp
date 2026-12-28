@@ -171,12 +171,6 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     pycauset_bindings::refuse_time_values(value);
     // (One element through the row: copy on write would copy the vector.)
     if (const SliceInfo s = vector_key(v, key); s.is_scalar) return vector_element_set(v, s.index, value);
-    // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
-    if (py::isinstance<py::array>(value) || is_matrix_object(value)) {
-        const py::tuple shape = value.attr("shape");
-        if (shape.size() > 1 && shape[0].cast<int64_t>() != 1)
-            throw py::value_error("could not broadcast a " + std::to_string(shape.size()) + "-D value into a vector selection");
-    }
     vector_fold_value_view(v);  // a unit vector: read-only
     const bool alone = v.holds_storage_alone();  // (before the row holds it too)
     auto row = pycauset::as_row_matrix(v);

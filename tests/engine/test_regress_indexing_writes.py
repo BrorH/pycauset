@@ -1033,6 +1033,35 @@ def test_an_empty_vector_is_written_as_an_empty_selection_of_a_longer_one():
                 assert outcome(pc.zeros(0, dtype=dt), key, val) == want, (dt, key, val)
 
 
+def test_a_dense_write_checks_its_values_shape_in_numpys_order():
+    # An array of the wrong shape was cast first (a ComplexWarning, a TypeError of its elements);
+    # a list deeper than its one-axis target and 2-D values of a mask were taken.
+    def outcome(a, key, val):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            try:
+                a[key] = val
+                end = "ok"
+            except (ValueError, TypeError, OverflowError, IndexError) as e:
+                end = type(e).__name__
+        warned = any(w.category is np.exceptions.ComplexWarning for w in seen)
+        return end, warned, end == "ok" and repr(np.asarray(a).tolist())  # (an error writes nothing here)
+
+    s, mask = slice(None), np.eye(3, 4, dtype=bool)
+    keys = [s, 0, (s, 0), (slice(0, 2), slice(1, 3)), ([0, 1], 2), ([0, 1], [1, 2]), ([0, 1], [0, 1, 2]), mask, [0, 1]]
+    values = [1, 300, 1j, float("nan"), [1, 2], [1, 300, 1], [[5]], [[1, 2]], [[1], [2]], np.ones(4), np.ones(5) * 1j,
+              np.ones((3, 4)) * 1j, np.ones((4, 3)) * 1j, np.ones((3, 1)), np.array([1, None], object), np.array(7)]
+    for dt in ("float64", "int8", "complex64"):
+        for val in values:
+            for key in keys:
+                a = np.arange(12).reshape(3, 4).astype(dt)
+                assert outcome(pc.matrix(a), key, val) == outcome(a.copy(), key, val), (dt, key, val)
+            for n in (0, 4):
+                for key in (s, slice(1, 3), slice(2, 2)):
+                    a = np.arange(n).astype(dt)
+                    assert outcome(pc.vector(a), key, val) == outcome(a.copy(), key, val), (dt, n, key, val)
+
+
 def test_an_ellipsis_in_a_matrix_key_stands_for_the_missing_axes():
     # M[1, ..., 2], M[..., 1, 2], M[1, 2, ...] raised "too many indices"; M[..., ...]
     # was accepted (NumPy: a single ellipsis).
