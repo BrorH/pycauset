@@ -1,0 +1,1632 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "50245fde85953f928bb6e6d4a5c3e797a2c94453",
+  "time": "2026-12-28T03:11:54+00:00",
+  "author_time": "2026-12-28T03:11:54+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-9dchd3",
+  "subject": "Trial only, never merge: the Windows half of the door census, second run"
+ },
+ "benchmarks": [
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=10% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "10% true"
+   },
+   "param": "pycauset,bool @ full,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03222044299991467,
+    "max": 0.03222044299991467,
+    "mean": 0.03222044299991467,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03222044299991467,
+    "iqr": 0.0,
+    "q1": 0.03222044299991467,
+    "q3": 0.03222044299991467,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03222044299991467,
+    "hd15iqr": 0.03222044299991467,
+    "ops": 31.036196491856067,
+    "total": 0.03222044299991467,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=10% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "10% true"
+   },
+   "param": "numpy,bool @ full,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022881260000303882,
+    "max": 0.022881260000303882,
+    "mean": 0.022881260000303882,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022881260000303882,
+    "iqr": 0.0,
+    "q1": 0.022881260000303882,
+    "q3": 0.022881260000303882,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022881260000303882,
+    "hd15iqr": 0.022881260000303882,
+    "ops": 43.703886935715914,
+    "total": 0.022881260000303882,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=10% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "10% true"
+   },
+   "param": "pycauset,full @ bool,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024401057999966724,
+    "max": 0.024401057999966724,
+    "mean": 0.024401057999966724,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024401057999966724,
+    "iqr": 0.0,
+    "q1": 0.024401057999966724,
+    "q3": 0.024401057999966724,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024401057999966724,
+    "hd15iqr": 0.024401057999966724,
+    "ops": 40.98182955842995,
+    "total": 0.024401057999966724,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=10% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "10% true"
+   },
+   "param": "numpy,full @ bool,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022469812000053935,
+    "max": 0.022469812000053935,
+    "mean": 0.022469812000053935,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022469812000053935,
+    "iqr": 0.0,
+    "q1": 0.022469812000053935,
+    "q3": 0.022469812000053935,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022469812000053935,
+    "hd15iqr": 0.022469812000053935,
+    "ops": 44.50415517484524,
+    "total": 0.022469812000053935,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=10% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "10% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02414473300041209,
+    "max": 0.02414473300041209,
+    "mean": 0.02414473300041209,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02414473300041209,
+    "iqr": 0.0,
+    "q1": 0.02414473300041209,
+    "q3": 0.02414473300041209,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02414473300041209,
+    "hd15iqr": 0.02414473300041209,
+    "ops": 41.41690032285437,
+    "total": 0.02414473300041209,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=10% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=10% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "10% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,10% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02295536399969933,
+    "max": 0.02295536399969933,
+    "mean": 0.02295536399969933,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02295536399969933,
+    "iqr": 0.0,
+    "q1": 0.02295536399969933,
+    "q3": 0.02295536399969933,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02295536399969933,
+    "hd15iqr": 0.02295536399969933,
+    "ops": 43.562803012537636,
+    "total": 0.02295536399969933,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=0% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "0% true"
+   },
+   "param": "pycauset,bool @ full,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006532713000069634,
+    "max": 0.006532713000069634,
+    "mean": 0.006532713000069634,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006532713000069634,
+    "iqr": 0.0,
+    "q1": 0.006532713000069634,
+    "q3": 0.006532713000069634,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006532713000069634,
+    "hd15iqr": 0.006532713000069634,
+    "ops": 153.07575887526986,
+    "total": 0.006532713000069634,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=0% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "0% true"
+   },
+   "param": "numpy,bool @ full,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022517174999848066,
+    "max": 0.022517174999848066,
+    "mean": 0.022517174999848066,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022517174999848066,
+    "iqr": 0.0,
+    "q1": 0.022517174999848066,
+    "q3": 0.022517174999848066,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022517174999848066,
+    "hd15iqr": 0.022517174999848066,
+    "ops": 44.410544395855496,
+    "total": 0.022517174999848066,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=0% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "0% true"
+   },
+   "param": "pycauset,full @ bool,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024076412999875174,
+    "max": 0.024076412999875174,
+    "mean": 0.024076412999875174,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024076412999875174,
+    "iqr": 0.0,
+    "q1": 0.024076412999875174,
+    "q3": 0.024076412999875174,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024076412999875174,
+    "hd15iqr": 0.024076412999875174,
+    "ops": 41.53442624552024,
+    "total": 0.024076412999875174,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=0% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "0% true"
+   },
+   "param": "numpy,full @ bool,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022585334999803308,
+    "max": 0.022585334999803308,
+    "mean": 0.022585334999803308,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022585334999803308,
+    "iqr": 0.0,
+    "q1": 0.022585334999803308,
+    "q3": 0.022585334999803308,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022585334999803308,
+    "hd15iqr": 0.022585334999803308,
+    "ops": 44.27651836949546,
+    "total": 0.022585334999803308,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=0% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "0% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024171746000320127,
+    "max": 0.024171746000320127,
+    "mean": 0.024171746000320127,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024171746000320127,
+    "iqr": 0.0,
+    "q1": 0.024171746000320127,
+    "q3": 0.024171746000320127,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024171746000320127,
+    "hd15iqr": 0.024171746000320127,
+    "ops": 41.37061509692995,
+    "total": 0.024171746000320127,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=0% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=0% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "0% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,0% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022696730999996362,
+    "max": 0.022696730999996362,
+    "mean": 0.022696730999996362,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022696730999996362,
+    "iqr": 0.0,
+    "q1": 0.022696730999996362,
+    "q3": 0.022696730999996362,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022696730999996362,
+    "hd15iqr": 0.022696730999996362,
+    "ops": 44.059208350319714,
+    "total": 0.022696730999996362,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=1% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "1% true"
+   },
+   "param": "pycauset,bool @ full,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006268593000186229,
+    "max": 0.006268593000186229,
+    "mean": 0.006268593000186229,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006268593000186229,
+    "iqr": 0.0,
+    "q1": 0.006268593000186229,
+    "q3": 0.006268593000186229,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006268593000186229,
+    "hd15iqr": 0.006268593000186229,
+    "ops": 159.52543098112955,
+    "total": 0.006268593000186229,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=1% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "1% true"
+   },
+   "param": "numpy,bool @ full,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022536183000283927,
+    "max": 0.022536183000283927,
+    "mean": 0.022536183000283927,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022536183000283927,
+    "iqr": 0.0,
+    "q1": 0.022536183000283927,
+    "q3": 0.022536183000283927,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022536183000283927,
+    "hd15iqr": 0.022536183000283927,
+    "ops": 44.37308660421338,
+    "total": 0.022536183000283927,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=1% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "1% true"
+   },
+   "param": "pycauset,full @ bool,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024368503999994573,
+    "max": 0.024368503999994573,
+    "mean": 0.024368503999994573,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024368503999994573,
+    "iqr": 0.0,
+    "q1": 0.024368503999994573,
+    "q3": 0.024368503999994573,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024368503999994573,
+    "hd15iqr": 0.024368503999994573,
+    "ops": 41.036577378743594,
+    "total": 0.024368503999994573,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=1% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "1% true"
+   },
+   "param": "numpy,full @ bool,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02316384300002028,
+    "max": 0.02316384300002028,
+    "mean": 0.02316384300002028,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02316384300002028,
+    "iqr": 0.0,
+    "q1": 0.02316384300002028,
+    "q3": 0.02316384300002028,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02316384300002028,
+    "hd15iqr": 0.02316384300002028,
+    "ops": 43.17072948556613,
+    "total": 0.02316384300002028,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=1% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "1% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024240632000328333,
+    "max": 0.024240632000328333,
+    "mean": 0.024240632000328333,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024240632000328333,
+    "iqr": 0.0,
+    "q1": 0.024240632000328333,
+    "q3": 0.024240632000328333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024240632000328333,
+    "hd15iqr": 0.024240632000328333,
+    "ops": 41.25304983741576,
+    "total": 0.024240632000328333,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=1% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=1% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "1% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,1% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.023026181000204815,
+    "max": 0.023026181000204815,
+    "mean": 0.023026181000204815,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.023026181000204815,
+    "iqr": 0.0,
+    "q1": 0.023026181000204815,
+    "q3": 0.023026181000204815,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.023026181000204815,
+    "hd15iqr": 0.023026181000204815,
+    "ops": 43.42882564812224,
+    "total": 0.023026181000204815,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=5% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "5% true"
+   },
+   "param": "pycauset,bool @ full,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.017105250999975397,
+    "max": 0.017105250999975397,
+    "mean": 0.017105250999975397,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.017105250999975397,
+    "iqr": 0.0,
+    "q1": 0.017105250999975397,
+    "q3": 0.017105250999975397,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.017105250999975397,
+    "hd15iqr": 0.017105250999975397,
+    "ops": 58.461580014314805,
+    "total": 0.017105250999975397,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=5% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "5% true"
+   },
+   "param": "numpy,bool @ full,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02285869300021659,
+    "max": 0.02285869300021659,
+    "mean": 0.02285869300021659,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02285869300021659,
+    "iqr": 0.0,
+    "q1": 0.02285869300021659,
+    "q3": 0.02285869300021659,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02285869300021659,
+    "hd15iqr": 0.02285869300021659,
+    "ops": 43.74703313048234,
+    "total": 0.02285869300021659,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=5% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "5% true"
+   },
+   "param": "pycauset,full @ bool,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02393476599991118,
+    "max": 0.02393476599991118,
+    "mean": 0.02393476599991118,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02393476599991118,
+    "iqr": 0.0,
+    "q1": 0.02393476599991118,
+    "q3": 0.02393476599991118,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02393476599991118,
+    "hd15iqr": 0.02393476599991118,
+    "ops": 41.78022881041373,
+    "total": 0.02393476599991118,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=5% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "5% true"
+   },
+   "param": "numpy,full @ bool,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02280217499992432,
+    "max": 0.02280217499992432,
+    "mean": 0.02280217499992432,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02280217499992432,
+    "iqr": 0.0,
+    "q1": 0.02280217499992432,
+    "q3": 0.02280217499992432,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02280217499992432,
+    "hd15iqr": 0.02280217499992432,
+    "ops": 43.85546554235809,
+    "total": 0.02280217499992432,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=5% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "5% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.023738277000120434,
+    "max": 0.023738277000120434,
+    "mean": 0.023738277000120434,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.023738277000120434,
+    "iqr": 0.0,
+    "q1": 0.023738277000120434,
+    "q3": 0.023738277000120434,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.023738277000120434,
+    "hd15iqr": 0.023738277000120434,
+    "ops": 42.126056579208615,
+    "total": 0.023738277000120434,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=5% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=5% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "5% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,5% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022702383999785525,
+    "max": 0.022702383999785525,
+    "mean": 0.022702383999785525,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022702383999785525,
+    "iqr": 0.0,
+    "q1": 0.022702383999785525,
+    "q3": 0.022702383999785525,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022702383999785525,
+    "hd15iqr": 0.022702383999785525,
+    "ops": 44.048237401386885,
+    "total": 0.022702383999785525,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=20% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "20% true"
+   },
+   "param": "pycauset,bool @ full,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06263701000034416,
+    "max": 0.06263701000034416,
+    "mean": 0.06263701000034416,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06263701000034416,
+    "iqr": 0.0,
+    "q1": 0.06263701000034416,
+    "q3": 0.06263701000034416,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06263701000034416,
+    "hd15iqr": 0.06263701000034416,
+    "ops": 15.965002160775322,
+    "total": 0.06263701000034416,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=20% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "20% true"
+   },
+   "param": "numpy,bool @ full,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022563454999726673,
+    "max": 0.022563454999726673,
+    "mean": 0.022563454999726673,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022563454999726673,
+    "iqr": 0.0,
+    "q1": 0.022563454999726673,
+    "q3": 0.022563454999726673,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022563454999726673,
+    "hd15iqr": 0.022563454999726673,
+    "ops": 44.3194537366779,
+    "total": 0.022563454999726673,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=20% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "20% true"
+   },
+   "param": "pycauset,full @ bool,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024546366999857128,
+    "max": 0.024546366999857128,
+    "mean": 0.024546366999857128,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024546366999857128,
+    "iqr": 0.0,
+    "q1": 0.024546366999857128,
+    "q3": 0.024546366999857128,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024546366999857128,
+    "hd15iqr": 0.024546366999857128,
+    "ops": 40.73922629796175,
+    "total": 0.024546366999857128,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=20% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "20% true"
+   },
+   "param": "numpy,full @ bool,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022527044000071328,
+    "max": 0.022527044000071328,
+    "mean": 0.022527044000071328,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022527044000071328,
+    "iqr": 0.0,
+    "q1": 0.022527044000071328,
+    "q3": 0.022527044000071328,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022527044000071328,
+    "hd15iqr": 0.022527044000071328,
+    "ops": 44.39108832906944,
+    "total": 0.022527044000071328,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=20% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "20% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024044150000008813,
+    "max": 0.024044150000008813,
+    "mean": 0.024044150000008813,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024044150000008813,
+    "iqr": 0.0,
+    "q1": 0.024044150000008813,
+    "q3": 0.024044150000008813,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024044150000008813,
+    "hd15iqr": 0.024044150000008813,
+    "ops": 41.59015810497079,
+    "total": 0.024044150000008813,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=20% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=20% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "20% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,20% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024064273000021785,
+    "max": 0.024064273000021785,
+    "mean": 0.024064273000021785,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024064273000021785,
+    "iqr": 0.0,
+    "q1": 0.024064273000021785,
+    "q3": 0.024064273000021785,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024064273000021785,
+    "hd15iqr": 0.024064273000021785,
+    "ops": 41.55537962850965,
+    "total": 0.024064273000021785,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=50% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "50% true"
+   },
+   "param": "pycauset,bool @ full,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1391348439997273,
+    "max": 0.1391348439997273,
+    "mean": 0.1391348439997273,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.1391348439997273,
+    "iqr": 0.0,
+    "q1": 0.1391348439997273,
+    "q3": 0.1391348439997273,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.1391348439997273,
+    "hd15iqr": 0.1391348439997273,
+    "ops": 7.187272226373143,
+    "total": 0.1391348439997273,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=50% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "50% true"
+   },
+   "param": "numpy,bool @ full,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.023042029999942315,
+    "max": 0.023042029999942315,
+    "mean": 0.023042029999942315,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.023042029999942315,
+    "iqr": 0.0,
+    "q1": 0.023042029999942315,
+    "q3": 0.023042029999942315,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.023042029999942315,
+    "hd15iqr": 0.023042029999942315,
+    "ops": 43.39895399851938,
+    "total": 0.023042029999942315,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=50% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "50% true"
+   },
+   "param": "pycauset,full @ bool,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02379761399970448,
+    "max": 0.02379761399970448,
+    "mean": 0.02379761399970448,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02379761399970448,
+    "iqr": 0.0,
+    "q1": 0.02379761399970448,
+    "q3": 0.02379761399970448,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02379761399970448,
+    "hd15iqr": 0.02379761399970448,
+    "ops": 42.02101941868702,
+    "total": 0.02379761399970448,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=50% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "50% true"
+   },
+   "param": "numpy,full @ bool,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02298942600009468,
+    "max": 0.02298942600009468,
+    "mean": 0.02298942600009468,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02298942600009468,
+    "iqr": 0.0,
+    "q1": 0.02298942600009468,
+    "q3": 0.02298942600009468,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02298942600009468,
+    "hd15iqr": 0.02298942600009468,
+    "ops": 43.498258721025984,
+    "total": 0.02298942600009468,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=50% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "50% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.023985395000181597,
+    "max": 0.023985395000181597,
+    "mean": 0.023985395000181597,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.023985395000181597,
+    "iqr": 0.0,
+    "q1": 0.023985395000181597,
+    "q3": 0.023985395000181597,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.023985395000181597,
+    "hd15iqr": 0.023985395000181597,
+    "ops": 41.692038008647714,
+    "total": 0.023985395000181597,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=50% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=50% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "50% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,50% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022598486999868328,
+    "max": 0.022598486999868328,
+    "mean": 0.022598486999868328,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022598486999868328,
+    "iqr": 0.0,
+    "q1": 0.022598486999868328,
+    "q3": 0.022598486999868328,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022598486999868328,
+    "hd15iqr": 0.022598486999868328,
+    "ops": 44.250750061534056,
+    "total": 0.022598486999868328,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool @ full,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool @ full,case=100% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool @ full",
+    "case": "100% true"
+   },
+   "param": "pycauset,bool @ full,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2254175159996521,
+    "max": 0.2254175159996521,
+    "mean": 0.2254175159996521,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2254175159996521,
+    "iqr": 0.0,
+    "q1": 0.2254175159996521,
+    "q3": 0.2254175159996521,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2254175159996521,
+    "hd15iqr": 0.2254175159996521,
+    "ops": 4.436212490255386,
+    "total": 0.2254175159996521,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool @ full,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool @ full,case=100% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool @ full",
+    "case": "100% true"
+   },
+   "param": "numpy,bool @ full,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022824545999810653,
+    "max": 0.022824545999810653,
+    "mean": 0.022824545999810653,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022824545999810653,
+    "iqr": 0.0,
+    "q1": 0.022824545999810653,
+    "q3": 0.022824545999810653,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022824545999810653,
+    "hd15iqr": 0.022824545999810653,
+    "ops": 43.81248152792593,
+    "total": 0.022824545999810653,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=full @ bool,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=full @ bool,case=100% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "full @ bool",
+    "case": "100% true"
+   },
+   "param": "pycauset,full @ bool,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.024015192999740975,
+    "max": 0.024015192999740975,
+    "mean": 0.024015192999740975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.024015192999740975,
+    "iqr": 0.0,
+    "q1": 0.024015192999740975,
+    "q3": 0.024015192999740975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.024015192999740975,
+    "hd15iqr": 0.024015192999740975,
+    "ops": 41.6403066180141,
+    "total": 0.024015192999740975,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=full @ bool,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=full @ bool,case=100% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "full @ bool",
+    "case": "100% true"
+   },
+   "param": "numpy,full @ bool,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.022615839000081905,
+    "max": 0.022615839000081905,
+    "mean": 0.022615839000081905,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.022615839000081905,
+    "iqr": 0.0,
+    "q1": 0.022615839000081905,
+    "q3": 0.022615839000081905,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.022615839000081905,
+    "hd15iqr": 0.022615839000081905,
+    "ops": 44.21679867796983,
+    "total": 0.022615839000081905,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=pycauset,call=bool written out as floats first; then @ full,case=100% true]",
+   "params": {
+    "impl": "pycauset",
+    "call": "bool written out as floats first; then @ full",
+    "case": "100% true"
+   },
+   "param": "pycauset,bool written out as floats first; then @ full,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02372486600006596,
+    "max": 0.02372486600006596,
+    "mean": 0.02372486600006596,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02372486600006596,
+    "iqr": 0.0,
+    "q1": 0.02372486600006596,
+    "q3": 0.02372486600006596,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02372486600006596,
+    "hd15iqr": 0.02372486600006596,
+    "ops": 42.14986925520338,
+    "total": 0.02372486600006596,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "odd",
+   "name": "fullness[impl=numpy,call=bool written out as floats first; then @ full,case=100% true]",
+   "fullname": "odd_inputs::odd::fullness[impl=numpy,call=bool written out as floats first; then @ full,case=100% true]",
+   "params": {
+    "impl": "numpy",
+    "call": "bool written out as floats first; then @ full",
+    "case": "100% true"
+   },
+   "param": "numpy,bool written out as floats first; then @ full,100% true",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02285879600003682,
+    "max": 0.02285879600003682,
+    "mean": 0.02285879600003682,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02285879600003682,
+    "iqr": 0.0,
+    "q1": 0.02285879600003682,
+    "q3": 0.02285879600003682,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02285879600003682,
+    "hd15iqr": 0.02285879600003682,
+    "ops": 43.74683601001511,
+    "total": 0.02285879600003682,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-28T03:43:18.760410+00:00",
+ "version": "5.1.0",
+ "suite": "odd_inputs",
+ "argv": [
+  "/home/user/r3",
+  "fullness"
+ ],
+ "profile": {
+  "name": "cloud-provable-route",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "7162"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "installed",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "cores": 4,
+   "ram": 14338285568
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 5.614
+}
