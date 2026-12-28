@@ -347,7 +347,7 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, const F& f, Lines li
         const core::Plan plan = entry_plan(name, in, result_bytes_of(a.rows(), a.cols(), dt, st));
         return rows<R, Out>(a, f, lines == Lines::Flat, st, diag, dt, name);
     };
-    ((dt == MatrixTraits<Outs>::data_type ? (out = one(type_tag<Outs>{}), true) : false) || ...);
+    visit_dtype_in<Outs...>(dt, [&](auto tag) { out = one(tag); });
     if (!out) throw std::logic_error(std::string(name) + ": no result type " + dtype_name(dt));
     return out;
 }

@@ -881,7 +881,7 @@ template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32
 // go<C, Out>() for the stored type Out of a result of dtype d among Outs.
 template <typename C, typename Go, typename... Outs>
 void run_stored(DataType d, const Go& go, std::tuple<Outs...>*) {
-    const bool done = ((d == MatrixTraits<Outs>::data_type ? (go.template operator()<C, Outs>(), true) : false) || ...);
+    const bool done = visit_dtype_in<Outs...>(d, [&](auto tag) { go.template operator()<C, typename decltype(tag)::type>(); });
     if (!done) throw std::logic_error(std::string("zip: no result type ") + dtype_name(d) + " for this compute type");
 }
 
