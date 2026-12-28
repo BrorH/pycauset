@@ -675,6 +675,18 @@ bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
     return reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed());
 }
 
+// n values of a read row into the output row: a run of columns side by side, or value q (column c[q])
+// to output column k[q]. Functions of their own, not loops inside a walk's lambda: there the picked
+// loop served runs too, and its speed moved with the code compiled around it (S.flatten()).
+template <typename T, typename R>
+void place_run(T* __restrict d, const R* __restrict v, uint64_t n) {
+    for (uint64_t q = 0; q < n; ++q) d[q] = narrow<T>(v[q]);
+}
+template <typename T, typename R>
+void place_picked(T* __restrict d, const uint64_t* __restrict k, const R* __restrict v, const uint64_t* __restrict c, uint64_t n, uint64_t x0) {
+    for (uint64_t q = 0; q < n; ++q) d[k[q]] = narrow<T>(v[c[q] - x0]);
+}
+
 // Selected rows [r0, r1) x columns [c0, c1) of rows_into's row route into dst (c1 - c0 values a row),
 // on this thread. A run of columns in its own type is read into its place, no buffer between.
 template <typename T, typename R>
@@ -694,11 +706,7 @@ void selected_block(const RowSource<R>& src, Positions rows, const Columns& cols
     }
     each_selected(src, rows, cols, r0, r1, c0, c1, [&, cp = cols.p](uint64_t r, uint64_t c, uint64_t e, const R* x, uint64_t lo) {
         T* const __restrict d = dst + (r - r0) * w + (c - c0);
-        if (cols.run) {
-            const R* const __restrict s = x + (cols.lo + c - lo);
-            for (uint64_t k = 0; k < e - c; ++k) d[k] = narrow<T>(s[k]);
-            return;
-        }
+        if (cols.run) return place_run(d, x + (cols.lo + c - lo), e - c);
         for (uint64_t k = c; k < e; ++k) d[k - c] = narrow<T>(x[cp[k] - lo]);
     });
 }
@@ -768,6 +776,7 @@ template <typename T, typename Out>
 void pieces_into(const MatrixBase& a, Positions rows, Positions cols, Out& result) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size();
+    const bool run = cols.is_run();
     debug_trace::set_last("gather_rows.pieces");
     const std::vector<uint64_t> ro = by_position(rows);
     // A band's selected rows are written in place, in the writer's bytes (in RAM and through the
@@ -790,8 +799,9 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, Out& resul
                 if (at[r + 1] > at[r]) dst[r] = out.flat(ro[at[r]] * nc, nc);
         });
     }, [&](uint64_t r, const uint64_t* c, const uint64_t* e, const uint64_t* k, uint64_t x0, const R* v) {
-        T* const d = dst[r];
-        for (; c < e; ++c, ++k) d[*k] = narrow<T>(v[*c - x0]);
+        if (c == e) return;
+        if (run) place_run(dst[r] + *k, v + (*c - x0), e - c);
+        else place_picked(dst[r], k, v, c, e - c, x0);
     }, [&](uint64_t, uint64_t, const std::vector<uint64_t>& at) {
         ParallelBlocks(dst.size(), nc, [&](size_t r0, size_t r1) {
             for (size_t r = r0; r < r1; ++r) {

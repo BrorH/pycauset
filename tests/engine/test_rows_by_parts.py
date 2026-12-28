@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 LONG = 150_001  # (past the 65,536 values a gather reads of a row at once)
-RAGGED = {"run": np.arange(70, LONG - 13), "step": np.arange(5, LONG, 7), "far": np.array([0, 3, 90_000, 90_001, LONG - 1]),
+RAGGED = {"run": np.arange(70, LONG - 13), "step": np.arange(5, LONG, 7),
+          "far": np.array([0, 3, 90_000, 90_001, LONG - 1]),
           "back": np.arange(LONG - 1, -1, -1), "repeated": np.array([9, 9, 140_000, 9])}
 
 
@@ -97,11 +98,13 @@ def test_a_long_row_takes_no_whole_row_of_scratch(tmp_path):
     pc.save(pc.vector(np.arange(n, dtype="float64")), path)
     v = pc.load(path)
     row = n * 8
-    for f in (lambda: v.flatten(), lambda: v.reshape(1000, -1), lambda: (2.5 * v).flatten(), lambda: v.reshape(1, -1).flatten()):
+    for f in (lambda: v.flatten(), lambda: v.reshape(1000, -1), lambda: (2.5 * v).flatten(),
+              lambda: v.reshape(1, -1).flatten()):
         peak, out = scratch_of(f)
         assert float(to_np(out).ravel()[-1]) in (n - 1.0, 2.5 * (n - 1))
         assert peak < row, f"{peak / row:.1f} rows of scratch"
     f16 = pc.matrix(np.ones((1, n), "float16"))
     assert scratch_of(lambda: f16.flatten())[0] < row
     threads = pc.get_num_threads()
-    assert scratch_of(lambda: pc.nonzero(v))[0] < row + threads * (16 * 4096 * 8 + 4096)  # (its bits, and a block a thread)
+    # (its bits, and a block a thread)
+    assert scratch_of(lambda: pc.nonzero(v))[0] < row + threads * (16 * 4096 * 8 + 4096)
