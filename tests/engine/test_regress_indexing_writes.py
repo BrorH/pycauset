@@ -1013,6 +1013,26 @@ def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
     assert np.asarray(c).tolist() == [1 - 1j, 3j]
 
 
+def test_an_empty_vector_is_written_as_an_empty_selection_of_a_longer_one():
+    # An empty vector had a write route of its own (no cast warning, other error texts).
+    def outcome(v, key, val):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            try:
+                v[key] = val
+                end = "ok"
+            except (ValueError, TypeError, OverflowError) as e:
+                end = type(e).__name__
+        return end, [w.category for w in seen]
+
+    for dt in ("int8", "float64", "bool", "complex128"):
+        for val in (1, 300, 1j, np.arange(3), np.arange(1), np.array([1j]), [], [300], np.zeros(0),
+                    pc.vector([1.0, 2.0])):
+            want = outcome(pc.zeros(5, dtype=dt), slice(2, 2), val)
+            for key in (slice(None), ..., [], np.zeros(0, bool)):
+                assert outcome(pc.zeros(0, dtype=dt), key, val) == want, (dt, key, val)
+
+
 def test_an_ellipsis_in_a_matrix_key_stands_for_the_missing_axes():
     # M[1, ..., 2], M[..., 1, 2], M[1, 2, ...] raised "too many indices"; M[..., ...]
     # was accepted (NumPy: a single ellipsis).

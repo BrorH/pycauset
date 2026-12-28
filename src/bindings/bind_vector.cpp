@@ -162,93 +162,28 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     return matrixbase_getitem_parsed(*pycauset::as_row_matrix(v), {make_scalar_index(0, 1), std::move(s)});
 }
 
-// A dense vector's selection written through its 1 x n row (the matrix's bulk writes: one pass
-// over the storage, NumPy's broadcasting, casts and warnings, all or nothing; element by element
-// through Python objects it was 50-80x NumPy). The row shares the vector's storage, so its write
-// copies it (copy on write) and the vector takes the written copy. False: not this case (a unit
-// vector).
-inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py::object& value) {
+// v[key] = value: one element by the element rules; any other key through the vector's 1 x n row
+// (the matrix's bulk writes: one pass over the storage, NumPy's broadcasting, casts and warnings,
+// all or nothing). The row shares the vector's storage, so its write copies it (copy on write) and
+// the vector takes the written copy.
+inline void vector_setitem(VectorBase& v, const py::object& key, const py::object& value) {
     using namespace pycauset_bindings::indexing;
-    if (v.get_structure() != pycauset::Structure::VECTOR || v.size() == 0) return false;
-    // One element: the element path (through the row, copy on write would copy the vector).
-    if (vector_key(v, key).is_scalar) return false;
+    pycauset_bindings::refuse_time_values(value);
+    // (One element through the row: copy on write would copy the vector.)
+    if (const SliceInfo s = vector_key(v, key); s.is_scalar) return vector_element_set(v, s.index, value);
     // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
     if (py::isinstance<py::array>(value) || is_matrix_object(value)) {
         const py::tuple shape = value.attr("shape");
         if (shape.size() > 1 && shape[0].cast<int64_t>() != 1)
             throw py::value_error("could not broadcast a " + std::to_string(shape.size()) + "-D value into a vector selection");
     }
-    // The vector's own key (`...` stands for no axis) as the row's column key.
-    const py::object k = py::make_tuple(0, vector_row_key(key));
-    vector_fold_value_view(v);
+    vector_fold_value_view(v);  // a unit vector: read-only
     const bool alone = v.holds_storage_alone();  // (before the row holds it too)
     auto row = pycauset::as_row_matrix(v);
     if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
-    matrixbase_setitem_dispatch(*row, k, value);
+    // The vector's own key (`...` stands for no axis) as the row's column key.
+    matrixbase_setitem_dispatch(*row, py::make_tuple(0, vector_row_key(key)), value);
     if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
-    return true;
-}
-
-// v[key] = value: a scalar, or an array-like with one entry per selected element (or one).
-inline void vector_setitem(VectorBase& v, const py::object& key, const py::object& value) {
-    using namespace pycauset_bindings::indexing;
-    pycauset_bindings::refuse_time_values(value);
-    if (!PyLong_Check(key.ptr()) && vector_setitem_as_row(v, key, value)) return;
-    const SliceInfo s = vector_key(v, key);
-    if (s.is_scalar) {
-        vector_element_set(v, s.index, value);
-        return;
-    }
-    const std::vector<uint64_t> pos = slice_positions(s);
-    py::list flat;
-    // A flat list or tuple of Python numbers is taken as it is: through NumPy, a list holding
-    // an integer of 2^63 or more next to a small one became float64, and a uint64 vector
-    // stored 2^63 for it.
-    bool plain_sequence = py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value);
-    if (plain_sequence) {
-        for (const py::handle item : value) {
-            if (!(py::isinstance<py::int_>(item) || py::isinstance<py::float_>(item) || PyComplex_Check(item.ptr()))) {
-                plain_sequence = false;
-                break;
-            }
-        }
-    }
-    if (plain_sequence) {
-        flat = py::list(value);
-    } else if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
-        is_matrix_object(value) || is_vector_object(value)) {
-        py::array arr = py::module_::import("numpy").attr("asarray")(value);
-        if (arr.ndim() > 1)
-            throw py::value_error("could not broadcast a " + std::to_string(arr.ndim()) + "-D value into a vector selection");
-        flat = arr.attr("ravel")().attr("tolist")();
-    } else {
-        flat.append(value);
-    }
-    const size_t nv = py::len(flat);
-    if (nv != 1 && nv != pos.size()) {
-        throw py::value_error("could not broadcast input array from shape (" + std::to_string(nv) + ",) into shape (" +
-                              std::to_string(pos.size()) + ",)");
-    }
-    // An empty selection still converts a single value, as NumPy (an empty int8 vector took
-    // nan, 1 + 2j and 300 without an error; a non-empty vector's empty selection raised): into a
-    // one-element scratch vector of the dtype, the element setter's rules and errors.
-    if (pos.empty() && nv == 1) {
-        auto scratch = pycauset::ObjectFactory::create_vector(1, v.get_data_type(), pycauset::Structure::VECTOR);
-        vector_element_set(*scratch, 0, flat[0]);
-        return;
-    }
-    // All or nothing, as matrices: a value that does not convert (int8 300) stopped the loop with
-    // the earlier elements written. The written elements get their old values back.
-    std::vector<py::object> old;
-    old.reserve(pos.size());
-    for (const uint64_t p : pos) old.push_back(vector_element_get(v, p));
-    size_t k = 0;
-    try {
-        for (; k < pos.size(); ++k) vector_element_set(v, pos[k], flat[nv == 1 ? 0 : k]);
-    } catch (...) {
-        for (size_t r = 0; r < k; ++r) vector_element_set(v, pos[r], old[r]);
-        throw;
-    }
 }
 
 // v.T: a view of v itself, no copy (NumPy's transpose of a 1-d array).
