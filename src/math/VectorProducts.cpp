@@ -340,8 +340,8 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
     visit_dtype(c, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (values::is_compute_v<T>) {
-            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data(PYCAUSET_READ);
-            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data(PYCAUSET_READ);
+            const T* x = cls::expect<DenseMatrix<T>>(*ra).data(PYCAUSET_READ);
+            const T* y = cls::expect<DenseMatrix<T>>(*rb).data(PYCAUSET_READ);
             // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
             const bool half = rules::float_part_bits(r) == 16;
             const auto mul = [&](auto p, auto q) {  // (auto: MSVC, CLAUDE.md)

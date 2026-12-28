@@ -60,7 +60,7 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     // The cells in the bit +- bit result dtype (int8: 0 / 1 sums).
     const DataType r = promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
                                           a.get_data_type(), a.get_data_type()).result_dtype;
-    const auto& bits = static_cast<const TriangularMatrix<bool>&>(a);  // (bit, triangular: the class)
+    const auto& bits = cls::expect<TriangularMatrix<bool>>(a);
     std::unique_ptr<BitClosureMatrix> out;
     if (r == DataType::INT8) out = std::make_unique<BitClosure<int8_t>>(bits, sign_op);
     else if (r == DataType::INT32) out = std::make_unique<BitClosure<int32_t>>(bits, sign_op);

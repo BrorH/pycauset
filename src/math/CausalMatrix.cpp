@@ -111,7 +111,7 @@ std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
     if (const auto* t = cls::causal(c))
         return cached<std::vector<uint32_t>>(*t, "ranks", "", [&] { return order::chain_ranks(*order::relation_of(*t)); });
     const auto d = write_out(c);
-    return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
+    return ranks_dense(cls::expect<DenseMatrix<bool>>(*d));
 }
 
 std::vector<uint64_t> longest_chain(const MatrixBase& c) {
@@ -121,7 +121,7 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     const auto* t = cls::causal(c);
     const auto rel = t ? order::relation_of(*t) : nullptr;  // (the relation's pair test: no bits built)
     if (!t && !(hold = write_out(c))) throw std::logic_error("longest_chain: write_out failed");
-    const auto* d = static_cast<const DenseMatrix<bool>*>(hold.get());
+    const auto* d = hold ? &cls::expect<DenseMatrix<bool>>(*hold) : nullptr;
     auto related = [&](uint64_t i, uint64_t j) { return rel ? (i < j && rel->pair(i, j)) : d->get(i, j); };
     // The first element of the largest rank, then at each step the first (by index) of its
     // predecessors one rank below (the Python loop's choices, kept).

@@ -44,14 +44,13 @@ namespace {
 // int8..int64, uint8..uint32, float32 or float64. Every output is the exact sum of the selected
 // values, rounded once to R (order::product); an integer sum that does not fit R raises.
 template <typename R>
-bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = result.get_data_type() == MatrixTraits<R>::data_type ? &cls::expect<DenseVector<R>>(result) : nullptr;
-    if (!out || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
+bool bit_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<R>& out) {
+    if (m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     const auto b = order::relation_of(m);
     if (!b) return false;
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
-    R* y = out->data(PYCAUSET_RAW);
+    R* y = out.data(PYCAUSET_RAW);
     if constexpr (!rules::Rules<R>::is_float) {
         const uint64_t* xb = cls::data<bool>(v, PYCAUSET_READ);  // the packed words of a bool vector
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
@@ -70,7 +69,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
         auto x = vector_values<double>(v);
         order::product<R>(*b, tr, x.data(), 1, y);
     }
-    out->set_scalar(1.0);
+    out.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.bit");
     return true;
 }
@@ -125,10 +124,9 @@ namespace {
 // the complex product added 0 * inf from the diagonal's imaginary zero. False when the reader
 // does not read the operand (a window): the caller goes on to the general routes.
 template <typename W>
-bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
+bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, DenseVector<W>& out) {
     const uint64_t n = m.rows();
-    if (!out || m.get_structure() != Structure::DIAGONAL || n != m.cols() || out->size() != n) return false;
+    if (m.get_structure() != Structure::DIAGONAL || n != m.cols() || out.size() != n) return false;
     const core::PoolScratch<W> xs(n);
     read_rows(*as_row_matrix(v), 0, 1, xs.get());
     const W* x = xs.get();
@@ -137,15 +135,15 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
         const core::PoolScratch<double> ds(n);
         read_diagonal(m, ds.get());
         const double* d = ds.get();
-        out->fill([&](uint64_t i) { return d[i] * x[i]; });
+        out.fill([&](uint64_t i) { return d[i] * x[i]; });
     } else {
         const core::PoolScratch<std::complex<double>> ds(n);
         read_diagonal(m, ds.get());
         const std::complex<double>* d = ds.get();
         if constexpr (rules::Rules<W>::is_complex)
-            out->fill([&](uint64_t i) { return d[i] * x[i]; });
+            out.fill([&](uint64_t i) { return d[i] * x[i]; });
     }
-    out->set_scalar(1.0);
+    out.set_scalar(1.0);
     debug_trace::set_last(rules::Rules<W>::is_complex ? "cpu.matvec.diagonal_c128" : "cpu.matvec.diagonal_f64");
     return true;
 }
@@ -167,72 +165,66 @@ void parts_gemv(CBLAS_TRANSPOSE t, int r, int c, const T* a, int ld, const W* x,
     }
 }
 
+// y = (C +- C^T) x k for a lazy closure (contract (1) above). False: not this case.
+bool closure_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<double>& out) {
+    const BitClosureMatrix* cl = cls::lazy_closure(m);
+    const std::optional<double> unit = cl ? cl->bit_unit() : std::nullopt;
+    if (!unit || !(std::abs(*unit) < 1073741824.0) || is_complex_dtype(v.get_data_type())) return false;
+    debug_trace::set_last("cpu.matvec.bit_closure");
+    const auto b = order::relation_of(cl->bits());
+    auto x = vector_values<double>(v);
+    // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
+    // summed exactly and rounded once; then the factor.
+    double* y = out.data(PYCAUSET_RAW);
+    order::closure_product(*b, cl->sign(), x.data(), 1, y);
+    for (uint64_t i = 0, n = m.rows(); i < n; ++i) y[i] *= *unit;
+    out.set_scalar(1.0);
+    return true;
+}
+
+// A cast view k * C (either orientation): L * (C x) or L * (C^T x) over the bits, L the
+// value of a set bit, when a clear bit reads 0, plus D x for a diagonal shift D (C + I;
+// the structured block reader would unpack every bit, many times slower than the eager
+// packed product). False: not this case.
+bool bit_scaled_matvec(const MatrixBase& m, const VectorBase& v, DenseVector<double>& out) {
+    if (is_complex_dtype(v.get_data_type())) return false;
+    bool done = false;
+    cls::with_view<BitScaledMatrix>(m, [&](const auto& k) {
+        if (k.is_materialized() || k.is_subview() || m.get_scalar().imag() != 0.0 || k.zero() != 0) return;
+        const double L = view_value(k.one(), m.get_scalar(), false).real();
+        const double D = k.diag() ? view_value(*k.diag(), m.get_scalar(), false).real() : 0.0;
+        if (!std::isfinite(L) || !std::isfinite(D)) return;
+        const auto b = order::relation_of(k.bits());
+        const bool tr = m.is_transposed();
+        const uint64_t ny = tr ? b->cols() : b->rows();
+        const auto x = vector_values<double>(v);
+        std::vector<double> acc(ny);
+        debug_trace::set_last("cpu.matvec.bit_scaled");
+        order::product<double>(*b, tr, x.data(), 1, acc.data());
+        if (D != 0.0) out.fill([&](uint64_t i) { return L * acc[i] + D * x[i]; });
+        else out.fill([&](uint64_t i) { return L * acc[i]; });
+        out.set_scalar(1.0);
+        done = true;
+    });
+    return done;
+}
 }  // namespace
 
 void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
-    if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
-        auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr;
-        const std::optional<double> unit = cl->bit_unit();
-        const double k = unit.value_or(0.0);
-        if (out && unit && std::abs(k) < 1073741824.0 &&
-            v.get_data_type() != DataType::COMPLEX64 &&
-            v.get_data_type() != DataType::COMPLEX128) {
-            debug_trace::set_last("cpu.matvec.bit_closure");
-            const auto b = order::relation_of(cl->bits());
-            const uint64_t n = rows;
-            auto x = vector_values<double>(v);
-            // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
-            // summed exactly and rounded once; then the factor.
-            double* y = out->data(PYCAUSET_RAW);
-            order::closure_product(*b, cl->sign(), x.data(), 1, y);
-            for (uint64_t i = 0; i < n; ++i) y[i] *= k;
-            out->set_scalar(1.0);
-            return;
-        }
-    }
-    // A cast view k * C (either orientation): L * (C x) or L * (C^T x) over the bits, L the
-    // value of a set bit, when a clear bit reads 0, plus D x for a diagonal shift D (C + I;
-    // the structured block reader would unpack every bit, many times slower than the eager
-    // packed product).
-    if (auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr) {
-        struct Unit { double L, D; const TriangularMatrix<bool>* bits; };
-        auto unit = [&]() -> std::optional<Unit> {
-            auto from = [&](const auto* k) -> std::optional<Unit> {
-                if (!k || k->is_materialized() || k->is_subview() || m.get_scalar().imag() != 0.0 || k->zero() != 0) return std::nullopt;
-                const double L = view_value(k->one(), m.get_scalar(), false).real();
-                const double D = k->diag() ? view_value(*k->diag(), m.get_scalar(), false).real() : 0.0;
-                if (!std::isfinite(L) || !std::isfinite(D)) return std::nullopt;
-                return Unit{L, D, &k->bits()};
-            };
-            std::optional<Unit> r;
-            cls::with_view<BitScaledMatrix>(m, [&](const auto& k) { r = from(&k); });
-            return r;
-        };
-        const DataType vt = v.get_data_type();
-        const bool real_v = vt != DataType::COMPLEX64 && vt != DataType::COMPLEX128;
-        if (const auto u = real_v ? unit() : std::nullopt) {
-            const auto b = order::relation_of(*u->bits);
-            const bool tr = m.is_transposed();
-            const uint64_t ny = tr ? b->cols() : b->rows();
-            const auto x = vector_values<double>(v);
-            std::vector<double> acc(ny);
-            debug_trace::set_last("cpu.matvec.bit_scaled");
-            order::product<double>(*b, tr, x.data(), 1, acc.data());
-            if (u->D != 0.0) out->fill([&](uint64_t i) { return u->L * acc[i] + u->D * x[i]; });
-            else out->fill([&](uint64_t i) { return u->L * acc[i]; });
-            out->set_scalar(1.0);
-            return;
-        }
-    }
-    // Bits times a real vector, the result int8..int64, uint8..uint32, float32 or float64.
     bool bits_done = false;
+    visit_dtype_in<double>(result.get_data_type(), [&](auto) {
+        auto& out = cls::expect<DenseVector<double>>(result);
+        bits_done = closure_matvec(m, v, out) || bit_scaled_matvec(m, v, out);
+    });
+    if (bits_done) return;
+    // Bits times a real vector, the result int8..int64, uint8..uint32, float32 or float64.
     visit_dtype(result.get_data_type(), [&](auto tag) {
         using R = typename decltype(tag)::type;
         using Rl = rules::Rules<R>;
         if constexpr ((Rl::is_int && (Rl::kind == rules::Kind::Signed || sizeof(R) < 8)) || (Rl::is_real && sizeof(R) >= 4))
-            bits_done = bit_matvec<R>(m, v, result);
+            bits_done = bit_matvec<R>(m, v, cls::expect<DenseVector<R>>(result));
     });
     if (bits_done) return;
     // A matrix with a float32 / float64 / complex result: a block of rows at a time through the
@@ -250,13 +242,12 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         using T = decltype(zero);
         using W = decltype(wzero);
         constexpr bool kParts = rules::Rules<W>::is_complex && !rules::Rules<T>::is_complex;  // (else T is W)
-        auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
-        if (!out) return false;
+        auto& out = cls::expect<DenseVector<W>>(result);
         if constexpr (kParts)
             if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) return false;
         const uint64_t cols = m.cols();
         const auto x = vector_values<W>(v);
-        W* y = out->data(PYCAUSET_RAW);
+        W* y = out.data(PYCAUSET_RAW);
         if (!cols) std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if constexpr (kParts)
             if (!all_finite(x.data(), cols))
@@ -293,7 +284,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
                 if (!all_finite(y, rows))
                     return false;
-            out->set_scalar(1.0);
+            out.set_scalar(1.0);
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
         }
@@ -336,13 +327,18 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if constexpr (kParts)  // (a non-finite sum: the complex read's terms, NumPy's nan from inf * 0j)
             if (!all_finite(y, rows))
                 return false;
-        out->set_scalar(1.0);
+        out.set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
                               : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"
                               : std::is_same_v<W, std::complex<float>> ? "cpu.matvec.rows_c64" : "cpu.matvec.rows_c128");
         return true;
     };
-    if (diagonal_matvec_wide<double>(m, v, result) || diagonal_matvec_wide<std::complex<double>>(m, v, result)) return;
+    bool done = false;
+    visit_dtype_in<double, std::complex<double>>(result.get_data_type(), [&](auto tag) {
+        using W = typename decltype(tag)::type;
+        done = diagonal_matvec_wide<W>(m, v, cls::expect<DenseVector<W>>(result));
+    });
+    if (done) return;
     // A packed class (triangular, the symmetric family) in one pass over its stored rows, half
     // precision too: the half rows' reader below took a mirrored class a stored row and its column
     // at a time, a walk over the whole storage per row (catalog 588: a 4.2 GB float16 symmetric
@@ -355,11 +351,12 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // (int8 / float16 / float64 / bits with a float32, float64 or complex result), read a block
     // of rows at a time in the result's type, never written out whole.
     if (structured || m.get_data_type() != result.get_data_type()) {
-        const std::complex<double> cd(0.0, 0.0);
-        const std::complex<float> cf(0.0f, 0.0f);
-        if (blocked(0.0, 0.0) || blocked(0.0, cd) || blocked(cd, cd) || blocked(0.0f, 0.0f) || blocked(0.0f, cf) ||
-            blocked(cf, cf))
-            return;
+        visit_dtype_in<double, std::complex<double>, float, std::complex<float>>(result.get_data_type(), [&](auto tag) {
+            using W = typename decltype(tag)::type;
+            if constexpr (rules::Rules<W>::is_complex) done = blocked(typename rules::Rules<W>::Real(0), W(0));
+            if (!done) done = blocked(W(0), W(0));
+        });
+        if (done) return;
     }
     throw std::invalid_argument("matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "
                                 "structured matrix or half-precision storage");

@@ -30,7 +30,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
     return visit_dtype(v.get_data_type(), [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         using M = typename DenseMatrixOf<T>::type;
-        const auto& mapper = static_cast<const typename DenseVectorOf<T>::type&>(v).shared_mapper();
+        const auto& mapper = cls::expect<typename DenseVectorOf<T>::type>(v).shared_mapper();
         // (A bool vector's storage is padded to 64 bytes, as a bit matrix's row: DenseVector<bool>.)
         std::unique_ptr<MatrixBase> out = std::make_unique<M>(1, n, mapper);
         out->set_scalar(v.get_scalar());

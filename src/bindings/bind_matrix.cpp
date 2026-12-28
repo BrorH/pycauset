@@ -205,7 +205,7 @@ py::object export_numpy(const MatrixBase& given) {
             pycauset::io::dense_rows<uint64_t>(src, [&](uint64_t r0, uint64_t r1, const uint64_t* words) {
                 pycauset::ParallelFor(r0, r1, [&](size_t i) { pycauset::unpack_bits(words + (i - r0) * stride, 0, cols, dst + i * cols); });
             });
-        }, static_cast<const DenseMatrix<bool>&>(src), out.mutable_data());
+        }, cls::expect<DenseMatrix<bool>>(src), out.mutable_data());
         return out;
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
@@ -711,7 +711,9 @@ void bind_matrix_classes(py::module_& m) {
                  pycauset::MatrixOptions opts;
                  opts.has_diagonal = has_diagonal.cast<bool>();
                  auto m = pycauset::make_matrix(pycauset::Structure::TRIANGULAR, dtype_arg(dtype), dim_arg(n), dim_arg(n), "", opts);
-                 return std::shared_ptr<TriangularMatrixBase>(static_cast<TriangularMatrixBase*>(m.release()));
+                 auto& typed = cls::expect<TriangularMatrixBase>(*m);
+                 m.release();
+                 return std::shared_ptr<TriangularMatrixBase>(&typed);
              }),
              py::arg("n"), py::arg("dtype") = "float64", py::arg("has_diagonal") = py::bool_(false))
         .def_property_readonly("has_diagonal", &TriangularMatrixBase::has_diagonal)

@@ -742,29 +742,28 @@ std::vector<W> read_x(const VectorBase& v, uint64_t n, uint64_t at) {
 }
 
 template <typename W>
-bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBase& v, VectorBase& result) {
+bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBase& v, DenseVector<W>& out) {
     const uint64_t n = m.rows();
-    if (result.get_data_type() != MatrixTraits<W>::data_type || m.get_data_type() != MatrixTraits<W>::data_type ||
+    if (m.get_data_type() != MatrixTraits<W>::data_type ||
         m.get_structure() == Structure::DIAGONAL || n != m.cols() || v.size() != w.c1 - w.c0 ||
-        result.size() != w.r1 - w.r0)
+        out.size() != w.r1 - w.r0)
         return false;
     std::vector<W> y(n);
     if (!packed_t<W>(m, read_x<W>(v, n, w.c0).data(), 1, y.data(), &w)) return false;
-    cls::expect<DenseVector<W>>(result).fill([&](uint64_t i) { return y[w.r0 + i]; });
-    result.set_scalar(1.0);
+    out.fill([&](uint64_t i) { return y[w.r0 + i]; });
+    out.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.packed_window");
     return true;
 }
 
 // The matrix-vector product: a diagonal by its stored diagonal, every other packed class by
 // packed_t with one column.
-template <typename W, typename T = W>
-bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result, StoredMagnitudes* mags = nullptr) {
+template <typename W, typename T>
+bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, DenseVector<W>& out, StoredMagnitudes* mags) {
     const uint64_t n = m.rows();
-    auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
     const std::complex<double> sv = m.get_scalar();
     const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
-    if (!out || m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0)) return false;
+    if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0)) return false;
     const Structure st = m.get_structure();
     // Square packed classes only (x is read n long below; dense operands come here for the
     // blocked reader: a 4 x 6 one overran it).
@@ -772,7 +771,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
     if (m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m)) return false;
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;  // (read_x's)
-    W* y = out->data(PYCAUSET_RAW);
+    W* y = out.data(PYCAUSET_RAW);
     if (st == Structure::DIAGONAL) {
         if (kConverted<T> || mags) return false;  // (their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
@@ -789,12 +788,12 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
             if constexpr (rules::Rules<W>::is_complex) y[i] = cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
             else y[i] = static_cast<W>(sv.real() * raw);
         }
-        out->set_scalar(1.0);
+        out.set_scalar(1.0);
         debug_trace::set_last("cpu.matvec.diagonal");
         return true;
     }
     if (!packed_t<W, T>(m, read_x<W>(v, n, 0).data(), 1, y, nullptr, mags)) return false;
-    out->set_scalar(1.0);
+    out.set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
                           : rules::Rules<T>::is_half ? "cpu.matvec.packed_half"
                           : rules::Rules<T>::is_bool ? "cpu.matvec.packed_bool"
@@ -803,28 +802,40 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
                           : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
     return true;
 }
+
+// packed_matvec_t for m's storage type: W itself, or one read in W (kConverted): integers in double,
+// bool bytes and half precision in a result of their kind.
+template <typename W>
+bool packed_matvec_as(const MatrixBase& m, const VectorBase& v, DenseVector<W>& out, StoredMagnitudes* mags) {
+    using Rw = rules::Rules<W>;
+    bool done = false;
+    visit_dtype(m.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using Rt = rules::Rules<T>;
+        if constexpr (MatrixTraits<T>::data_type == MatrixTraits<W>::data_type ||
+                      (Rw::is_real && (Rt::is_bool || Rt::is_half || (Rt::is_int && sizeof(W) == 8))))
+            done = packed_matvec_t<W, T>(m, v, out, mags);
+    });
+    return done;
+}
+
+// f(y as the DenseVector<W> it is) for a result in one of the packed kernel's types; false for another.
+template <typename F>
+bool with_packed_result(VectorBase& y, const F& f) {
+    bool done = false;
+    visit_dtype_in<float, std::complex<float>, double, std::complex<double>>(y.get_data_type(), [&](auto tag) {
+        done = f(cls::expect<DenseVector<typename decltype(tag)::type>>(y));
+    });
+    return done;
+}
 }  // namespace
 
 bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    bool done = false;
-    // Integer storage read in double (a float64 result); half precision and bool bytes in the
-    // result's type.
-    visit_dtype(m.get_data_type(), [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
-        else if constexpr ((rules::Rules<T>::is_half && rules::Rules<T>::is_real) || rules::Rules<T>::is_bool)
-            done = packed_matvec_t<double, T>(m, v, result) || packed_matvec_t<float, T>(m, v, result);
-        else if constexpr (rules::Rules<T>::is_half)
-            done = packed_matvec_t<std::complex<double>, T>(m, v, result) ||
-                   packed_matvec_t<std::complex<float>, T>(m, v, result);
-    });
-    return done || packed_matvec_t<float>(m, v, result) || packed_matvec_t<std::complex<float>>(m, v, result) ||
-           packed_matvec_t<double>(m, v, result) || packed_matvec_t<std::complex<double>>(m, v, result);
+    return with_packed_result(result, [&](auto& out) { return packed_matvec_as(m, v, out, nullptr); });
 }
 
 bool packed_window_matvec(const MatrixBase& m, const PackedWindow& w, const VectorBase& x, VectorBase& y) {
-    return packed_window_t<float>(m, w, x, y) || packed_window_t<std::complex<float>>(m, w, x, y) ||
-           packed_window_t<double>(m, w, x, y) || packed_window_t<std::complex<double>>(m, w, x, y);
+    return with_packed_result(y, [&](auto& out) { return packed_window_t(m, w, x, out); });
 }
 
 template <typename W>
@@ -935,8 +946,7 @@ namespace pycauset::cpu {
 // its read into `seen` where given (merged). False outside the contract.
 bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen) {
     using namespace cpu_detail;
-    return packed_matvec_t<float>(m, x, y, seen) || packed_matvec_t<std::complex<float>>(m, x, y, seen) ||
-           packed_matvec_t<double>(m, x, y, seen) || packed_matvec_t<std::complex<double>>(m, x, y, seen);
+    return with_packed_result(y, [&](auto& out) { return packed_matvec_as(m, x, out, seen); });
 }
 
 // Kernel contract: a square TriangularMatrix with its diagonal stored, plain (no factor, no

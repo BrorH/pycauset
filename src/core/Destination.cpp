@@ -174,7 +174,7 @@ bool take_state(PersistentObject& dest, const PersistentObject& r, bool taken) {
 bool assign(MatrixBase& dest, const MatrixBase& result, const std::shared_ptr<MemoryMapper>& taken) {
     if (dest.get_structure() == Structure::BLOCK && result.get_structure() == Structure::BLOCK &&
         dest.get_data_type() == result.get_data_type()) {  // a grid takes the result's grid (the class's own state)
-        static_cast<BlockMatrix&>(dest).take_grid(static_cast<const BlockMatrix&>(result));
+        cls::expect<BlockMatrix>(dest).take_grid(cls::expect<BlockMatrix>(result));
         return true;
     }
     // A family that took the destination wrote the result there: any other object is a route
