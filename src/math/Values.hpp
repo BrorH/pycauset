@@ -229,31 +229,24 @@ inline bool typed_readable(const MatrixBase& a) {
 }
 
 // Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
-// stored values in bulk (RawRows.hpp) where the class has a bulk reader, the rule over the span,
-// element by element otherwise. Not for windows of structured classes (typed_readable). Under the
+// stored values in bulk (RawRows.hpp), the rule over the span. Not for windows of structured
+// classes (typed_readable). Under the
 // view (s, conj): a's own, or a reader's other one.
 template <typename C, typename Src>
 void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, bool conj, uint64_t i0, uint64_t i1, C* dst) {
     const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
     const uint64_t cols = a.cols();
     using In = std::decay_t<decltype(m.get(0, 0))>;
-    bool done = false;
-    if constexpr (has_raw_rows_v<In, Src>) {
-        // Stored in C with no view: straight into dst (a copy through scratch was a third of a
-        // scaled causal matrix's (2.5 * C) + 1).
-        const bool direct = std::is_same_v<In, C> && s == std::complex<double>(1.0, 0.0) && !conj;
-        const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * cols);
-        In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
-        if (raw_rows<In>(m, i0, i1, into)) {
-            if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
-            if (anti)
-                for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = C(0);
-            done = true;
-        }
-    }
-    if (!done)
-        for (uint64_t i = i0; i < i1; ++i)
-            for (uint64_t j = 0; j < cols; ++j) dst[(i - i0) * cols + j] = logical<C>(m, i, j, s, conj, anti);
+    static_assert(has_raw_rows_v<In, Src>, "every class with a typed read has a bulk reader (RawRows.hpp)");
+    // Stored in C with no view: straight into dst (a copy through scratch was a third of a
+    // scaled causal matrix's (2.5 * C) + 1).
+    const bool direct = std::is_same_v<In, C> && s == std::complex<double>(1.0, 0.0) && !conj;
+    const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * cols);
+    if (!raw_rows<In>(m, i0, i1, direct ? reinterpret_cast<In*>(dst) : raw.get()))
+        throw std::logic_error("read_rows_into: a window of a structured class (typed_readable)");
+    if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
+    if (anti)
+        for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = C(0);
     patch_structural<C>(m, a, i0, i1, dst);
 }
 

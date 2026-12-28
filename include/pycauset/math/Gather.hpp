@@ -59,6 +59,7 @@ public:
     bool empty() const { return n_ == 0; }
     uint64_t operator[](uint64_t k) const { return list_ ? list_[k] : first_ + k * static_cast<uint64_t>(step_); }
     int64_t step() const { return list_ ? 0 : step_; }  // 0: a list
+    std::span<const uint64_t> list() const { return {list_, list_ ? n_ : 0}; }  // (empty: a slice) a loop over it vectorizes
     // p[0], p[0] + 1, ...: one memcpy instead of a gather, no list to read for a slice.
     bool is_run() const {
         if (!list_) return n_ == 1 || (n_ > 0 && step_ == 1);

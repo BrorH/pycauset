@@ -85,20 +85,22 @@ std::pair<uint64_t, uint64_t> ends(Positions p) {
     if (p.empty()) return {0, 0};
     if (p.step()) return std::minmax({p[0], p[p.size() - 1]});
     uint64_t lo = p[0], hi = lo;
-    for (uint64_t k = 0; k < p.size(); ++k) lo = std::min(lo, p[k]), hi = std::max(hi, p[k]);
+    for (const uint64_t x : p.list()) lo = std::min(lo, x), hi = std::max(hi, x);
     return {lo, hi};
 }
 
 void check_positions(Positions p, uint64_t dim, const char* what) {
-    const uint64_t top = ends(p).second;
-    if (!p.empty() && top >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
+    bool out = !p.empty() && p.step() && ends(p).second >= dim;
+    for (const uint64_t x : p.list()) out |= x >= dim;  // (no list needs its ends here: a third of their time)
+    if (out) throw std::out_of_range(std::string(what) + ": position out of range");
 }
 
 // Strictly increasing positions (no two equal: pieces of them can be written in parallel).
 bool increasing(Positions p) {
     if (p.step()) return p.step() > 0 || p.size() < 2;
+    const auto x = p.list();
     bool up = true;
-    for (size_t k = 1; k < p.size(); ++k) up &= p[k] > p[k - 1];
+    for (size_t k = 1; k < x.size(); ++k) up &= x[k] > x[k - 1];
     return up;
 }
 
@@ -1925,7 +1927,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             return vp[vi * vc + vj];
         };
         if (paired) {
-            const auto body = [&](size_t k0, size_t k1) {
+            const auto body = [&, rp, cp](size_t k0, size_t k1) {
                 for (size_t k = k0; k < k1; ++k) {
                     const uint64_t i = rp[nr == 1 ? 0 : k], j = cp[nc == 1 ? 0 : k];
                     (t ? base[j * bc + i] : base[i * bc + j]) = at(0, k);

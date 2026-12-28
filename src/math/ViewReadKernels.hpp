@@ -322,12 +322,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         // diagonal(C + C.T, 1) at n = 1024 13 us, NumPy 2). Upper (i, j) is `one` / `zero` by
         // C(i, j), lower its mirror (negated for C - C^T); the diagonal `zero`, or 0 for C - C^T.
         if (const auto* w = typed.written()) return diagonal_values<W>(*w, a, r0, c0, n, dst);
-        const TriangularMatrix<bool>& b = typed.bits();
-        if (b.is_transposed() || b.has_diagonal()) {
-            for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
-            return;
-        }
-        const access::Layout L = access::layout_of(b);
+        const access::Layout L = access::layout_of(typed.bits());  // (a closure's own: strict, untransposed)
         const bool neg = typed.sign() < 0;
         if (r0 == c0) {
             const W vd = anti ? W(0) : logical_of<W>(neg ? In(0) : typed.zero(), s, conj);
@@ -345,14 +340,13 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const uint64_t w = reinterpret_cast<const uint64_t*>(L.stored_row(r + i).ptr)[bit >> 6];
             dst[i] = pick[(w >> (bit & 63)) & 1u];
         }
-    } else if constexpr (cls::kind_v<Src> == cls::Kind::Identity) {
+    } else {
+        static_assert(cls::kind_v<Src> == cls::Kind::Identity);
         // One value along a diagonal (its first element's; get() and the view rule per element:
         // the diagonal of a complex64 identity under conj at n = 1024 14 us, NumPy 3.7).
         if (n == 0) return;
         const W v = logical<W>(typed, r0, c0, s, conj, anti);
         for (uint64_t i = 0; i < n; ++i) dst[i] = v;
-    } else {
-        for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
     }
 }
 
