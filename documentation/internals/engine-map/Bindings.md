@@ -124,7 +124,7 @@ sequenceDiagram
 | Element slots | `fast_subscript.hpp`, `bind_matrix.cpp:302-362`, `bind_vector.cpp:415-485` | the integer-key fast path | `install`, `matrix_subscript`, `vector_item` | CPython | `element_get`, `element_set_checked`, `vector_element_*` | Bindings & Dispatch.md |
 | Subscript parser | `matrix_indexing.cpp:68-308` | NumPy keys: ints, slices, ellipsis, index arrays in place, lists, masks, `np.ix_` | `slice_from_object`, `parse_matrix_subscript`, `array_slice`, `int_list_slice` | get / set dispatch, vector keys | `index_positions` (bool vectors), `numpy.asarray` for other lists | Bindings & Dispatch.md |
 | Get dispatch | `matrix_indexing.cpp:1262-1349`, `bind_vector.cpp:156-163` | which read route a key takes | `matrixbase_getitem_dispatch`, `dense_getitem`, `principal_window`, `gather`, `vector_getitem` | `__getitem__`, slots | `math/Gather.hpp`, `lazy_selection`, `pending_product_window`, `window_copy`, `pack_as` | `documentation/dev/design/` (Gather), Bindings & Dispatch.md |
-| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:195-283` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
+| Set dispatch | `matrix_indexing.cpp:582-970`, `:1351-1389`, `bind_vector.cpp:169-182` | value conversion and broadcast, view fold, scatter or element writes, all or nothing | `matrixbase_setitem_dispatch`, `dense_assign`, `setitem_elementwise`, `fold_value_view_for_write`, `element_set_checked`, `vector_setitem` | `__setitem__`, slots, `fill`, `inplace.into` | `scatter_dense`, `set_many`, `order::edit_violation`, NumPy for casts | Bindings & Dispatch.md |
 | Destination binding | `bind_matrix.cpp:533-555` | in-place / `out=` scope from Python | `_Destination`, `_assign` | `api/inplace.py` | `core::Destination`, `core::assign` | `documentation/dev/design/MEMORY_PLAN.md` §3.6 |
 | bind_core | `src/bindings/bind_core.cpp` | settings, reductions, scans, casts, shape helpers, governor | `set_num_threads`, `sum`, `_reduce_axis`, `_scan`, `_cast`, `_ravel`, `MemoryGovernor` | `api/reductions.py`, `shapes.py`, `settings.py` | reductions, scans, Gather, budget setters | |
 | bind_matrix | `src/bindings/bind_matrix.cpp` | the ten matrix classes, operators, export, storage open, pickling, materialize | class constructors, operators, `_open_storage`, `_storage_buffer`, `_storage_from`, `materialize`, `_pack_as` | everything in Python | entry functions, `ObjectFactory`, `open_matrix`, `copy_into` | |
@@ -315,7 +315,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | view rule / view creation | `matrix_indexing.cpp:347-375` | a dense window built by hand from offsets and the transpose flag | a view constructor in the engine (Gather or the class) |
 | route heuristics and sizes | `matrix_indexing.cpp:1151-1152` (16), `:1163` (2^16), `:1277` (64), `:324-330` (2^18) | gather route and chunk size | `access::bands` / `entry_plan` |
 | raw writes | `numpy_import.hpp:204-220`; `matrix_indexing.cpp:512-521`, `:1118-1138`; `bind_core.cpp:122-123`; `bind_persistence.cpp:233-237`, `:486` | stores into `data()` of objects that may be file-backed | `io::Stored` (sink), `core::copy_into` |
-| NumPy behind a PyCauset call | `matrix_indexing.cpp:454-476`, `:926-943`; `bind_vector.cpp:249-254` | a PyCauset value of another dtype exported and cast by NumPy | `convert` |
+| NumPy behind a PyCauset call | `matrix_indexing.cpp:454-476`, `:926-943` | a PyCauset value of another dtype exported and cast by NumPy | `convert` |
 | dtype rule | `operand.hpp:156-171` | a weak int's dtype for the bitwise and, or, xor | `promotion::scalar_dtype` |
 | dtype rule | `bind_math.cpp:151-166` | which operands set a `where` / `clip` scalar's dtype | Select.cpp entry |
 | result decided outside the entry | `operand.hpp:136-149` | `M == 2**70` builds its bool result itself | `compare` entry |
@@ -533,9 +533,9 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   unwatched, unplanned. `vector_fold_value_view` (`bind_vector.cpp:89-115`) is its second copy.
 - **The value of an assignment is converted through NumPy** when it is not a same-dtype PyCauset
   matrix: `normalize_assignment_value` exports a PyCauset matrix or vector of another dtype through
-  `numpy.asarray` (`matrix_indexing.cpp:454-476`), and casts arrays with NumPy's `forcecast`
-  (`:497`); `setitem_elementwise` calls `numpy.asarray`, `astype`, `broadcast_to`, `ravel`,
-  `tolist` (`:926-943`); `vector_setitem` likewise (`bind_vector.cpp:249-254`). A PyCauset value of
+  `numpy.asarray` (`matrix_indexing.cpp:488-489`), and casts arrays with NumPy's `forcecast`
+  (`:536`), each after `AssignmentTarget::check` has compared its shape with the target's; `setitem_elementwise` calls `numpy.asarray`, `astype`, `broadcast_to`, `ravel`,
+  `tolist` (`:926-943`). A PyCauset value of
   another dtype is thus exported, which the export guard can refuse.
 - A list value is made into a `DenseMatrix<T>` by `std::make_shared` and per-element `set`
   (`:463-464`), and an array value is `memcpy`d raw into one (`:512-521`).
@@ -543,8 +543,9 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   class under a principal window or `np.ix_(idx, idx)` (mirrored kinds in any order, triangles and
   diagonals only increasing, identity a new identity, lower triangle dense: `:1193-1219`).
 - `vector_getitem` (`bind_vector.cpp:156-163`): one integer is read directly; every other key is parsed
-  once and read as the vector's 1 x n row (`matrixbase_getitem_parsed`); `vector_setitem_as_row`
-  (`:200-221`) writes through the row and `adopt_storage`s a copied one.
+  once and read as the vector's 1 x n row (`matrixbase_getitem_parsed`); `vector_setitem`
+  (`:169-182`) writes one integer's element directly and every other key through the row, whose
+  copied storage the vector takes (`adopt_storage`).
 
 ### `_Destination` (in place and `out=`)
 
@@ -615,7 +616,7 @@ progress, lazy.
 | mask get (`:1265-1283`) | a's dtype | no: dense vector | `gather_dense_masked`, `index_positions`, `gather_rows_points` | engine | engine | part: own route rule `:1277` | engine | engine | W | no |
 | dense scatter (`dense_assign`, `:590`) | part: value cast by NumPy (`:497`) or `convert` | n/a | `scatter_dense` (Gather.hpp) | n/a | no | n/a | pointer writes after `ensure_unique` (not the sink) | `PoolScratch` for long strided columns | **no**: GIL held, no `GilKept` | n/a |
 | structured scatter (`setitem_elementwise`, `:905`) | part: NumPy `astype` and `tolist` | yes (`set_many`, class rules) | own | `get` for rollback | no | n/a | class `set` / `set_many` | `std::vector<py::object>`, `unique_ptr<E[]>` | **no** | n/a |
-| vector write (`vector_setitem`, `bind_vector.cpp:224`) | part: NumPy `asarray` / `tolist` | n/a | through the row, else own | n/a | no | n/a | class `set` | `std::vector<py::object>` | no | n/a |
+| vector write (`vector_setitem`, `bind_vector.cpp:169`) | the row's | n/a | through the row (dense scatter above) | n/a | no | n/a | the row's; one element: class `set` | n/a | no | n/a |
 | `fill` (`bind_matrix.cpp:595`) | part: `element_from_py` | yes | class `fill` | n/a | no | n/a | class `fill` | n/a | K (GIL kept by rule) | n/a |
 | `_norm_axis` (`bind_core.cpp:120`) | yes (float64) | n/a | engine `vector_norms` | engine | engine | engine | **raw** memcpy | `std::vector` | E | n/a |
 | `_write_payload` (`bind_persistence.cpp:307`) | n/a | n/a | own hash + copy | StoredRows cursor, `choose_read_route` | **no** | `kStreamPieceBytes` | sink (`io::Stored`) | none | yes (`long_run_tick`) | n/a |

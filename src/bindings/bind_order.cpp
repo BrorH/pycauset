@@ -2,6 +2,7 @@
 // on a chosen representation, so the route-equality tests compare representations directly
 // (tests/engine/test_order_points.py). Private names; the public calls reach the families
 // through the matrix engine and, from M4 (#11), the causal set.
+#include "numpy_import.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Stored.hpp"
 #include "pycauset/core/BitWords.hpp"
@@ -437,8 +438,7 @@ void bind_order(py::module_& m) {
                 const auto a = x.cast<py::array_t<bool, py::array::c_style | py::array::forcecast>>();
                 if (static_cast<uint64_t>(a.size()) != nx) throw std::invalid_argument("_order_family: x has the wrong length");
                 std::vector<uint64_t> bits(words_of(nx) + 1, 0);
-                for (uint64_t k = 0; k < nx; ++k)
-                    if (a.data()[k]) set_bit(bits.data(), k);
+                pycauset_bindings::numpy_import::pack_bool_rows(a.data(), 0, 1, 1, nx, bits.data(), 0);
                 py::array_t<int64_t> y(static_cast<py::ssize_t>(ny));
                 int64_t* yp = y.mutable_data();
                 py::gil_scoped_release nogil;
