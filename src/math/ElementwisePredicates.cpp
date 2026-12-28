@@ -24,7 +24,7 @@ constexpr bool real_only(MathFn f) { return f == MathFn::Signbit || f == MathFn:
 template <MathFn F>
 struct Is {
     template <typename C>
-    static constexpr bool accepts = !(values::is_complex_v<C> && real_only(F));
+    static constexpr bool accepts = !(rules::Rules<C>::is_complex && real_only(F));
     template <typename C>
     PYCAUSET_SCALAR_INLINE bool operator()(C x) const {
         using R = rules::Rules<C>;

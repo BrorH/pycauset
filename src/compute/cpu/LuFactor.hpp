@@ -26,13 +26,9 @@
 #include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset::lu_detail {
-
-template <typename T>
-struct is_complex : std::false_type {};
-template <typename R>
-struct is_complex<std::complex<R>> : std::true_type {};
 
 // x * y: the rulebook's plain product (std::complex's operator may call a library routine per element).
 template <typename T>
@@ -44,7 +40,7 @@ static PYCAUSET_SCALAR_INLINE T times(const T& x, const T& y) { return scalar::m
 // values cost the loop more (four products an element, not vectorized by every compiler), so
 // ?trsm takes over earlier (complex n = 128 with the real threshold: 0.5x NumPy).
 template <typename T>
-constexpr int64_t kSmallTriangle = is_complex<T>::value ? 32 : 64;
+constexpr int64_t kSmallTriangle = rules::Rules<T>::is_complex ? 32 : 64;
 
 // Columns per panel of a BLAS call with m x n output and inner size k: the whole when it is
 // small (under 2 x 10^10 flops: a tenth of a second here), else panels of 512 columns or more.

@@ -17,7 +17,7 @@ namespace pycauset {
 // buffer costs its page faults (about 3 ms for 8 MB). Null: not this case.
 template <typename Acc>
 static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
-    constexpr bool kComplexAcc = std::is_same_v<Acc, std::complex<double>>;
+    constexpr bool kComplexAcc = rules::Rules<Acc>::is_complex;
     const DataType dt = a.get_data_type();
     if (dt != b.get_data_type() || dt == DataType::BIT || a.get_structure() != Structure::VECTOR ||
         b.get_structure() != Structure::VECTOR || is_complex_dtype(dt) != kComplexAcc)

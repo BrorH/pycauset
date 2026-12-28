@@ -68,6 +68,10 @@ inline uint64_t pack_bytes(const bool* x, uint64_t m) {
 
 // The bits in use of the last word of a row of `nbits` bits (a multiple of 64: the whole word).
 inline constexpr uint64_t last_word_mask(uint64_t nbits) { return low_bits((nbits + 63) % 64 + 1); }
+// The unsigned word a T's bit pattern is masked in: its own width up to 8 bytes (complex128: two words).
+template <typename T>
+using pattern_word_t = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t,
+                       std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
 // where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`
 // per element, or a value computed from a bit (bit * 2.5), became a branch on random bits that
@@ -75,8 +79,7 @@ inline constexpr uint64_t last_word_mask(uint64_t nbits) { return low_bits((nbit
 template <typename T>
 inline void select_by_bytes(const bool* __restrict x, uint64_t n, T zero, T one, T* __restrict out) {
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) % 8 == 0);
-    using U = std::conditional_t<sizeof(T) == 1, uint8_t, std::conditional_t<sizeof(T) == 2, uint16_t,
-              std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
+    using U = pattern_word_t<T>;
     constexpr uint64_t P = sizeof(T) / sizeof(U);  // words per value: 2 for complex128
     U z[P], d[P];
     std::memcpy(z, &zero, sizeof(T));

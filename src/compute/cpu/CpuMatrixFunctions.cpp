@@ -36,7 +36,6 @@ namespace pycauset::cpu {
 namespace {
 
 using cpu_detail::gemm_panels;
-using cpu_detail::real_of_t;
 
 template <typename T>
 inline constexpr bool kComplex = rules::Rules<T>::is_complex;
@@ -84,8 +83,8 @@ void product(const T* x, const T* y, T* z, int64_t n, bool upper) {
 
 // The 1-norm (largest column sum of |a_ij|) of an n x n row-major matrix.
 template <typename T>
-real_of_t<T> norm1(const T* a, int64_t n) {
-    using R = real_of_t<T>;
+typename rules::Rules<T>::Real norm1(const T* a, int64_t n) {
+    using R = typename rules::Rules<T>::Real;
     constexpr int64_t kCols = 256;
     const int64_t blocks = (n + kCols - 1) / kCols;
     std::vector<R> best(static_cast<size_t>(blocks), R(0));
@@ -105,8 +104,8 @@ real_of_t<T> norm1(const T* a, int64_t n) {
 
 // An estimate of ||A^p||_1 (LAPACK's ?lacn2 on p products with A or A^H): scipy's d1normest.
 template <typename T>
-real_of_t<T> norm1_estimate(const T* a, int64_t n, int p) {
-    using R = real_of_t<T>;
+typename rules::Rules<T>::Real norm1_estimate(const T* a, int64_t n, int p) {
+    using R = typename rules::Rules<T>::Real;
     std::vector<T> v(n), x(n), y(n);
     std::vector<lapack_int> isgn(n);
     R est = 0;
@@ -138,7 +137,7 @@ struct Powers {
 // ones. On return the powers are scaled by 2^-s (2^-2s, ...).
 template <typename T>
 void pick_pade(Powers<T>& p, bool upper, int& m, int& s) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     const int64_t n = p.n;
     const double theta[5] = {1.495585217958292e-002, 2.539398330063230e-001, 9.504178996162932e-001,
                              2.097847961257068e+000, 4.250000000000000e+000};
@@ -274,7 +273,7 @@ std::complex<double> exp_sinch(std::complex<double> d1, std::complex<double> d2)
 
 template <typename T>
 void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     const auto& A = cls::expect<DenseMatrix<T>>(in);
     auto& O = cls::expect<DenseMatrix<T>>(out);
     const int64_t n = static_cast<int64_t>(in.rows());
@@ -450,7 +449,7 @@ void sqrt_pair_block(std::complex<R>*, int64_t) {
 // zero pair (scipy's "ill-conditioned").
 template <typename T>
 bool sqrt_schur(T* t, int64_t ld, int64_t n) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     const T inf = T(std::numeric_limits<R>::infinity());
     if (n == 1) {
         t[0] = std::sqrt(t[0]);
@@ -539,7 +538,7 @@ void triangularize_pairs(std::complex<R>* t, std::complex<R>* z, const std::vect
 // _onenormest_m1_power, here LAPACK's ?lacn2).
 template <typename C>
 double norm1_estimate_m1(const C* t, int64_t n, int p) {
-    using R = real_of_t<C>;
+    using R = typename rules::Rules<C>::Real;
     std::vector<C> v(n), x(n), y(n);
     std::vector<lapack_int> isgn(n);
     R est = 0;
@@ -760,7 +759,7 @@ void back_transform(const C* z, const C* x, C* out, int64_t n) {
 
 template <typename T>
 SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
-    using R = real_of_t<T>;
+    using R = typename rules::Rules<T>::Real;
     using C = std::complex<R>;
     const char* op = log ? "logm" : "sqrtm";
     const int64_t n = static_cast<int64_t>(in.rows());

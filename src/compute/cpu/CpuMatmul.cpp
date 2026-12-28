@@ -668,13 +668,12 @@ auto pick_row_axpy() -> void (*)(Acc*, Acc, const T*, uint64_t) {
 // always here.
 template <typename T>
 bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B, TriangularMatrix<T>& C) {
-    constexpr bool kComplex = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
     if constexpr (!rules::is_blas_v<T>) {
         return false;
     } else {
         const uint64_t n = A.rows();
         if (n == 0) return true;
-        if constexpr (!kComplex) {
+        if constexpr (!rules::Rules<T>::is_complex) {
             if (n < 128 || 2.0 * double(n) * double(n) * sizeof(T) > double(uint64_t{1} << 31)) return false;
         }
         require_blas_dims({n}, "matmul");

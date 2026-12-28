@@ -19,7 +19,7 @@ template <BitwiseOp O>
 struct BitFn {
     static constexpr bool kNoBounds = true;  // (no min / max pass: & | ^ results are rarely bounded again)
     template <typename C>
-    static constexpr bool accepts = std::is_integral_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_int;
     template <typename C>
     PYCAUSET_SCALAR_INLINE C operator()(C x, C y) const {
         return apply<O>(x, y);
@@ -31,7 +31,7 @@ template <BitwiseOp O>
 struct BitPred {
     static constexpr bool kPredicate = true;
     template <typename C>
-    static constexpr bool accepts = std::is_integral_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_int;
     template <typename C>
     PYCAUSET_SCALAR_INLINE bool operator()(C x, C y) const {
         return apply<O>(x, y) != 0;

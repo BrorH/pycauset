@@ -153,8 +153,8 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     // apply the rule over the span (logical_span, the rule inlined there: called per element it
     // cost a complex diagonal under a factor or conjugation 5x the plain one, ~40 instructions
     // an element; half precision converts in bulk there too).
-    constexpr bool kComplexIn = std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>;
-    constexpr bool kComplexW = std::is_same_v<W, std::complex<float>> || std::is_same_v<W, std::complex<double>>;
+    constexpr bool kComplexIn = rules::Rules<In>::is_complex;
+    constexpr bool kComplexW = rules::Rules<W>::is_complex;
     constexpr bool kDirect = std::is_arithmetic_v<In> || (kComplexIn && kComplexW);
     const bool direct = kDirect && s == std::complex<double>(1.0, 0.0) && !conj;
     // Complex storage read in its own type is gathered into dst itself and the rule applied

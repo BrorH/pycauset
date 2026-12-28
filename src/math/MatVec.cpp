@@ -731,13 +731,11 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
     }
     return visit_dtype(y.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
-        constexpr bool real = std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, float16_t>;
-        if constexpr (cplx || real) {
+        if constexpr (rules::Rules<T>::is_float) {
             if (y.get_structure() != Structure::VECTOR) return false;
             const T* p = cls::expect<DenseVector<T>>(y).data(PYCAUSET_READ);
             for (uint64_t i = 0; i < y.size(); ++i) {
-                if constexpr (cplx) {
+                if constexpr (rules::Rules<T>::is_complex) {
                     if (bad(static_cast<double>(p[i].real())) || bad(static_cast<double>(p[i].imag()))) return true;
                 } else {
                     if (bad(static_cast<double>(p[i]))) return true;

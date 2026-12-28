@@ -194,9 +194,9 @@ constexpr bool real_loop(MathFn f) {
 template <MathFn F>
 struct Math {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> ? complex_loop(F)
-                                    : std::is_floating_point_v<C> ? real_loop(F)
-                                                                  : (F == MathFn::Abs || F == MathFn::Sign || F == MathFn::Reciprocal);
+    static constexpr bool accepts = rules::Rules<C>::is_complex ? complex_loop(F)
+                                    : rules::Rules<C>::is_real  ? real_loop(F)
+                                                                : (F == MathFn::Abs || F == MathFn::Sign || F == MathFn::Reciprocal);
     template <typename C>
     C operator()(C x) const {
         if constexpr (rules::Rules<C>::is_complex) return complex_fn<F>(x);
@@ -208,7 +208,7 @@ struct Math {
 // |z| of a complex number: a real result.
 struct ComplexAbs {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_complex;
     template <typename C>
     auto operator()(C z) const { return std::abs(z); }
 };
@@ -217,7 +217,7 @@ struct ComplexAbs {
 template <bool Imag>
 struct ComplexPart {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_complex;
     template <typename C>
     auto operator()(C z) const { return Imag ? z.imag() : z.real(); }
 };
@@ -289,13 +289,13 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
 struct FloatPow {
     std::complex<double> e;
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_float;
     template <typename C>
     C operator()(C x) const { return pow_value(x, rules::Rules<C>::from_complex(e)); }
 };
 struct FloatSquare {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_float;
     template <typename C>
     C operator()(C x) const {
         return rules::Rules<C>::mul(x, x);
@@ -303,7 +303,7 @@ struct FloatSquare {
 };
 struct FloatSqrt {
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_float;
     template <typename C>
     C operator()(C x) const { return std::sqrt(x); }
 };
@@ -311,7 +311,7 @@ struct FloatSqrt {
 struct FloatRPow {
     std::complex<double> b;
     template <typename C>
-    static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_float;
     template <typename C>
     C operator()(C x) const { return pow_value(rules::Rules<C>::from_complex(b), x); }
 };
@@ -319,20 +319,20 @@ struct FloatRPow {
 struct IntPow {
     uint64_t k;
     template <typename C>
-    static constexpr bool accepts = std::is_integral_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_int;
     template <typename C>
     C operator()(C x) const { return static_cast<C>(ipow_u64(bits64(x), k)); }
 };
 struct IntSquare {
     template <typename C>
-    static constexpr bool accepts = std::is_integral_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_int;
     template <typename C>
     C operator()(C x) const { return rules::Rules<C>::mul(x, x); }  // (wraps: NumPy's dtype tried first)
 };
 struct IntRPow {
     uint64_t b;  // the base modulo 2^64
     template <typename C>
-    static constexpr bool accepts = std::is_integral_v<C>;
+    static constexpr bool accepts = rules::Rules<C>::is_int;
     template <typename C>
     C operator()(C x) const { return static_cast<C>(ipow_u64(b, bits64(x))); }
 };
