@@ -30,6 +30,7 @@ PRELUDE = textwrap.dedent(
     import gc, sys, time
     import numpy as np
     import pycauset as pc
+    from tests.conftest import pinned_room
     native = pc._native
     MIB = 1 << 20
     B = 160 * MIB          # past the pool's largest kept block (half its 256 MiB limit)
@@ -242,12 +243,17 @@ def test_a_pass_never_releases_what_a_running_calls_plan_holds():
         native._set_ram_safety_margin(margin)
         assert m.backing_file not in ("", ":memory:"), m.backing_file
         native._set_explicit_writes(0)  # (written through the mapping: its pages in the process)
+        # Only the probe's own pass acts, in a room where the plan holds the file: when the machine ran
+        # short (four sanitized test processes on one runner) the background passes had released
+        # most of the file before the probe's first reading, and the control had 36 MB left to release.
+        native._set_io_hints(False, True, True)
         def run(hold):
             m.fill(2.5 if hold else 1.5)
             float(pc.sum(m))
             return native._plan_hold_probe(m, hold)
-        free = run(False)
-        held = run(True)
+        with pinned_room(1024 * MIB):
+            free = run(False)
+            held = run(True)
         assert free["before"] - free["after"] >= 96 * MIB, free   # the control: released
         assert held["residency"] == "resident", held
         assert held["before"] - held["after"] <= SLACK, held       # held: left in place
@@ -296,20 +302,31 @@ def test_a_plan_takes_the_memory_held_by_choice():
     # given back: decided at room() alone (the preview at that room, as before) X is streamed.
     _child(
         """
+        # The limit set below is the only bound: the machine's own figure is pinned far above it. (On a
+        # runner short of memory, four sanitized test processes on it, X was rightly streamed.)
+        native._set_available_override(64 << 30)
+        native._set_pressure_override(0)
         native._set_slab_bytes(2 << 20)
         n = 2048
         N = n * n * 8
         rng = np.random.default_rng(0)
         a = pc.matrix(rng.standard_normal((n, n)) + n ** 0.5 * np.eye(n), storage="disk")
-        pc.set_memory_limit(native._memory_pressure()["process_private"] + int(2.2 * N))
+        w = pc.matrix(rng.standard_normal((n, n)) + n ** 0.5 * np.eye(n), storage="disk")
+        pc.inv(w)  # (warm: the BLAS threads' buffers are in the process's memory before the limit is set)
+        del w
+        gc.collect()
+        # The limit midway between what the slabs in memory need with A's part held (3 matrices) and
+        # given back (2): at 2.2 matrices, 2 MB the process took after the limit was set (Python's own,
+        # say) streamed X.
+        pc.set_memory_limit(native._memory_pressure()["process_private"] + int(2.5 * N))
         native._write_behind_set_keep(a, N)   # (as Windows' resident share of a new view)
         f = native._budget_figures()
         assert f["held_resident"] >= N - MIB, f
-        assert f["room"] < 1.3 * N and f["room_giving_back_held"] > 2.1 * N, f
+        assert f["room"] < 1.6 * N and f["room_giving_back_held"] > 2.4 * N, f
         d = native._plan_preview(lambda: pc.inv(a), f["room"])
         assert "result 34 MB streamed" in d["text"], d["text"]
         x = pc.inv(a)
-        assert x.backing_file in ("", ":memory:"), x.backing_file
+        assert x.backing_file in ("", ":memory:"), (x.backing_file, f, native._budget_figures())
         assert np.abs(np.asarray(x) @ np.asarray(a) - np.eye(n)).max() < 1e-10
         """
     )
