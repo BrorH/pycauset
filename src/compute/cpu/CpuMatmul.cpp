@@ -938,8 +938,8 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     // (write_out: the typed row reader, a block of rows at a time.)
     std::unique_ptr<MatrixBase> ha = A->is_transposed() ? write_out(*A) : nullptr;
     std::unique_ptr<MatrixBase> hb = B->is_transposed() ? write_out(*B) : nullptr;
-    bit_popcount_matmul(ha ? static_cast<const DenseMatrix<bool>&>(*ha) : *A,
-                        hb ? static_cast<const DenseMatrix<bool>&>(*hb) : *B, *C);
+    bit_popcount_matmul(ha ? cls::expect<DenseMatrix<bool>>(*ha) : *A,
+                        hb ? cls::expect<DenseMatrix<bool>>(*hb) : *B, *C);
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
 }
 }  // namespace

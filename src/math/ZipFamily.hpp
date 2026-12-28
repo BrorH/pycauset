@@ -719,7 +719,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const auto sb = B.bits ? B.r.bit_storage() : typename values::Reader<C>::BitStorage{};
         const bool tri = st == Structure::TRIANGULAR;
         uint64_t stride = 0;
-        if (st == Structure::DENSE) stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
+        if (st == Structure::DENSE) stride = cls::expect<DenseMatrix<bool>>(out).stride_bytes() / 8;
         const auto fits = [&](const auto& s) {
             return s.words && s.triangle == tri && (tri ? s.has_diagonal == has_diagonal : s.stride == stride);
         };
@@ -864,7 +864,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     result_io.finish();
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
-            auto& d = static_cast<DenseMatrix<bool>&>(out);
+            auto& d = cls::expect<DenseMatrix<bool>>(out);
             mirror_upper_bits(d.data(PYCAUSET_RAW), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
         }
     }

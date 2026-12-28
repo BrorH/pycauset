@@ -1529,14 +1529,14 @@ static std::unique_ptr<MatrixBase> pinv_compute(const MatrixBase& a) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
             using R = typename rules::Rules<T>::Real;
-            const R* sp = static_cast<const DenseVector<R>&>(*s).data(PYCAUSET_READ);
+            const R* sp = cls::expect<DenseVector<R>>(*s).data(PYCAUSET_READ);
             R smax = 0;
             for (uint64_t l = 0; l < k; ++l) smax = std::max(smax, sp[l]);
             const R cutoff = static_cast<R>(std::max(m, n)) * std::numeric_limits<R>::epsilon() * smax;
             auto conj = [](auto x) { return rules::Rules<decltype(x)>::conj(x); };
             // VS: n x k, VS[i][l] = conj(VT[l][i]) / s_l (0 for s_l <= cutoff). UH: k x m.
-            const T* up = static_cast<const DenseMatrix<T>&>(*u).data(PYCAUSET_READ);
-            const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data(PYCAUSET_READ);
+            const T* up = cls::expect<DenseMatrix<T>>(*u).data(PYCAUSET_READ);
+            const T* vp = cls::expect<DenseMatrix<T>>(*vt).data(PYCAUSET_READ);
             auto vs = std::make_unique<DenseMatrix<T>>(n, k, std::string());
             auto uh = std::make_unique<DenseMatrix<T>>(k, m, std::string());
             io::write_rows<T>(*vs, k, [&](uint64_t i0, uint64_t i1, T* p) {
@@ -1584,7 +1584,7 @@ std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBas
     if (a == 0.0) throw pycauset::linalg_error("compute_k: aI + C is singular for a = 0");
     if (c.is_transposed()) {
         const auto base = c.transpose();
-        return pycauset::cpu::compute_k_matrix(static_cast<const pycauset::TriangularMatrix<bool>&>(*base), a, "")->transpose();
+        return pycauset::cpu::compute_k_matrix(pycauset::cls::expect<pycauset::TriangularMatrix<bool>>(*base), a, "")->transpose();
     }
     return pycauset::cpu::compute_k_matrix(*C, a, "");
 }

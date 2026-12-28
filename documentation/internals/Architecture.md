@@ -1007,9 +1007,10 @@ date.
 - `src/math/VectorProducts.cpp`
 - `src/matrix/BlockMatrix.cpp`
 
-**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 43 files outside its own.
+**`dtype.dispatch`**: runtime dtype and class to a C++ type (core/DTypeDispatch, core/ClassQuestions); 46 files outside its own.
 
 - `include/pycauset/math/DerivedAlgebra.hpp`
+- `include/pycauset/math/ScalarOps.hpp`
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/bind_vector.cpp`
 - `src/bindings/bindings_common.hpp`
@@ -1024,11 +1025,13 @@ date.
 - `src/compute/cpu/CpuProductPanels.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
+- `src/core/Destination.cpp`
 - `src/core/ObjectFactory.cpp`
 - `src/core/Stored.cpp`
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Bitwise.cpp`
 - `src/math/BlockOps.cpp`
+- `src/math/CausalMatrix.cpp`
 - `src/math/Conversions.cpp`
 - `src/math/Decompositions.cpp`
 - `src/math/Determinant.cpp`

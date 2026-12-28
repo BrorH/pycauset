@@ -58,7 +58,6 @@
     "src/compute/cpu/CpuIterative.cpp": 1,
     "src/compute/cpu/CpuMatmul.cpp": 1,
     "src/compute/cpu/CpuMatvecHalf.cpp": 4,
-    "src/compute/cpu/CpuSolverMatvec.cpp": 4,
     "src/compute/ooc/PanelProduct.cpp": 1,
     "src/core/Destination.cpp": 2,
     "src/core/PromotionResolver.cpp": 48,

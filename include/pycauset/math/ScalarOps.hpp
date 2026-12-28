@@ -16,6 +16,7 @@
 #include <vector>
 #include <utility>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/core/Types.hpp"
@@ -41,7 +42,10 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep 
 // a's logical values as plain dense storage of a kernel's own element type.
 template <typename T>
 std::unique_ptr<DenseMatrix<T>> convert_to(const MatrixBase& a) {
-    return std::unique_ptr<DenseMatrix<T>>(static_cast<DenseMatrix<T>*>(convert(a, MatrixTraits<T>::data_type).release()));
+    std::unique_ptr<MatrixBase> out = convert(a, MatrixTraits<T>::data_type);
+    auto& typed = cls::expect<DenseMatrix<T>>(*out);
+    out.release();
+    return std::unique_ptr<DenseMatrix<T>>(&typed);
 }
 // convert(a, dt, keep) of an operand, prepared for the call's own kernel: never the call's result,
 // so it never takes the call's destination (in place or out=; Destination.hpp). Through convert a

@@ -310,9 +310,8 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
 
 // In: the half storage type (float16_t), as raw_rows takes it.
 template <typename In>
-bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr;
-    if (!out || m.is_subview() || m.get_data_type() != MatrixTraits<In>::data_type) return false;
+bool half_matvec_t(const MatrixBase& m, const VectorBase& v, DenseVector<double>& out) {
+    if (m.is_subview() || m.get_data_type() != MatrixTraits<In>::data_type) return false;
     // The rows are dotted in float: right for a half-precision result (a vector of bool, 8-bit
     // integers or half precision). A wider vector (float64, 32 / 64-bit integers) makes the result
     // float64, and its values float would round (2^24 + 1 became 2^24): the blocked reader below
@@ -335,18 +334,24 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     visit_matrix(m, [&](const auto& typed) {
         if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
-            ok = half_matvec_rows(typed, rows, cols, x, s, out->data(PYCAUSET_RAW), rounded ? &m : nullptr);
+            ok = half_matvec_rows(typed, rows, cols, x, s, out.data(PYCAUSET_RAW), rounded ? &m : nullptr);
         }
     });
     if (!readable) return false;
     if (!ok) throw std::logic_error("matrix_vector_multiply: half storage the bulk reader reads, not a tile");
     work::add(double(rows) * double(cols), work::Route::product);  // (each row's dot: core/WorkCount.hpp)
-    out->set_scalar(1.0);
+    out.set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.half_f16");
     return true;
 }
 }  // namespace
 
-bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) { return half_matvec_t<float16_t>(m, v, result); }
+bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+    bool done = false;
+    visit_dtype_in<double>(result.get_data_type(), [&](auto) {
+        done = half_matvec_t<float16_t>(m, v, cls::expect<DenseVector<double>>(result));
+    });
+    return done;
+}
 
 }  // namespace pycauset::cpu_detail

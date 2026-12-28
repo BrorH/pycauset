@@ -286,7 +286,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     const MatrixBase* in[] = {&a};
     const core::Plan plan = entry_plan("matrix_power", in, 3 * result_bytes_of<uint64_t>(n, n, Structure::DENSE));
     const bool upper = s == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview();
-    auto words = [](const MatrixBase& m) { return static_cast<const DenseMatrix<uint64_t>&>(m).data(PYCAUSET_READ); };
+    auto words = [](const MatrixBase& m) { return cls::expect<DenseMatrix<uint64_t>>(m).data(PYCAUSET_READ); };
     auto product = [&](const MatrixBase& x, const MatrixBase& y) {
         auto z = std::make_unique<DenseMatrix<uint64_t>>(n, n, std::string());  // zeroed
         capped_product(words(x), words(y), z->data(PYCAUSET_RAW), n, upper);

@@ -205,7 +205,7 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
     const core::Plan plan = entry_plan("pack_as", in, result_bytes_of<bool>(a.rows(), a.cols(), s));
     std::unique_ptr<MatrixBase> copy;
     if (!(is_plain(a) && a.get_structure() == Structure::DENSE)) copy = write_out(a);
-    const auto& d = static_cast<const DenseMatrix<bool>&>(copy ? *copy : a);
+    const auto& d = cls::expect<DenseMatrix<bool>>(copy ? *copy : a);
     const uint64_t n = a.rows(), stride = d.stride_bytes() / 8, nw = words_of(n);
     MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
@@ -306,7 +306,7 @@ std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v) {
     debug_trace::set_last("diagonal_from_vector");
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto& src = static_cast<const typename DenseMatrixOf<T>::type&>(*row);
+        const auto& src = cls::expect<typename DenseMatrixOf<T>::type>(*row);
         io::write_elements<T>(*out, [&](uint64_t i) { return src.get(0, i); });
     });
     return out;
