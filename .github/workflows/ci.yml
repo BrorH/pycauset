@@ -269,8 +269,12 @@ jobs:
 
       - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
         if: runner.os == 'Linux' && needs.scope.outputs.warm != 'true'
-        # (--durations: a slow case names itself; one run on 2026-12-25, PR 879, took 75 min, cause unknown)
-        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX --durations=10 tests/scale/test_no_quadratic_ram.py
+        # (-v and --durations: a slow case names itself. A hang prints every thread's stack after 2 minutes and
+        # ends the step: PR 879 on 25 December and PR 1060 twice on the 28th sat here for 45-75 minutes, unnamed.)
+        timeout-minutes: 10
+        run: >-
+          python -m pytest -o pythonpath= -o faulthandler_timeout=120 -v --tb=short -rfEsxX --durations=10
+          tests/scale/test_no_quadratic_ram.py
 
       # The atlas and the read gate were local gates (Adding Operations.md section 6) until
       # 2026-12-21: under merge-on-green nobody ran them. The atlas is every operation x dtype x

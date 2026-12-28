@@ -2,8 +2,14 @@
 
 Wall-clock time on a shared machine moves by 10-20% between runs; an instruction count moves by
 well under 1%. Each case runs single-threaded on fresh operands (no derived-value cache hits)
-twice under callgrind, once with the operation applied `reps` times and once without, and the
-difference divided by `reps` is the operation's cost. Two builds are compared case by case.
+under callgrind, which counts the calling thread call by call, between marks (MARKS): start-up, the
+operands and the engine's background thread are not in the count. (It was the difference of two
+whole runs, with and without the calls: their start-ups differ by more than a small case costs, so
+cheap cases came out at or below zero, catalog 869.) The case's cost is the cheapest of `reps`
+calls, each begun with a fresh reading of the machine's memory: a call that finds the last one
+older than 50 ms takes its own, about 68,000 instructions, and how often depends on the machine's
+load. A result that would be lazy is computed; a case that leaves one uncomputed is an error, since
+it would count only the building of the expression. Two builds are compared case by case.
 
     python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH [--cases substr,...] [--jobs 4]
 
@@ -15,17 +21,21 @@ Every run records the new build's counts there (`--no-record`, `--db`, `--profil
 benchdb): the batch benchmark (.github/workflows/batch-bench.yml) commits them for the next one.
 
 Fails (exit 1) when a case costs more than 2% more instructions in the new build. A case over the
-limit is measured again, alone, and each build keeps its lower count: the engine's idle threads
-spin-wait for a while before they sleep, and how long depends on the machine's load (a loaded
-machine moved a few cases by 3-10%; alone they agree to 0.01%). Threaded and
+limit is measured again, alone, and each build keeps its lower count (a call long enough to take a
+reading of the memory takes more of them on a loaded machine). A case with no base count, or one
+that is not above zero, cannot be judged: it is listed as "not judged" with its numbers, neither a
+pass nor a regression. Threaded and
 memory-bound behaviour (page faults, bandwidth) is not visible here: time those cases with
 interleaved runs and list what is waved through as noise on the re-check list.
 """
 from __future__ import annotations
 
 import argparse
+import atexit
+import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,13 +49,16 @@ REPS = 6
 
 # name -> (setup building one fresh operand set `o` from rng, the operation on `o`)
 DENSE = "pc.matrix(rng.integers(0, 100, (N, N)).astype('{dt}'))"
+COMPUTED = "pc._native.materialize({})"  # a lazy result, computed
 CASES: dict[str, tuple[str, str]] = {}
 DTYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "float32", "float64",
           "complex64", "complex128")
 for dt in DTYPES:
     m = DENSE.format(dt=dt)
-    CASES[f"{dt} A+B"] = (f"({m}, {m})", "o[0] + o[1]")
-    CASES[f"{dt} A*B"] = (f"({m}, {m})", "o[0] * o[1]")
+    lazy = dt in ("int64", "float32", "float64", "complex64", "complex128")  # (the others are computed at once)
+    for op in "+*":
+        CASES[f"{dt} A{op}B" + ", computed" * lazy] = (f"({m}, {m})", COMPUTED.format(f"o[0] {op} o[1]") if lazy
+                                                       else f"o[0] {op} o[1]")
     CASES[f"{dt} A+1"] = (f"({m},)", "o[0] + 1")
     CASES[f"{dt} A<B"] = (f"({m}, {m})", "o[0] < o[1]")
     CASES[f"{dt} sum"] = (f"({m},)", "pc.sum(o[0])")
@@ -53,7 +66,8 @@ for dt in DTYPES:
     CASES[f"{dt} sum axis1"] = (f"({m},)", "pc.sum(o[0], axis=1)")
     CASES[f"{dt} max"] = (f"({m},)", "pc.max(o[0])")
     CASES[f"{dt} A.T+1"] = (f"({m},)", "o[0].T + 1")
-    CASES[f"{dt} astype f64"] = (f"({m},)", "o[0].astype('float64')")
+    CASES[f"{dt} astype f64" + ", computed" * (dt != "float64")] = (
+        f"({m},)", COMPUTED.format("o[0].astype('float64')") if dt != "float64" else "o[0].astype('float64')")
 for dt in ("float32", "float64"):
     m = DENSE.format(dt=dt)
     CASES[f"{dt} exp"] = (f"({m},)", "pc.exp(o[0])")
@@ -71,7 +85,7 @@ CASES.update({
     "bits sum axis1": (f"({BITS},)", "pc.sum(o[0], axis=1)"),
     "bits C@x": (f"({BITS}, pc.vector(rng.random(N)))", "o[0] @ o[1]"),
     "bits asarray": (f"({BITS},)", "np.asarray(o[0])"),
-    "diag D+D": ("(pc.matrix(np.diag(rng.random(N))),) * 2", "o[0] + o[1]"),
+    "diag D+D, computed": ("(pc.matrix(np.diag(rng.random(N))),) * 2", COMPUTED.format("o[0] + o[1]")),
     "sym S*2+1": ("(pc.matrix((lambda a: a + a.T)(rng.random((N, N)))),)", "o[0] * 2 + 1"),
 })
 
@@ -104,46 +118,83 @@ for dt, im in (("float32", "0"), ("float64", "0"), ("complex64", "1j * rng.rando
 
 OBJECTS = re.compile(r"_pycauset|libm\.so|openblas|libgomp|libstdc\+\+")
 
+MARKS = """
+#include <valgrind/callgrind.h>
+void start(void) { CALLGRIND_ZERO_STATS; }
+void stop(void) { CALLGRIND_DUMP_STATS; }
+"""
+
 SCRIPT = """
+import ctypes
 import numpy as np, pycauset as pc
+marks = ctypes.CDLL({marks!r})
 pc.set_num_threads(1)
+native = pc._native
+native._set_available_override(8 << 30)  # (a machine with this much free, whatever the neighbours take)
+native._set_pressure_override(0)
 rng = np.random.default_rng(0)
 N = {n}
-sets = [{setup} for _ in range({reps})]
-for o in sets[:{apply}]:
+sets = [{setup} for _ in range({reps} + 1)]
+o = sets.pop()
+r = {op}  # (once uncounted: what only the first call does)
+if hasattr(r, "is_lazy") and native._storage_key(r) is None:  # (None: its storage is still pending)
+    raise SystemExit("the result is not computed: the case counts its building only (wrap the operation in COMPUTED)")
+r = None
+for o in sets:
+    native._memory_pressure()  # (a fresh reading, kept for 50 ms: a short call takes none of its own)
+    marks.start()
     r = {op}
+    r = None
+    marks.stop()
 """
 
 
-def instructions(pythonpath: str, setup: str, op: str, apply: int) -> int:
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
-        f.write(SCRIPT.format(n=N, setup=setup, reps=REPS, apply=apply, op=op))
-        path = f.name
-    try:
-        env = dict(os.environ, PYTHONPATH=pythonpath, PYTHONHASHSEED="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
-        out = path + ".cg"
-        r = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", sys.executable, path],
-                           env=env, capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"callgrind failed: {r.stderr[-2000:]}")
-        ann = subprocess.run(["callgrind_annotate", "--threshold=100", out], capture_output=True, text=True).stdout
-        # The engine and the native libraries it calls; not the interpreter nor libc (Python's
-        # allocator and collector run there and move by a few hundred thousand instructions
-        # between identical runs; the engine's memcpy / memset are left out with them).
-        total = 0
-        for line in ann.splitlines():
-            m = re.match(r"\s*([\d,]+)\s.*\[(.*)\]\s*$", line)
-            if m and OBJECTS.search(m.group(2)):
-                total += int(m.group(1).replace(",", ""))
-        os.unlink(out)
-        return total
-    finally:
-        os.unlink(path)
+@functools.cache
+def marks_library() -> str:
+    """The two callgrind marks as a library ctypes loads (built once a run: the engine's compiler
+    and valgrind's own header are there wherever this gate runs)."""
+    folder = tempfile.mkdtemp(prefix="speed_gate_")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    source, library = os.path.join(folder, "marks.c"), os.path.join(folder, "marks.so")
+    with open(source, "w") as f:
+        f.write(MARKS)
+    subprocess.run([os.environ.get("CC", "cc"), "-shared", "-fPIC", "-O1", "-o", library, source], check=True)
+    return library
 
 
 def per_call(pythonpath: str, case: str) -> float:
     setup, op = CASES[case]
-    return (instructions(pythonpath, setup, op, REPS) - instructions(pythonpath, setup, op, 0)) / REPS
+    with tempfile.TemporaryDirectory(prefix="speed_gate_") as folder:
+        path, out = os.path.join(folder, "case.py"), os.path.join(folder, "out")
+        with open(path, "w") as f:
+            f.write(SCRIPT.format(n=N, setup=setup, reps=REPS, op=op, marks=marks_library()))
+        env = dict(os.environ, PYTHONPATH=pythonpath, PYTHONHASHSEED="0", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+        r = subprocess.run(["valgrind", "--tool=callgrind", "--separate-threads=yes", f"--callgrind-out-file={out}",
+                            sys.executable, path], env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"{case}: callgrind failed: {r.stderr[-2000:]}")
+        return min(engine_instructions(f"{out}.{k}-01") for k in range(1, REPS + 1))  # (-01: the calling thread)
+
+
+def engine_instructions(dump: str) -> int:
+    """The engine's and its native libraries' part of one dump; not the interpreter nor libc (Python's
+    allocator and collector run there and move by a few hundred thousand instructions
+    between identical runs; the engine's memcpy / memset are left out with them)."""
+    ann = subprocess.run(["callgrind_annotate", "--threshold=100", dump], capture_output=True, text=True,
+                         check=True).stdout
+    total = 0
+    for line in ann.splitlines():
+        m = re.match(r"\s*([\d,]+)\s.*\[(.*)\]\s*$", line)
+        if m and OBJECTS.search(m.group(2)):
+            total += int(m.group(1).replace(",", ""))
+    return total
+
+
+def judge(base: float | None, new: float, limit: float) -> tuple[str, bool | None]:
+    """The row's ratio as text, and whether it is over the limit (None: it cannot be judged)."""
+    if base is None or base <= 0 or new <= 0:
+        return "not judged", None
+    return f"{new / base:.3f}", new > limit * base
 
 
 def base_counts(spec: str, db, profile: str) -> dict[str, float]:
@@ -178,9 +229,8 @@ def main() -> int:
         if saved is None:
             base = dict(zip(names, pool.map(lambda c: per_call(args.paths[0], c), names)))
     if saved is not None:
-        names = [c for c in names if c in saved]  # a case added since has nothing to compare with
-        base = {c: saved[c] for c in names}
-    for c in [c for c in names if new[c] > args.limit * base[c]]:
+        base = {c: saved.get(c) for c in names}
+    for c in [c for c in names if judge(base[c], new[c], args.limit)[1]]:
         if saved is None:
             base[c] = min(base[c], per_call(args.paths[0], c))
         new[c] = min(new[c], per_call(new_path, c))
@@ -189,14 +239,18 @@ def main() -> int:
     for c in new:
         rec.add(c, new[c], group="instructions", unit="instructions")
     rec.save()
-    bad = []
     print("| case | base | new | new / base |\n|---|---|---|---|")
+    bad, unjudged = [], []
     for c in names:
-        ratio = new[c] / base[c] if base[c] > 0 else float("inf")
-        flag = " **slower**" if ratio > args.limit else ""
-        print(f"| {c} | {base[c]:,.0f} | {new[c]:,.0f} | {ratio:.3f}{flag} |")
-        if ratio > args.limit:
+        text, over = judge(base[c], new[c], args.limit)
+        old = "none" if base[c] is None else f"{base[c]:,.0f}"
+        print(f"| {c} | {old} | {new[c]:,.0f} | {text}{' **slower**' if over else ''} |")
+        if over is None:
+            unjudged.append(c)
+        elif over:
             bad.append(c)
+    if unjudged:
+        print(f"\n{len(unjudged)} case(s) not judged (no base count above zero): {', '.join(unjudged)}")
     if bad:
         print(f"\n{len(bad)} case(s) above {args.limit:.2f}x: {', '.join(bad)}")
     return 1 if bad else 0
