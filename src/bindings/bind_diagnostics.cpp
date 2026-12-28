@@ -27,8 +27,17 @@
 namespace pycauset::detail {
 uint64_t pool_loops();  // (ParallelUtils.cpp: loops handed to the pool's workers so far)
 }
+namespace pycauset {  // (TRIAL: StreamTrial.cpp)
+double trial_dot(const MatrixBase& a, const MatrixBase& b);
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> trial_divmod(const MatrixBase& a, const MatrixBase& b);
+}
 
 void bind_diagnostics(py::module_& m) {
+    m.def("_trial_dot", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) { return pycauset::trial_dot(a, b); });
+    m.def("_trial_divmod", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
+        auto r = pycauset::trial_divmod(a, b);
+        return py::make_tuple(std::shared_ptr<pycauset::MatrixBase>(r.first.release()), std::shared_ptr<pycauset::MatrixBase>(r.second.release()));
+    });
     // Test-only: the governor's RAM safety margin. A huge margin makes every operation
     // "not fit in RAM": every new object is file-backed (tests/engine/test_out_of_core.py).
     m.def("_get_ram_safety_margin", []() { return pycauset::core::MemoryGovernor::instance().get_safety_margin(); });

@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "ScanFamily.hpp"
+#include "StreamFamily.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -70,7 +71,7 @@ std::unique_ptr<MatrixBase> accumulate(const MatrixBase& m, ScanOp op, int axis,
         is_integer_or_bit(result) ? result : promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Math);
     const scan::Lines lines = axis == -1 ? scan::Lines::Flat : axis == 1 ? scan::Lines::Rows : scan::Lines::Columns;
     switch (op) {
-        case ScanOp::Sum: return scan::run(m, lines, compute, result, Plus<false>{}, name);
+        case ScanOp::Sum: return stream::scan_run(m, lines, compute, result, Plus<false>{}, name);
         case ScanOp::Prod: return scan::run(m, lines, compute, result, Times<false>{}, name);
         case ScanOp::NanSum: return scan::run(m, lines, compute, result, Plus<true>{}, name);
         case ScanOp::NanProd: return scan::run(m, lines, compute, result, Times<true>{}, name);

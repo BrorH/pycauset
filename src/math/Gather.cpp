@@ -746,6 +746,32 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out);
     const uint64_t nc = cols.size();
+    // TRIAL: a run of rows and columns of a dense storage is read by the values' numbers in the
+    // selection: as one copy where they lie side by side, else a part of a row at a time (no row of scratch).
+    if (rows.is_run() && cols.is_run()) {
+        const values::Reader<R> reader(a);
+        if (reader.segments_cheap() && !a.is_transposed()) {
+            const uint64_t r00 = rows[0], c00 = cols[0];
+            const bool joined = std::is_same_v<R, T> && nc == a.cols() && reader.reads_stored() && reader.stored_bytes(0, 0, 1);
+            io::write_rows<T>(out, std::max<uint64_t>(1, width), [&](uint64_t i0, uint64_t i1, T* dst) {
+                const uint64_t f0 = i0 * width, f1 = i1 * width;
+                if (joined) {
+                    std::memcpy(dst, reader.stored_bytes(r00 + f0 / nc, f0 % nc, f0 % nc + 1), (f1 - f0) * sizeof(T));
+                    return;
+                }
+                constexpr uint64_t kPart = uint64_t{1} << 12;
+                const core::PoolScratch<R> buf(std::min(nc, kPart));
+                for (uint64_t f = f0; f < f1;) {
+                    const uint64_t c = f % nc, len = std::min({kPart, nc - c, f1 - f});
+                    const R* x = reader.segment(r00 + f / nc, c00 + c, c00 + c + len, buf.get());
+                    if constexpr (std::is_same_v<R, T>) std::memcpy(dst + (f - f0), x, len * sizeof(T));
+                    else for (uint64_t q = 0; q < len; ++q) dst[f - f0 + q] = narrow<T>(x[q]);
+                    f += len;
+                }
+            });
+            return;
+        }
+    }
     const RowSource<R> src(a, rows.size());
     // The work of a stored row of `out`: its width / nc selected rows, each read whole (a flat
     // result's stored rows are single values: a.cols() a value put a 64 x 64 flatten on the pool,

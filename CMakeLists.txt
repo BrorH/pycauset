@@ -266,6 +266,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
+    src/math/StreamTrial.cpp
     src/math/ElementwisePredicates.cpp
     src/math/ElementwiseTranscendental.cpp
     src/math/BinaryFunctions.cpp

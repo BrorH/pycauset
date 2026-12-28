@@ -50,6 +50,7 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "StreamFamily.hpp"
 #include "ReduceFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -378,7 +379,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         return out;
     }
     reduce_entry(m, out.kind, "reduce.sum", [&](const MatrixBase& a, auto c) {
-        reduce::run<decltype(c)>(a, SumOf<decltype(c)>{}).store(out);
+        stream::reduce_run<decltype(c)>(a, SumOf<decltype(c)>{}).store(out);  // (TRIAL)
     });
     return out;
 }

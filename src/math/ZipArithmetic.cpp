@@ -2,6 +2,7 @@
 #include "ZipArithmetic.hpp"
 
 #include "ZipFamily.hpp"
+#include "StreamFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset::detail {
@@ -26,7 +27,7 @@ struct ArithFn {
 
 void zip_arithmetic(Arith op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute) {
     switch (op) {
-        case Arith::Add: return zip::binary(a, b, out, compute, ArithFn<Arith::Add>{}, "zip.add");
+        case Arith::Add: return stream::binary(a, b, out, compute, ArithFn<Arith::Add>{}, "zip.add");
         case Arith::Sub: return zip::binary(a, b, out, compute, ArithFn<Arith::Sub>{}, "zip.subtract");
         case Arith::Mul: return zip::binary(a, b, out, compute, ArithFn<Arith::Mul>{}, "zip.multiply");
         case Arith::Div: return zip::binary(a, b, out, compute, ArithFn<Arith::Div>{}, "zip.divide");

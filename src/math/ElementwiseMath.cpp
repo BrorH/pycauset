@@ -23,6 +23,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "MapFamily.hpp"
+#include "StreamFamily.hpp"
 #include "PowerValues.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -248,7 +249,11 @@ std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
 std::unique_ptr<MatrixBase> float_map(const MatrixBase& a, MathFn f, DataType result) {
     const DataType compute = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
     if (f >= MathFn::Exp && f <= MathFn::Arctanh) return detail::map_transcendental(a, f, algebra_of(f), compute, result);
-    return with_math(f, [&](auto fn) { return map::unary(a, algebra_of(f), compute, result, fn, "map.float"); });
+    return with_math(f, [&](auto fn) {
+        if constexpr (std::is_same_v<decltype(fn), Math<MathFn::Abs>> || std::is_same_v<decltype(fn), Math<MathFn::Sqrt>>)
+            return stream::unary(a, algebra_of(f), compute, result, fn, "map.float");  // (TRIAL)
+        else return map::unary(a, algebra_of(f), compute, result, fn, "map.float");
+    });
 }
 
 // abs and sign of integers; floor, ceil, trunc of integers and bool are their values.
@@ -270,7 +275,7 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
     // the operand's dtype first where its range would take a scan (`measured`, math/Reductions.hpp).
     auto go = [&](DataType dt) {
         const DataType c = promotion::compute_dtype_for(dt, d, promotion::Compute::Arithmetic);
-        return map::unary(a, algebra_of(f), c, dt, Math<MathFn::Abs>{}, "map.int");
+        return stream::unary(a, algebra_of(f), c, dt, Math<MathFn::Abs>{}, "map.int");  // (TRIAL)
     };
     auto kept = measured({&a}, [&] { return go(d); });
     const auto r = int_range(a);
