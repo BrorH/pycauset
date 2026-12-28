@@ -508,7 +508,7 @@ template <typename C, typename F, typename... Outs>
 std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f,
                                        std::tuple<Outs...>*) {
     std::unique_ptr<MatrixBase> out;
-    ((result == MatrixTraits<Outs>::data_type ? (out = run<C, Outs>(a, st, has_diagonal, result, f), true) : false) || ...);
+    visit_dtype_in<Outs...>(result, [&](auto tag) { out = run<C, typename decltype(tag)::type>(a, st, has_diagonal, result, f); });
     if (!out) throw std::logic_error(std::string("map: no result type ") + dtype_name(result));
     return out;
 }
@@ -607,7 +607,7 @@ template <typename C, typename F, typename... Outs>
 std::unique_ptr<MatrixBase> two_valued_outs(const MatrixBase& a, const pattern::Algebra& alg, DataType result, const F& f,
                                             std::tuple<Outs...>*) {
     std::unique_ptr<MatrixBase> r;
-    (void)((result == MatrixTraits<Outs>::data_type ? (r = two_valued_as<C, Outs>(a, alg, f), true) : false) || ...);
+    visit_dtype_in<Outs...>(result, [&](auto tag) { r = two_valued_as<C, typename decltype(tag)::type>(a, alg, f); });
     return r;
 }
 template <typename F>
