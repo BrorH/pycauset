@@ -238,7 +238,6 @@
   "own_loops": {
     "include/pycauset/core/Stored.hpp": 2,
     "src/bindings/bind_matrix.cpp": 3,
-    "src/bindings/matrix_indexing.cpp": 1,
     "src/bindings/numpy_import.hpp": 5,
     "src/compute/cpu/CpuBlockKrylov.cpp": 4,
     "src/compute/cpu/CpuKernelsCommon.hpp": 1,

@@ -305,7 +305,7 @@ ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, uint64_
     }
     SliceInfo r = slice_from_object(first, rows);
     SliceInfo c = slice_from_object(second, cols);
-    return ParsedIndex{r, c};
+    return ParsedIndex{std::move(r), std::move(c)};
 }
 
 inline uint64_t slice_length(const SliceInfo& s) {
@@ -337,6 +337,13 @@ std::vector<uint64_t> slice_positions(const SliceInfo& s) {
     std::vector<uint64_t> out(s.length);
     for (uint64_t k = 0; k < s.length; ++k) out[k] = static_cast<uint64_t>(s.start + static_cast<py::ssize_t>(k) * s.step);
     return out;
+}
+
+// The same without a list for an integer or a slice (an index array's is `s`'s own: `s` outlives it).
+pycauset::Positions axis_positions(const SliceInfo& s) {
+    if (s.is_array) return s.indices;
+    if (s.is_scalar) return pycauset::Positions::run(s.index, 1);
+    return pycauset::StepAxis{static_cast<uint64_t>(s.start), s.step, s.length};
 }
 
 // A 2-D selection (no integer axis, not two paired arrays) of a dense matrix: a window (unit
@@ -379,8 +386,7 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
         if (auto lazy = pycauset::lazy_selection(mat, {static_cast<uint64_t>(r.start), r.step, r.length},
                                                  {static_cast<uint64_t>(c.start), c.step, c.length}))
             return std::shared_ptr<MatrixBase>(lazy.release());
-    const auto rows = slice_positions(r), cols = slice_positions(c);
-    auto out = pycauset::gather_dense(mat, rows, cols, release_gil_if_large);
+    auto out = pycauset::gather_dense(mat, axis_positions(r), axis_positions(c), release_gil_if_large);
     if (!out) throw std::logic_error("gather_dense did not read a dense matrix");
     return std::shared_ptr<MatrixBase>(out.release());
 }
@@ -562,8 +568,7 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
     }
     const uint64_t count = paired ? paired_length(slice_length(r), slice_length(c)) : r.is_scalar ? slice_length(c) : slice_length(r);
-    const auto rows = slice_positions(r), cols = slice_positions(c);
-    auto v = pycauset::gather_dense_points(mat, rows, cols, count, release_gil_if_large);
+    auto v = pycauset::gather_dense_points(mat, axis_positions(r), axis_positions(c), count, release_gil_if_large);
     if (!v) throw std::logic_error("gather_dense_points did not read a dense matrix");
     return py::cast(std::shared_ptr<VectorBase>(v.release()));
 }
@@ -577,13 +582,12 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
 // target is 1-D then).
 template <typename T>
 inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset::Positions cols, bool paired, bool row_scalar,
-                         bool col_scalar, const py::object& value, uint64_t col_start = 0, uint64_t col_run = 0) {
-    const uint64_t ncols = col_run ? col_run : cols.size();  // col_run: the columns col_start ... (no list)
+                         bool col_scalar, const py::object& value) {
     AssignmentValue<T> vinfo = normalize_assignment_value<T>(value);
     // NumPy's target shape drops an integer axis: A[:, 0] and A[[0, 1], 1] are 1-D. A 1-D value
     // (or a (1, n) one) fills it along that axis; an (n, 1) value does not broadcast into (n,).
     if (!vinfo.is_scalar && row_scalar != col_scalar) {
-        const uint64_t target = row_scalar ? ncols : rows.size();
+        const uint64_t target = row_scalar ? cols.size() : rows.size();
         if (vinfo.ndim == 2 && vinfo.rows != 1) {
             throw py::value_error("could not broadcast input array from shape (" + std::to_string(vinfo.rows) + "," +
                                   std::to_string(vinfo.cols) + ") into shape (" + std::to_string(target) + ",)");
@@ -595,15 +599,13 @@ inline void dense_assign(DenseMatrix<T>& mat, pycauset::Positions rows, pycauset
         }
     }
     const uint64_t out_r = paired ? 1 : rows.size();
-    const uint64_t out_c = paired ? paired_length(rows.size(), cols.size()) : ncols;
+    const uint64_t out_c = paired ? paired_length(rows.size(), cols.size()) : cols.size();
     if (!can_broadcast_to(out_r, out_c, vinfo)) throw py::value_error("Right-hand side cannot broadcast to the indexed slice");
     pycauset::ScatterValues values;
     values.matrix = vinfo.is_scalar ? nullptr : vinfo.mat.get();
     values.scalar = vinfo.is_scalar ? static_cast<const void*>(&vinfo.scalar) : nullptr;
     values.as_column = vinfo.as_column;
-    const bool done = col_run ? pycauset::scatter_dense_run(mat, rows, col_start, col_run, values)
-                              : pycauset::scatter_dense(mat, rows, cols, paired, values);  // the GIL held: Gather.hpp
-    if (!done)
+    if (!pycauset::scatter_dense(mat, rows, cols, paired, values))  // the GIL held: Gather.hpp
         throw std::logic_error("scatter_dense did not write a dense matrix");
 }
 
@@ -611,29 +613,7 @@ template <typename T>
 inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const py::object& value) {  // not both scalar
     const SliceInfo& r = parsed.rows;
     const SliceInfo& c = parsed.cols;
-    // Unit-step columns go as a run, without a list of their positions (a list of every column of
-    // a long row made v[:] = 1 of 4M int8 elements 40x NumPy).
-    if (!c.is_scalar && !c.is_array && c.step == 1 && c.length > 0 && !r.is_array) {
-        const auto rows = slice_positions(r);
-        dense_assign(mat, rows, pycauset::Positions(), false, r.is_scalar, false, value, static_cast<uint64_t>(c.start),
-                     c.length);
-        return;
-    }
-    // A long strided column slice: its positions in pooled scratch (a fresh list of 10^6 / 2
-    // positions page-faulted on every call: v[::2] = w of 10^6 int8 1.7 ms, NumPy 0.15).
-    if (!c.is_scalar && !c.is_array && c.length >= (uint64_t{1} << 14)) {
-        const auto rows = slice_positions(r);
-        pycauset::core::PoolScratch<uint64_t> buf(c.length);
-        uint64_t* out = buf.get();
-        const py::ssize_t start = c.start, step = c.step;
-        pycauset::ParallelForRange(0, c.length, [out, start, step](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) out[k] = static_cast<uint64_t>(start + static_cast<py::ssize_t>(k) * step);
-        });
-        dense_assign(mat, rows, pycauset::Positions(out, c.length), false, r.is_scalar, false, value);
-        return;
-    }
-    const auto rows = slice_positions(r), cols = slice_positions(c);
-    dense_assign(mat, rows, cols, parsed.paired(), r.is_scalar, c.is_scalar, value);
+    dense_assign(mat, axis_positions(r), axis_positions(c), parsed.paired(), r.is_scalar, c.is_scalar, value);
 }
 
 
@@ -1022,7 +1002,7 @@ std::unique_ptr<VectorBase> masked_values(const MatrixBase& mat, const MaskKey& 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise
 // rows x columns, 1-D when an axis is an integer (NumPy's shapes).
 struct Selection {
-    std::vector<uint64_t> rows, cols;
+    pycauset::Positions rows, cols;  // (the parsed key's own lists: it outlives this)
     bool paired = false;
     bool one_d = false;
     uint64_t count() const { return paired ? std::max(rows.size(), cols.size()) : rows.size() * cols.size(); }
@@ -1035,14 +1015,14 @@ struct Selection {
 
 inline Selection select(const ParsedIndex& parsed) {
     Selection sel;
-    sel.rows = slice_positions(parsed.rows);
-    sel.cols = slice_positions(parsed.cols);
+    sel.rows = axis_positions(parsed.rows);
+    sel.cols = axis_positions(parsed.cols);
     sel.paired = parsed.paired();
     if (sel.paired && sel.rows.size() != sel.cols.size() && sel.rows.size() != 1 && sel.cols.size() != 1) {
         throw py::index_error("shape mismatch: index arrays of lengths " + std::to_string(sel.rows.size()) + " and " +
                               std::to_string(sel.cols.size()) + " could not be broadcast together");
     }
-    if (sel.paired && (sel.rows.empty() || sel.cols.empty())) sel.rows.clear(), sel.cols.clear();
+    if (sel.paired && (sel.rows.empty() || sel.cols.empty())) sel.rows = {}, sel.cols = {};
     sel.one_d = sel.paired || parsed.rows.is_scalar || parsed.cols.is_scalar;
     return sel;
 }
@@ -1222,8 +1202,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     // Contiguous (step 1): the rows in bulk (window_copy), then packed; the element-wise gather
     // took 62 ms for C[:2000, :2000] of a 4000 causal matrix (an off-diagonal window: 0.28 ms).
     if (!r.is_array && r.step == 1) {
-        std::vector<uint64_t> rows(r.length);
-        for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+        const pycauset::Positions rows = axis_positions(r);
         // A small window of a pending integer product from its operands' rows and columns (the
         // product stays pending: (C @ C)[10:13, 10:13] at n = 6000 computed all of it, 775 ms).
         auto window = without_gil(sized(static_cast<double>(r.length) * static_cast<double>(r.length)),
@@ -1315,8 +1294,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
             if (!r.is_scalar && !c.is_scalar && !r.is_array && !c.is_array && r.step == 1 && c.step == 1 && r.length > 0 &&
                 c.length > 0)
                 if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) {
-                    std::vector<uint64_t> rows(r.length);
-                    for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
+                    const pycauset::Positions rows = axis_positions(r);
                     if (auto w = without_gil(sized(static_cast<double>(r.length) * static_cast<double>(c.length)),
                                               [](auto& mat, auto& rows, uint64_t c0, uint64_t n) {
                             return pycauset::pending_product_window(mat, rows, c0, n);
@@ -1336,9 +1314,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
             const Selection sel = select(parsed);
             // Contiguous columns: rows read in bulk (window_copy); element by element, C[100:2000,
             // 50:3000] of a causal matrix took 74 ms.
-            bool consecutive = !sel.one_d && !sel.cols.empty();
-            for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
-            if (consecutive && !sel.rows.empty()) {
+            if (!sel.one_d && sel.cols.is_run() && !sel.rows.empty()) {
                 const bool pending_ok = !parsed.rows.is_scalar;
                 auto window = without_gil(sized(static_cast<double>(sel.rows.size()) * static_cast<double>(sel.cols.size())),
                                           [](auto& mat, auto& sel, bool pending_ok) -> std::unique_ptr<MatrixBase> {

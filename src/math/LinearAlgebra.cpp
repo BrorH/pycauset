@@ -487,7 +487,7 @@ std::optional<ProductGrid> product_grid(const MatrixBase& mat) {
 }
 }  // namespace
 
-std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const std::vector<uint64_t>& rows, uint64_t c0,
+std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, Positions rows, uint64_t c0,
                                                    uint64_t width) {
     const DataType dt = mat.get_data_type();
     const auto mp = mat.shared_mapper();
@@ -498,23 +498,17 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const 
     // transposed (P.T[i, j] read the transposed operands, which have no row window, and computed
     // all of P: 786 ms at n = 6000).
     if (mat.is_transposed()) {
-        if (rows.empty()) return nullptr;
-        for (uint64_t q = 1; q < rows.size(); ++q)
-            if (rows[q] != rows[0] + q) return nullptr;
+        if (!rows.is_run()) return nullptr;
         const auto plain = mat.transpose();
         if (plain->is_transposed()) return nullptr;
-        std::vector<uint64_t> prow(width);
-        for (uint64_t q = 0; q < width; ++q) prow[q] = c0 + q;
-        auto w = pending_product_window(*plain, prow, rows[0], rows.size());
+        auto w = pending_product_window(*plain, Positions::run(c0, width), rows[0], rows.size());
         return w ? w->transpose() : nullptr;
     }
     if (exact) {
         const auto pv = pending_product_view(mat);
         if (!pv || !scalar::is_exact_int_factor(pv->factor)) return nullptr;
         auto l = window_copy(*pv->left, rows, 0, pv->left->cols());
-        std::vector<uint64_t> all(pv->right->rows());
-        for (uint64_t i = 0; i < all.size(); ++i) all[i] = i;
-        auto r = window_copy(*pv->right, all, c0, width);
+        auto r = window_copy(*pv->right, Positions::run(0, pv->right->rows()), c0, width);
         if (!l || !r) return nullptr;
         auto p = dispatch_matmul(*l, *r);
         if (pv->factor != std::complex<double>(1.0, 0.0))
@@ -523,9 +517,7 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const 
         return p;
     }
     // Floats: the grid's blocks the window touches, each the whole product's call, then the window.
-    if (rows.empty() || width == 0) return nullptr;
-    for (uint64_t q = 1; q < rows.size(); ++q)
-        if (rows[q] != rows[0] + q) return nullptr;
+    if (!rows.is_run() || width == 0) return nullptr;
     const auto g = product_grid(mat);
     if (!g) return nullptr;
     const uint64_t r0 = rows[0], r1 = r0 + rows.size(), c1 = c0 + width;
@@ -543,20 +535,16 @@ std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat, const 
             const uint64_t j0 = q * g->cols, j1 = std::min(g->n, j0 + g->cols), s0 = std::max(c0, j0), s1 = std::min(c1, j1);
             auto block = matmul_now(*lp, *block::cut(r, 0, g->k, j0, j1));
             if (block->get_data_type() != dt) throw std::logic_error("pending_product_window: a block of another dtype");
-            std::vector<uint64_t> local(a1 - a0);
-            for (uint64_t i = 0; i < local.size(); ++i) local[i] = a0 - b0 + i;
-            auto piece = window_copy(*block, local, s0 - j0, s1 - s0);
+            auto piece = window_copy(*block, Positions::run(a0 - b0, a1 - a0), s0 - j0, s1 - s0);
             if (!piece) throw std::logic_error("pending_product_window: no window of a dense block");
             if (p_lo == p_hi && q_lo == q_hi) {
                 out = std::move(piece);
                 break;
             }
             if (!out) out = ObjectFactory::create_matrix(rows.size(), width, dt, Structure::DENSE, "");
-            std::vector<uint64_t> at(a1 - a0);
-            for (uint64_t i = 0; i < at.size(); ++i) at[i] = a0 - r0 + i;
             ScatterValues values;
             values.matrix = piece.get();
-            if (!scatter_dense_run(*out, at, s0 - c0, s1 - s0, values))
+            if (!scatter_dense(*out, Positions::run(a0 - r0, a1 - a0), Positions::run(s0 - c0, s1 - s0), false, values))
                 throw std::logic_error("pending_product_window: the window is not dense");
         }
     }
@@ -577,7 +565,7 @@ std::unique_ptr<MatrixBase> pending_product_element(const MatrixBase& mat, uint6
         limit = static_cast<int>(std::max<uint64_t>(1, g->blocks() / 4));
     }
     if (!mp->count_recipe_read(limit)) return nullptr;
-    return pending_product_window(mat, {i}, j, 1);
+    return pending_product_window(mat, Positions::run(i, 1), j, 1);
 }
 
 std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int64_t offset) {
@@ -623,8 +611,7 @@ std::unique_ptr<VectorBase> pending_product_diagonal(const MatrixBase& mat, int6
         if (!out) out = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
         ScatterValues values;
         values.matrix = row.get();
-        const uint64_t zero = 0;
-        if (!scatter_dense_run(*out, Positions(&zero, 1), b0, b1 - b0, values))
+        if (!scatter_dense(*out, Positions::run(0, 1), Positions::run(b0, b1 - b0), false, values))
             throw std::logic_error("pending_product_diagonal: the result is not dense");
     }
     debug_trace::set_last("lazy.diagonal");
@@ -649,16 +636,9 @@ std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, S
     recipe->cols = cols;
     auto out = pending_result(std::move(recipe), Structure::DENSE, dt, rows.count, cols.count, false, "lazy selection",
                               [](const SelectionRecipe& r) {
-                                  auto positions = [](const StepAxis& x) {
-                                      std::vector<uint64_t> p(x.count);
-                                      for (uint64_t q = 0; q < x.count; ++q)
-                                          p[q] = static_cast<uint64_t>(static_cast<int64_t>(x.first) + static_cast<int64_t>(q) * x.step);
-                                      return p;
-                                  };
-                                  const auto rp = positions(r.rows), cp = positions(r.cols);
                                   if (r.source->get_structure() != Structure::DENSE)
-                                      return window_copy(*r.source, rp, r.cols.first, r.cols.count);
-                                  return gather_dense(*r.source, rp, cp);
+                                      return window_copy(*r.source, r.rows, r.cols.first, r.cols.count);
+                                  return gather_dense(*r.source, r.rows, r.cols);
                               });
     debug_trace::set_last("lazy.selection");
     return out;
@@ -852,9 +832,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             const MatrixBase& other = left ? b : a;
             const uint64_t k = std::min(id.rows(), id.cols());
             if (left ? other.rows() > k : other.cols() > k) {
-                std::vector<uint64_t> rows(left ? k : other.rows());
-                for (uint64_t i = 0; i < rows.size(); ++i) rows[i] = i;
-                if (auto part = window_copy(other, rows, 0, left ? other.cols() : k)) {
+                if (auto part = window_copy(other, Positions::run(0, left ? k : other.rows()), 0, left ? other.cols() : k)) {
                     const auto sq = identity_matrix(left ? id.rows() : k, left ? k : id.cols(), id.get_data_type(),
                                                     id.get_scalar(), id.is_conjugated());
                     return left ? dispatch_matmul(*sq, *part) : dispatch_matmul(*part, *sq);

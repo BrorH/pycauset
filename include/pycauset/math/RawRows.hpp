@@ -345,16 +345,12 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
 
 namespace values {
 
-// A bool matrix's logical values (view applied) as dense bit words: rows `rows` (any order,
-// repeats allowed) and columns [c0, c0 + width) into `out`, zeroed words, `stride` of them a row
-// (rows.size() rows of `width` bits: a result's storage or a kernel's scratch).
+// A bool matrix's logical values (view applied) as dense bit words, rows() rows of cols() bits,
+// into `out`, zeroed words, `stride` of them a row (a result's storage or a kernel's scratch).
 // Bit storage is copied a word at a time (row_window; a transpose in 64 x 64 bit blocks, over
 // the run of rows the selection spans when it covers enough of it); a bool symmetric matrix's
 // bytes packed and mirrored, a diagonal's bits set; values read a row at a time otherwise (a
 // factor, a small selection of a transposed or symmetric one). The definition: Gather.cpp.
-void bit_words(const MatrixBase& a, std::span<const uint64_t> rows, uint64_t c0, uint64_t width, uint64_t* out,
-               uint64_t stride);
-// The whole matrix (rows() rows of cols() bits).
 void bit_words(const MatrixBase& a, uint64_t* out, uint64_t stride);
 void bit_words(const MatrixBase& a, DenseMatrix<bool>& out);  // (a new one: zeroed)
 

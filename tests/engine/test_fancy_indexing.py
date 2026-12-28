@@ -562,3 +562,49 @@ def test_ix_grid_and_principal_submatrix_keeps_the_class():
     np.testing.assert_array_equal(to_np(D), w)
     with pytest.raises(IndexError, match="1-D"):
         pc.matrix(g)[np.array([[1, 2]]), np.array([[1], [2]])]  # other 2-D index arrays: refused
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int8", "int64", "float16", "float64", "complex64"])
+def test_a_vector_reads_every_kind_of_key(dtype):
+    """Every kind of key of a vector (a PyCauset mask or positions, a tuple, `...`, a range) reads NumPy's
+    elements, the vector's view folded in."""
+    rng = np.random.default_rng(3)
+    x = (rng.random(300) * 9 - 4).astype(dtype)
+    m, p = rng.random(300) < 0.4, rng.integers(-300, 300, 77)
+    views = [(pc.vector(x), x)]
+    if dtype != "bool":
+        views.append((-pc.vector(x), -x))
+    if dtype == "complex64":
+        views.append((pc.vector(x).conj(), x.conj()))
+    for v, w in views:
+        for key, k in [(pc.vector(m), m), (pc.vector(p), p), ((pc.vector(p),), p), ((m,), m), (..., ...), ((..., p), p),
+                       ((slice(5, None, 7),), slice(5, None, 7)), (range(3, 90, 4), list(range(3, 90, 4))), ((), ...),
+                       (pc.vector(m & False), m & False)]:
+            got = v[key]
+            assert got.shape == w[k].shape and got.dtype == w.dtype
+            np.testing.assert_array_equal(np.asarray(got), w[k])
+        assert v[(4,)] == w[4]
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int32", "float64"])
+@pytest.mark.parametrize("transposed", [False, True])
+def test_slices_reach_the_kernels_without_a_list(dtype, transposed):
+    """A slice of an axis is its start and step in the kernels (Positions): every mix of slices, reversed
+    ones, integers and index arrays reads and writes NumPy's elements."""
+    rng = np.random.default_rng(4)
+    x = (rng.random((130, 70)) * 5 - 2).astype(dtype)
+    keys = [slice(None), slice(3, 60), slice(None, None, -1), slice(60, 2, -3), slice(1, None, 2), slice(9, 9),
+            [5, 0, 5], 7]
+    for r in keys:
+        for c in keys:
+            if isinstance(r, int) and isinstance(c, int):
+                continue
+            key = np.ix_(r, c) if isinstance(r, list) and isinstance(c, list) else (r, c)
+            a, b = x.copy(), pc.matrix(x.T if transposed else x)
+            b = b.T if transposed else b
+            np.testing.assert_array_equal(np.asarray(b[key]), a[key], err_msg=str(key))
+            w = (rng.random(a[key].shape) * 5 - 2).astype(dtype)
+            a[key], b[key] = w, w
+            np.testing.assert_array_equal(np.asarray(b), a, err_msg=str(key))
+            a[key], b[key] = 1, 1
+            np.testing.assert_array_equal(np.asarray(b), a, err_msg=str(key))

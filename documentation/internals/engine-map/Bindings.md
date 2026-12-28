@@ -518,8 +518,8 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
   then `fold_value_view_for_write`, then `dense_assign` (dense) or `setitem_elementwise`; one
   element: `element_set_checked` (`:810-819`: the causal-set source's order check,
   `order::edit_violation`, under `PersistentObject::CheckedWrite`); otherwise fold, then
-  `dense_setitem` (`:622-648`: unit-step columns as a run, long strided columns as positions in a
-  `PoolScratch`) -> `dense_assign` -> **`scatter_dense` / `scatter_dense_run` with the GIL held**
+  `dense_setitem` (its axes as `Positions`: a slice is its start and step, no list) ->
+  `dense_assign` -> **`scatter_dense` with the GIL held**
   (`:615-616`), or `setitem_elementwise` (`:905-970`) for structured classes: `set_many` (checks
   all, then writes) or a typed loop with rollback (`:835-889`), else per-element `element_set` with
   the old values kept in a `std::vector<py::object>` for rollback (`:960-969`).

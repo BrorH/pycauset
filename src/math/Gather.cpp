@@ -71,29 +71,32 @@ void run_loop(LoopRunner run, uint64_t work, const F& f) {
     run(work, &invoke_loop<F>, &f);
 }
 
-// Consecutive positions p[0], p[0] + 1, ...: one memcpy instead of a gather.
-bool is_run(Positions p) {
-    for (size_t k = 1; k < p.size(); ++k)
-        if (p[k] != p[0] + k) return false;
-    return !p.empty();
-}
-
 // +1 for an increasing run (is_run), -1 for a decreasing one (p[k] = p[0] - k: a flip), 0 otherwise.
 int run_step(Positions p) {
-    if (is_run(p)) return 1;
+    if (p.is_run()) return 1;
+    if (p.step()) return p.step() == -1 && p.size() > 1 ? -1 : 0;
     for (size_t k = 1; k < p.size(); ++k)
         if (p[k] + k != p[0]) return 0;
     return p.size() > 1 ? -1 : 0;
 }
 
+// The least and the greatest position (0, 0 of none; no branch per element: the loop vectorizes).
+std::pair<uint64_t, uint64_t> ends(Positions p) {
+    if (p.empty()) return {0, 0};
+    if (p.step()) return std::minmax({p[0], p[p.size() - 1]});
+    uint64_t lo = p[0], hi = lo;
+    for (uint64_t k = 0; k < p.size(); ++k) lo = std::min(lo, p[k]), hi = std::max(hi, p[k]);
+    return {lo, hi};
+}
+
 void check_positions(Positions p, uint64_t dim, const char* what) {
-    uint64_t top = 0;  // the largest position (no branch per element: the loop vectorizes)
-    for (const uint64_t x : p) top = std::max(top, x);
+    const uint64_t top = ends(p).second;
     if (!p.empty() && top >= dim) throw std::out_of_range(std::string(what) + ": position out of range");
 }
 
 // Strictly increasing positions (no two equal: pieces of them can be written in parallel).
 bool increasing(Positions p) {
+    if (p.step()) return p.step() > 0 || p.size() < 2;
     bool up = true;
     for (size_t k = 1; k < p.size(); ++k) up &= p[k] > p[k - 1];
     return up;
@@ -124,19 +127,25 @@ int64_t folded_int_factor(const MatrixBase& a) {
 
 // Rows [0, nr) of a transposed grid into dst (nc a row): (r, c) is base[cp[c] * bc + rp[r]], in
 // 32 x 32 tiles (the writes down a tile's columns stay in cache). Not inlined: inlined into the
-// band writer's loop it ran 2.3x slower (GCC 13 -O3; A.T[p] at n = 3,000: 10 ms -> 23 ms).
+// band writer's loop it ran 2.3x slower (GCC 13 -O3; A.T[p] at n = 3,000: 10 ms -> 23 ms). At a
+// cache line: the same instructions with the inner loop across two lines ran 1.5x slower.
 template <typename T>
-PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, const uint64_t* rp, uint64_t nr, const uint64_t* cp, uint64_t nc,
-                     T* dst) {
+#if defined(__GNUC__)
+__attribute__((aligned(64)))
+#endif
+PYCAUSET_NOINLINE void transposed_rows(const T* base, uint64_t bc, Positions rp, uint64_t nr, Positions cp, T* dst) {
+    const uint64_t nc = cp.size();
     constexpr uint64_t kTile = 32;
     for (uint64_t r0 = 0; r0 < nr; r0 += kTile) {
         const uint64_t r1 = std::min(nr, r0 + kTile);
+        uint64_t at[kTile];
+        for (uint64_t r = r0; r < r1; ++r) at[r - r0] = rp[r];
         for (uint64_t c0 = 0; c0 < nc; c0 += kTile) {
             const uint64_t c1 = std::min(nc, c0 + kTile);
             for (uint64_t c = c0; c < c1; ++c) {
                 const T* __restrict s = base + cp[c] * bc;
                 T* __restrict d = dst + c;
-                for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[rp[r]];
+                for (uint64_t r = r0; r < r1; ++r) d[r * nc] = s[at[r - r0]];
             }
         }
     }
@@ -158,12 +167,12 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
     const auto pin = a.shared_mapper();  // the storage stays alive while the loop runs
     const uint64_t bc = a.base_cols();
     const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
-    const uint64_t* rp = rows.data();
-    const uint64_t* cp = cols.data();
+    const Positions rp = rows;
+    const Positions cp = cols;
     // The result's rows in bands through the shared band writer (io::write_rows): past the memory
     // each stripe one explicit write, not dirty mapped pages.
     if (!a.is_transposed()) {
-        const bool contiguous = is_run(cols);
+        const bool contiguous = cols.is_run();
         // A contiguous row is one memcpy: its work is its 8-byte words (int8 A[idx] of 64 rows of
         // 2,048 went to the pool as 2^17 elements: 90 us, NumPy's single-threaded copy 22).
         const uint64_t work = contiguous ? (nc * sizeof(T) + 7) / 8 : nc;
@@ -186,10 +195,15 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
         // call and counted as used: the next 14 MB export in a 500 MB cgroup was refused (catalog 711).
         const MemoryMapper* mp = pin.get();
         const uint64_t pitch = bc * sizeof(T), first = a.row_offset() + cp[0];
-        const bool walk = is_run(cols) && mp && !mp->is_pending() && pitch > 0;
+        const bool walk = cols.is_run() && mp && !mp->is_pending() && pitch > 0;
         const uint64_t at0 = static_cast<uint64_t>(base + cp[0] * bc - a.data(PYCAUSET_READ)) * sizeof(T);
         const std::optional<io::Walk> by = walk ? io::walk_of(a, a.data(PYCAUSET_READ), at0, nc * pitch) : std::nullopt;
-        const bool ordered = std::is_sorted(rp, rp + nr) || std::is_sorted(rp, rp + nr, std::greater<>());
+        const auto sorted = [&](auto before) {
+            for (uint64_t r = 1; r < nr; ++r)
+                if (before(rp[r], rp[r - 1])) return false;
+            return true;
+        };
+        const bool ordered = rows.step() || sorted(std::less<>()) || sorted(std::greater<>());
         if (ordered && !by) {
             // Rows in order (A.T[::2], A.T[::-3], a slice) of a source in memory: a band's rows in
             // 32 x 32 tiles (the writes down a tile's columns stay in cache; a band of 32 rows at
@@ -197,7 +211,7 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             constexpr uint64_t kTile = 32;
             run_loop(run, nr * nc, [&] {
                 io::write_rows<T>(*out, nc, kTile, [&](uint64_t i0, uint64_t i1, T* dst) {
-                    transposed_rows<T>(base, bc, rp + i0, i1 - i0, cp, nc, dst);
+                    transposed_rows<T>(base, bc, rows.from(i0), i1 - i0, cols, dst);
                 });
             });
             return out;
@@ -230,13 +244,13 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
             for (uint64_t i0 = 0; i0 < nr; i0 += band.rows) {
                 const uint64_t i1 = std::min(nr, i0 + band.rows), m = i1 - i0;
                 for (uint64_t k = 0; k < m; ++k) o[k] = k;
-                std::sort(o.begin(), o.begin() + m, [&](uint64_t x, uint64_t y) { return rp[i0 + x] < rp[i0 + y]; });
+                std::sort(o.begin(), o.begin() + m, [p = rp.from(i0)](uint64_t x, uint64_t y) { return p[x] < p[y]; });
                 const io::Span sp = s.write({i0, i1});
                 T* const dst = reinterpret_cast<T*>(sp.p);
                 // Output columns [c0, c1): stored row cols[c] at s0 + (cols[c] - cols[c0]) * bc (a
                 // piece of a run) or at base + cols[c] * bc (s0 null).
                 auto columns = [&](uint64_t c0, uint64_t c1, const T* s0) {
-                    ParallelBlocks((m + kTile - 1) / kTile, kTile * (c1 - c0), [&](size_t b0, size_t b1) {
+                    ParallelBlocks((m + kTile - 1) / kTile, kTile * (c1 - c0), [&, rp, cp](size_t b0, size_t b1) {
                         uint64_t at[kTile];
                         T* d[kTile];
                         for (size_t b = b0; b < b1; ++b) {
@@ -306,8 +320,8 @@ template <typename T>
 std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows, Positions cols, uint64_t count,
                                          LoopRunner run) {
     const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
-    const uint64_t* rp = rows.data();
-    const uint64_t* cp = cols.data();
+    const Positions rp = rows;
+    const Positions cp = cols;
     const bool t = a.is_transposed();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
@@ -327,7 +341,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
             const bool one_row = t ? (cs == 0 && rs == 1) : (rs == 0 && cs == 1);
             if (one_row) {
                 const uint64_t* row = sw + (t ? cp[0] : rp[0]) * ss;
-                const uint64_t* pos = t ? rp : cp;
+                const Positions pos = t ? rp : cp;
                 ParallelBlocks(words, 64, [&](size_t q0, size_t q1) {
                     for (size_t q = q0; q < q1; ++q) {
                         const uint64_t k0 = 64 * q, k1 = std::min(count, k0 + 64);
@@ -359,8 +373,8 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
         const uint64_t bc = a.base_cols();
         const T* base = a.data(PYCAUSET_READ) + a.row_offset() * bc + a.col_offset();
         // A row of a row-major source or a column of a transposed one: runs of its stored row.
-        const T* run_from = (rs == 0 && cs == 1 && !t && is_run(cols))  ? base + rp[0] * bc + cp[0]
-                            : (cs == 0 && rs == 1 && t && is_run(rows)) ? base + cp[0] * bc + rp[0]
+        const T* run_from = (rs == 0 && cs == 1 && !t && cols.is_run())  ? base + rp[0] * bc + cp[0]
+                            : (cs == 0 && rs == 1 && t && rows.is_run()) ? base + cp[0] * bc + rp[0]
                                                                          : nullptr;
         // Points of a file: each one's page asked for first, a chunk ahead of the reads (a
         // fault's read-around read 32 pages a point: catalog 551).
@@ -577,8 +591,8 @@ void rows_band(const MatrixBase& a, const RowSource<std::conditional_t<std::is_s
                Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
-    const uint64_t* cp = cols.data();
-    const bool contiguous = is_run(cols);
+    const Positions cp = cols;
+    const bool contiguous = cols.is_run();
     core::PoolScratch<R> buf(kRowTile * sc);
     for (uint64_t r = r0; r < r1;) {
         uint64_t e = r + 1;
@@ -811,7 +825,7 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const B
             }, [](uint64_t, uint64_t, const std::vector<uint64_t>&) {});
         return;
     }
-    const uint64_t* cp = cols.data();
+    const Positions cp = cols;
     ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
         core::PoolScratch<int64_t> buf(sc);
         for (size_t r = r0; r < r1; ++r) {
@@ -987,7 +1001,7 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, Positions
 // pieces read it: rows_into_bits).
 bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, const BitSink& out) {
     const uint64_t n = m.rows();
-    if (!(out.row(0) && rows.size() == n && cols.size() == n && rows[0] == 0 && cols[0] == 0 && is_run(rows) && is_run(cols)))
+    if (!(out.row(0) && rows.size() == n && cols.size() == n && rows[0] == 0 && cols[0] == 0 && rows.is_run() && cols.is_run()))
         return false;
     debug_trace::set_last("bit_words.symmetric");
     const access::Layout L = access::layout_of(m);  // (bytes: stored (i, j) at L.at(i, j), j >= i)
@@ -1061,18 +1075,15 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, const BitSin
         // the copy would take more than half the room (core::Plan::derived_fits).
         const bool sym = st == Structure::SYMMETRIC;
         if (const int cs = nc == 1 ? 1 : run_step(cols); (a.is_transposed() || sym) && cs != 0) {
-            const auto [lo, hi] = std::minmax_element(rows.begin(), rows.end());
+            const auto [lo, hi] = ends(rows);
             const uint64_t c_lo = cs > 0 ? cols[0] : cols[nc - 1];
-            const uint64_t r0 = sym ? 0 : *lo, nr0 = sym ? a.rows() : *hi + 1 - *lo;
+            const uint64_t r0 = sym ? 0 : lo, nr0 = sym ? a.rows() : hi + 1 - lo;
             const uint64_t b0 = sym ? 0 : c_lo, nb = sym ? a.cols() : nc;
             const uint64_t ps = words_of(nb), bytes = nr0 * ps * 8;
             if (nr * nc * 16 >= nr0 * nb && (bytes < core::budget::kSmallBytes || core::Plan::derived_fits(bytes))) {
                 const core::PoolScratch<uint64_t> part(nr0 * ps, /*zeroed=*/true);
-                core::PoolScratch<uint64_t> ix(nr0 + nb);
-                for (uint64_t k = 0; k < nr0; ++k) ix.get()[k] = r0 + k;
-                for (uint64_t k = 0; k < nb; ++k) ix.get()[nr0 + k] = b0 + k;
                 const uint64_t nw = words_of(nc);
-                if (stored(Positions(ix.get(), nr0), Positions(ix.get() + nr0, nb), BitSink{part.get(), ps, nb})) {
+                if (stored(Positions::run(r0, nr0), Positions::run(b0, nb), BitSink{part.get(), ps, nb})) {
                     const uint64_t* p = part.get();
                     ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
                         for (size_t k = k0; k < k1; ++k) {
@@ -1119,8 +1130,8 @@ std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows
     const uint64_t ss = a.stride_bytes() / 8;
     io::Stored res(*out, /*whole=*/true);
     io::Bits w = res.bits();
-    const uint64_t* rp = rows.data();
-    const uint64_t* cp = cols.data();
+    const Positions rp = rows;
+    const Positions cp = cols;
     const uint64_t tc = words_of(nc);  // a row's words
     if (!a.is_transposed()) {
         run_loop(run, nr * nc, [&] {
@@ -1214,10 +1225,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
                 if (at[r] < at[r + 1]) j0 = std::min(j0, col(pt(at[r]))), j1 = std::max(j1, col(pt(at[r + 1] - 1)) + 1);
             const uint64_t ts = words_of(j1 - j0);
             const core::PoolScratch<uint64_t> tile((i1 - i0) * ts, /*zeroed=*/true);
-            core::PoolScratch<uint64_t> ix(i1 - i0 + j1 - j0);
-            for (uint64_t i = i0; i < i1; ++i) ix.get()[i - i0] = i;
-            for (uint64_t j = j0; j < j1; ++j) ix.get()[i1 - i0 + j - j0] = j;
-            const Positions br(ix.get(), i1 - i0), bc(ix.get() + (i1 - i0), j1 - j0);
+            const auto br = Positions::run(i0, i1 - i0), bc = Positions::run(j0, j1 - j0);
             const BitSink to{tile.get(), ts, j1 - j0};
             if (reads_by_tiles<int64_t>(a)) rows_into_bits(a, br, bc, to);  // (not bits_into's whole copy a band)
             else bits_into(a, br, bc, to);
@@ -1447,9 +1455,7 @@ public:
             trace_ = "index.bit_words";
             fill_ = [this](uint64_t i0, uint64_t i1) {
                 std::memset(tile_->get(), 0, band_ * stride_ * 8);  // (bit_words writes into zeroed words)
-                core::PoolScratch<uint64_t> ix(i1 - i0);
-                for (uint64_t i = i0; i < i1; ++i) ix.get()[i - i0] = i;
-                values::bit_words(*a_, Positions(ix.get(), i1 - i0), 0, cols_, tile_->get(), stride_);
+                bits_into(*a_, Positions::run(i0, i1 - i0), Positions::run(0, cols_), BitSink{tile_->get(), stride_, cols_});
             };
             return;
         }
@@ -1735,11 +1741,9 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
 // spaced (a slice) are one strided run. Pairs: a run of one element each (past 2^20 of them, the
 // whole storage). An upper bound of the pages written, never less.
 template <typename T>
-std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count,
-                                   bool listless, uint64_t run_start, uint64_t run_len) {
+std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count) {
     const bool t = d.is_transposed();
-    const uint64_t nr = rows.size(), nc = listless ? run_len : cols.size();
-    const auto col_at = [&](uint64_t k) { return listless ? run_start + k : cols[k]; };
+    const uint64_t nr = rows.size(), nc = cols.size();
     // In bits: an element, a storage line, and storage element (0, 0) of the view.
     uint64_t es, line, origin;
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1756,44 +1760,31 @@ std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Posi
         if (count > (uint64_t{1} << 20)) return {WriteRun{0, d.require_mapper()->get_data_size(), 0, 1}};
         runs.reserve(count);
         for (uint64_t k = 0; k < count; ++k) {
-            const uint64_t i = rows[nr == 1 ? 0 : k], j = col_at(nc == 1 ? 0 : k);
+            const uint64_t i = rows[nr == 1 ? 0 : k], j = cols[nc == 1 ? 0 : k];
             runs.push_back(t ? run_of(j, i, i) : run_of(i, j, j));
         }
         return runs;
     }
     // Lines and the positions in them.
-    const uint64_t nl = t ? nc : nr, np = t ? nr : nc;
-    const auto line_at = [&](uint64_t k) { return t ? col_at(k) : rows[k]; };
-    const auto pos_at = [&](uint64_t k) { return t ? rows[k] : col_at(k); };
-    uint64_t lo = pos_at(0), hi = lo;
-    for (uint64_t k = 1; k < np; ++k) lo = std::min(lo, pos_at(k)), hi = std::max(hi, pos_at(k));
-    bool even = nl > 1 && line_at(1) > line_at(0);
-    const uint64_t step = even ? line_at(1) - line_at(0) : 0;
-    for (uint64_t k = 2; even && k < nl; ++k) even = line_at(k) - line_at(k - 1) == step;
+    const Positions lines = t ? cols : rows;
+    const uint64_t nl = lines.size();
+    const auto [lo, hi] = ends(t ? rows : cols);
+    bool even = nl > 1 && lines[1] > lines[0];
+    const uint64_t step = even ? lines[1] - lines[0] : 0;
+    for (uint64_t k = 2; even && k < nl; ++k) even = lines[k] - lines[k - 1] == step;
     if (nl == 1 || even) {
-        WriteRun r = run_of(line_at(0), lo, hi);
+        WriteRun r = run_of(lines[0], lo, hi);
         r.stride = step * line / 8, r.count = nl;
         return {r};
     }
     runs.reserve(nl);
-    for (uint64_t k = 0; k < nl; ++k) runs.push_back(run_of(line_at(k), lo, hi));
+    for (uint64_t k = 0; k < nl; ++k) runs.push_back(run_of(lines[k], lo, hi));
     return runs;
 }
 
 template <typename T>
-bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values,
-               uint64_t run_start = 0, uint64_t run_len = 0) {
+bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
     auto* d = &cls::expect<DenseMatrix<T>>(a);  // scatter_dense checked the structure
-    // Columns given as a run (start, length) and no list: the list is built only where the loops
-    // below read one (bits, a transposed target).
-    const bool col_run = run_len > 0;
-    std::vector<uint64_t> run_cols;
-    if (col_run && d->is_transposed()) {
-        run_cols.resize(run_len);
-        for (uint64_t k = 0; k < run_len; ++k) run_cols[k] = run_start + k;
-        cols = Positions(run_cols);
-    }
-    const bool listless = col_run && run_cols.empty();
     if (d->get_scalar() != std::complex<double>(1.0, 0.0) || (d->is_conjugated() && is_complex_storage_v<T>))
         throw std::logic_error("scatter_dense: the target's view is not folded");
     const DenseMatrix<T>* v = nullptr;
@@ -1805,16 +1796,12 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else if (!values.scalar) {
         throw std::logic_error("scatter_dense: no values");
     }
-    const uint64_t nr = rows.size(), nc = listless ? run_len : cols.size();
+    const uint64_t nr = rows.size(), nc = cols.size();
     const uint64_t count = paired ? (nr == 0 || nc == 0 ? 0 : std::max(nr, nc)) : nr * nc;
     if (count == 0) return true;
     if (paired && nr != nc && nr != 1 && nc != 1) throw std::invalid_argument("scatter_dense: positions do not pair");
     check_positions(rows, d->rows(), "scatter_dense");
-    if (listless) {
-        if (run_start + run_len > d->cols()) throw std::out_of_range("scatter_dense: position out of range");
-    } else {
-        check_positions(cols, d->cols(), "scatter_dense");
-    }
+    check_positions(cols, d->cols(), "scatter_dense");
     const uint64_t vr = v ? v->rows() : 1, vc = v ? v->cols() : 1;
     const bool as_column = values.as_column;
     // The value for target (rr, cc), as NumPy broadcasts (an axis of length 1 repeats); a 1 x n
@@ -1833,12 +1820,12 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         for (uint64_t k = 1; distinct && k < count; ++k)
             distinct = rows[k] > rows[k - 1] || (rows[k] == rows[k - 1] && cols[k] > cols[k - 1]);
     } else {
-        for (uint64_t rr = 1; distinct && rr < nr; ++rr) distinct = rows[rr] > rows[rr - 1];
+        distinct = increasing(rows);
     }
     // The write gate, once (copy on write: a view sharing the storage keeps its values), told what it writes.
-    d->ensure_unique(scatter_runs(*d, rows, cols, paired, count, listless, run_start, run_len));
-    const uint64_t* rp = rows.data();
-    const uint64_t* cp = cols.data();
+    d->ensure_unique(scatter_runs(*d, rows, cols, paired, count));
+    const Positions rp = rows;
+    const Positions cp = cols;
     if constexpr (rules::Rules<T>::is_bool) {
         // One thread: a transposed target's rows share words, and so do a row's columns.
         uint64_t* w = d->data(PYCAUSET_RAW);
@@ -1849,8 +1836,8 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         // A run of columns of an untransposed target: whole words at a time (a value row copied
         // with shifts, or one value filled), not a bit at a time (a bit-at-a-time fill of 4M bools
         // is far slower than NumPy's).
-        if (!paired && !t && (col_run || is_run(cols))) {
-            const uint64_t c0 = col_run ? run_start : cols[0];
+        if (!paired && !t && cols.is_run()) {
+            const uint64_t c0 = cols[0];
             for (uint64_t rr = 0; rr < nr; ++rr) {
                 uint64_t* row = w + rp[rr] * ss;
                 const uint64_t vi = as_column ? 0 : (vr == 1 ? 0 : rr);
@@ -1944,11 +1931,11 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
             if (distinct) ParallelBlocks(count, 1, body);
             else body(0, count);
         } else {
-            const bool contiguous = !t && (listless || is_run(cols));
-            const uint64_t c0 = listless ? run_start : cols[0];
+            const bool contiguous = !t && cols.is_run();
+            const uint64_t c0 = cols[0];
             const bool row_values = !as_column && vc == nc && nc > 1;
             const bool one_per_row = as_column || vc == 1;
-            const auto body = [&](size_t r0, size_t r1) {
+            const auto body = [&, rp, cp](size_t r0, size_t r1) {  // (by value: no reload beside the writes)
                 for (size_t rr = r0; rr < r1; ++rr) {
                     if (contiguous) {  // a row of the value copied, or one value filled
                         T* s = base + rp[rr] * bc + c0;
@@ -1997,13 +1984,6 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
 }
 
 // ---------------------------------------------------------------- shapes
-
-// 0, 1, ..., n - 1 (or reversed).
-std::unique_ptr<core::PoolScratch<uint64_t>> positions(uint64_t n, bool reversed = false) {
-    auto p = std::make_unique<core::PoolScratch<uint64_t>>(n);
-    for (uint64_t k = 0; k < n; ++k) p->get()[k] = reversed ? n - 1 - k : k;
-    return p;
-}
 
 // a's values in C order (every row of a, in turn) as a new dense p x q matrix.
 template <typename T>
@@ -2128,17 +2108,8 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
 
 namespace values {
 
-void bit_words(const MatrixBase& a, Positions rows, uint64_t c0, uint64_t width, uint64_t* out, uint64_t stride) {
-    core::PoolScratch<uint64_t> cols(width);
-    for (uint64_t j = 0; j < width; ++j) cols.get()[j] = c0 + j;
-    bits_into(a, rows, Positions(cols.get(), width), BitSink{out, stride, width});
-}
-
 void bit_words(const MatrixBase& a, uint64_t* out, uint64_t stride) {
-    const uint64_t n = a.rows();
-    core::PoolScratch<uint64_t> rows(n);
-    for (uint64_t i = 0; i < n; ++i) rows.get()[i] = i;
-    bit_words(a, Positions(rows.get(), n), 0, a.cols(), out, stride);
+    bits_into(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()), BitSink{out, stride, a.cols()});
 }
 
 void bit_words(const MatrixBase& a, DenseMatrix<bool>& out) { bit_words(a, out.data(PYCAUSET_RAW), out.stride_bytes() / 8); }
@@ -2175,10 +2146,10 @@ std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows
     });
 }
 
-Positions IndexResult::row_positions() const {
+std::span<const uint64_t> IndexResult::row_positions() const {
     return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*rows).data(PYCAUSET_READ)) : nullptr, count};
 }
-Positions IndexResult::col_positions() const {
+std::span<const uint64_t> IndexResult::col_positions() const {
     return {count ? reinterpret_cast<const uint64_t*>(cls::expect<DenseVector<int64_t>>(*cols).data(PYCAUSET_READ)) : nullptr, count};
 }
 
@@ -2210,23 +2181,12 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
     return done;
 }
 
-bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values) {
-    if (col_count == 0) return scatter_dense(a, rows, Positions(), false, values);
-    bool done = false;
-    dense_typed(a, [&](auto tag) {
-        debug_trace::set_last("scatter_dense");
-        done = scatter_t<typename decltype(tag)::type>(a, rows, Positions(), false, values, col_start, col_count);
-    });
-    return done;
-}
-
 std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, uint64_t cols) {
     if (rows * cols != a.rows() * a.cols() || (rows != 0 && cols > UINT64_MAX / rows))
         throw std::invalid_argument("gather_reshaped: the new shape must hold as many elements");
-    const auto r = positions(a.rows()), c = positions(a.cols());
     return gathered<std::unique_ptr<MatrixBase>>("gather_reshaped", a, rows, cols, [&](auto tag) {
         debug_trace::set_last("gather_reshaped");
-        return reshaped<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()),
+        return reshaped<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()),
                                                       rows, cols);
     });
 }
@@ -2235,34 +2195,28 @@ std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t
     const int64_t nr = static_cast<int64_t>(a.rows()), nc = static_cast<int64_t>(a.cols());
     lo = std::clamp<int64_t>(lo, -nr - 1, nc + 1);
     hi = std::clamp<int64_t>(hi, -nr - 1, nc + 1);
-    const auto r = positions(a.rows()), c = positions(a.cols());
     return gathered<std::unique_ptr<MatrixBase>>("gather_band", a, a.rows(), a.cols(), [&](auto tag) {
         debug_trace::set_last("gather_band");
-        return banded<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()), lo, hi);
+        return banded<typename decltype(tag)::type>(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()), lo, hi);
     });
 }
 
 std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool cols) {
-    const auto r = positions(a.rows(), rows), c = positions(a.cols(), cols);
-    return gather_rows(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()));
+    const auto axis = [](uint64_t n, bool reversed) -> Positions { return reversed && n ? StepAxis{n - 1, -1, n} : StepAxis{0, 1, n}; };
+    return gather_rows(a, axis(a.rows(), rows), axis(a.cols(), cols));
 }
 
 std::unique_ptr<VectorBase> gather_flat(const MatrixBase& a) {
-    const auto r = positions(a.rows()), c = positions(a.cols());
-    return gather_rows_flat(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()));
+    return gather_rows_flat(a, Positions::run(0, a.rows()), Positions::run(0, a.cols()));
 }
 
-std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
-                                        uint64_t width) {
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, Positions rows, uint64_t c0, uint64_t width) {
     const DataType dt = a.get_data_type();
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt))) return nullptr;
     if (c0 + width > a.cols()) throw std::out_of_range("window_copy: columns out of range");
-    for (const uint64_t i : rows)
-        if (i >= a.rows()) throw std::out_of_range("window_copy: row out of range");
+    check_positions(rows, a.rows(), "window_copy");
     debug_trace::set_last("window_copy");
-    std::vector<uint64_t> cols(width);
-    for (uint64_t j = 0; j < width; ++j) cols[j] = c0 + j;
-    return gather_rows(a, rows, cols);  // rows read in bulk in a's own type (bits: values::bit_words)
+    return gather_rows(a, rows, Positions::run(c0, width));  // rows read in bulk in a's own type (bits: as words)
 }
 
 std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len) {

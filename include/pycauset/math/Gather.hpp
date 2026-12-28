@@ -37,8 +37,6 @@ class VectorBase;
 // Python object). The bindings release the GIL around a large one. Null: called as it is.
 using LoopRunner = void (*)(uint64_t work, void (*loop)(const void* ctx), const void* ctx);
 
-using Positions = std::span<const uint64_t>;
-
 // A slice of one axis: positions first + q step for q < count (step nonzero, negative allowed).
 struct StepAxis {
     uint64_t first = 0;
@@ -46,6 +44,36 @@ struct StepAxis {
     uint64_t count = 0;
 };
 
+// The positions an axis selects, in order: a list (the caller keeps it alive) or a slice, of
+// which no list is made (one of every position was half of a vector's flatten).
+class Positions {
+public:
+    Positions() = default;
+    Positions(const uint64_t* list, uint64_t n) : list_(list), n_(n) {}
+    Positions(std::span<const uint64_t> list) : list_(list.data()), n_(list.size()) {}
+    Positions(const std::vector<uint64_t>& list) : list_(list.data()), n_(list.size()) {}
+    Positions(const StepAxis& s) : first_(s.first), step_(s.step), n_(s.count) {}
+    static Positions run(uint64_t first, uint64_t n) { return StepAxis{first, 1, n}; }
+
+    uint64_t size() const { return n_; }
+    bool empty() const { return n_ == 0; }
+    uint64_t operator[](uint64_t k) const { return list_ ? list_[k] : first_ + k * static_cast<uint64_t>(step_); }
+    int64_t step() const { return list_ ? 0 : step_; }  // 0: a list
+    // p[0], p[0] + 1, ...: one memcpy instead of a gather, no list to read for a slice.
+    bool is_run() const {
+        if (!list_) return n_ == 1 || (n_ > 0 && step_ == 1);
+        for (uint64_t k = 1; k < n_; ++k)
+            if (list_[k] != list_[0] + k) return false;
+        return n_ > 0;
+    }
+    Positions from(uint64_t k) const { return list_ ? Positions(list_ + k, n_ - k) : StepAxis{(*this)[k], step_, n_ - k}; }
+
+private:
+    const uint64_t* list_ = nullptr;
+    uint64_t first_ = 0;
+    int64_t step_ = 1;
+    uint64_t n_ = 0;
+};
 
 // A DenseMatrix's elements at rows x cols as a new dense matrix (rows.size() x cols.size()) of
 // its dtype, a's factor and conjugation kept. A row-major source is copied a row at a time
@@ -94,8 +122,7 @@ std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool 
 // new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
 // a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
 // apply (the caller's gather then).
-std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
-                                        uint64_t width);
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, Positions rows, uint64_t c0, uint64_t width);
 
 // The principal window [a, a + len) x [a, a + len) of packed storage (a triangle, not transposed,
 // or a symmetric-family class; not bits nor a view over them) in its own class: each stored row's
@@ -134,8 +161,8 @@ struct IndexResult {
     std::unique_ptr<VectorBase> rows, cols, flat;
     std::unique_ptr<MatrixBase> matrix;
     // The Pairs form's positions as the gathers and scatters take them.
-    Positions row_positions() const;
-    Positions col_positions() const;
+    std::span<const uint64_t> row_positions() const;
+    std::span<const uint64_t> col_positions() const;
 };
 IndexResult index_positions(const MatrixBase& a, IndexForm form);
 IndexResult index_positions(const MaskRows& mask, IndexForm form);
@@ -173,8 +200,5 @@ struct ScatterValues {
 // loop can run unlocked: a writer of the source meanwhile copies first (the gather's pin is a
 // second owner).
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values);
-// The same for a grid whose columns are the run col_start ... col_start + col_count - 1: no list
-// of the columns (v[:] = 1 of a long vector would otherwise build and check a position per element).
-bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values);
 
 }  // namespace pycauset
