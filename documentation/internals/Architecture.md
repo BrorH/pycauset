@@ -809,7 +809,7 @@ chapter); the chapters name each file again where it plugs in.
 | `IoLedger.hpp` / `IoLedger.cpp` | the I/O ledger: per-storage explicit reads, sink puts, explicit writes and files created, for measuring windows and the `PYCAUSET_IO_CHECK` plan check (design/IO_LEDGER.md) |
 | `AccessCounter.hpp` | counts per-element virtual calls (the atlas's "generic" class) |
 | `WriteBehind.hpp` / `WriteBehind.cpp` | dirty-page budget, flush and throttle of writers through a mapping |
-| `IOAccelerator.hpp` / `IOAccelerator.cpp` | the read hints every reader uses (`read_soon`, `read_soon_runs`, `runs_ahead`, `read_done`, `resident_bytes`) and the `IOAccelerator` class (test hooks `_io_prefetch` / `_io_discard`, the Windows prefetch of a mapped new file) |
+| `IOAccelerator.hpp` / `IOAccelerator.cpp` | the read hints every reader uses (`read_soon`, `read_soon_runs`, `runs_ahead`, `read_soon_whole`, `read_done`, `resident_bytes`) and the `IOAccelerator` class (test hooks `_io_prefetch` / `_io_discard`, the Windows prefetch of a mapped new file) |
 | `PageRange.hpp` | page-aligned ranges |
 | `BufferPool.hpp` / `BufferPool.cpp` | the pool of freed RAM blocks; `PoolScratch<T>` |
 | `Destination.hpp` / `Destination.cpp` | `out=` and in-place results |
@@ -1278,11 +1278,12 @@ date.
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 10 files outside its own.
+**`plan.questions`**: the plan's static questions asked below the entry (Plan::of, keep, place, derived_fits); 11 files outside its own.
 
 - `src/bindings/bind_diagnostics.cpp`
 - `src/bindings/bind_persistence.cpp`
 - `src/compute/cpu/CpuIterative.cpp`
+- `src/core/IOAccelerator.cpp`
 - `src/core/MemoryMapper.cpp`
 - `src/core/PersistentObject.cpp`
 - `src/core/ReadRoute.cpp`

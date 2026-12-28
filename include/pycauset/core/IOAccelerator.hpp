@@ -65,6 +65,11 @@ void runs_ahead(const PersistentObject* storage, const void* p, int64_t stride, 
         f(k0, k1);
     }
 }
+// Points scattered over [p, p + span) of `storage`: asks for the span whole, once, and returns true
+// where there are as many points as pages and the span is in memory or planned to stay there (a
+// call a point took longer than the reads: a quarter of 9 million values 1 s, against 20 ms).
+// False: the points are asked for one by one (runs_ahead_at).
+bool read_soon_whole(const PersistentObject& storage, const void* p, uint64_t span, uint64_t points);
 // The same over runs at at(k) (a pointer for each k): each chunk's addresses gathered, then asked for.
 template <typename At, typename F>
 void runs_ahead_at(const PersistentObject* storage, At&& at, size_t bytes, size_t q0, size_t q1, F&& f) {

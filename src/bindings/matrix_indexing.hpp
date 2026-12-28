@@ -41,6 +41,7 @@ struct ParsedIndex {
 // A subscript: an integer, a slice or an index array along an axis of `dim`; the (rows, cols)
 // pair of a matrix key.
 SliceInfo slice_from_object(const py::handle& obj, uint64_t dim);
+SliceInfo make_scalar_index(py::ssize_t idx, uint64_t dim);
 ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, uint64_t cols);
 std::vector<uint64_t> slice_positions(const SliceInfo& s);
 
@@ -54,6 +55,7 @@ std::optional<py::object> pending_product_value(const MatrixBase& mat, uint64_t 
 
 // M[key] and M[key] = value for every class; the other operand of a bitwise operator as a matrix.
 py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key);
+py::object matrixbase_getitem_parsed(const MatrixBase& mat, const ParsedIndex& parsed);  // (a key already read)
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value);
 
 template <typename M>

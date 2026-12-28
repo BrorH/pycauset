@@ -59,3 +59,22 @@ def test_points_of_a_file_read_its_values(loaded):
     i, j = rng.integers(0, N, 3000), rng.integers(0, N, 3000)
     np.testing.assert_array_equal(to_np(m[i, j]), a[i, j])
     np.testing.assert_array_equal(to_np(m.T[i, j]), a.T[i, j])
+
+
+def test_few_and_many_positions_of_a_vector_on_a_file_read_its_values(loaded, tmp_path):
+    """Few positions ask for their own pages, as many as there are pages for the whole span once
+    (core::read_soon_whole, catalog 876), PyCauset's and NumPy's positions by the same route."""
+    a, m = loaded
+    x = a.ravel()
+    path = str(tmp_path / "v.pycauset")
+    pc.save(pc.vector(x), path)
+    v = pc.load(path)
+    rng = np.random.default_rng(876)
+    for count in (3, x.size // 4):
+        p = rng.integers(-x.size, x.size, count)
+        for key in (p, pc.vector(p), (pc.vector(p),)):
+            np.testing.assert_array_equal(to_np(v[key]), x[p])
+        i, j = rng.integers(0, N, count), rng.integers(0, N, count)
+        np.testing.assert_array_equal(to_np(m[i, j]), a[i, j])
+        np.testing.assert_array_equal(to_np(m.T[i, j]), a.T[i, j])
+        np.testing.assert_array_equal(to_np(m[:, 100:300][i, j % 200]), a[:, 100:300][i, j % 200])
