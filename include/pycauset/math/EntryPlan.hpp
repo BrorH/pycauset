@@ -29,6 +29,9 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, Structure structure) {
     return result_bytes_of(rows, cols, MatrixTraits<T>::data_type, structure);
 }
 
+// A call's working memory: refused where the room does not hold it, or claimed as far as it goes.
+enum class Work { needed, wanted };
+
 // The plan of `op` reading `in` (a pending operand by the storages it is made from) into a new
 // result of `result` bytes: past the memory a file in the backing directory, checked against its
 // disk before it is made, unless `result_file` is false (save's payload, written into the saved
@@ -36,14 +39,15 @@ uint64_t result_bytes_of(uint64_t rows, uint64_t cols, Structure structure) {
 // budget::kSmallBytes: every answer is RAM / Resident then by the same rule, and a small call
 // reads no figure (an element-wise op of 4 x 4 matrices is a few microseconds). `work`: the
 // working memory the call holds beside its result (an operand copied whole into the heap),
-// claimed for the call (refused past the room, before anything is made).
+// claimed for the call (refused past the room, before anything is made), or
+// as far as the room goes (`Work::wanted`: a call that runs whatever is free).
 core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file = true,
-                      uint64_t work = 0);
+                      uint64_t work = 0, Work need = Work::needed);
 
 // The same plan from the storages read directly (the order layer's families read a relation's
 // storage, not a matrix: order::family_plan), each read `passes` times.
 core::Plan entry_plan(const char* op, std::span<const core::Operand> in, uint64_t result, bool result_file = true,
-                      uint64_t work = 0, double passes = 1.0);
+                      uint64_t work = 0, double passes = 1.0, Work need = Work::needed);
 
 // The plan of a call whose kernel has its own cost (the LAPACK routines', the slabs', the tiled
 // product's: its routes and working memory). `reads`: the matrices the call reads (null: none). A

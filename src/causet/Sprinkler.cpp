@@ -1,10 +1,13 @@
 #include "pycauset/causet/Sprinkler.hpp"
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/math/EntryPlan.hpp"
 #include <vector>
 #include <random>
 #include <algorithm>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 
 namespace pycauset {
@@ -34,19 +37,19 @@ std::vector<uint64_t> generate_time_sorted(
     const CausalSpacetime& spacetime,
     uint64_t n,
     uint64_t seed,
-    std::vector<std::vector<double>>& coords
+    uint64_t d,
+    double* coords  // out: point i's d coordinates at coords[i d]
 ) {
     const uint64_t BLOCK_SIZE = 10000;
     const uint64_t num_blocks = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
 
-    coords.resize(n);
     for (uint64_t b = 0; b < num_blocks; ++b) {
         core::long_run_check_interrupt();  // Ctrl-C while the points are drawn
         const uint64_t start = b * BLOCK_SIZE;
         const uint64_t end = std::min(start + BLOCK_SIZE, n);
         std::mt19937_64 rng(block_seed(seed, b));
         for (uint64_t i = start; i < end; ++i) {
-            coords[i] = spacetime.generate_point(rng);
+            std::copy_n(spacetime.generate_point(rng).data(), d, coords + i * d);
         }
     }
 
@@ -54,7 +57,7 @@ std::vector<uint64_t> generate_time_sorted(
     std::vector<uint64_t> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](uint64_t a, uint64_t b) {
-        return coords[a][0] < coords[b][0];
+        return coords[a * d] < coords[b * d];
     });
     return order;
 }
@@ -62,13 +65,16 @@ std::vector<uint64_t> generate_time_sorted(
 } // namespace
 
 std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed) {
-    std::vector<std::vector<double>> coords;
-    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
-    // The time-sorted points, coordinate-major (the layout EmbeddedPoints reads).
     const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
+    // The call's plan: its working memory, the points as they are drawn (wanted, never refused).
+    const core::Plan plan = entry_plan("sprinkle", std::span<const MatrixBase* const>{}, 0, true, n * d * sizeof(double),
+                                       Work::wanted);
+    const core::PoolScratch<double> coords(n * d);
+    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, d, coords.get());
+    // The time-sorted points, coordinate-major (the layout EmbeddedPoints reads).
     std::vector<double> pts(n * d);
     for (uint64_t k = 0; k < n; ++k) {
-        const std::vector<double>& p = coords[order[k]];
+        const double* p = coords.get() + order[k] * d;
         for (uint64_t c = 0; c < d; ++c) pts[c * n + k] = p[c];
     }
     return pts;

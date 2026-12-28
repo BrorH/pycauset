@@ -35,16 +35,16 @@ void storages_of(const MatrixBase& m, std::vector<core::Operand>& out) {
 }  // namespace
 
 core::Plan entry_plan(const char* op, std::span<const MatrixBase* const> in, uint64_t result, bool result_file,
-                      uint64_t work) {
+                      uint64_t work, Work need) {
     std::vector<core::Operand> ops;
     ops.reserve(in.size());
     for (const MatrixBase* m : in)
         if (m) storages_of(*m, ops);
-    return entry_plan(op, std::span<const core::Operand>(ops), result, result_file, work);
+    return entry_plan(op, std::span<const core::Operand>(ops), result, result_file, work, 1.0, need);
 }
 
 core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64_t result, bool result_file,
-                      uint64_t work, double passes) {
+                      uint64_t work, double passes, Work need) {
     bool tiny = result < core::budget::kSmallBytes && work < core::budget::kSmallBytes;
     for (const core::Operand& o : ops) tiny = tiny && o.bytes < core::budget::kSmallBytes;
     if (tiny) return core::Plan();
@@ -52,7 +52,8 @@ core::Plan entry_plan(const char* op, std::span<const core::Operand> ops, uint64
     cost.op = op;
     cost.result_bytes = result;
     cost.routes[0] = core::Route{"rows"};
-    cost.routes[0].work_min = cost.routes[0].work_want = work;
+    cost.routes[0].work_want = work;
+    cost.routes[0].work_min = need == Work::wanted ? 0 : work;
     cost.routes[0].passes = passes;
     // (The families' temporaries, an operand's bits or a packed copy of a view over them, are not
     // declared: the storage they make is not bounded by the plan.)

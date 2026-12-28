@@ -277,7 +277,8 @@ public:
     // each holding at most `per_part` bytes while it runs, and `shared` held for the whole loop,
     // claimed as a step (above) so the call's claims cover it: a part's buffers are as many times
     // over as the threads that run parts at once (20 on the PC), which no fixed slack covers. Every
-    // family's parallel loop whose parts take PoolScratch claims it here.
+    // family's parallel loop whose parts take PoolScratch claims it here. The trivial plan under
+    // budget::kSmallBytes, as entry_plan's: a loop of a few microseconds reads no memory figure.
     static Plan loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shared = 0);
     // Whether storage of `bytes` built only to make the passes that follow faster (bits built from
     // points, from a closure's pairs) is built: when it takes at most half the room, the rest left
