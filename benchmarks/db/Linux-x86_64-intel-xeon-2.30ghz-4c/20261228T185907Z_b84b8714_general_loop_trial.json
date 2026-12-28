@@ -1,0 +1,4387 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b84b8714a9446a5543416ddd3e4ffa4acdafe5a2",
+  "time": "2026-12-28T18:33:42+00:00",
+  "author_time": "2026-12-28T18:33:42+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-tyfv4k",
+  "subject": "TRIAL (not for merge): one general once-through loop carrying map, zip, reduce, scan and two new shapes"
+ },
+ "benchmarks": [
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=float64,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=float64,shape=1000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "r2,float64,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.991499958530767e-05,
+    "max": 6.991499958530767e-05,
+    "mean": 6.991499958530767e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.991499958530767e-05,
+    "iqr": 0.0,
+    "q1": 6.991499958530767e-05,
+    "q3": 6.991499958530767e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.991499958530767e-05,
+    "hd15iqr": 6.991499958530767e-05,
+    "ops": 14303.082399075714,
+    "total": 6.991499958530767e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0022147750005387934,
+    "max": 0.0022147750005387934,
+    "mean": 0.0022147750005387934,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0022147750005387934,
+    "iqr": 0.0,
+    "q1": 0.0022147750005387934,
+    "q3": 0.0022147750005387934,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0022147750005387934,
+    "hd15iqr": 0.0022147750005387934,
+    "ops": 451.5131332784268,
+    "total": 0.0022147750005387934,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007005830002526636,
+    "max": 0.0007005830002526636,
+    "mean": 0.0007005830002526636,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007005830002526636,
+    "iqr": 0.0,
+    "q1": 0.0007005830002526636,
+    "q3": 0.0007005830002526636,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007005830002526636,
+    "hd15iqr": 0.0007005830002526636,
+    "ops": 1427.382622243692,
+    "total": 0.0007005830002526636,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=bool,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=bool,shape=1000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "r2,bool,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002825050005412777,
+    "max": 0.0002825050005412777,
+    "mean": 0.0002825050005412777,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002825050005412777,
+    "iqr": 0.0,
+    "q1": 0.0002825050005412777,
+    "q3": 0.0002825050005412777,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002825050005412777,
+    "hd15iqr": 0.0002825050005412777,
+    "ops": 3539.760351441591,
+    "total": 0.0002825050005412777,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017586220001248876,
+    "max": 0.0017586220001248876,
+    "mean": 0.0017586220001248876,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0017586220001248876,
+    "iqr": 0.0,
+    "q1": 0.0017586220001248876,
+    "q3": 0.0017586220001248876,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0017586220001248876,
+    "hd15iqr": 0.0017586220001248876,
+    "ops": 568.6270272571284,
+    "total": 0.0017586220001248876,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0030957910003053257,
+    "max": 0.0030957910003053257,
+    "mean": 0.0030957910003053257,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0030957910003053257,
+    "iqr": 0.0,
+    "q1": 0.0030957910003053257,
+    "q3": 0.0030957910003053257,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0030957910003053257,
+    "hd15iqr": 0.0030957910003053257,
+    "ops": 323.01922187297976,
+    "total": 0.0030957910003053257,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=float64,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=float64,shape=1000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "trial,float64,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.097100024111569e-05,
+    "max": 7.097100024111569e-05,
+    "mean": 7.097100024111569e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.097100024111569e-05,
+    "iqr": 0.0,
+    "q1": 7.097100024111569e-05,
+    "q3": 7.097100024111569e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.097100024111569e-05,
+    "hd15iqr": 7.097100024111569e-05,
+    "ops": 14090.26217190989,
+    "total": 7.097100024111569e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "trial,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020586970003932947,
+    "max": 0.0020586970003932947,
+    "mean": 0.0020586970003932947,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0020586970003932947,
+    "iqr": 0.0,
+    "q1": 0.0020586970003932947,
+    "q3": 0.0020586970003932947,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0020586970003932947,
+    "hd15iqr": 0.0020586970003932947,
+    "ops": 485.74413806837987,
+    "total": 0.0020586970003932947,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "trial,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006651379999311757,
+    "max": 0.0006651379999311757,
+    "mean": 0.0006651379999311757,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006651379999311757,
+    "iqr": 0.0,
+    "q1": 0.0006651379999311757,
+    "q3": 0.0006651379999311757,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006651379999311757,
+    "hd15iqr": 0.0006651379999311757,
+    "ops": 1503.4474050550016,
+    "total": 0.0006651379999311757,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=bool,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=bool,shape=1000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "trial,bool,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00029306199940037914,
+    "max": 0.00029306199940037914,
+    "mean": 0.00029306199940037914,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00029306199940037914,
+    "iqr": 0.0,
+    "q1": 0.00029306199940037914,
+    "q3": 0.00029306199940037914,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00029306199940037914,
+    "hd15iqr": 0.00029306199940037914,
+    "ops": 3412.2472447675054,
+    "total": 0.00029306199940037914,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "trial,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019261369998275768,
+    "max": 0.0019261369998275768,
+    "mean": 0.0019261369998275768,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0019261369998275768,
+    "iqr": 0.0,
+    "q1": 0.0019261369998275768,
+    "q3": 0.0019261369998275768,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0019261369998275768,
+    "hd15iqr": 0.0019261369998275768,
+    "ops": 519.17386981794,
+    "total": 0.0019261369998275768,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "trial",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "trial,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0030247350005083717,
+    "max": 0.0030247350005083717,
+    "mean": 0.0030247350005083717,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0030247350005083717,
+    "iqr": 0.0,
+    "q1": 0.0030247350005083717,
+    "q3": 0.0030247350005083717,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0030247350005083717,
+    "hd15iqr": 0.0030247350005083717,
+    "ops": 330.6074746488299,
+    "total": 0.0030247350005083717,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=float64,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=float64,shape=1000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "r2-control,float64,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.842499988124473e-05,
+    "max": 6.842499988124473e-05,
+    "mean": 6.842499988124473e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.842499988124473e-05,
+    "iqr": 0.0,
+    "q1": 6.842499988124473e-05,
+    "q3": 6.842499988124473e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.842499988124473e-05,
+    "hd15iqr": 6.842499988124473e-05,
+    "ops": 14614.54149412574,
+    "total": 6.842499988124473e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2-control,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001973897000425495,
+    "max": 0.001973897000425495,
+    "mean": 0.001973897000425495,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.001973897000425495,
+    "iqr": 0.0,
+    "q1": 0.001973897000425495,
+    "q3": 0.001973897000425495,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.001973897000425495,
+    "hd15iqr": 0.001973897000425495,
+    "ops": 506.61204702395264,
+    "total": 0.001973897000425495,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2-control,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006358959999488434,
+    "max": 0.0006358959999488434,
+    "mean": 0.0006358959999488434,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006358959999488434,
+    "iqr": 0.0,
+    "q1": 0.0006358959999488434,
+    "q3": 0.0006358959999488434,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006358959999488434,
+    "hd15iqr": 0.0006358959999488434,
+    "ops": 1572.5841962843738,
+    "total": 0.0006358959999488434,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=bool,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=bool,shape=1000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "r2-control,bool,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002862900000764057,
+    "max": 0.0002862900000764057,
+    "mean": 0.0002862900000764057,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0002862900000764057,
+    "iqr": 0.0,
+    "q1": 0.0002862900000764057,
+    "q3": 0.0002862900000764057,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0002862900000764057,
+    "hd15iqr": 0.0002862900000764057,
+    "ops": 3492.961681278137,
+    "total": 0.0002862900000764057,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2-control,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0018584970002848422,
+    "max": 0.0018584970002848422,
+    "mean": 0.0018584970002848422,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0018584970002848422,
+    "iqr": 0.0,
+    "q1": 0.0018584970002848422,
+    "q3": 0.0018584970002848422,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0018584970002848422,
+    "hd15iqr": 0.0018584970002848422,
+    "ops": 538.0692031500374,
+    "total": 0.0018584970002848422,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "r2-control,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0035050389997195452,
+    "max": 0.0035050389997195452,
+    "mean": 0.0035050389997195452,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0035050389997195452,
+    "iqr": 0.0,
+    "q1": 0.0035050389997195452,
+    "q3": 0.0035050389997195452,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0035050389997195452,
+    "hd15iqr": 0.0035050389997195452,
+    "ops": 285.30353016899807,
+    "total": 0.0035050389997195452,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=numpy,dtype=float64,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=numpy,dtype=float64,shape=1000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "numpy,float64,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00025608099986129673,
+    "max": 0.00025608099986129673,
+    "mean": 0.00025608099986129673,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00025608099986129673,
+    "iqr": 0.0,
+    "q1": 0.00025608099986129673,
+    "q3": 0.00025608099986129673,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00025608099986129673,
+    "hd15iqr": 0.00025608099986129673,
+    "ops": 3905.0144311434206,
+    "total": 0.00025608099986129673,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=numpy,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=numpy,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "numpy,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015253226999448088,
+    "max": 0.015253226999448088,
+    "mean": 0.015253226999448088,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.015253226999448088,
+    "iqr": 0.0,
+    "q1": 0.015253226999448088,
+    "q3": 0.015253226999448088,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.015253226999448088,
+    "hd15iqr": 0.015253226999448088,
+    "ops": 65.55989758994495,
+    "total": 0.015253226999448088,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=numpy,dtype=int32,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=numpy,dtype=int32,shape=4000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "numpy,int32,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005562792999626254,
+    "max": 0.005562792999626254,
+    "mean": 0.005562792999626254,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.005562792999626254,
+    "iqr": 0.0,
+    "q1": 0.005562792999626254,
+    "q3": 0.005562792999626254,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.005562792999626254,
+    "hd15iqr": 0.005562792999626254,
+    "ops": 179.76581189830122,
+    "total": 0.005562792999626254,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=numpy,dtype=bool,shape=1000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=numpy,dtype=bool,shape=1000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "bool",
+    "shape": "1000",
+    "where": "memory"
+   },
+   "param": "numpy,bool,1000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0031661559996791766,
+    "max": 0.0031661559996791766,
+    "mean": 0.0031661559996791766,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0031661559996791766,
+    "iqr": 0.0,
+    "q1": 0.0031661559996791766,
+    "q3": 0.0031661559996791766,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0031661559996791766,
+    "hd15iqr": 0.0031661559996791766,
+    "ops": 315.84040713765495,
+    "total": 0.0031661559996791766,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=numpy,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::map[impl=numpy,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "numpy,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03103203599948756,
+    "max": 0.03103203599948756,
+    "mean": 0.03103203599948756,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03103203599948756,
+    "iqr": 0.0,
+    "q1": 0.03103203599948756,
+    "q3": 0.03103203599948756,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03103203599948756,
+    "hd15iqr": 0.03103203599948756,
+    "ops": 32.224762823055286,
+    "total": 0.03103203599948756,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=numpy,dtype=sym,shape=4000,where=memory]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=numpy,dtype=sym,shape=4000,where=memory]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "sym",
+    "shape": "4000",
+    "where": "memory"
+   },
+   "param": "numpy,sym,4000,memory",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.037953543000185164,
+    "max": 0.037953543000185164,
+    "mean": 0.037953543000185164,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.037953543000185164,
+    "iqr": 0.0,
+    "q1": 0.037953543000185164,
+    "q3": 0.037953543000185164,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.037953543000185164,
+    "hd15iqr": 0.037953543000185164,
+    "ops": 26.34800129187205,
+    "total": 0.037953543000185164,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0065163119998032926,
+    "max": 0.0065163119998032926,
+    "mean": 0.0065163119998032926,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0065163119998032926,
+    "iqr": 0.0,
+    "q1": 0.0065163119998032926,
+    "q3": 0.0065163119998032926,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0065163119998032926,
+    "hd15iqr": 0.0065163119998032926,
+    "ops": 153.4610374749071,
+    "total": 0.0065163119998032926,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005777151999609487,
+    "max": 0.005777151999609487,
+    "mean": 0.005777151999609487,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.005777151999609487,
+    "iqr": 0.0,
+    "q1": 0.005777151999609487,
+    "q3": 0.005777151999609487,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.005777151999609487,
+    "hd15iqr": 0.005777151999609487,
+    "ops": 173.09567068126236,
+    "total": 0.005777151999609487,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0021756050000476534,
+    "max": 0.0021756050000476534,
+    "mean": 0.0021756050000476534,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0021756050000476534,
+    "iqr": 0.0,
+    "q1": 0.0021756050000476534,
+    "q3": 0.0021756050000476534,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0021756050000476534,
+    "hd15iqr": 0.0021756050000476534,
+    "ops": 459.64226041864055,
+    "total": 0.0021756050000476534,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0067409459998089005,
+    "max": 0.0067409459998089005,
+    "mean": 0.0067409459998089005,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0067409459998089005,
+    "iqr": 0.0,
+    "q1": 0.0067409459998089005,
+    "q3": 0.0067409459998089005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0067409459998089005,
+    "hd15iqr": 0.0067409459998089005,
+    "ops": 148.34713110420245,
+    "total": 0.0067409459998089005,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008177546999831975,
+    "max": 0.008177546999831975,
+    "mean": 0.008177546999831975,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008177546999831975,
+    "iqr": 0.0,
+    "q1": 0.008177546999831975,
+    "q3": 0.008177546999831975,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008177546999831975,
+    "hd15iqr": 0.008177546999831975,
+    "ops": 122.28605962405928,
+    "total": 0.008177546999831975,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002531691000513092,
+    "max": 0.002531691000513092,
+    "mean": 0.002531691000513092,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.002531691000513092,
+    "iqr": 0.0,
+    "q1": 0.002531691000513092,
+    "q3": 0.002531691000513092,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.002531691000513092,
+    "hd15iqr": 0.002531691000513092,
+    "ops": 394.9929117721445,
+    "total": 0.002531691000513092,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001605008000296948,
+    "max": 0.001605008000296948,
+    "mean": 0.001605008000296948,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.001605008000296948,
+    "iqr": 0.0,
+    "q1": 0.001605008000296948,
+    "q3": 0.001605008000296948,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.001605008000296948,
+    "hd15iqr": 0.001605008000296948,
+    "ops": 623.0498538418417,
+    "total": 0.001605008000296948,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006029369997122558,
+    "max": 0.0006029369997122558,
+    "mean": 0.0006029369997122558,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006029369997122558,
+    "iqr": 0.0,
+    "q1": 0.0006029369997122558,
+    "q3": 0.0006029369997122558,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006029369997122558,
+    "hd15iqr": 0.0006029369997122558,
+    "ops": 1658.548074636716,
+    "total": 0.0006029369997122558,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10796947199924034,
+    "max": 0.10796947199924034,
+    "mean": 0.10796947199924034,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.10796947199924034,
+    "iqr": 0.0,
+    "q1": 0.10796947199924034,
+    "q3": 0.10796947199924034,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.10796947199924034,
+    "hd15iqr": 0.10796947199924034,
+    "ops": 9.261877283303154,
+    "total": 0.10796947199924034,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.6828078550006467,
+    "max": 1.6828078550006467,
+    "mean": 1.6828078550006467,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.6828078550006467,
+    "iqr": 0.0,
+    "q1": 1.6828078550006467,
+    "q3": 1.6828078550006467,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.6828078550006467,
+    "hd15iqr": 1.6828078550006467,
+    "ops": 0.5942449086081879,
+    "total": 1.6828078550006467,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038713009998900816,
+    "max": 0.0038713009998900816,
+    "mean": 0.0038713009998900816,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0038713009998900816,
+    "iqr": 0.0,
+    "q1": 0.0038713009998900816,
+    "q3": 0.0038713009998900816,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0038713009998900816,
+    "hd15iqr": 0.0038713009998900816,
+    "ops": 258.3110949079891,
+    "total": 0.0038713009998900816,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0047251089999917895,
+    "max": 0.0047251089999917895,
+    "mean": 0.0047251089999917895,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0047251089999917895,
+    "iqr": 0.0,
+    "q1": 0.0047251089999917895,
+    "q3": 0.0047251089999917895,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0047251089999917895,
+    "hd15iqr": 0.0047251089999917895,
+    "ops": 211.63532947107413,
+    "total": 0.0047251089999917895,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007223860002341098,
+    "max": 0.0007223860002341098,
+    "mean": 0.0007223860002341098,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007223860002341098,
+    "iqr": 0.0,
+    "q1": 0.0007223860002341098,
+    "q3": 0.0007223860002341098,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007223860002341098,
+    "hd15iqr": 0.0007223860002341098,
+    "ops": 1384.3014671877936,
+    "total": 0.0007223860002341098,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006957698999940476,
+    "max": 0.006957698999940476,
+    "mean": 0.006957698999940476,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006957698999940476,
+    "iqr": 0.0,
+    "q1": 0.006957698999940476,
+    "q3": 0.006957698999940476,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006957698999940476,
+    "hd15iqr": 0.006957698999940476,
+    "ops": 143.7256771252328,
+    "total": 0.006957698999940476,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0030780970000705565,
+    "max": 0.0030780970000705565,
+    "mean": 0.0030780970000705565,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0030780970000705565,
+    "iqr": 0.0,
+    "q1": 0.0030780970000705565,
+    "q3": 0.0030780970000705565,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0030780970000705565,
+    "hd15iqr": 0.0030780970000705565,
+    "ops": 324.8760516569419,
+    "total": 0.0030780970000705565,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010471170007804176,
+    "max": 0.0010471170007804176,
+    "mean": 0.0010471170007804176,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0010471170007804176,
+    "iqr": 0.0,
+    "q1": 0.0010471170007804176,
+    "q3": 0.0010471170007804176,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0010471170007804176,
+    "hd15iqr": 0.0010471170007804176,
+    "ops": 955.0031173734155,
+    "total": 0.0010471170007804176,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0014175969999996596,
+    "max": 0.0014175969999996596,
+    "mean": 0.0014175969999996596,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0014175969999996596,
+    "iqr": 0.0,
+    "q1": 0.0014175969999996596,
+    "q3": 0.0014175969999996596,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0014175969999996596,
+    "hd15iqr": 0.0014175969999996596,
+    "ops": 705.4191000688066,
+    "total": 0.0014175969999996596,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003537860002325033,
+    "max": 0.0003537860002325033,
+    "mean": 0.0003537860002325033,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0003537860002325033,
+    "iqr": 0.0,
+    "q1": 0.0003537860002325033,
+    "q3": 0.0003537860002325033,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0003537860002325033,
+    "hd15iqr": 0.0003537860002325033,
+    "ops": 2826.5674711345664,
+    "total": 0.0003537860002325033,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11943672100005642,
+    "max": 0.11943672100005642,
+    "mean": 0.11943672100005642,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11943672100005642,
+    "iqr": 0.0,
+    "q1": 0.11943672100005642,
+    "q3": 0.11943672100005642,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11943672100005642,
+    "hd15iqr": 0.11943672100005642,
+    "ops": 8.372634409475522,
+    "total": 0.11943672100005642,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4975120829994921,
+    "max": 1.4975120829994921,
+    "mean": 1.4975120829994921,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.4975120829994921,
+    "iqr": 0.0,
+    "q1": 1.4975120829994921,
+    "q3": 1.4975120829994921,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.4975120829994921,
+    "hd15iqr": 1.4975120829994921,
+    "ops": 0.6677742445970896,
+    "total": 1.4975120829994921,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00046081999971647747,
+    "max": 0.00046081999971647747,
+    "mean": 0.00046081999971647747,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00046081999971647747,
+    "iqr": 0.0,
+    "q1": 0.00046081999971647747,
+    "q3": 0.00046081999971647747,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00046081999971647747,
+    "hd15iqr": 0.00046081999971647747,
+    "ops": 2170.0447042560145,
+    "total": 0.00046081999971647747,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007398679999823798,
+    "max": 0.0007398679999823798,
+    "mean": 0.0007398679999823798,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007398679999823798,
+    "iqr": 0.0,
+    "q1": 0.0007398679999823798,
+    "q3": 0.0007398679999823798,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007398679999823798,
+    "hd15iqr": 0.0007398679999823798,
+    "ops": 1351.592446252325,
+    "total": 0.0007398679999823798,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.2564000068523455e-05,
+    "max": 4.2564000068523455e-05,
+    "mean": 4.2564000068523455e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.2564000068523455e-05,
+    "iqr": 0.0,
+    "q1": 4.2564000068523455e-05,
+    "q3": 4.2564000068523455e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.2564000068523455e-05,
+    "hd15iqr": 4.2564000068523455e-05,
+    "ops": 23494.03247791814,
+    "total": 4.2564000068523455e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007003710000390129,
+    "max": 0.007003710000390129,
+    "mean": 0.007003710000390129,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007003710000390129,
+    "iqr": 0.0,
+    "q1": 0.007003710000390129,
+    "q3": 0.007003710000390129,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007003710000390129,
+    "hd15iqr": 0.007003710000390129,
+    "ops": 142.78146867078974,
+    "total": 0.007003710000390129,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000649439999506285,
+    "max": 0.000649439999506285,
+    "mean": 0.000649439999506285,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.000649439999506285,
+    "iqr": 0.0,
+    "q1": 0.000649439999506285,
+    "q3": 0.000649439999506285,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.000649439999506285,
+    "hd15iqr": 0.000649439999506285,
+    "ops": 1539.7881263245513,
+    "total": 0.000649439999506285,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11693967900009739,
+    "max": 0.11693967900009739,
+    "mean": 0.11693967900009739,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11693967900009739,
+    "iqr": 0.0,
+    "q1": 0.11693967900009739,
+    "q3": 0.11693967900009739,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11693967900009739,
+    "hd15iqr": 0.11693967900009739,
+    "ops": 8.551417350813553,
+    "total": 0.11693967900009739,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09867626200048107,
+    "max": 0.09867626200048107,
+    "mean": 0.09867626200048107,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09867626200048107,
+    "iqr": 0.0,
+    "q1": 0.09867626200048107,
+    "q3": 0.09867626200048107,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09867626200048107,
+    "hd15iqr": 0.09867626200048107,
+    "ops": 10.13414958903819,
+    "total": 0.09867626200048107,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06122587700065196,
+    "max": 0.06122587700065196,
+    "mean": 0.06122587700065196,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06122587700065196,
+    "iqr": 0.0,
+    "q1": 0.06122587700065196,
+    "q3": 0.06122587700065196,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06122587700065196,
+    "hd15iqr": 0.06122587700065196,
+    "ops": 16.33296326632204,
+    "total": 0.06122587700065196,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12626424500012945,
+    "max": 0.12626424500012945,
+    "mean": 0.12626424500012945,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12626424500012945,
+    "iqr": 0.0,
+    "q1": 0.12626424500012945,
+    "q3": 0.12626424500012945,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12626424500012945,
+    "hd15iqr": 0.12626424500012945,
+    "ops": 7.919898463725616,
+    "total": 0.12626424500012945,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03909796900006768,
+    "max": 0.03909796900006768,
+    "mean": 0.03909796900006768,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03909796900006768,
+    "iqr": 0.0,
+    "q1": 0.03909796900006768,
+    "q3": 0.03909796900006768,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03909796900006768,
+    "hd15iqr": 0.03909796900006768,
+    "ops": 25.576776123544143,
+    "total": 0.03909796900006768,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0063434989997404045,
+    "max": 0.0063434989997404045,
+    "mean": 0.0063434989997404045,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0063434989997404045,
+    "iqr": 0.0,
+    "q1": 0.0063434989997404045,
+    "q3": 0.0063434989997404045,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0063434989997404045,
+    "hd15iqr": 0.0063434989997404045,
+    "ops": 157.64170531766823,
+    "total": 0.0063434989997404045,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006375269000272965,
+    "max": 0.006375269000272965,
+    "mean": 0.006375269000272965,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006375269000272965,
+    "iqr": 0.0,
+    "q1": 0.006375269000272965,
+    "q3": 0.006375269000272965,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006375269000272965,
+    "hd15iqr": 0.006375269000272965,
+    "ops": 156.85612637791186,
+    "total": 0.006375269000272965,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003050723000342259,
+    "max": 0.003050723000342259,
+    "mean": 0.003050723000342259,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.003050723000342259,
+    "iqr": 0.0,
+    "q1": 0.003050723000342259,
+    "q3": 0.003050723000342259,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.003050723000342259,
+    "hd15iqr": 0.003050723000342259,
+    "ops": 327.7911497988544,
+    "total": 0.003050723000342259,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007755480000014359,
+    "max": 0.007755480000014359,
+    "mean": 0.007755480000014359,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007755480000014359,
+    "iqr": 0.0,
+    "q1": 0.007755480000014359,
+    "q3": 0.007755480000014359,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007755480000014359,
+    "hd15iqr": 0.007755480000014359,
+    "ops": 128.94108423955043,
+    "total": 0.007755480000014359,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006150205000267306,
+    "max": 0.006150205000267306,
+    "mean": 0.006150205000267306,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006150205000267306,
+    "iqr": 0.0,
+    "q1": 0.006150205000267306,
+    "q3": 0.006150205000267306,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006150205000267306,
+    "hd15iqr": 0.006150205000267306,
+    "ops": 162.59620613565517,
+    "total": 0.006150205000267306,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0024498130005667917,
+    "max": 0.0024498130005667917,
+    "mean": 0.0024498130005667917,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0024498130005667917,
+    "iqr": 0.0,
+    "q1": 0.0024498130005667917,
+    "q3": 0.0024498130005667917,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0024498130005667917,
+    "hd15iqr": 0.0024498130005667917,
+    "ops": 408.19442127568055,
+    "total": 0.0024498130005667917,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001866005000010773,
+    "max": 0.001866005000010773,
+    "mean": 0.001866005000010773,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.001866005000010773,
+    "iqr": 0.0,
+    "q1": 0.001866005000010773,
+    "q3": 0.001866005000010773,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.001866005000010773,
+    "hd15iqr": 0.001866005000010773,
+    "ops": 535.9042446264756,
+    "total": 0.001866005000010773,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005635269999402226,
+    "max": 0.0005635269999402226,
+    "mean": 0.0005635269999402226,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0005635269999402226,
+    "iqr": 0.0,
+    "q1": 0.0005635269999402226,
+    "q3": 0.0005635269999402226,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0005635269999402226,
+    "hd15iqr": 0.0005635269999402226,
+    "ops": 1774.5378661644913,
+    "total": 0.0005635269999402226,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006118078999861609,
+    "max": 0.006118078999861609,
+    "mean": 0.006118078999861609,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006118078999861609,
+    "iqr": 0.0,
+    "q1": 0.006118078999861609,
+    "q3": 0.006118078999861609,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006118078999861609,
+    "hd15iqr": 0.006118078999861609,
+    "ops": 163.44999795239977,
+    "total": 0.006118078999861609,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0018734599998424528,
+    "max": 0.0018734599998424528,
+    "mean": 0.0018734599998424528,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0018734599998424528,
+    "iqr": 0.0,
+    "q1": 0.0018734599998424528,
+    "q3": 0.0018734599998424528,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0018734599998424528,
+    "hd15iqr": 0.0018734599998424528,
+    "ops": 533.7717378989113,
+    "total": 0.0018734599998424528,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0043460120004965574,
+    "max": 0.0043460120004965574,
+    "mean": 0.0043460120004965574,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0043460120004965574,
+    "iqr": 0.0,
+    "q1": 0.0043460120004965574,
+    "q3": 0.0043460120004965574,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0043460120004965574,
+    "hd15iqr": 0.0043460120004965574,
+    "ops": 230.09600523094372,
+    "total": 0.0043460120004965574,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00483945100040728,
+    "max": 0.00483945100040728,
+    "mean": 0.00483945100040728,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00483945100040728,
+    "iqr": 0.0,
+    "q1": 0.00483945100040728,
+    "q3": 0.00483945100040728,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00483945100040728,
+    "hd15iqr": 0.00483945100040728,
+    "ops": 206.63500878836086,
+    "total": 0.00483945100040728,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008011589998204727,
+    "max": 0.0008011589998204727,
+    "mean": 0.0008011589998204727,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0008011589998204727,
+    "iqr": 0.0,
+    "q1": 0.0008011589998204727,
+    "q3": 0.0008011589998204727,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0008011589998204727,
+    "hd15iqr": 0.0008011589998204727,
+    "ops": 1248.1916825799678,
+    "total": 0.0008011589998204727,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007732985000075132,
+    "max": 0.007732985000075132,
+    "mean": 0.007732985000075132,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007732985000075132,
+    "iqr": 0.0,
+    "q1": 0.007732985000075132,
+    "q3": 0.007732985000075132,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007732985000075132,
+    "hd15iqr": 0.007732985000075132,
+    "ops": 129.31616962793595,
+    "total": 0.007732985000075132,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0014880569997330895,
+    "max": 0.0014880569997330895,
+    "mean": 0.0014880569997330895,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0014880569997330895,
+    "iqr": 0.0,
+    "q1": 0.0014880569997330895,
+    "q3": 0.0014880569997330895,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0014880569997330895,
+    "hd15iqr": 0.0014880569997330895,
+    "ops": 672.0172682762612,
+    "total": 0.0014880569997330895,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0011596389995247591,
+    "max": 0.0011596389995247591,
+    "mean": 0.0011596389995247591,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0011596389995247591,
+    "iqr": 0.0,
+    "q1": 0.0011596389995247591,
+    "q3": 0.0011596389995247591,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0011596389995247591,
+    "hd15iqr": 0.0011596389995247591,
+    "ops": 862.3373311951547,
+    "total": 0.0011596389995247591,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016409520003435318,
+    "max": 0.0016409520003435318,
+    "mean": 0.0016409520003435318,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0016409520003435318,
+    "iqr": 0.0,
+    "q1": 0.0016409520003435318,
+    "q3": 0.0016409520003435318,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0016409520003435318,
+    "hd15iqr": 0.0016409520003435318,
+    "ops": 609.4023468027407,
+    "total": 0.0016409520003435318,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00037361900012911065,
+    "max": 0.00037361900012911065,
+    "mean": 0.00037361900012911065,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00037361900012911065,
+    "iqr": 0.0,
+    "q1": 0.00037361900012911065,
+    "q3": 0.00037361900012911065,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00037361900012911065,
+    "hd15iqr": 0.00037361900012911065,
+    "ops": 2676.5234092870874,
+    "total": 0.00037361900012911065,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010755184000117879,
+    "max": 0.010755184000117879,
+    "mean": 0.010755184000117879,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.010755184000117879,
+    "iqr": 0.0,
+    "q1": 0.010755184000117879,
+    "q3": 0.010755184000117879,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.010755184000117879,
+    "hd15iqr": 0.010755184000117879,
+    "ops": 92.97841859228441,
+    "total": 0.010755184000117879,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005496510002558352,
+    "max": 0.0005496510002558352,
+    "mean": 0.0005496510002558352,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0005496510002558352,
+    "iqr": 0.0,
+    "q1": 0.0005496510002558352,
+    "q3": 0.0005496510002558352,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0005496510002558352,
+    "hd15iqr": 0.0005496510002558352,
+    "ops": 1819.336268895262,
+    "total": 0.0005496510002558352,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004201179999654414,
+    "max": 0.0004201179999654414,
+    "mean": 0.0004201179999654414,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0004201179999654414,
+    "iqr": 0.0,
+    "q1": 0.0004201179999654414,
+    "q3": 0.0004201179999654414,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0004201179999654414,
+    "hd15iqr": 0.0004201179999654414,
+    "ops": 2380.283634793699,
+    "total": 0.0004201179999654414,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007581239997307421,
+    "max": 0.0007581239997307421,
+    "mean": 0.0007581239997307421,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007581239997307421,
+    "iqr": 0.0,
+    "q1": 0.0007581239997307421,
+    "q3": 0.0007581239997307421,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007581239997307421,
+    "hd15iqr": 0.0007581239997307421,
+    "ops": 1319.0454336693779,
+    "total": 0.0007581239997307421,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.8358000236039516e-05,
+    "max": 2.8358000236039516e-05,
+    "mean": 2.8358000236039516e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.8358000236039516e-05,
+    "iqr": 0.0,
+    "q1": 2.8358000236039516e-05,
+    "q3": 2.8358000236039516e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.8358000236039516e-05,
+    "hd15iqr": 2.8358000236039516e-05,
+    "ops": 35263.41743692926,
+    "total": 2.8358000236039516e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007236669000121765,
+    "max": 0.007236669000121765,
+    "mean": 0.007236669000121765,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007236669000121765,
+    "iqr": 0.0,
+    "q1": 0.007236669000121765,
+    "q3": 0.007236669000121765,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007236669000121765,
+    "hd15iqr": 0.007236669000121765,
+    "ops": 138.18512356764887,
+    "total": 0.007236669000121765,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "trial,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000623096000708756,
+    "max": 0.000623096000708756,
+    "mean": 0.000623096000708756,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.000623096000708756,
+    "iqr": 0.0,
+    "q1": 0.000623096000708756,
+    "q3": 0.000623096000708756,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.000623096000708756,
+    "hd15iqr": 0.000623096000708756,
+    "ops": 1604.8891324330843,
+    "total": 0.000623096000708756,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015295866000087699,
+    "max": 0.015295866000087699,
+    "mean": 0.015295866000087699,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.015295866000087699,
+    "iqr": 0.0,
+    "q1": 0.015295866000087699,
+    "q3": 0.015295866000087699,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.015295866000087699,
+    "hd15iqr": 0.015295866000087699,
+    "ops": 65.37714177113388,
+    "total": 0.015295866000087699,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01629218000016408,
+    "max": 0.01629218000016408,
+    "mean": 0.01629218000016408,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.01629218000016408,
+    "iqr": 0.0,
+    "q1": 0.01629218000016408,
+    "q3": 0.01629218000016408,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.01629218000016408,
+    "hd15iqr": 0.01629218000016408,
+    "ops": 61.37914017583459,
+    "total": 0.01629218000016408,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012744186000418267,
+    "max": 0.012744186000418267,
+    "mean": 0.012744186000418267,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.012744186000418267,
+    "iqr": 0.0,
+    "q1": 0.012744186000418267,
+    "q3": 0.012744186000418267,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.012744186000418267,
+    "hd15iqr": 0.012744186000418267,
+    "ops": 78.4671535684727,
+    "total": 0.012744186000418267,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02532238799994957,
+    "max": 0.02532238799994957,
+    "mean": 0.02532238799994957,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02532238799994957,
+    "iqr": 0.0,
+    "q1": 0.02532238799994957,
+    "q3": 0.02532238799994957,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02532238799994957,
+    "hd15iqr": 0.02532238799994957,
+    "ops": 39.490746291463175,
+    "total": 0.02532238799994957,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=trial,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "trial",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "trial,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03748755899960088,
+    "max": 0.03748755899960088,
+    "mean": 0.03748755899960088,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03748755899960088,
+    "iqr": 0.0,
+    "q1": 0.03748755899960088,
+    "q3": 0.03748755899960088,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03748755899960088,
+    "hd15iqr": 0.03748755899960088,
+    "ops": 26.675516536316668,
+    "total": 0.03748755899960088,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006040450000000419,
+    "max": 0.006040450000000419,
+    "mean": 0.006040450000000419,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006040450000000419,
+    "iqr": 0.0,
+    "q1": 0.006040450000000419,
+    "q3": 0.006040450000000419,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006040450000000419,
+    "hd15iqr": 0.006040450000000419,
+    "ops": 165.55057984089441,
+    "total": 0.006040450000000419,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006228849000763148,
+    "max": 0.006228849000763148,
+    "mean": 0.006228849000763148,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.006228849000763148,
+    "iqr": 0.0,
+    "q1": 0.006228849000763148,
+    "q3": 0.006228849000763148,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.006228849000763148,
+    "hd15iqr": 0.006228849000763148,
+    "ops": 160.5433042087682,
+    "total": 0.006228849000763148,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0029275990000314778,
+    "max": 0.0029275990000314778,
+    "mean": 0.0029275990000314778,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0029275990000314778,
+    "iqr": 0.0,
+    "q1": 0.0029275990000314778,
+    "q3": 0.0029275990000314778,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0029275990000314778,
+    "hd15iqr": 0.0029275990000314778,
+    "ops": 341.5768348019138,
+    "total": 0.0029275990000314778,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00692685200010601,
+    "max": 0.00692685200010601,
+    "mean": 0.00692685200010601,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00692685200010601,
+    "iqr": 0.0,
+    "q1": 0.00692685200010601,
+    "q3": 0.00692685200010601,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00692685200010601,
+    "hd15iqr": 0.00692685200010601,
+    "ops": 144.36572341731798,
+    "total": 0.00692685200010601,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=float64,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,float64,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008111570999972173,
+    "max": 0.008111570999972173,
+    "mean": 0.008111570999972173,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008111570999972173,
+    "iqr": 0.0,
+    "q1": 0.008111570999972173,
+    "q3": 0.008111570999972173,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008111570999972173,
+    "hd15iqr": 0.008111570999972173,
+    "ops": 123.28068138754263,
+    "total": 0.008111570999972173,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020388130005812855,
+    "max": 0.0020388130005812855,
+    "mean": 0.0020388130005812855,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0020388130005812855,
+    "iqr": 0.0,
+    "q1": 0.0020388130005812855,
+    "q3": 0.0020388130005812855,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0020388130005812855,
+    "hd15iqr": 0.0020388130005812855,
+    "ops": 490.4814711868574,
+    "total": 0.0020388130005812855,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002077299000120547,
+    "max": 0.002077299000120547,
+    "mean": 0.002077299000120547,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.002077299000120547,
+    "iqr": 0.0,
+    "q1": 0.002077299000120547,
+    "q3": 0.002077299000120547,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.002077299000120547,
+    "hd15iqr": 0.002077299000120547,
+    "ops": 481.39434907635797,
+    "total": 0.002077299000120547,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005419419994723285,
+    "max": 0.0005419419994723285,
+    "mean": 0.0005419419994723285,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0005419419994723285,
+    "iqr": 0.0,
+    "q1": 0.0005419419994723285,
+    "q3": 0.0005419419994723285,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0005419419994723285,
+    "hd15iqr": 0.0005419419994723285,
+    "ops": 1845.2159105101061,
+    "total": 0.0005419419994723285,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10102504099995713,
+    "max": 0.10102504099995713,
+    "mean": 0.10102504099995713,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.10102504099995713,
+    "iqr": 0.0,
+    "q1": 0.10102504099995713,
+    "q3": 0.10102504099995713,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.10102504099995713,
+    "hd15iqr": 0.10102504099995713,
+    "ops": 9.898535948136109,
+    "total": 0.10102504099995713,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=float64,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "float64",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,float64,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.6106856690003042,
+    "max": 1.6106856690003042,
+    "mean": 1.6106856690003042,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.6106856690003042,
+    "iqr": 0.0,
+    "q1": 1.6106856690003042,
+    "q3": 1.6106856690003042,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.6106856690003042,
+    "hd15iqr": 1.6106856690003042,
+    "ops": 0.6208536024416637,
+    "total": 1.6106856690003042,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003882488000272133,
+    "max": 0.003882488000272133,
+    "mean": 0.003882488000272133,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.003882488000272133,
+    "iqr": 0.0,
+    "q1": 0.003882488000272133,
+    "q3": 0.003882488000272133,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.003882488000272133,
+    "hd15iqr": 0.003882488000272133,
+    "ops": 257.5667973551773,
+    "total": 0.003882488000272133,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0052787819995501195,
+    "max": 0.0052787819995501195,
+    "mean": 0.0052787819995501195,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0052787819995501195,
+    "iqr": 0.0,
+    "q1": 0.0052787819995501195,
+    "q3": 0.0052787819995501195,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0052787819995501195,
+    "hd15iqr": 0.0052787819995501195,
+    "ops": 189.43763922912981,
+    "total": 0.0052787819995501195,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007582749994980986,
+    "max": 0.0007582749994980986,
+    "mean": 0.0007582749994980986,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007582749994980986,
+    "iqr": 0.0,
+    "q1": 0.0007582749994980986,
+    "q3": 0.0007582749994980986,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007582749994980986,
+    "hd15iqr": 0.0007582749994980986,
+    "ops": 1318.7827643821818,
+    "total": 0.0007582749994980986,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00825568199979898,
+    "max": 0.00825568199979898,
+    "mean": 0.00825568199979898,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00825568199979898,
+    "iqr": 0.0,
+    "q1": 0.00825568199979898,
+    "q3": 0.00825568199979898,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00825568199979898,
+    "hd15iqr": 0.00825568199979898,
+    "ops": 121.1286965782293,
+    "total": 0.00825568199979898,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=int32,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,int32,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0037960270001349272,
+    "max": 0.0037960270001349272,
+    "mean": 0.0037960270001349272,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0037960270001349272,
+    "iqr": 0.0,
+    "q1": 0.0037960270001349272,
+    "q3": 0.0037960270001349272,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0037960270001349272,
+    "hd15iqr": 0.0037960270001349272,
+    "ops": 263.4333211972559,
+    "total": 0.0037960270001349272,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0010031829997387831,
+    "max": 0.0010031829997387831,
+    "mean": 0.0010031829997387831,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0010031829997387831,
+    "iqr": 0.0,
+    "q1": 0.0010031829997387831,
+    "q3": 0.0010031829997387831,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0010031829997387831,
+    "hd15iqr": 0.0010031829997387831,
+    "ops": 996.8270996023538,
+    "total": 0.0010031829997387831,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0014441270004681428,
+    "max": 0.0014441270004681428,
+    "mean": 0.0014441270004681428,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0014441270004681428,
+    "iqr": 0.0,
+    "q1": 0.0014441270004681428,
+    "q3": 0.0014441270004681428,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0014441270004681428,
+    "hd15iqr": 0.0014441270004681428,
+    "ops": 692.4598734569951,
+    "total": 0.0014441270004681428,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00036215500040270854,
+    "max": 0.00036215500040270854,
+    "mean": 0.00036215500040270854,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00036215500040270854,
+    "iqr": 0.0,
+    "q1": 0.00036215500040270854,
+    "q3": 0.00036215500040270854,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00036215500040270854,
+    "hd15iqr": 0.00036215500040270854,
+    "ops": 2761.248633563037,
+    "total": 0.00036215500040270854,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11474739400000544,
+    "max": 0.11474739400000544,
+    "mean": 0.11474739400000544,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11474739400000544,
+    "iqr": 0.0,
+    "q1": 0.11474739400000544,
+    "q3": 0.11474739400000544,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11474739400000544,
+    "hd15iqr": 0.11474739400000544,
+    "ops": 8.71479486497055,
+    "total": 0.11474739400000544,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=int32,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "int32",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,int32,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.650358894999954,
+    "max": 1.650358894999954,
+    "mean": 1.650358894999954,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.650358894999954,
+    "iqr": 0.0,
+    "q1": 1.650358894999954,
+    "q3": 1.650358894999954,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.650358894999954,
+    "hd15iqr": 1.650358894999954,
+    "ops": 0.6059288092000303,
+    "total": 1.650358894999954,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004229649994158535,
+    "max": 0.0004229649994158535,
+    "mean": 0.0004229649994158535,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0004229649994158535,
+    "iqr": 0.0,
+    "q1": 0.0004229649994158535,
+    "q3": 0.0004229649994158535,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0004229649994158535,
+    "hd15iqr": 0.0004229649994158535,
+    "ops": 2364.261821618988,
+    "total": 0.0004229649994158535,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007584499999211403,
+    "max": 0.0007584499999211403,
+    "mean": 0.0007584499999211403,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007584499999211403,
+    "iqr": 0.0,
+    "q1": 0.0007584499999211403,
+    "q3": 0.0007584499999211403,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007584499999211403,
+    "hd15iqr": 0.0007584499999211403,
+    "ops": 1318.4784759759705,
+    "total": 0.0007584499999211403,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.8950999623921234e-05,
+    "max": 3.8950999623921234e-05,
+    "mean": 3.8950999623921234e-05,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.8950999623921234e-05,
+    "iqr": 0.0,
+    "q1": 3.8950999623921234e-05,
+    "q3": 3.8950999623921234e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.8950999623921234e-05,
+    "hd15iqr": 3.8950999623921234e-05,
+    "ops": 25673.28206349455,
+    "total": 3.8950999623921234e-05,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007167106999986572,
+    "max": 0.007167106999986572,
+    "mean": 0.007167106999986572,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007167106999986572,
+    "iqr": 0.0,
+    "q1": 0.007167106999986572,
+    "q3": 0.007167106999986572,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007167106999986572,
+    "hd15iqr": 0.007167106999986572,
+    "ops": 139.52631096506212,
+    "total": 0.007167106999986572,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=bool,shape=4000,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "4000",
+    "where": "file"
+   },
+   "param": "r2-control,bool,4000,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006342099995890749,
+    "max": 0.0006342099995890749,
+    "mean": 0.0006342099995890749,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006342099995890749,
+    "iqr": 0.0,
+    "q1": 0.0006342099995890749,
+    "q3": 0.0006342099995890749,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006342099995890749,
+    "hd15iqr": 0.0006342099995890749,
+    "ops": 1576.7647950173164,
+    "total": 0.0006342099995890749,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "map[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::map[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10530130099959933,
+    "max": 0.10530130099959933,
+    "mean": 0.10530130099959933,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.10530130099959933,
+    "iqr": 0.0,
+    "q1": 0.10530130099959933,
+    "q3": 0.10530130099959933,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.10530130099959933,
+    "hd15iqr": 0.10530130099959933,
+    "ops": 9.496558831726162,
+    "total": 0.10530130099959933,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "zip[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::zip[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10706072399989353,
+    "max": 0.10706072399989353,
+    "mean": 0.10706072399989353,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.10706072399989353,
+    "iqr": 0.0,
+    "q1": 0.10706072399989353,
+    "q3": 0.10706072399989353,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.10706072399989353,
+    "hd15iqr": 0.10706072399989353,
+    "ops": 9.340493531512028,
+    "total": 0.10706072399989353,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "reduce[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::reduce[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06134841299990512,
+    "max": 0.06134841299990512,
+    "mean": 0.06134841299990512,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.06134841299990512,
+    "iqr": 0.0,
+    "q1": 0.06134841299990512,
+    "q3": 0.06134841299990512,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.06134841299990512,
+    "hd15iqr": 0.06134841299990512,
+    "ops": 16.30034015715364,
+    "total": 0.06134841299990512,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "scan[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::scan[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12974314100029005,
+    "max": 0.12974314100029005,
+    "mean": 0.12974314100029005,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.12974314100029005,
+    "iqr": 0.0,
+    "q1": 0.12974314100029005,
+    "q3": 0.12974314100029005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.12974314100029005,
+    "hd15iqr": 0.12974314100029005,
+    "ops": 7.707536539428812,
+    "total": 0.12974314100029005,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "general-loop",
+   "name": "flatten[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "fullname": "general_loop_trial::general-loop::flatten[impl=r2-control,dtype=bool,shape=8Mx1,where=file]",
+   "params": {
+    "impl": "r2-control",
+    "dtype": "bool",
+    "shape": "8Mx1",
+    "where": "file"
+   },
+   "param": "r2-control,bool,8Mx1,file",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03684812099982082,
+    "max": 0.03684812099982082,
+    "mean": 0.03684812099982082,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03684812099982082,
+    "iqr": 0.0,
+    "q1": 0.03684812099982082,
+    "q3": 0.03684812099982082,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03684812099982082,
+    "hd15iqr": 0.03684812099982082,
+    "ops": 27.13842586450643,
+    "total": 0.03684812099982082,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-28T18:59:07.204615+00:00",
+ "version": "5.1.0",
+ "suite": "general_loop_trial",
+ "argv": [],
+ "profile": {
+  "name": "cloud-trial",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.191
+}
