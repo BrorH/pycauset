@@ -1,0 +1,140 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "88df544f5f5fa69776c8eb880ab1514eb5e687d5",
+  "time": "2026-12-28T16:03:18Z",
+  "author_time": "2026-12-28T16:03:18Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-8738xv",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "cleanup_moves_pc_4",
+   "name": "pos:5000000000:2000000[op=pos:5000000000:2000000]",
+   "fullname": "cleanup_moves_pc_4::cleanup_moves_pc_4::pos:5000000000:2000000[op=pos:5000000000:2000000]",
+   "params": {
+    "op": "pos:5000000000:2000000"
+   },
+   "param": "pos:5000000000:2000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 820531200,
+    "kernel_peak_after": 836841472,
+    "private_before": 804495360,
+    "device_read": 7409229824,
+    "device_written": 1204224,
+    "ledger_read": 0,
+    "ledger_written": 0,
+    "lowest_available": 23769440256,
+    "outside_peak_private": 836763648,
+    "digest": "bd218ab6010cd4dd",
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.981479499998386,
+    "max": 10.981479499998386,
+    "mean": 10.981479499998386,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.981479499998386,
+    "iqr": 0.0,
+    "q1": 10.981479499998386,
+    "q3": 10.981479499998386,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.981479499998386,
+    "hd15iqr": 10.981479499998386,
+    "ops": 0.09106241103488351,
+    "total": 10.981479499998386,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "cleanup_moves_pc_4",
+   "name": "pos:5000000000:20000000[op=pos:5000000000:20000000]",
+   "fullname": "cleanup_moves_pc_4::cleanup_moves_pc_4::pos:5000000000:20000000[op=pos:5000000000:20000000]",
+   "params": {
+    "op": "pos:5000000000:20000000"
+   },
+   "param": "pos:5000000000:20000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 1108590592,
+    "kernel_peak_after": 1271771136,
+    "private_before": 948269056,
+    "device_read": 39322531328,
+    "device_written": 8355840,
+    "ledger_read": 0,
+    "ledger_written": 0,
+    "lowest_available": 10089394176,
+    "outside_peak_private": 1271762944,
+    "digest": "21d12ba8e526bb27",
+    "numpy": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 57.83406079999986,
+    "max": 57.83406079999986,
+    "mean": 57.83406079999986,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 57.83406079999986,
+    "iqr": 0.0,
+    "q1": 57.83406079999986,
+    "q3": 57.83406079999986,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 57.83406079999986,
+    "hd15iqr": 57.83406079999986,
+    "ops": 0.017290848786464644,
+    "total": 57.83406079999986,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-28T16:27:08.357041+00:00",
+ "version": "5.1.0",
+ "suite": "cleanup_moves_pc_4",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-c8db0dda",
+  "pycauset": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2x",
+  "script": "r3_op.py",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.14
+}
