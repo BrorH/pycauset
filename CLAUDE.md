@@ -12,9 +12,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   deeper page for each box. Keep it true in the same PR: `tools/check_engine_map.py` (CI) fails
   when a source file is added or removed without the map naming it, or when a file starts or stops
   using a shared layer (rerun it with `--update`, then fix the boxes and the adoption table).
-- `documentation/dev/FINISH_R2_WEEK.md`: **the plan of record until 2026-12-24 22:00 Paris** (one goal:
-  memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
-  state: issue #216. Work not in it waits until after the week.
+- **The plan of record is the cleanup, now in Part B (build):**
+  `/mnt/project-files/analysis/shared-layers-verdict/CLEANUP_PLAN.md` (rules, accepted scope, log).
+  `documentation/dev/FINISH_R2_WEEK.md` and issue #216 are parked until it is done.
 - `documentation/dev/R2.md`: **the R2 plan: its scope in order (§0) and decisions** (it governs).
 - `documentation/dev/README.md`: the developer records (the bug catalog `BUG_CATALOG.md`, the R1 record
   and its decisions, the design records in `design/`, the operation atlas) and where the history is.
@@ -39,6 +39,23 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   (`.github/workflows/board-status.yml`), and closing the issue moves it to Done.
 
 ## Rules that are easy to break
+- **The speed rule**, stated as what a user waits for: under 10 ms the speed against NumPy does not
+  matter; above it we match NumPy; from about 500 ms a longer wait than NumPy's is a defect. Calls
+  people make in loops (one element read or written, iteration, tiny-matrix arithmetic, attributes)
+  are judged per call instead: at NumPy's level or better, however small the cost.
+- **An operation has two halves** (Architecture.md, "The two halves of an operation"). Its mathematics
+  lives in its own place and may be as clever as it likes. Its access half (read, write, dtype,
+  placement, plan) belongs to the shared pieces, reached only by stating what the step needs.
+- **The path rule**: a path inside a shared piece may depend on how the data is stored or selected,
+  never on which operation asks. A new path needs a measurement that shows the gain, and moves every
+  caller that fits in the same PR (Adding Shared Layers.md §4).
+- **Moving a routine onto a shared piece** keeps values and dtypes identical, adds nothing per element
+  or row, adds no copy, and changes nothing when memory is tight; it is timed old against new at three
+  sizes (Adding Shared Layers.md §5).
+- A memory, disk or Windows fix is done only when confirmed at real size on Bror's PC, not on a
+  cloud reproduction.
+- No new text-search guard: a new check is a compiler lock or a test that runs the code. The
+  existing counts stay until each is replaced.
 - One definition of view semantics: `include/pycauset/math/ViewValue.hpp`. Never re-derive it.
 - No silent fallbacks, no NumPy behind a PyCauset call, no result caching outside the
   derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `documentation/dev/design/DERIVED_CACHE.md`). Structure is the
@@ -84,6 +101,10 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   No agent, thread or coordinator gives that approval, and every report of such a PR tells Bror
   plainly that it needs him personally. The label `layer-guards` (a guard file changed) is Bror's
   too: ask in your thread with the reason, never add one yourself.
+- Which places touch stored values, and which go around the other layers, was listed by the compiler,
+  not by a text search. The lists, their scripts and how to run them again are in
+  `/mnt/project-files/analysis/shared-layers-verdict/proof/` (`HANDOFF.md` first; `sites.tsv` and
+  `layer_sites.tsv` name what waits for Part B). What they prove and do not: Adding Shared Layers.md §7.
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
   units, with one unit's settings.

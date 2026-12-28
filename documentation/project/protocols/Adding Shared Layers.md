@@ -38,9 +38,10 @@ Write the answers in the layer's design note. They decide how the layer is locke
 
 4. **The ingredient cannot be locked?** A plain language feature (`new`, a `DataType` written
    out, a `std::thread`) has no accessor to put a key on. Then lock the place that consumes it
-   (the factories accept only the one-maker type), and add a rule to `tools/check_bypasses.py` for
-   the ingredient itself, with a planted bypass and a control. A count that only goes down (a ratchet) is the weakest lock: it is for
-   the uses that exist on the day the layer arrives, never the plan for new code.
+   (the factories accept only the one-maker type), and add a test that runs the code and fails on a
+   planted bypass. No new text-search rule: those in `tools/check_bypasses.py` stay until a
+   compiler lock or a run-time test replaces each. `tools/layers.json` has no kind of lock for a
+   run-time test yet, so the first layer that needs one adds it by point 5.
 5. **None of this fits?** Then the scheme grows first: a new mechanism in
    `LAYER_ENFORCEMENT.md`, with its own planted violation and its own check, in a PR of its own
    that carries the `layer-guards` label. A layer never merges with "by convention" as its lock.
@@ -55,7 +56,7 @@ Every line is held by a tool, named in the last column. A PR that leaves one out
 | Its locks: for each way past it, what stops that. Not `open` | `tools/layers.json` | `check_layers.py` (every layer has an entry, every lock is real), `check_pr_rules.py` (a new layer does not arrive open) |
 | For a key: its class and macro, and the list of files that still hold the ingredient themselves | `core/Keys.hpp`, a `Legacy...Grants.inc` beside it | the compiler; `check_layers.py` |
 | Planted violations: for each lock, a small file that goes past the layer and **must not compile**, and a control with the same statement that must | `cmake/enforcement/`, registered in `Enforcement.cmake` | the configure step of every build fails when a violation compiles or a control does not |
-| For an ingredient with no accessor: a rule that counts it outside the layer | `RULES` in `tools/check_bypasses.py`, its count in `tools/bypass_ratchet.json` | `check_layers.py`: the rule bites on its planted bypass, and no file is above its count |
+| For an ingredient with no accessor: a test that runs the code (§1, point 4) | `tests/engine/` | the test fails on its planted bypass |
 | A count of the uses left on the legacy list | `tools/memory_ratchet.json` (`tools/check_memory.py`) | `check_memory.py`: a count only goes down, and a file with no use left loses its grant |
 | Its column in the operator registry, with the default every operation gets | the operator registry | the completeness test: every operation answers the column |
 | Its probe at run time, for "uses it in part" | `core/IoLedger.hpp` | the meter in CI runs every registered operation |
@@ -88,7 +89,39 @@ others spent 3 h 45 min reading what the class already knew. Where the answer tr
 caller or per subclass, it is a question with no default (a required argument, a pure virtual
 function), so the build fails until each one has answered.
 
-## 4. Prove that the lock bites
+## 4. A shared layer gains a path
+
+An operation has two halves
+([[internals/Architecture|Architecture]], "The two halves of an operation"): its mathematics, in
+its own place, and its access half, which is the shared layers'. This rule binds the access half.
+
+**A path inside a shared layer may depend on how the data is stored or selected, never on which
+operation asks.** Every path is one cell of a table: access style x storage class. So:
+
+1. The layer's entry takes no argument that names the operation. An operation that needs something
+   special states it as an access style ("only the diagonal", "rows once, in order").
+2. A new cell comes with a measurement that shows its gain.
+3. The same PR moves every caller that fits the cell onto it.
+
+A shortcut that only one operation can use is mathematics: it goes in the operation's own place.
+
+## 5. Moving a routine onto a shared layer
+
+A move is accepted when all four hold:
+
+1. **Same results:** identical values and dtypes.
+2. **Nothing added per element or per row.** A fixed cost per call is allowed, and is recorded.
+3. **No extra copy.**
+4. **Nothing changes when memory is tight** or the data is past the memory.
+
+Show it with the time of old against new at three sizes. A measured slowdown caused by the move is
+not accepted, and no shortcut may be lost: a structured class reads and computes no more than before.
+The old path is deleted in the same PR.
+
+A fix for memory, disk or Windows behaviour is done only when it is confirmed at real size on the
+reference PC, not on a cloud reproduction.
+
+## 6. Prove that the lock bites
 
 A lock nobody has tried to break is a comment. Before the PR is opened:
 
@@ -102,7 +135,18 @@ A lock nobody has tried to break is a comment. Before the PR is opened:
 4. For a registry column: run an operation that breaks the default with the meter on. It must be
    reported.
 
-## 5. The guards have guards
+## 7. What the compiler's lists prove
+
+Two one-off checks listed the places that go around the layers from the compiler's own output, not
+from a text search. They are not in the repository and do not run on a change; `CLAUDE.md` says
+where the lists and scripts are.
+
+| Check | Proves | Does not prove |
+|---|---|---|
+| **Who touches stored values** | every use, in the code the compilers built, of a door to stored values (an address, or a single element read or written) is on the list | that each verdict is right (a person read the lines); that a shared loop is fast for every shape (narrow matrices were found by timing); arithmetic copied by hand; Python loops, which were searched |
+| **The other layers** | for some layers, such as dtype comparisons, file calls and threads, that every place is on the list | for the rest, such as dtype rules, bit loops and scratch memory, it is a search or covers only what was run |
+
+## 8. The guards have guards
 
 The keys, the planted cases, the table of locks and the checks themselves are the **guard
 files** (`GUARDS` in `tools/check_layers.py`). Two sign-offs govern them, and both belong to
@@ -117,7 +161,7 @@ the project's owner. A thread asks with its reason. It never gives one itself.
 the tools, so a PR cannot change the check that judges it. Every use of the label is written to
 the issue "Layer guards: labels used".
 
-## 6. What this does not do
+## 9. What this does not do
 
 No scheme stops a person with write access who sets out to defeat it. This one makes sure that
 going past a layer is never an accident and never quiet: it takes a change to a guard file, a
