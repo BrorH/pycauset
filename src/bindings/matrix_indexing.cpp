@@ -1168,7 +1168,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     // needs them strictly increasing.
     if (r.is_array) {
         if (!p.outer || r.indices != c.indices || r.indices.empty()) return std::nullopt;
-        const bool mirror = st == S::SYMMETRIC || st == S::ANTISYMMETRIC || st == S::HERMITIAN || st == S::SKEW_HERMITIAN;
+        const bool mirror = is_symmetric_family(st);
         bool increasing = true;
         for (size_t k = 1; increasing && k < r.indices.size(); ++k) increasing = r.indices[k] > r.indices[k - 1];
         if (!mirror && !increasing) return std::nullopt;

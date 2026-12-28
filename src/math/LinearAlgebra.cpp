@@ -49,7 +49,7 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
     const std::complex<double> f = x.get_scalar();
     const bool cx = is_complex_dtype(c);
     const bool conj = cx && x.is_conjugated();
-    if ((st == Structure::TRIANGULAR || is_symmetric_family(st)) && x.get_data_type() == c &&
+    if (is_packed_triangle(st) && x.get_data_type() == c &&
         (cx || is_real_float_dtype(c)) && !x.is_subview() && std::isfinite(f.real()) && std::isfinite(f.imag()) &&
         (cx || f.imag() == 0.0) && (f != std::complex<double>(1.0, 0.0) || conj)) {
         auto cl = x.clone();
@@ -269,7 +269,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
     const Structure s = a.get_structure();
     const uint64_t n = a.rows();
     if (e < 2 || n == 0 || a.cols() != n || !is_integer_or_bit(da)) return nullptr;
-    if (s == Structure::DIAGONAL || s == Structure::IDENTITY) return nullptr;
+    if (is_diagonal_family(s)) return nullptr;
     const auto r = int_range(a);
     if (!r || r->lo < 0 || r->hi == 0) return nullptr;
     // A non-negative result passing int64 is uint64 (R1's rule, as squaring's products give).
@@ -623,7 +623,7 @@ std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, S
     const Structure st = a.get_structure();
     // Dense storage: stepped selections (a window is a view). Packed storage (571): windows (the
     // stored rows they reach, cpu::selection_gemv); a principal one is copied in its class first.
-    const bool packed = st == Structure::TRIANGULAR || is_symmetric_family(st);
+    const bool packed = is_packed_triangle(st);
     const bool unit = rows.step == 1 && cols.step == 1;
     if ((st != Structure::DENSE && !packed) || (packed && (!unit || a.rows() != a.cols())) || !lazy_float(dt) ||
         cls::bit_view(a) || cls::closure(a) || (!packed && unit) || rows.step == 0 || cols.step == 0 ||
@@ -1166,8 +1166,7 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (!is_int_dtype(r) || !is_integer_or_bit(da) || !is_integer_or_bit(db) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
     const Structure sa = a.get_structure(), sb = b.get_structure();
-    auto scaling = [](Structure s) { return s == Structure::IDENTITY || s == Structure::DIAGONAL; };
-    if (scaling(sa) || scaling(sb) || (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR)) return nullptr;
+    if (is_diagonal_family(sa) || is_diagonal_family(sb) || (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR)) return nullptr;
     if (a.rows() == 0 || a.cols() == 0 || b.cols() == 0 || cls::closure(a) || cls::closure(b)) return nullptr;
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return nullptr;

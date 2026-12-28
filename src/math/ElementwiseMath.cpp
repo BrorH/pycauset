@@ -427,7 +427,7 @@ std::unique_ptr<MatrixBase> lazy_abs(const MatrixBase& a) {
     const Structure st = a.get_structure();
     if (!lazy_enabled().load() || core::Destination::open() || (d != DataType::FLOAT32 && d != DataType::FLOAT64) ||
         a.is_subview() || cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 ||
-        a.rows() * a.cols() < (uint64_t{1} << 16) || (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
+        a.rows() * a.cols() < (uint64_t{1} << 16) || (st != Structure::DENSE && !is_packed_triangle(st)))
         return nullptr;
     if (a.is_transposed() && (st == Structure::DENSE || st == Structure::TRIANGULAR)) {  // (the map family's orientation)
         auto t = lazy_abs(*a.transpose());

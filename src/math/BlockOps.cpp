@@ -146,8 +146,8 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
         return shared(identity_matrix(rows, rows, m.get_data_type(), m.get_scalar(), m.is_conjugated()));
     std::unique_ptr<MatrixBase> dense = window_copy(m, Positions::run(r0, rows), c0, cols);
     if (!dense) dense = gather_rows(m, Positions::run(r0, rows), Positions::run(c0, cols));
-    const bool packs = (st == Structure::TRIANGULAR && !m.is_transposed()) || is_symmetric_family(st) ||
-                       st == Structure::DIAGONAL;
+    const bool packs = (is_packed_triangle(st) || st == Structure::DIAGONAL) &&
+                       !(st == Structure::TRIANGULAR && m.is_transposed());
     if (principal && packs) return shared(pack_as(*dense, st, cls::stored_diagonal(m)));
     return shared(std::move(dense));
 }

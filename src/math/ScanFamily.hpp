@@ -365,7 +365,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Lines lines, DataType compu
         if (a.is_transposed() && (s == Structure::DENSE || s == Structure::TRIANGULAR))
             return run(*a.transpose(), lines == Lines::Rows ? Lines::Columns : Lines::Rows, compute, result, f, name)->transpose();
         const bool own_transpose = !a.is_subview() && a.rows() == a.cols() &&
-                                   (s == Structure::SYMMETRIC || s == Structure::DIAGONAL || s == Structure::IDENTITY);
+                                   (s == Structure::SYMMETRIC || is_diagonal_family(s));
         if (lines == Lines::Columns && own_transpose) return run(a, Lines::Rows, compute, result, f, name)->transpose();
     }
     return visit_dtype(compute, [&](auto ct) -> std::unique_ptr<MatrixBase> {

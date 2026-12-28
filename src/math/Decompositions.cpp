@@ -371,7 +371,7 @@ static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, boo
 // nan there, as NumPy).
 static std::vector<std::complex<double>> lapack_diagonal(const MatrixBase& a, bool& single) {
     const Structure st = a.get_structure();
-    if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || a.is_subview()) return {};
+    if (!is_diagonal_family(st) || a.is_subview()) return {};
     const DataType dt = promotion::resolve_linalg(a.get_data_type());
     single = dt == DataType::FLOAT32 || dt == DataType::COMPLEX64;
     auto d = diagonal_values<std::complex<double>>(a);
@@ -1232,7 +1232,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     // A diagonal or identity (not a window) with finite values: its singular values are the
     // |d_i| (n reads; the SVD of the n x n matrix took 6 s at n = 4000, fro read n^2). Non-finite
     // values keep the general path (NumPy's SVD refuses them).
-    if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
+    if (is_diagonal_family(a.get_structure()) && !a.is_subview() &&
         (ord == "fro" || ord == "nuc" || ord == "2" || ord == "-2")) {
         auto d = diagonal_values<std::complex<double>>(a);
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
@@ -1294,9 +1294,9 @@ double matrix_norm(const MatrixBase& a, const std::string& ord) {
         // The view's values rounded to its dtype: a diagonal or identity kept in its class (n
         // values; written out it was n x n, 1.1 GB at n = 12000 for a norm).
         const Structure st = a.get_structure();
-        if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
+        if (is_diagonal_family(st) && !a.is_subview()) {
             auto kept = convert(a, a.get_data_type(), Keep::Structure);
-            if (kept && is_plain(*kept) && (kept->get_structure() == Structure::DIAGONAL || kept->get_structure() == Structure::IDENTITY))
+            if (kept && is_plain(*kept) && is_diagonal_family(kept->get_structure()))
                 return matrix_norm_compute(*kept, ord);
         }
         return matrix_norm_compute(*write_out(a), ord);
@@ -1388,7 +1388,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         auto diagonal_finite = [&](const std::vector<std::complex<double>>& d) {
             return int_values || std::all_of(d.begin(), d.end(), finite);
         };
-        if ((st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY) && !in.is_subview() &&
+        if ((st == Structure::TRIANGULAR || is_diagonal_family(st)) && !in.is_subview() &&
             all_finite()) {
             auto d = diagonal_values<std::complex<double>>(in);
             if (diagonal_finite(d)) {

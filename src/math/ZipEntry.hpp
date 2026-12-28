@@ -66,7 +66,7 @@ bool runs_transposed(const std::array<const MatrixBase*, N>& in, bool absorbs) {
     auto tri = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR; };
     auto neutral = [](const MatrixBase& m) {
         const Structure s = m.get_structure();
-        return s == Structure::DIAGONAL || s == Structure::IDENTITY ||
+        return is_diagonal_family(s) ||
                (s == Structure::DENSE && (m.rows() == 1 || m.cols() == 1));
     };
     auto flips = [&](const MatrixBase& m) {
@@ -103,7 +103,7 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
         return {};  // (a dense x: nothing to keep, and no f(0, k) to compute)
     constexpr std::complex<double> z0(0.0, 0.0);
     const Structure xs = x.get_structure();
-    const bool zero_pattern = xs == Structure::TRIANGULAR || xs == Structure::DIAGONAL || xs == Structure::IDENTITY;
+    const bool zero_pattern = xs == Structure::TRIANGULAR || is_diagonal_family(xs);
     pattern::Algebra g{};  // (f(0, k) decides only a zero pattern's class: a symmetric x stays symmetric)
     if (sb && f.unit && b.get_element_as_complex(0, 0) == z0) {
         g = {.zero = true, .parity = 1, .conj = true};  // x op 0 is x
