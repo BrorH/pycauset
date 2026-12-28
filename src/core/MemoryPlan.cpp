@@ -1156,6 +1156,7 @@ Plan Plan::loop(const char* op, uint64_t parts, uint64_t per_part, uint64_t shar
 
 Plan Plan::step(const char* op, uint64_t min, uint64_t useful, uint64_t want) {
     Plan p;
+    if (want <= useful) return p;  // (nothing claimed whatever the room: no figure read)
     // The floor is granted past the room (other claims), never past the machine: at most half of
     // what giving back PyCauset's own file pages leaves (with 120 MB available an 786 MB floor took
     // 972 MB: m523; past the memory 8 MB is available beside 3.4 GB of those pages).
