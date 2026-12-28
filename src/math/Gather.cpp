@@ -546,45 +546,63 @@ void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const B
     }
 }
 
-// Up to this many consecutive selected rows are read as one tile (a symmetric row's mirrored
-// half is a strided read: a tile reads it a cache line at a time).
-constexpr uint64_t kRowTile = 16;
+// The blocks a gather reads its rows in (each_selected): about kBlockValues values, whatever the
+// rows' length, so short rows are read many at a time and a long row a part at a time. Of rows up to
+// kLongRow wide at least kBlockRows (a symmetric row's mirrored half is a strided read: a block of
+// rows reads it a cache line at a time).
+constexpr uint64_t kBlockValues = uint64_t{1} << 12;
+constexpr uint64_t kBlockRows = 16;
+constexpr uint64_t kLongRow = uint64_t{1} << 16;
+// A part of a row read for picked columns: at most this many columns, none more than kPartGap from
+// the pick before it. Picks fewer than one in kSparse columns are read by such parts alone.
+constexpr uint64_t kPart = uint64_t{1} << 12;
+constexpr uint64_t kPartGap = 64;
+constexpr uint64_t kSparse = 128;
 
-// Whole logical rows of `a` in R for the row routes below (read_rows), with one exception: a
-// closure C +- C^T read from its bits, whose lower half is C's stored columns. When the rows to be
-// read cover a sixteenth of it (`selected` of a.rows()), C^T is written out once as dense bits
-// (values::lower_bits: bit_words' 64 x 64 bit block transposes, a band of the stored rows at a
+// Rows of `a` in R for the row routes below, a block of rows or a part of each (read_rows), with one
+// exception: a closure C +- C^T read from its bits, whose lower half is C's stored columns. When the
+// rows to be read cover a sixteenth of it (`selected` of a.rows()), C^T is written out once as dense
+// bits (values::lower_bits: bit_words' 64 x 64 bit block transposes, a band of the stored rows at a
 // time) and each row is its runs of C's and of C^T's bits and the diagonal's value (Reader::bit_run).
 // Read by tiles of 16 rows, each tile read a word of every stored row of C: flatten, flip, a mask
 // and nonzero of C + C.T read its bits 16 times and more through the read gate (catalog 780).
+// `parts`: parts of a few values will be asked for (part()): the class is then found once, not for each.
 template <typename R>
 class RowSource {
 public:
-    RowSource(const MatrixBase& a, uint64_t selected) : a_(a) {
-        if (selected * 16 < a.rows()) return;
+    RowSource(const MatrixBase& a, uint64_t selected, bool parts = false) : a_(a) {
+        const bool covered = selected * 16 >= a.rows();
+        if (!covered && !parts) return;
         reader_ = std::make_unique<values::Reader<R>>(a);
-        lower_ = values::lower_bits(*reader_);  // (null but for a closure read from its bits)
-        if (!lower_) reader_.reset();
+        if (covered) lower_ = values::lower_bits(*reader_);  // (null but for a closure read from its bits)
+        if (!lower_ && !parts) reader_.reset();
     }
-    void rows(uint64_t i0, uint64_t i1, R* dst) const {
-        if (!lower_) return read_rows(a_, i0, i1, dst);
-        const uint64_t n = a_.cols();
+    // Rows [i0, i1) x columns [j0, j1) into dst (row-major, j1 - j0 wide).
+    void rows(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, R* dst) const {
+        if (!lower_) return read_rows(a_, i0, i1, j0, j1, dst);
         R d{};
         const bool dc = reader_->diagonal_constant(d);
         for (uint64_t i = i0; i < i1; ++i) {
-            R* const o = dst + (i - i0) * n;
-            for (uint64_t j = 0; j < n;) {
+            R* const o = dst + (i - i0) * (j1 - j0);
+            for (uint64_t j = j0; j < j1;) {
                 typename values::Reader<R>::BitRun run;
                 if (reader_->bit_run(i, j, run)) {
-                    select_words(run.words, run.bit0, run.end - j, run.v0, run.v1, o + j);
-                    j = run.end;
+                    const uint64_t e = std::min(run.end, j1);
+                    select_words(run.words, run.bit0, e - j, run.v0, run.v1, o + (j - j0));
+                    j = e;
                 } else if (dc && j == i) {
-                    o[j++] = d;
+                    o[j++ - j0] = d;
                 } else {
                     throw std::logic_error("RowSource: a closure cell outside its bit runs");
                 }
             }
         }
+    }
+    // Row i's columns [j0, j1), in buf or (a few values) where they lie in storage.
+    const R* part(uint64_t i, uint64_t j0, uint64_t j1, R* buf) const {
+        if (reader_ && !lower_ && j1 - j0 <= kPartGap) return reader_->segment(i, j0, j1, buf);
+        rows(i, i + 1, j0, j1, buf);
+        return buf;
     }
 
 private:
@@ -593,39 +611,96 @@ private:
     std::unique_ptr<MatrixBase> lower_;  // C^T's bits, alive while reader_ reads them
 };
 
+// Row i's columns cols[c0 .. c1), read in parts (kPart): f(c, e, x, lo) for each, the value at
+// cols[k], c <= k < e, being x[cols[k] - lo]. buf: kPart values, or the row's.
+template <typename R, typename F>
+void row_parts(const RowSource<R>& src, uint64_t i, Positions cols, uint64_t c0, uint64_t c1, R* buf, const F& f) {
+    for (uint64_t c = c0, e; c < c1; c = e) {
+        uint64_t lo = cols[c], hi = lo, last = lo;
+        for (e = c + 1; e < c1; ++e) {
+            const uint64_t x = cols[e], l = std::min(lo, x), h = std::max(hi, x);
+            if (h - l >= kPart || (x > last ? x - last : last - x) > kPartGap) break;
+            lo = l, hi = h, last = x;
+        }
+        f(c, e, src.part(i, lo, hi + 1, buf), lo);
+    }
+}
+
+// The columns a gather selects of each row: a run or not, and the columns [lo, lo + span) holding
+// them. by_parts: too far apart, or too few among them, for that whole span to be read (row_parts).
+struct Columns {
+    explicit Columns(Positions cols) : p(cols), run(cols.is_run()) {
+        const auto [a, b] = ends(cols);
+        lo = a, span = b - a + 1;
+        by_parts = span > kLongRow || (!run && span / kSparse > cols.size());
+    }
+    // The work of one selected value, in values read.
+    uint64_t work() const { return run ? 1 : by_parts ? kPartGap : std::max<uint64_t>(1, span / p.size()); }
+    Positions p;
+    bool run, by_parts;
+    uint64_t lo, span;
+};
+
+// The end of the run of consecutive selected rows from r on, at most r1.
+uint64_t run_end(Positions rows, uint64_t r, uint64_t r1) {
+    if (rows.step() == 1) return r1;
+    uint64_t e = r + 1;
+    while (e < r1 && rows[e] == rows[r] + (e - r)) ++e;
+    return e;
+}
+
+// Selected rows [r0, r1) x columns [c0, c1), on this thread: f(r, c, e, x, lo) for a part of each, as
+// row_parts'. Consecutive rows are read a block at a time.
+template <typename R, typename F>
+void each_selected(const RowSource<R>& src, Positions rows, const Columns& cols, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1, const F& f) {
+    if (cols.by_parts) {
+        const core::PoolScratch<R> buf(kPart);
+        for (uint64_t r = r0; r < r1; ++r)
+            row_parts(src, rows[r], cols.p, c0, c1, buf.get(), [&](uint64_t c, uint64_t e, const R* x, uint64_t lo) { f(r, c, e, x, lo); });
+        return;
+    }
+    const uint64_t lo = cols.run ? cols.lo + c0 : cols.lo, w = cols.run ? c1 - c0 : cols.span;
+    const uint64_t h = std::min(r1 - r0, std::max(kBlockRows, kBlockValues / w));
+    const core::PoolScratch<R> buf(h * w);
+    for (uint64_t r = r0, e; r < r1; r = e) {
+        e = run_end(rows, r, std::min(r1, r + h));
+        src.rows(rows[r], rows[r] + (e - r), lo, lo + w, buf.get());
+        for (uint64_t q = r; q < e; ++q) f(q, c0, c1, buf.get() + (q - r) * w, lo);
+    }
+}
+
 // Whether rows_into reads in the access planner's pieces (see there).
 template <typename R>
 bool rows_by_pieces(const MatrixBase& a, Positions rows, Positions cols) {
     return reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed());
 }
 
-// Selected rows [r0, r1) of rows_into's row route, on this thread: read whole by the row reader,
-// consecutive rows as one tile, their selected columns into dst (row r0 first).
-template <typename T>
-void rows_band(const MatrixBase& a, const RowSource<std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>>& src,
-               Positions rows, Positions cols, uint64_t r0, uint64_t r1, T* dst) {
-    using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
-    const uint64_t nc = cols.size(), sc = a.cols();
-    const Positions cp = cols;
-    const bool contiguous = cols.is_run();
-    core::PoolScratch<R> buf(kRowTile * sc);
-    for (uint64_t r = r0; r < r1;) {
-        uint64_t e = r + 1;
-        while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-        src.rows(rows[r], rows[r] + (e - r), buf.get());
-        for (uint64_t q = r; q < e; ++q) {
-            const R* s = buf.get() + (q - r) * sc;
-            T* d = dst + (q - r0) * nc;
-            if constexpr (std::is_same_v<R, T>) {
-                if (contiguous) {
-                    std::memcpy(d, s + cp[0], nc * sizeof(T));
-                    continue;
-                }
+// Selected rows [r0, r1) x columns [c0, c1) of rows_into's row route into dst (c1 - c0 values a row),
+// on this thread. A run of columns in its own type is read into its place, no buffer between.
+template <typename T, typename R>
+void selected_block(const RowSource<R>& src, Positions rows, const Columns& cols, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1, T* dst) {
+    const uint64_t w = c1 - c0;
+    if constexpr (std::is_same_v<R, T>) {
+        if (cols.run) {
+            const uint64_t j0 = cols.lo + c0, j1 = cols.lo + c1;
+            for (uint64_t r = r0, e; r < r1; r = e) {
+                e = w > kLongRow ? r + 1 : run_end(rows, r, r1);
+                const uint64_t step = w > kLongRow ? 4 * kBlockValues : w;  // (a long row: a part at a time)
+                for (uint64_t j = j0; j < j1; j += step)
+                    src.rows(rows[r], rows[r] + (e - r), j, std::min(j1, j + step), dst + (r - r0) * w + (j - j0));
             }
-            for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
+            return;
         }
-        r = e;
     }
+    each_selected(src, rows, cols, r0, r1, c0, c1, [&, cp = cols.p](uint64_t r, uint64_t c, uint64_t e, const R* x, uint64_t lo) {
+        T* const __restrict d = dst + (r - r0) * w + (c - c0);
+        if (cols.run) {
+            const R* const __restrict s = x + (cols.lo + c - lo);
+            for (uint64_t k = 0; k < e - c; ++k) d[k] = narrow<T>(s[k]);
+            return;
+        }
+        for (uint64_t k = c; k < e; ++k) d[k - c] = narrow<T>(x[cp[k] - lo]);
+    });
 }
 
 // points_pieces' write side: a chunk's points [q0, q1) arrive in the reader's order, so they go
@@ -686,7 +761,7 @@ void walk_pieces(const MatrixBase& a, Positions rows, Positions cols, const std:
 
 // rows_into's pieces route (rows_by_pieces): the selected values into `result` (rows.size() x
 // cols.size() values, row-major: a matrix, a vector or a reshape), read in any order (walk_pieces).
-// Consecutive rows with columns in another order are read whole in memory (rows_band) (the
+// Consecutive rows with columns in another order are read by rows in memory (each_selected) (the
 // class's own row tiles: 3x faster there), by pieces from a file (S[:, p] of that file past the
 // memory: over 600 s -> 74 s).
 template <typename T, typename Out>
@@ -733,38 +808,30 @@ void pieces_into(const MatrixBase& a, Positions rows, Positions cols, Out& resul
     s.finish();
 }
 
-// Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
+// Selected rows of `a` read by the row reader (view folded in) in T, or in double /
 // complex128 for half precision (no compute type holds it; rounded once), their selected columns
 // into a new dense result of rows.size() x cols.size() values in C order, `width` values
 // a stored row (a matrix of that shape, a vector: 1, a reshape: its columns): selected rows read
 // in order go through the shared band writer (io::write_rows: past the memory each stripe one
-// explicit write), a band's values [f0, f1) from the selected rows holding them (a part of a row
-// at either end through a row of scratch); the planner's pieces put theirs in any order, through
-// the same writer (pieces_into).
+// explicit write), a band's values [f0, f1) read by their place in the selection: whole rows a
+// block at a time, a part of a row at either end as a part (a long vector's flatten took 16 whole
+// rows of scratch a thread and read the row again for every band: catalog 875); the planner's
+// pieces put theirs in any order, through the same writer (pieces_into).
 template <typename T, typename Out>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, uint64_t width) {
     using R = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
     if (rows_by_pieces<R>(a, rows, cols)) return pieces_into<T>(a, rows, cols, out);
     const uint64_t nc = cols.size();
-    const RowSource<R> src(a, rows.size());
-    // The work of a stored row of `out`: its width / nc selected rows, each read whole (a flat
-    // result's stored rows are single values: a.cols() a value put a 64 x 64 flatten on the pool,
-    // 3.6 us to 47 us).
-    io::write_rows<T>(out, std::max<uint64_t>(1, width * a.cols() / nc), [&](uint64_t i0, uint64_t i1, T* dst) {
-        uint64_t f = i0 * width;
-        const uint64_t f1 = i1 * width;
-        auto part = [&](uint64_t r, uint64_t c0, uint64_t c1) {  // values [c0, c1) of selected row r
-            core::PoolScratch<T> row(nc);
-            rows_band<T>(a, src, rows, cols, r, r + 1, row.get());
-            std::memcpy(dst + (f - i0 * width), row.get() + c0, (c1 - c0) * sizeof(T));
-            f += c1 - c0;
-        };
-        if (f % nc) part(f / nc, f % nc, std::min(nc, f % nc + (f1 - f)));
-        if (const uint64_t r0 = f / nc, r1 = f1 / nc; r1 > r0) {
-            rows_band<T>(a, src, rows, cols, r0, r1, dst + (f - i0 * width));
-            f = r1 * nc;
+    const Columns sel(cols);
+    const RowSource<R> src(a, rows.size(), sel.by_parts);
+    io::write_rows<T>(out, width * sel.work(), [&](uint64_t i0, uint64_t i1, T* dst) {
+        const uint64_t f0 = i0 * width, f1 = i1 * width;
+        for (uint64_t f = f0; f < f1;) {
+            const uint64_t r = f / nc, c = f % nc, c1 = std::min(nc, c + (f1 - f));
+            const uint64_t r1 = c1 - c == nc ? f1 / nc : r + 1;
+            selected_block<T>(src, rows, sel, r, r1, c, c1, dst + (f - f0));
+            f += (r1 - r) * (c1 - c);
         }
-        if (f < f1) part(f / nc, 0, f1 - f);
     });
 }
 
@@ -824,10 +891,9 @@ uint64_t bit_band_rows(const MatrixBase& a, access::Bands& held) {
 
 // The selected rows x cols of a bool `a` as bits (`!= 0` of its view's values) into `out`: the
 // planner's pieces where rows_by_pieces (walk_pieces; the tiled bool class stores a byte an
-// element; a row selected again is put again), else each selected row read whole by the row
-// reader (int64), in order.
+// element; a row selected again is put again), else each selected row read by the row reader
+// (int64), in order.
 void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const BitSink& out) {
-    const uint64_t nc = cols.size(), sc = a.cols();
     if (rows_by_pieces<int64_t>(a, rows, cols)) {
         debug_trace::set_last("bit_words.pieces");
         const std::vector<uint64_t> ro = by_position(rows);
@@ -840,19 +906,17 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, const B
             }, [](uint64_t, uint64_t, const std::vector<uint64_t>&) {});
         return;
     }
-    const Positions cp = cols;
-    ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
-        core::PoolScratch<int64_t> buf(sc);
-        for (size_t r = r0; r < r1; ++r) {
-            read_rows(a, rows[r], rows[r] + 1, buf.get());
-            const int64_t* const x = buf.get();
-            for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
-                const uint64_t m = std::min<uint64_t>(64, nc - c0);
+    const Columns sel(cols);
+    const RowSource<int64_t> src(a, rows.size(), sel.by_parts);
+    ParallelBlocks(rows.size(), cols.size() * sel.work(), [&](size_t r0, size_t r1) {
+        each_selected(src, rows, sel, r0, r1, 0, cols.size(), [&, cp = cols](uint64_t r, uint64_t c, uint64_t e, const int64_t* x, uint64_t lo) {
+            for (uint64_t k = c; k < e; k += 64) {
+                const uint64_t m = std::min<uint64_t>(64, e - k);
                 uint64_t w = 0;
-                for (uint64_t j = 0; j < m; ++j) w |= static_cast<uint64_t>(x[cp[c0 + j]] != 0) << j;
-                out.put(r, c0, w, m);
+                for (uint64_t j = 0; j < m; ++j) w |= static_cast<uint64_t>(x[cp[k + j] - lo] != 0) << j;
+                out.put(r, k, w, m);
             }
-        }
+        });
     });
 }
 
@@ -1339,8 +1403,9 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
     }
 }
 
-// Paired positions (rows[k], cols[k]), k < count, of any class: each selected row read whole by
-// the row reader (once per run of equal rows), its selected columns picked. The values in bands
+// Paired positions (rows[k], cols[k]), k < count, of any class: of each run of equal rows the columns
+// from its first to its last pick read once by the row reader, or where they are far apart the parts
+// of the row holding them (row_parts), and the picks taken from them. The values in bands
 // through the shared band writer; a bit result's in chunks of 4096 positions (whole words).
 template <typename T>
 std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Positions cols, uint64_t count) {
@@ -1354,14 +1419,19 @@ std::unique_ptr<VectorBase> points_rows(const MatrixBase& a, Positions rows, Pos
     }
     if (count == 0) return out;
     const uint64_t sc = a.cols();
-    const RowSource<R> src(a, count);
-    // Positions [k0, k1): a row read once per run of equal rows; put(k, x) places point k's value.
+    const RowSource<R> src(a, count, /*parts=*/true);
+    // Positions [k0, k1): put(k, x) places point k's value.
     auto points = [&](uint64_t k0, uint64_t k1, auto&& put) {
-        core::PoolScratch<R> buf(sc);
-        uint64_t cur = ~uint64_t{0};
-        for (uint64_t k = k0; k < k1; ++k) {
-            if (rows[k] != cur) src.rows(rows[k], rows[k] + 1, buf.get()), cur = rows[k];
-            put(k, buf.get()[cols[k]]);
+        const core::PoolScratch<R> buf(std::min(sc, kLongRow));
+        const auto picked = [&](uint64_t c, uint64_t e, const R* x, uint64_t lo) {
+            for (uint64_t k = c; k < e; ++k) put(k, x[cols[k] - lo]);
+        };
+        for (uint64_t k = k0, e; k < k1; k = e) {
+            const uint64_t i = rows[k];
+            uint64_t lo = cols[k], hi = lo;
+            for (e = k + 1; e < k1 && rows[e] == i; ++e) lo = std::min<uint64_t>(lo, cols[e]), hi = std::max<uint64_t>(hi, cols[e]);
+            if (hi - lo < std::min(kLongRow, (e - k) * kSparse)) picked(k, e, src.part(i, lo, hi + 1, buf.get()), lo);
+            else row_parts(src, i, cols, k, e, buf.get(), picked);
         }
     };
     if constexpr (rules::Rules<T>::is_bool) {
@@ -1396,7 +1466,7 @@ using read_t = std::conditional_t<std::is_same_v<T, float16_t>, wide_t<T>, T>;
 
 // Logical rows [i0, i1) of a non-bool `a` as the bits of `!= 0` (nan is non-zero, -0.0 zero, a
 // complex value with a non-zero part non-zero), into `words` (`stride` words a row, every word
-// written): sixteen rows read at a time per task, or where whole rows read the storage's columns
+// written): a block of rows, or of a part of each (whole words of it), per task, or where whole rows read the storage's columns
 // (reads_by_tiles: a transposed dense matrix, the symmetric family) the band in the access
 // planner's pieces, each piece's bits OR-ed into the words it shares with another piece
 // (nonzero(A.T) through the read gate: 16 reads and more).
@@ -1424,15 +1494,18 @@ void nonzero_words(const MatrixBase& a, const RowSource<read_t<T>>& src, uint64_
         });
         return;
     }
-    ParallelBlocks((i1 - i0 + kRowTile - 1) / kRowTile, kRowTile * nc, [&](size_t t0, size_t t1) {
-        core::PoolScratch<R> buf(kRowTile * nc);
+    const uint64_t w = std::min(nc, kPart), h = std::max(kBlockRows, kBlockValues / w);  // (kPart: whole words)
+    const uint64_t across = (nc + w - 1) / w;
+    ParallelBlocks((i1 - i0 + h - 1) / h * across, h * w, [&](size_t t0, size_t t1) {
+        const core::PoolScratch<R> buf(std::min(h, i1 - i0) * w);
         for (size_t t = t0; t < t1; ++t) {
-            const uint64_t r0 = i0 + t * kRowTile, r1 = std::min(i1, r0 + kRowTile);
-            src.rows(r0, r1, buf.get());
+            const uint64_t r0 = i0 + t / across * h, r1 = std::min(i1, r0 + h);
+            const uint64_t j0 = t % across * w, m = std::min(nc, j0 + w) - j0;
+            src.rows(r0, r1, j0, j0 + m, buf.get());
             for (uint64_t r = r0; r < r1; ++r) {
-                const R* x = buf.get() + (r - r0) * nc;
-                uint64_t* w = words + (r - i0) * stride;
-                for (uint64_t q = 0; q < nw; ++q) w[q] = nonzero_bits(x + 64 * q, std::min<uint64_t>(64, nc - 64 * q));
+                const R* x = buf.get() + (r - r0) * m;
+                uint64_t* o = words + (r - i0) * stride + words_of(j0);  // (j0: whole words)
+                for (uint64_t q = 0; q * 64 < m; ++q) o[q] = nonzero_bits(x + 64 * q, std::min<uint64_t>(64, m - 64 * q));
             }
         }
     });

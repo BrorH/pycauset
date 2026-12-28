@@ -395,7 +395,7 @@ Piece<C> piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>
     return {Mode::Values, end};
 }
 
-// Per-task scratch: each operand's row buffer (its full width where a read returns the whole row),
+// Per-task scratch: each operand's row buffer,
 // a span of values made from another mode.
 template <typename C>
 struct Scratch {

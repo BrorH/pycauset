@@ -47,17 +47,12 @@ constexpr uint64_t kLeastBytes = uint64_t{16} << 20;
 // rows stay pinned in the sink's stripes until they are put: the claim counts them in its bound.
 constexpr uint64_t kBandBytes = uint64_t{256} << 20;
 
-// The four panel buffers of `panels` for a k-panel of kc terms and a row block of mh rows, in
-// elements of F: B's k-panel (kc x n), A's row block (mh x kc) and its product (mh x n), and A's
-// whole rows (mh x k) when A's columns are not read through a window and kc < k.
+// The three panel buffers of `panels` for a k-panel of kc terms and a row block of mh rows, in
+// elements of F: B's k-panel (kc x n), A's row block (mh x kc) and its product (mh x n).
 struct Sizes {
     uint64_t kc, mh;
 };
-// A's whole rows are copied once per row block when it is no window and its k-panels are not all of k.
-bool whole_rows(const MatrixBase& a, uint64_t kc) { return !cls::typed_window(a) && kc < a.cols(); }
-uint64_t elems(const MatrixBase& a, uint64_t n, Sizes s) {
-    return s.kc * n + s.mh * s.kc + s.mh * n + (whole_rows(a, s.kc) ? s.mh * a.cols() : 1);
-}
+uint64_t elems(uint64_t n, Sizes s) { return s.kc * n + s.mh * s.kc + s.mh * n; }
 
 // The panels for `work` bytes of working memory (the entry's plan: Plan::working, at least
 // kLeastBytes): each buffer at most a panel (kPanelBytes), the k-panel at most `kc_max` terms (the
@@ -72,7 +67,7 @@ Sizes sizes(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t kc_ma
     Sizes s;
     s.kc = std::clamp<uint64_t>(std::min(kc_max, row_cap), 1, k);
     s.mh = std::clamp<uint64_t>(std::min(row_cap, kPanelBytes / f / s.kc), 1, m);
-    const uint64_t have = work / f, need = elems(a, n, s);
+    const uint64_t have = work / f, need = elems(n, s);
     if (!exact || need <= have) return s;
     // elems(t kc, t mh) <= q t^2 + l t: the largest t in (0, 1) within `work`.
     const double q = double(s.kc) * double(s.mh), l = double(need) - q;
@@ -91,7 +86,7 @@ core::Route route(const MatrixBase& a, const MatrixBase& b, uint64_t f, uint64_t
     const uint64_t n = std::max<uint64_t>(b.cols(), 1);
     core::Route r;
     r.name = "ram.panels";
-    r.work_want = f * elems(a, n, sizes(a, b, f, kc_max, exact, std::numeric_limits<uint64_t>::max()));
+    r.work_want = f * elems(n, sizes(a, b, f, kc_max, exact, std::numeric_limits<uint64_t>::max()));
     return r;
 }
 
@@ -103,8 +98,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
     const uint64_t row = std::max<uint64_t>(n * sizeof(R), 1);
     const access::Bands claimed = res.held_rows(row, mh, std::min(m, std::max(mh, kBandBytes / row)));
     const uint64_t band = mh * std::max<uint64_t>(1, claimed.rows / mh);
-    const bool rows_whole = whole_rows(a, kc);
-    const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n), arows(rows_whole ? mh * k : 1);
+    const core::PoolScratch<F> bp(kc * n), ap(mh * kc), cp(mh * n);
     std::vector<R*> held(std::min(band, m));  // the band's rows, where the writer put them
     auto out = res.rows<R>();
     const auto started = std::chrono::steady_clock::now();
@@ -122,7 +116,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, io::Stored& res, uint64_t 
             read_rows(b, k0, k1, bp.get());
             for (uint64_t i0 = b0; i0 < b1; i0 += mh) {
                 const uint64_t i1 = std::min(b1, i0 + mh), ih = i1 - i0;
-                ooc::read_block(a, i0, i1, k0, k1, ap.get(), arows.get());
+                ooc::read_block(a, i0, i1, k0, k1, ap.get());
                 blas::gemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(ih), static_cast<blas_int>(n),
                            static_cast<blas_int>(kw), F(1), ap.get(), static_cast<blas_int>(kw), bp.get(),
                            static_cast<blas_int>(n), F(0), cp.get(), static_cast<blas_int>(n));

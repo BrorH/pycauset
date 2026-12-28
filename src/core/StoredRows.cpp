@@ -170,11 +170,13 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
     return file && core::Plan::keep(p, bytes, kInFlight) < bytes;
 }
 
-void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1) {
+void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) {
     if (!L.file || r1 <= r0 || L.transposed || !L.elem || storage.is_heap()) return;
     if (core::Plan::of(storage) != core::Residency::Streamed) return;
-    if (L.packed() || L.stride == L.cols * L.elem) return core::read_done(L.at(r0, L.first(r0)), L.offset(r1) - L.offset(r0));
-    for (uint64_t r = r0; r < r1; ++r) core::read_done(L.at(r, 0), L.cols * L.elem);
+    const bool whole = c0 == 0 && c1 == L.cols;
+    if (whole && (L.packed() || L.stride == L.cols * L.elem)) return core::read_done(L.at(r0, L.first(r0)), L.offset(r1) - L.offset(r0));
+    for (uint64_t r = r0; r < r1; ++r)
+        if (const uint64_t a = std::max(c0, L.first(r)); a < c1) core::read_done(L.at(r, a), (c1 - a) * L.elem);
 }
 
 std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes) {

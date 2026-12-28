@@ -873,8 +873,8 @@ chapter); the chapters name each file again where it plugs in.
 | `EntryPlan.hpp` / `EntryPlan.cpp` | the plan every family entry makes: operands and result declared, no working memory |
 | `Values.hpp`, `ValuesInt.cpp`, `ValuesUInt.cpp`, `ValuesReal.cpp`, `ValuesComplex.cpp` | the value reader and its per-dtype units |
 | `ViewValue.hpp` | the view rule |
-| `ViewRead.hpp`, `ViewReadKernels.hpp` | typed readers of whole rows and the diagonal |
-| `RawRows.hpp` | bulk reads of stored values from packed storage |
+| `ViewRead.hpp`, `ViewReadKernels.hpp` | typed readers of rows (a block of them, or a part of each) and the diagonal |
+| `RawRows.hpp` | bulk reads of stored values, rows x columns of any class |
 | `Access.hpp` | the access planner (header only) |
 | `MapFamily.hpp` | the map family |
 | `ZipFamily.hpp`, `ZipEntry.hpp` | the zip family and the steps every two-operand entry shares |
@@ -1479,7 +1479,7 @@ date.
 - `src/order/families/Paths.cpp`
 - `src/order/families/Sweeps.cpp`
 
-**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 46 files outside its own.
+**`run.threads`**: the thread pool and its loop helpers (core/ParallelUtils); 45 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `src/bindings/bind_matrix.cpp`
@@ -1495,7 +1495,6 @@ date.
 - `src/compute/cpu/CpuSolver.cpp`
 - `src/compute/cpu/CpuSolverMatvec.cpp`
 - `src/compute/ooc/PanelProduct.cpp`
-- `src/compute/ooc/Panels.hpp`
 - `src/compute/ooc/SlabLu.cpp`
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/compute/ooc/TiledGemm.hpp`

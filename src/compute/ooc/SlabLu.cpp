@@ -329,25 +329,24 @@ std::vector<Chunk> chunks_of(uint64_t end, uint64_t w, uint64_t u) {
 
 // A's rows [r0, r1) of its columns [j0, j1) into s, column-major (leading dimension r1 - r0),
 // through the value reader. A dense matrix stored by rows: bands of its rows, each row's run of
-// the columns read once (a window), turned into s's columns in memory. Read as columns of the
+// the columns read once, turned into s's columns in memory. Read as columns of the
 // transposed view, its pieces of 16 columns took 128 bytes of every stored row a tile, and past
 // the memory the faults' read-around read each stored row nearly whole once per tile run: 17.4 GB
 // for the 7.2 GB A of a slogdet at n = 30,000 under 4 GB. Otherwise rows [j0, j1) x columns
-// [r0, r1) of the transposed view, read row-major (a transposed dense matrix: its stored rows):
-// whole columns straight into s; a part of them (another class's rows are read whole) in bands of
-// about a reader's bytes.
+// [r0, r1) of the transposed view, read row-major straight into s (a transposed dense matrix: its
+// stored rows).
 template <typename T>
 void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, T* s) {
     const uint64_t ld = r1 - r0;
     if (j1 == j0 || ld == 0) return;
-    if (!a.is_transposed() && cls::typed_window(a)) {  // (dense storage: read_block reads a window)
+    if (!a.is_transposed() && cls::typed_window(a)) {  // (dense storage)
         const uint64_t w = j1 - j0;
         const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (w * sizeof(T)), 1, ld);
         const core::PoolScratch<T> buf(band * w);
         constexpr uint64_t B = 64;  // columns of s a task writes, a band's rows each
         for (uint64_t i0 = r0; i0 < r1; i0 += band) {
             const uint64_t i1 = std::min(r1, i0 + band), h = i1 - i0;
-            read_block(a, i0, i1, j0, j1, buf.get(), buf.get());
+            read_block(a, i0, i1, j0, j1, buf.get());
             const T* b = buf.get();
             ParallelFor(0, static_cast<size_t>((w + B - 1) / B), [&](size_t cb) {
                 for (uint64_t c = cb * B; c < std::min(w, cb * B + B); ++c) {
@@ -358,15 +357,7 @@ void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, ui
         }
         return;
     }
-    const auto t = a.transpose();
-    if (ld == a.rows() || a.get_structure() == Structure::DENSE) {
-        read_block(*t, j0, j1, r0, r1, s, s);
-        return;
-    }
-    const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (a.rows() * sizeof(T)), 1, j1 - j0);
-    const core::PoolScratch<T> rows(band * a.rows());
-    for (uint64_t i0 = j0; i0 < j1; i0 += band)
-        read_block(*t, i0, std::min(j1, i0 + band), r0, r1, s + (i0 - j0) * ld, rows.get());
+    read_block(*a.transpose(), j0, j1, r0, r1, s);
 }
 
 }  // namespace

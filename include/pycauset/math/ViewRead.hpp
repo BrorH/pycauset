@@ -29,12 +29,15 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);  // (VectorOps.h
 // array; a complex product would give +0.0); the diagonal of an antisymmetric matrix is +0.0
 // whatever the factor.
 
-// Logical rows [i0, i1) of a into out (row-major, a.cols() wide), in any compute type
+// Logical rows [i0, i1) x columns [j0, j1) of a into out (row-major, j1 - j0 wide: a block of whole
+// rows, or a part of each, which reads and holds no more than that part), in any compute type
 // (values::is_compute_v: int8 .. uint64, float, double, complex64, complex128), typed and
 // view-applied: each class's typed reader (values::read_rows_into), in parallel tiles; windows of
 // structured classes through the virtual accessor. Compiled with the value reader (Values*.cpp).
 template <typename C>
-void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
+template <typename C>  // (whole rows)
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { read_rows<C>(a, i0, i1, 0, a.cols(), out); }
 // A class whose whole rows read its storage's columns (the symmetric family's lower half, a
 // transposed dense matrix: values::Reader::tiles) is read in the access planner's pieces where its
 // rows would be read down those columns past the memory (math/Access.hpp). read_pieces: logical
@@ -89,7 +92,7 @@ std::vector<C> vector_values(const VectorBase& v) {
 }
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
-    EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, C*); \
+    EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
     EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \

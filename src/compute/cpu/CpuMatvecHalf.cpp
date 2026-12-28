@@ -280,7 +280,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                     scaled_halves(at, (i1 - i0) * cols, rs, reinterpret_cast<uint16_t*>(raw->get()));
                 } else if (rounded) {
                     rounded_rows(*rounded, i0, i1, raw->get());
-                } else if (!raw_rows<float16_t>(typed, i0, i1, raw->get())) {
+                } else if (!raw_rows<float16_t>(typed, i0, i1, 0, cols, raw->get())) {
                     ok = false;
                     return;
                 }
