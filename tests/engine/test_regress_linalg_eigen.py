@@ -199,12 +199,16 @@ def test_3_6_C12_norm_of_empty_matrices_as_numpy(shape):
 
 
 def test_3_7_C15_operator_details_as_numpy():
-    """+B of a bool matrix returned bool (NumPy 2: TypeError)."""
+    """+B of a bool matrix is a bool matrix of its own, whichever NumPy is installed (NumPy returns it
+    from 2.6 on and raised TypeError before)."""
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=1).C
+    for x in (pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.eye(3, 2, dtype=bool)).T, C, C.T):
+        assert (type(+x), (+x).dtype) == (type(x), x.dtype)
+        np.testing.assert_array_equal(np.asarray(+x), np.asarray(x))
     B = pc.matrix(np.eye(2, dtype=bool))
-    with pytest.raises(TypeError):
-        +B
-    with pytest.raises(TypeError):
-        +np.eye(2, dtype=bool)
+    P = +B
+    B[0, 0] = False
+    assert P[0, 0] and not B[0, 0]
     v = pc.vector([1.0, 2.0, 3.0])
     assert len(v) == len(v.T) == 3
     assert pc.MatrixBase.__array_priority__ == pc.VectorBase.__array_priority__ == 1e6  # set once (Python)
@@ -2033,20 +2037,26 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
 
 def test_catalog_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
     """?potrf('L') on the column-major A, as NumPy: inf + 0j below the pivot, not 'U' on A^T's
-    inf + nan j (catalog 191). Finite float64 / complex128 factors are NumPy's bit for bit."""
+    inf + nan j (catalog 191). Finite float64 / complex128 factors are NumPy's to the last bits (each
+    has an OpenBLAS of its own: with NumPy 2.6 on Windows 60 of 1,600 values differ by up to 2.2e-16)."""
     import warnings
 
     h = np.array([[4, np.inf], [np.inf, 9]], dtype=complex)
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        got, want = np.asarray(pc.cholesky(pc.matrix(h))), np.linalg.cholesky(h)
-    np.testing.assert_array_equal(got.view(np.float64), want.view(np.float64))
+        got = np.asarray(pc.cholesky(pc.matrix(h)))
+    # (Stated, not NumPy's: NumPy 2.6 on Windows raises "not positive definite" for this input.)
+    want = np.array([[2, 0], [np.inf, np.nan]], dtype=complex)
+    np.testing.assert_array_equal(got.view(np.float64)[:, :3], want.view(np.float64)[:, :3])  # inf + 0j
+    assert np.isnan(got[1, 1])
     rng = np.random.default_rng(0)
     for dtype in ("float64", "complex128"):
         for n in (2, 5, 40):
             x = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype == "complex128" else 0)
             a = (x @ x.conj().T + n * np.eye(n)).astype(dtype)
-            np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))
+            want = np.linalg.cholesky(a)
+            tol = 8 * np.finfo(np.float64).eps * np.abs(want).max()
+            np.testing.assert_allclose(np.asarray(pc.cholesky(pc.matrix(a))), want, rtol=0, atol=tol)
 
 
 def test_topk_tol_below_the_rounding_floor_warns():

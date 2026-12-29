@@ -503,8 +503,8 @@ void bind_vector_classes(py::module_& m) {
             "__pos__",
             [](const VectorBase& a) {
                 // As the matrices' unary +: a new vector with the same values
-                // (the factor-one view); NumPy 2 has no `positive` for bool.
-                if (a.get_data_type() == DataType::BIT) throw pycauset::dtype_error("unary + is not supported for bool vectors");
+                // (the factor-one view); a bool's its clone, the dtype kept (NumPy from 2.6 on).
+                if (a.get_data_type() == DataType::BIT) return vector_view(a);
                 return std::shared_ptr<VectorBase>(
                     pycauset::scalar_op(a, pycauset::ScalarOpKind::Mul, pycauset::ScalarArg::from_int64(1)).release());
             },

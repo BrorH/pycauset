@@ -528,8 +528,8 @@ void bind_matrix_classes(py::module_& m) {
         .def(
             "__pos__",
             [](const MatrixBase& a) {
-                // NumPy 2 has no `positive` for bool (TypeError); it returned the bool matrix.
-                if (a.get_data_type() == DataType::BIT) throw pycauset::dtype_error("unary + is not supported for bool matrices");
+                // A bool keeps its dtype (NumPy from 2.6 on; before, it raised): times one is int8.
+                if (a.get_data_type() == DataType::BIT) return std::shared_ptr<MatrixBase>(a.view_clone().release());
                 return std::shared_ptr<MatrixBase>(a.multiply_scalar(static_cast<int64_t>(1)).release());
             },
             py::is_operator());
