@@ -385,6 +385,8 @@ public:
     // region it planned, f(i, j0, j1, x) for each logical row of it (x[j - j0] is (i, j)). Pieces
     // of one region may be read in parallel.
     const access::Layout& layout() const { return layout_; }
+    // Whether the stored values it reads lie in a file (by their layout, so nothing is asked of the storage).
+    bool in_file() const { return layout_.file || bit_rows_.file; }
     // The value a folded layout's (j, i) holds where (i, j) holds v (the class's mirror rule,
     // SymmetricMatrix::mirror_as); v for any other layout.
     C mirror(C v) const {

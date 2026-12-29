@@ -106,11 +106,11 @@ Acc of_values(const C* x, uint64_t n, Acc init) {
 // acc over each row of a (NumPy's axis 1), over each column (axis 0): one accumulator a line, from init(line).
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
-    return stream::run(Totals<C, Acc, Init>{init}, a, stream::Lines::Rows);
+    return stream::line_totals(Totals<C, Acc, Init>{init}, a, true);
 }
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
-    return stream::run(Totals<C, Acc, Init>{init}, a, stream::Lines::Columns);
+    return stream::line_totals(Totals<C, Acc, Init>{init}, a, false);
 }
 
 // The reduction of every logical element of a, from `init`.
@@ -132,13 +132,13 @@ Acc run(const MatrixBase& a, const Acc& init) {
                 using T = Transposed<Acc>;
                 const MatrixBase* const in[] = {b.get()};
                 const core::Plan plan = entry_plan("reduce", in, 0);
-                return stream::run(Totals<C, T, Start<T>>{{T{init, b->cols(), b->rows()}}}, *b, stream::Lines::One)[0].acc;
+                return stream::total(Totals<C, T, Start<T>>{{T{init, b->cols(), b->rows()}}}, *b).acc;
             }
         }
     }
     const MatrixBase* const in[] = {&a};
     const core::Plan plan = entry_plan("reduce", in, 0);
-    return stream::run(Totals<C, Acc, Start<Acc>>{{init}}, a, stream::Lines::One)[0];
+    return stream::total(Totals<C, Acc, Start<Acc>>{{init}}, a);
 }
 
 // Whether a's bits are read from a file with explicit reads (core/ReadRoute.hpp): the lines below
