@@ -1,6 +1,6 @@
 # The once-through loop (design note, 2026-12-29)
 
-**Status:** waits for Bror's approval. File: `src/math/StreamFamily.hpp`. Built with the running
+**Status:** approved by Bror, 29 December 2026. File: `src/math/StreamFamily.hpp`. Built with the running
 sums and products (`cumsum`, `cumprod`, `nancumsum`, `nancumprod`), whose own loops it replaced; the reduce family
 (every reduction of a matrix or of its lines) moved onto it next, 2 of 4 families.
 
