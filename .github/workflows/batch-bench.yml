@@ -18,7 +18,12 @@ on:
     branches: [r2]
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/batch-bench.yml, tools/speed_gate.py, benchmarks/benchdb.py]
+    paths:
+      - .github/workflows/batch-bench.yml
+      - tools/speed_gate.py
+      - benchmarks/benchdb.py
+      - benchmarks/narrow.py
+      - benchmarks/narrow_known.json
 
 concurrency:
   group: batch-bench-${{ github.ref }}
@@ -73,6 +78,7 @@ jobs:
     timeout-minutes: 300
     outputs:
       status: ${{ steps.b.outputs.status }}
+      narrow: ${{ steps.n.outputs.status }}
     env:
       PYCAUSET_BENCH_PROFILE: ci-batch
     steps:
@@ -105,6 +111,18 @@ jobs:
           cat report.md; cat report.md >> "$GITHUB_STEP_SUMMARY"
           after=$(ls "$db"/*/*_speed_gate.json 2>/dev/null | wc -l)
           if [ $rc = 0 ]; then echo status=ok; elif [ "$after" -gt "$before" ]; then echo status=regression; else echo status=error; fi >> "$GITHUB_OUTPUT"
+      - id: n
+        name: Narrow matrices against square ones (benchmarks/narrow.py)
+        # Whole on a PR that edits it too (a minute or two): its list is made on this machine.
+        if: always()
+        run: |
+          set +e
+          (cd /tmp && python "$GITHUB_WORKSPACE/benchmarks/narrow.py" --db "$GITHUB_WORKSPACE/benchmarks/db" \
+              --start-list "$GITHUB_WORKSPACE/narrow_now.json") > narrow.md 2>&1
+          rc=$?
+          set -e
+          cat narrow.md; cat narrow.md >> "$GITHUB_STEP_SUMMARY"
+          if [ $rc = 0 ]; then echo status=ok; elif [ $rc = 3 ]; then echo status=slow; else echo status=error; fi >> "$GITHUB_OUTPUT"
       - name: Wall-clock suites (parity, causal-set workloads incl. bit-packed, bit products)
         # Shared runners: timings move by 10-20% between runs. Recorded for the history; no gate.
         if: always() && github.event_name != 'pull_request'
@@ -141,11 +159,14 @@ jobs:
         if: always()
         with:
           name: speed-report
-          path: report.md
+          path: |
+            report.md
+            narrow.md
+            narrow_now.json
 
   alert:
     needs: [gate, ci, asan, bench]
-    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.asan.result == 'failure' || needs.bench.outputs.status != 'ok')
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.asan.result == 'failure' || needs.bench.outputs.status != 'ok' || needs.bench.outputs.narrow != 'ok')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -159,6 +180,7 @@ jobs:
           CI: ${{ needs.ci.result }}
           ASAN: ${{ needs.asan.result }}
           STATUS: ${{ needs.bench.outputs.status }}
+          NARROW: ${{ needs.bench.outputs.narrow }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           R=${{ github.repository }}; SHA=${{ github.sha }}
@@ -179,4 +201,9 @@ jobs:
             gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
             { echo "Speed gate ($STATUS, limit ${LIMIT}x) on $head"; echo; cat report.md 2>/dev/null; } > body.md
             gh issue create --label benchmark-regression --title "Benchmark ${STATUS} on r2 at ${SHA:0:8}" --body-file body.md
+          fi
+          if [ "$NARROW" != ok ]; then
+            gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
+            { echo "Narrow matrices (${NARROW:-did not run}; benchmarks/narrow.py) on $head"; echo; cat narrow.md 2>/dev/null; } > body.md
+            gh issue create --label benchmark-regression --title "Narrow matrices: ${NARROW:-no result} on r2 at ${SHA:0:8}" --body-file body.md
           fi
