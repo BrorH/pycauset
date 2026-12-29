@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/order/Relation.hpp"
 
 class MemoryMapper;
@@ -23,10 +24,10 @@ public:
     // The stored bits of a DenseMatrix<bool> / TriangularMatrix<bool>; nullopt for any other class.
     static std::optional<StoredBits> of(const MatrixBase& m);
 
-    bool pair(uint64_t i, uint64_t j) const override;
+    PYCAUSET_DOOR(element) bool pair(uint64_t i, uint64_t j) const override;
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
-    const BitRows* resident() const override { return &all_; }
+    PYCAUSET_DOOR(order) const BitRows* resident() const override { return &all_; }
     const MemoryMapper* storage() const override { return mapper_.get(); }
 
 private:

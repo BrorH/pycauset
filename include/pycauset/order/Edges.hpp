@@ -10,6 +10,7 @@
 #include <mutex>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/order/Relation.hpp"
 
 namespace pycauset::order {
@@ -20,11 +21,11 @@ public:
     // (std::invalid_argument otherwise). n < 2^32.
     Edges(uint64_t n, std::vector<uint64_t> ptr, std::vector<uint32_t> cols);
 
-    bool pair(uint64_t i, uint64_t j) const override;  // a binary search in row i
+    PYCAUSET_DOOR(element) bool pair(uint64_t i, uint64_t j) const override;  // a binary search in row i
     std::unique_ptr<RowPass> pass() const override;
     std::unique_ptr<RowCursor> cursor() const override;
-    const SparseRows* sparse() const override { return &lists_; }
-    const SparseRows* sparse_transposed() const override;  // made once, on the first call
+    PYCAUSET_DOOR(order) const SparseRows* sparse() const override { return &lists_; }
+    PYCAUSET_DOOR(order) const SparseRows* sparse_transposed() const override;  // made once, on the first call
 
     uint64_t edges() const { return lists_.edges(); }
     uint64_t bytes() const;  // the lists' memory (both directions once the transpose exists)

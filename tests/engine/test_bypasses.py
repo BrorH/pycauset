@@ -34,13 +34,13 @@ def test_a_bypass_in_a_new_file_fails_and_the_layer_does_not(monkeypatch, name):
 
 
 def test_a_comment_or_a_string_is_not_a_bypass(monkeypatch):
-    code = '// core::Plan plan(cost);\n/* std::thread t(f); */ const char* s = "core::Plan plan(cost);";\n'
-    assert not planted(monkeypatch, RULES["own_plans"], code)
+    code = '// core::Cost cost;\n/* std::thread t(f); */ const char* s = "core::Cost cost;";\n'
+    assert not planted(monkeypatch, RULES["own_costs"], code)
     assert not planted(monkeypatch, RULES["own_threads"], code)
 
 
 def test_a_rule_that_stopped_biting_fails(monkeypatch):
-    broken = check_bypasses.Rule("own_plans", "", lambda code: iter(()), (), RULES["own_plans"].bypass, ("int x;",))
+    broken = check_bypasses.Rule("own_costs", "", lambda code: iter(()), (), RULES["own_costs"].bypass, ("int x;",))
     monkeypatch.setattr(check_bypasses, "RULES", (broken,))
     assert any("does not count its planted bypass" in e for e in check_bypasses.rule_errors())
 

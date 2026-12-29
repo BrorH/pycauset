@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 // One place that turns a runtime (Structure, DataType) pair into the concrete C++ type.
 //
@@ -396,7 +397,7 @@ decltype(auto) visit_dense_vector(V& v, F&& f) {
 // type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
 // called, for another dtype or class. The caller's key (PYCAUSET_RAW): the pointer is writable.
 template <typename B, typename F>
-bool with_blas_data(B& o, key::Raw k, F&& f) {
+PYCAUSET_DOOR(raw_write) bool with_blas_data(B& o, key::Raw k, F&& f) {
     if (o.get_structure() != Structure::DENSE && o.get_structure() != Structure::VECTOR) return false;
     bool done = false;
     visit_dtype(o.get_data_type(), [&](auto tag) {

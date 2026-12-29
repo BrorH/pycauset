@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
@@ -68,7 +69,7 @@ public:
     virtual ~BitView() = default;
     virtual bool is_materialized() const = 0;
     // The eager result (packed, the factor folded in): save, export, unsupported operations.
-    virtual std::unique_ptr<MatrixBase> materialized_copy() const = 0;
+    PYCAUSET_DOOR(pending) virtual std::unique_ptr<MatrixBase> materialized_copy() const = 0;
     // The values that are part of the view's value besides the storage and the view state (the
     // derived-value cache key: 2 * C and 3 * C share C's storage with the factor 1).
     virtual std::string cell_key() const = 0;
@@ -136,7 +137,7 @@ public:
     }
 
     // Element without the view factor (the eager packed result's stored value or its mirror).
-    T base_get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T base_get(uint64_t i, uint64_t j) const {
         if (materialized_) return materialized_->get(i, j);
         if (i == j) return sign_ < 0 ? T(0) : zero_;
         const bool lower = i > j;
@@ -153,33 +154,33 @@ public:
 
     // Typed get follows the codebase convention: the stored value WITHOUT the view factor
     // (callers apply it with view_value). Use value() for the logical one.
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         return base_get(i, j);
     }
 
     // Logical element: the one view rule (ViewValue.hpp; an integer factor wraps as NumPy's).
     // The antisymmetric diagonal is +0.0 whatever the factor.
-    std::complex<double> logical(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) std::complex<double> logical(uint64_t i, uint64_t j) const {
         if (sign_ < 0 && i == j && i < rows()) return {0.0, 0.0};
         return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
     }
-    T value(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T value(uint64_t i, uint64_t j) const {
         if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(logical(i, j).real());
         else if constexpr (kComplex) return logical(i, j);
         else return logical(i, j).real();
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
         materialize_in_place();
         materialized_->set(i, j, value);
     }
 
-    double element_as_double(uint64_t i, uint64_t j) const override { return logical(i, j).real(); }
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override { return logical(i, j); }
-    void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override { return logical(i, j).real(); }
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override { return logical(i, j); }
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
-    std::unique_ptr<MatrixBase> materialized_copy() const override {
+    PYCAUSET_DOOR(pending) std::unique_ptr<MatrixBase> materialized_copy() const override {
         return materialized_ ? written_copy(*materialized_, *this) : packed(true);
     }
 
@@ -322,13 +323,13 @@ public:
         return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
     }
     // The stored value at (i, j) of the stored region (j >= i), without the factor.
-    T cell(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T cell(uint64_t i, uint64_t j) const {
         if (i == j && diag_) return *diag_;
         return bits_->get(i, j) ? one_ : zero_;
     }
 
     // Stored value without the view factor, as TriangularMatrix<T>::get.
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (is_transposed()) {
             if (has_diagonal_ ? i < j : i <= j) return T(0);
@@ -340,26 +341,26 @@ public:
         return cell(i, j);
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         materialize_in_place();
         if (is_transposed()) std::swap(i, j);  // the stored upper triangle (it checks the region)
         materialized_->set(i, j, value);
     }
 
-    double element_as_double(uint64_t i, uint64_t j) const override { return element_as_complex(i, j).real(); }
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override { return element_as_complex(i, j).real(); }
     // The empty triangle is a structural zero (ViewValue.hpp), as TriangularMatrix's: under an
     // infinite or nan factor ((0.5 * C) * inf) M[i, j] read nan there, export 0.
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         if (i < rows() && j < cols()) {
             const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
             if (has_diagonal_ ? r > c : r >= c) return {};
         }
         return view_value(get(i, j), scalar_, false);
     }
-    void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override { set(i, j, static_cast<T>(value)); }
 
-    std::unique_ptr<MatrixBase> materialized_copy() const override {
+    PYCAUSET_DOOR(pending) std::unique_ptr<MatrixBase> materialized_copy() const override {
         std::unique_ptr<MatrixBase> out = materialized_ ? written_copy(*materialized_, *this) : packed(true);
         out->set_transposed(is_transposed());
         return out;

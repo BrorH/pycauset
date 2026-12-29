@@ -147,7 +147,7 @@ Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the res
 - **Every family's entry makes one.** The linear algebra entries declare their own cost; the
   element-wise, scan and reduce families make theirs at their one entry each
   (`entry_plan`, include/pycauset/math/EntryPlan.hpp: `zip::run` in ZipEntry.hpp, `map::run`,
-  `scan::run`, `reduce::run`, the gather entries' one front (`gathered`, Gather.cpp), and save's and `save_npy`'s write into their payload,
+  `stream::run`, `reduce::run`, the gather entries' one front (`gathered`, Gather.cpp), and save's and `save_npy`'s write into their payload,
   bind_persistence.cpp: E4 site 6), from the operands' storages (a pending operand by the storages it is made
   from) and the result's class: no line per operation (E4 site 31). The result's bytes are its
   class's own layout (`ObjectFactory::storage_bytes`, each class's static `storage_bytes`: a bool
@@ -820,7 +820,7 @@ under the I/O check: `Plan::place`'s "unplanned" breach).
 *Built:* every plan of a routine with its own cost (27 made by hand, in 8 files) is now made by
 `entry_plan({operands}, cost)`: a storage the call reads and its cost does not name is declared
 there, read once (the LAPACK routines, cholesky, the panel product). No engine file outside the
-layer makes a `core::Plan` (`own_plans` 0, tools/check_bypasses.py). Left with no operand handed
+layer makes a `core::Plan` (the `plan` doors, 0 on tools/doors.json). Left with no operand handed
 over: the matrix-vector product (its cost holds the file's pages as working memory,
 `Route::pages`: declaring them too would count them twice) and the order layer's row pass (its
 buffers only: its caller's plan has the bits). Still written in the routines: the costs

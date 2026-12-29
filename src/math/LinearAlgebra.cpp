@@ -1,4 +1,5 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
@@ -418,7 +419,7 @@ namespace {
 // The recipe R of m's pending storage, when m reads it whole (no window, no conjugated complex
 // view), with m's operands under its transposition: (a, b) as stored, or their transposes.
 template <typename R>
-std::shared_ptr<const R> pending_recipe(const MatrixBase& m, std::shared_ptr<const MatrixBase>& a,
+PYCAUSET_DOOR(pending) std::shared_ptr<const R> pending_recipe(const MatrixBase& m, std::shared_ptr<const MatrixBase>& a,
                                         std::shared_ptr<const MatrixBase>& b) {
     const auto mp = m.shared_mapper();
     if (!mp || !mp->is_pending() || m.is_subview() || (m.is_conjugated() && is_complex_dtype(m.get_data_type())))

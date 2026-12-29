@@ -1,4 +1,5 @@
 ﻿#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/Compare.hpp"
 #include "bindings_common.hpp"
@@ -58,7 +59,7 @@ inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
 template <typename V>
 using vec_element_t = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>;
 
-inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
+PYCAUSET_DOOR(element) inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     v.require_open();
     const DataType dt = v.get_data_type();
     if (is_complex_dtype(dt)) {
@@ -114,7 +115,7 @@ inline void vector_fold_value_view(VectorBase& v) {
     v.set_conjugated(false);
 }
 
-inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& value) {
+PYCAUSET_DOOR(element) inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& value) {
     vector_fold_value_view(v);  // a unit vector: read-only
     pycauset::visit_dense_vector(v, [&](auto& typed) {
         typed.set(i, pycauset_bindings::py_to_element<vec_element_t<std::decay_t<decltype(typed)>>>(value));

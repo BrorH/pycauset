@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 
 #include "pycauset/core/Targets.hpp"
@@ -51,20 +52,20 @@ public:
     }
 
     // Set bit at (i, j); only stored positions (j > i, or j >= i with a diagonal).
-    void set(uint64_t i, uint64_t j, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value);
     // set() for every target, all or nothing: every position and value checked before the first
     // write (a set bit outside the triangle throws set's error), the storage made unique once.
     // Value k is values[k * step] (step 0: one for all).
-    void set_many(const Targets& targets, const bool* values, size_t step);
+    PYCAUSET_DOOR(element) void set_many(const Targets& targets, const bool* values, size_t step);
 
     // Get bit at (i, j); 0 outside the stored triangle.
-    bool get(uint64_t i, uint64_t j) const;
+    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j) const;
     
     // Generic accessor
-    double element_as_double(uint64_t i, uint64_t j) const override;
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override;
 
     // Generic setter
-    void set_element_double(uint64_t i, uint64_t j, double value) override {
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override {
         set(i, j, value != 0.0);
     }
 
@@ -79,8 +80,8 @@ public:
     std::unique_ptr<MatrixBase> transpose() const override;
 
     // Get the raw data pointer (useful for bulk operations)
-    const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
-    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Factory method for random matrices
     static std::unique_ptr<TriangularMatrix<bool>> random(uint64_t n, double density,

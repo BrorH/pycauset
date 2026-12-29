@@ -24,8 +24,8 @@
 // guard files: tools/check_pr_rules.py fails a PR that changes them without the `layer-guards` label,
 // which only Bror gives (an entry added to a legacy list also waits for his sign-off: SIGNOFF.md).
 // kLegacyRaw only ever shrinks: a file leaves it the day its writes go through the sink
-// (tools/check_memory.py fails on a granted file that no longer uses the key, and counts the uses
-// of every file: `raw_keys`, which only go down). Never add a file to it to make new code
+// (tools/check_doors.py fails on a granted file that no longer uses the key, and lists the uses
+// of every file: tools/doors.json, which only shrinks). Never add a file to it to make new code
 // compile: move the new code onto the layer instead.
 #pragma once
 
