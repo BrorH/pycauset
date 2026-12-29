@@ -99,9 +99,4 @@ private:
     std::vector<Leaf> leaves_;  // row-major, block_rows() x block_cols()
 };
 
-// The promotion of dtypes (promotion::resolve's table, as np.block's); float64 for none.
-DataType promote_dtypes(const std::vector<DataType>& dtypes);
-// The promotion of the leaves' dtypes: the dtype of a grid of these.
-DataType block_dtype(const std::vector<BlockMatrix::Leaf>& leaves);
-
 }  // namespace pycauset

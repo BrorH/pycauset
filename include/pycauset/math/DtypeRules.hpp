@@ -248,6 +248,34 @@ constexpr DataType compute_dtype(DataType d) {
     return d;
 }
 
+// The dtype a loop producing `result` from an operand of dtype `operand` runs in (TIERS.md: the
+// compute types; the reader converts every operand into it):
+//   - a storage-tier integer result in its compute dtype (uint8 in int16, uint16 in int32,
+//     uint32 in int64; uint64 in itself), and from a float or complex operand uint8 / uint16
+//     through int32, as NumPy on x86;
+//   - half precision: + - * / of half values (Arithmetic) in single precision, whose one
+//     rounding to half is then the correctly rounded result (single holds 2 x 11 + 2 bits);
+//     with an operand of more precision (Mixed: an unrounded factor, a float32 scalar) in double,
+//     rounded once to half; math functions in single precision, as NumPy computes float16;
+//   - a conversion (Convert) straight into the result's type; a half one in single precision from
+//     a half or single operand, else in double;
+//   - a running sum or product (Running) of integers in the result's type (exact, checked).
+// What a loop in one dtype may store is this function read backwards: stored_as (DTypeDispatch.hpp).
+enum class Compute { Arithmetic, Mixed, Math, Convert, Running };
+constexpr DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
+    const bool half = result == DataType::FLOAT16;
+    if (kind == Compute::Convert && !half) return result;
+    if (kind == Compute::Running && is_integer_or_bit(result)) return result;
+    if ((result == DataType::UINT8 || result == DataType::UINT16) && float_part_bits(operand) != 0) return DataType::INT32;
+    // An unsigned result from integers: computed in it (the result fits; + - * and the casts are
+    // exact modulo 2^bits).
+    if (is_unsigned_int_dtype(result) && kind != Compute::Math && is_integer_or_bit(operand)) return result;
+    if (result == DataType::UINT64) return result;
+    const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 || operand == DataType::COMPLEX64;
+    if (half && (kind == Compute::Mixed || (kind == Compute::Convert && !narrow_operand))) return DataType::FLOAT64;
+    return compute_dtype(result);
+}
+
 // The narrowest float part width holding every value of an integer or bool dtype exactly
 // (bool, 8 bits: 16; 16 bits: 32; 32 and 64 bits: 64, the widest), 0 for the other dtypes.
 constexpr int float_bits_holding(DataType d) {

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 
 #include "pycauset/core/Types.hpp"
 #include "pycauset/core/Int128.hpp"
@@ -67,6 +68,12 @@ inline bool past64_signed(IntRange r, DataType floor) {
 
 // Whether int64 holds every value of r.
 bool fits_int64(IntRange r);
+
+// The dtype the operands' values have together (promotion::common), uint64 beside a signed one int64
+// where its values, asked only then, fit.
+namespace promotion {
+DataType common(std::span<const MatrixBase* const> operands);
+}
 
 // Of int64 and uint64, whether a result of range r (uint64 with a signed operand) is computed in
 // int64: when it fits, or needs a sign.

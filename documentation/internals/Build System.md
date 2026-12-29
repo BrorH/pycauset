@@ -168,8 +168,8 @@ integer compute type: 8 x 8 kernels for abs, sign, the integer powers, the scala
 round and the rest, of which promotion::compute_dtype_for gives 12 (each type into itself, and
 uint8 in int16 / int32, uint16 in int32, uint32 in int64). That grew with uint8/16/32 becoming
 compute types (R2), and it was 37-53% of the three heaviest units (clang `-ftime-trace`: 93% of
-their time was optimizing and emitting code, the parsing a few seconds). `stored_as` now names
-those pairs only, as the zip family's does; any other pair is a logic_error, never a silent
+their time was optimizing and emitting code, the parsing a few seconds). `stored_as` (DTypeDispatch.hpp, one for
+the map, zip and scan families) is `compute_dtype_for` read backwards, those pairs only; any other pair is a logic_error, never a silent
 path. Measured on Linux (GCC 13, Release, 4 jobs, 2026-12-21): `ElementwiseMath.cpp` 557 ->
 298 CPU-s and 4.0 -> 2.8 GB, `ScalarOps.cpp` 339 -> 140 s, `ElementwiseParams.cpp` 212 -> 101 s;
 the clean build 3,478 -> 2,812 CPU-s, 890 -> 723 s wall, its longest unit 514 -> 299 s.

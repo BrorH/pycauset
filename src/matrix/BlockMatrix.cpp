@@ -45,17 +45,12 @@ uint64_t part_of(const std::vector<uint64_t>& p, uint64_t i) {
 
 }  // namespace
 
-DataType promote_dtypes(const std::vector<DataType>& dtypes) {
-    DataType d = DataType::UNKNOWN;
-    for (const DataType x : dtypes)
-        d = d == DataType::UNKNOWN || d == x ? x : promotion::resolve(promotion::BinaryOp::Add, d, x).result_dtype;
-    return d == DataType::UNKNOWN ? DataType::FLOAT64 : d;
-}
-
-DataType block_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
-    std::vector<DataType> dts;
-    for (const auto& l : leaves) dts.push_back(l->get_data_type());
-    return promote_dtypes(dts);
+// The blocks' dtype (their dtypes alone: a grid is made without reading a value).
+static DataType block_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
+    std::vector<promotion::Operand> dtypes;
+    dtypes.reserve(leaves.size());
+    for (const auto& l : leaves) dtypes.emplace_back(l->get_data_type());
+    return promotion::common(dtypes);
 }
 
 BlockMatrix::BlockMatrix(const Grid& blocks, DataType dtype) : MatrixBase(0, 0, Structure::BLOCK, DataType::FLOAT64) {
@@ -84,7 +79,7 @@ BlockMatrix::BlockMatrix(const Grid& blocks, DataType dtype) : MatrixBase(0, 0, 
         throw std::invalid_argument("BlockMatrix needs at least one row and one column (its blocks may be empty)");
     if (dtype != DataType::UNKNOWN) {
         const DataType p = block_dtype(leaves_);
-        if (p != dtype && promotion::resolve(promotion::BinaryOp::Add, p, dtype).result_dtype != dtype)
+        if (!promotion::joins_as(p, dtype))
             throw std::invalid_argument(std::string("BlockMatrix: blocks of dtype ") + dtype_name(p) +
                                         " do not promote into " + dtype_name(dtype));
     }
