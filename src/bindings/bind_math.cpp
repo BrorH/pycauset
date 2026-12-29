@@ -143,23 +143,29 @@ void bind_math_ops(py::module_& m) {
         std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
         for (size_t q = 0; q < 3; ++q)
             if (py::isinstance<pycauset::MatrixBase>(in[q])) m[q] = in[q].cast<std::shared_ptr<pycauset::MatrixBase>>();
-        // A scalar is weak (NEP 50) against the dtype of the matrix values beside it: where's x / y
-        // the other value (else c, for where(C, a, b) of two scalars), clip's bounds a and a
-        // matrix bound together (values_dtype).
         const bool where = name == "where";
-        std::vector<pycauset::DataType> dtypes;
-        for (size_t q = where ? 1 : 0; q < 3; ++q)
-            if (m[q]) dtypes.push_back(m[q]->get_data_type());
-        if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
+        if ((!m[0] && !m[1] && !m[2]) || in[0].is_none()) throw py::type_error(name + ": needs a matrix or vector operand");
+        std::array<pycauset::ScalarArg, 3> numbers;
         for (size_t q = 0; q < 3; ++q) {
-            if (m[q] || in[q].is_none()) continue;
+            if (m[q] || (in[q].is_none() && !where)) continue;  // (a bound may be missing)
             const auto s = pycauset_bindings::operand_of(in[q]);
-            if (dtypes.empty() || !s.is_scalar())
+            if (!s.is_scalar())
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(
-                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s.number()).release());
+            numbers[q] = s.number();
         }
-        if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
+        // The values' dtype together (promotion::common): where's x and y (two plain numbers: c's kind),
+        // clip's a and bounds; a plain number is converted once, to it. where's condition is a truth value.
+        using pycauset::promotion::Operand;
+        const auto value = [&](size_t q) { return m[q] ? Operand(m[q]->get_data_type()) : Operand(numbers[q]); };
+        const auto or_a = [&](size_t q) { return value(in[q].is_none() ? 0 : q); };
+        const bool plain = where && value(1).number && value(2).number;
+        const std::array<Operand, 3> values{value(where && !plain ? 1 : 0), or_a(1), or_a(2)};
+        const auto common = pycauset::promotion::common(values, [](size_t) { return true; });  // (the entry asks the values)
+        for (size_t q = 0; q < 3; ++q)
+            if (!m[q] && !in[q].is_none())
+                m[q] = std::shared_ptr<pycauset::MatrixBase>(
+                    (where && q == 0 ? pycauset::number_operand(pycauset::promotion::kTruth, numbers[q])
+                                     : pycauset::scalar_operand(common, numbers[q])).release());
         double work = 0;
         for (const auto& x : m)
             if (x) work = std::max(work, static_cast<double>(x->rows()) * static_cast<double>(x->cols()));

@@ -19,8 +19,9 @@ matrices (its leaves), never assembled. The design record is
   the grid's write gate, so the derived-value cache sees it.
 - **Storage.** The grid stores no values of its own (0 bytes, like an identity). Its version is
   its own; replacing or writing a leaf bumps it.
-- **One dtype.** `dtype` is the promotion of the leaves' dtypes (`promote_dtypes`, the dtype rule
-  of an addition), or the dtype given to the constructor. Results derived from a grid (windows,
+- **One dtype.** `dtype` is the leaves' common dtype (`promotion::common`, whatever their order; uneven
+  rows of `pc.block` all take the whole grid's), or the dtype given to the constructor: what the
+  leaves promote into, or a wider float. Results derived from a grid (windows,
   transposes, operation results) carry their dtype explicitly. A leaf keeps its own class and
   dtype and is read in the grid's dtype.
 - **Views.** The generic view state (transposition, conjugation, scalar factor) lives on the

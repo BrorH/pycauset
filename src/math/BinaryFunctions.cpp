@@ -12,7 +12,7 @@
 #include "pycauset/math/BinaryFunctions.hpp"
 
 #include <algorithm>
-#include <limits>
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -168,19 +168,6 @@ std::optional<BinaryFn> binary_fn_by_name(std::string_view name) {
 
 const char* binary_fn_name(BinaryFn f) { return info(f).name; }
 
-DataType binary_function_dtype(BinaryFn f, DataType a, DataType b) { return result_dtype(info(f), a, b); }
-
-DataType values_dtype(BinaryFn f, std::span<const DataType> dtypes) {
-    DataType part[2] = {DataType::UNKNOWN, DataType::UNKNOWN};  // floats, integers and bools
-    for (const DataType d : dtypes) {
-        DataType& p = part[is_integer_or_bit(d) ? 1 : 0];
-        p = p == DataType::UNKNOWN ? d : binary_function_dtype(f, p, d);
-    }
-    if (part[0] == DataType::UNKNOWN) return part[1];
-    if (part[1] == DataType::UNKNOWN) return part[0];
-    return binary_function_dtype(f, part[0], part[1]);
-}
-
 std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBase& b, BinaryFn f) {
     if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return binary_function(*t[0], *t[1], f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const FnInfo& fi = info(f);
@@ -192,13 +179,13 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     if (r == DataType::BIT)  // (Extremum of two bools)
         return as_bits(a, b, f == BinaryFn::Maximum || f == BinaryFn::Fmax ? BitwiseOp::Or : BitwiseOp::And);
 
+    // (uint64 with a signed operand, computed in int64: raises where a uint64 value does not fit it)
+    if (is_integer_or_bit(r) && uint64_with_signed(da, db)) (void)promotion::common(std::array{&a, &b});
+    // An integer result is widened where its range needs it (int_result_range; none for the larger
+    // of two values, whose scan is still made: the operands' extremes are kept for later calls).
     if (is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error("binary_function: integer range");
-        const bool mixed = uint64_with_signed(da, db);
-        if (mixed && (ra->hi > static_cast<int128>(std::numeric_limits<int64_t>::max()) ||
-                      rb->hi > static_cast<int128>(std::numeric_limits<int64_t>::max())))
-            throw std::overflow_error(std::string(fi.name) + ": a uint64 value past int64 with a signed operand (convert one operand first)");
         if (const auto range = int_result_range(f, *ra, *rb)) {
             const auto dt = bounded_int_dtype(*range, r);
             // (A uint64 result of signed operands: the loop would read them modulo 2^64.)
@@ -223,15 +210,15 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
     const DataType ad = integer ? promotion::kInt : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
-    // (A float function's result is not widened by the value: a Python int with a bool matrix is
-    // NumPy's int64 there, float64, never int8's float16: np.hypot(B, 2) was float16.)
-    DataType d = promotion::scalar_dtype(ad, s, !(f && info(*f).rule == Rule::Float));
-    if (s.kind == ScalarArg::Kind::Int && !s.strong && is_integer_or_bit(d)) {
-        const auto r = int_range(s);
-        const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;
-        if (!w) throw std::overflow_error("Python integer out of bounds for int64 / uint64");
-        d = *w;
-    }
+    const DataType d = f ? promotion::resolve_number(info(*f).rule, ad, s) : promotion::scalar_dtype(ad, s);
+    if (s.kind != ScalarArg::Kind::Int || s.strong || !is_int_dtype(d)) return number_operand(d, s);
+    const auto r = int_range(s);
+    const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;
+    if (!w) throw std::overflow_error("Python integer out of bounds for int64 / uint64");
+    return number_operand(*w, s);
+}
+
+std::unique_ptr<MatrixBase> number_operand(DataType d, const ScalarArg& s) {
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         using R = rules::Rules<T>;

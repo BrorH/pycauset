@@ -248,7 +248,7 @@ Columns: **file:line** of the binding; **engine call** (its file); **GIL**: `E` 
 | `_unary_math` (matrix, vector) | `:64`, `:72` | `unary_math` (ElementwiseMath.cpp) | S, not Early | |
 | `_binary_function` | `:85` | `binary_function` (BinaryFunctions.cpp), `scalar_operand` | S | op (scalars) |
 | `_elementwise_params` | `:110` | `round_decimals`, `clip`, `nan_to_num`, `angle` | S | |
-| `_ternary` | `:145` | `where`, `clip` (Select.cpp); scalar dtype from `values_dtype` | S | op (scalars) |
+| `_ternary` | `:145` | `where`, `clip` (Select.cpp); scalar dtype from `promotion::common` | S | op (scalars) |
 | `_vector_of_row` | `:178` | `as_vector(view_clone)` | - | |
 | `norm` (matrix, vector) | `:185`, `:189` | `norm` (VectorProducts.cpp) | W (`watched`) | |
 | `qr`, `pinv`, `matrix_rank`, `_nonnegative_int_power` | `:193`, `:200`, `:238`, `:241` | LinearAlgebra.cpp, Decompositions.cpp | C | |
