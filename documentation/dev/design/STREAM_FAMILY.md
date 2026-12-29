@@ -69,6 +69,15 @@ the plan grants, so it shrinks when memory is tight; the values do not depend on
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
 checked between bands.
 
+## The running sums' own rules
+
+- **Result dtype:** NumPy's (`promotion::resolve_accumulate`): int64 for bool and signed integers, uint64 for unsigned, floats and
+  complex keep theirs. `dtype=` takes a safe cast only. Value bounds do not widen it.
+- **Integers are exact:** a prefix that does not fit raises `OverflowError` where NumPy wraps.
+- **Floats:** every prefix is rounded to the result dtype before the next step, as NumPy stores it (float16 runs in single precision).
+- **`out=`** may be the operand itself.
+- Mirrored rows and a flattened transpose read some pages more than once; their budgets are in `tests/atlas/reads.py`.
+
 ## How the other families attach
 
 Each is an option that a step declares. A step that does not declare it compiles to the loop without it.
