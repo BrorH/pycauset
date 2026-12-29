@@ -175,6 +175,28 @@ def door_name(declared: str) -> str:
     return re.findall(r"\w+", declared.split("(")[0])[-1]
 
 
+def marked_classes() -> frozenset[str]:
+    """The classes that are doors: cl.exe extends their mark to every member and names them twice a use."""
+    mark = re.compile(r"\b(?:class|struct) PYCAUSET_DOOR\(\w+\) (\w+)")
+    return frozenset(m[1] for top in ("include", "src") for f in (ROOT / top).rglob("*.hpp")
+                     for m in mark.finditer(f.read_text(encoding="utf-8")))
+
+
+def as_gcc(use: Use, declared: str, classes: frozenset[str]) -> Use | None:
+    """What g++ makes of a use that cl.exe reports: a class once a line, and neither its members nor a marked
+    variable's own declaration."""
+    file, no, column, kind, door = use
+    while (short := re.sub(r"<[^<>]*>", "", declared)) != declared:
+        declared = short
+    owners = re.findall(r"\w+", declared.split("(")[0])[:-1]
+    if owners and owners[-1] in classes:
+        return None
+    line = (ROOT / file).read_text(encoding="utf-8", errors="replace").splitlines()[no - 1]
+    if re.search(rf"PYCAUSET_DOOR\(\w+\).*\b{door}\b", line):
+        return None
+    return (file, no, 0, kind, door) if door in classes else use
+
+
 def is_msvc(entry: dict) -> bool:
     return bool(re.search(r"\bcl(?:\.exe)?\"?\s", entry["command"], re.I)) and os.name == "nt"
 
@@ -203,15 +225,21 @@ def uses_of(entry: dict, source: str | None = None) -> tuple[set[Use], list[str]
     msvc = is_msvc(entry)  # (it writes its messages to stdout)
     p = subprocess.Popen([*flags(entry), source or entry["file"]], cwd=entry["directory"], stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, errors="replace", env={**os.environ, "LC_ALL": "C"})
-    uses, errors = set(), []
+    uses, errors, classes = set(), [], marked_classes() if msvc else frozenset()
+    seen: set[str] = set()  # (cl.exe repeats a line for each instantiation)
     assert p.stdout is not None
     for line in p.stdout:  # (tens of megabytes a unit: read as it comes, kept once a place)
+        if msvc and line in seen:
+            continue
         if m := (_USE_MSVC if msvc else _USE).match(line):
+            seen.add(line)
             path = Path(os.path.normpath(os.path.join(entry["directory"], m[1])))
             if msvc:
                 path = path.resolve()  # (cl.exe may write a path in lower case)
             if path.is_relative_to(ROOT):
-                uses.add((path.relative_to(ROOT).as_posix(), int(m[2]), int(m[3]), m[5], door_name(m[4])))
+                use = (path.relative_to(ROOT).as_posix(), int(m[2]), int(m[3]), m[5], door_name(m[4]))
+                if kept := as_gcc(use, m[4], classes) if msvc else use:
+                    uses.add(kept)
         elif re.search(r" (?:fatal )?error(?::| C\d+:) ", line):
             errors.append(line.strip())
     if p.wait() and not errors:

@@ -112,3 +112,22 @@ def test_the_layers_count_the_list():
 ])
 def test_the_name_in_a_compiler_message(declared, name):
     assert check_doors.door_name(declared) == name
+
+
+@pytest.mark.parametrize("declared, line, kept", [
+    ("pycauset::DenseMatrix<T>::get", "x = m.get(i, j);", 7),
+    ("pycauset::values::Reader<double>", "values::Reader<double> r(a);", 0),       # the class, once a line
+    ("pycauset::values::Reader<double>::Reader", "values::Reader<double> r(a);", None),
+    ("pycauset::values::Reader<double>::tiles", "if (r.tiles()) return;", None),   # g++ marks no member
+    ("all_finite", "PYCAUSET_DOOR(check) auto all_finite = [&]() {", None),        # its own declaration
+])
+def test_what_msvc_reports_is_read_as_gcc_would_say_it(tmp_path, monkeypatch, declared, line, kept):
+    monkeypatch.setattr(check_doors, "ROOT", tmp_path)
+    (tmp_path / "a.cpp").write_text(line + "\n")
+    door = check_doors.door_name(declared)
+    use = check_doors.as_gcc(("a.cpp", 1, 7, "reader", door), declared, frozenset({"Reader"}))
+    assert use == (None if kept is None else ("a.cpp", 1, kept, "reader", door))
+
+
+def test_the_marked_classes_are_found():
+    assert {"Reader", "BlockMatrix", "Destination"} <= check_doors.marked_classes()
