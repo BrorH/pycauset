@@ -34,6 +34,8 @@ and a control, which must not.
 
 On Windows (cl.exe) the same command asks one thing only: that no file uses a door in more places than the
 list has for it. That finds what is compiled there alone; the batch benchmark's run of CI does it.
+cl.exe reports fewer uses than g++ (690 of 808 places on 29 December 2026; mostly get() on a type that a
+template or a generic lambda deduces), so g++'s run is the check and this one a second look.
 
 What it cannot see: whether a use is slow; arithmetic copied by hand; a template no source instantiates (it
 is no code); before the batch, code compiled on Windows only."""
