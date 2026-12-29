@@ -1,0 +1,3875 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v5796",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868573184,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "27a33fa893314c6f9cfb2ec5aad857930428a35f",
+  "time": "2026-12-29T23:17:03+00:00",
+  "author_time": "2026-12-29T23:17:03+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-xwc4vh",
+  "subject": "Benchmarks: one-input maths, the once-through loop against the old loops"
+ },
+ "benchmarks": [
+  {
+   "group": "one-input maths",
+   "name": "int8 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int8 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1972356.0,
+    "max": 1972356.0,
+    "mean": 1972356.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1972356.0,
+    "iqr": 0.0,
+    "q1": 1972356.0,
+    "q3": 1972356.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1972356.0,
+    "hd15iqr": 1972356.0,
+    "ops": 5.070078626779344e-07,
+    "total": 1972356.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int8 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int8 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2140891.0,
+    "max": 2140891.0,
+    "mean": 2140891.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2140891.0,
+    "iqr": 0.0,
+    "q1": 2140891.0,
+    "q3": 2140891.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2140891.0,
+    "hd15iqr": 2140891.0,
+    "ops": 4.6709524212115424e-07,
+    "total": 2140891.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int8 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int8 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1978117.0,
+    "max": 1978117.0,
+    "mean": 1978117.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1978117.0,
+    "iqr": 0.0,
+    "q1": 1978117.0,
+    "q3": 1978117.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1978117.0,
+    "hd15iqr": 1978117.0,
+    "ops": 5.055312703950272e-07,
+    "total": 1978117.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int8 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int8 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2146492.0,
+    "max": 2146492.0,
+    "mean": 2146492.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2146492.0,
+    "iqr": 0.0,
+    "q1": 2146492.0,
+    "q3": 2146492.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2146492.0,
+    "hd15iqr": 2146492.0,
+    "ops": 4.6587641603136654e-07,
+    "total": 2146492.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int16 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int16 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2081275.0,
+    "max": 2081275.0,
+    "mean": 2081275.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2081275.0,
+    "iqr": 0.0,
+    "q1": 2081275.0,
+    "q3": 2081275.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2081275.0,
+    "hd15iqr": 2081275.0,
+    "ops": 4.804747090125044e-07,
+    "total": 2081275.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int16 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int16 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2189901.0,
+    "max": 2189901.0,
+    "mean": 2189901.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2189901.0,
+    "iqr": 0.0,
+    "q1": 2189901.0,
+    "q3": 2189901.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2189901.0,
+    "hd15iqr": 2189901.0,
+    "ops": 4.566416472708127e-07,
+    "total": 2189901.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int16 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int16 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2087038.0,
+    "max": 2087038.0,
+    "mean": 2087038.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2087038.0,
+    "iqr": 0.0,
+    "q1": 2087038.0,
+    "q3": 2087038.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2087038.0,
+    "hd15iqr": 2087038.0,
+    "ops": 4.79147959931731e-07,
+    "total": 2087038.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int16 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int16 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2195509.0,
+    "max": 2195509.0,
+    "mean": 2195509.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2195509.0,
+    "iqr": 0.0,
+    "q1": 2195509.0,
+    "q3": 2195509.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2195509.0,
+    "hd15iqr": 2195509.0,
+    "ops": 4.554752451481638e-07,
+    "total": 2195509.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int32 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int32 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6239828.0,
+    "max": 6239828.0,
+    "mean": 6239828.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6239828.0,
+    "iqr": 0.0,
+    "q1": 6239828.0,
+    "q3": 6239828.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6239828.0,
+    "hd15iqr": 6239828.0,
+    "ops": 1.6026082770230206e-07,
+    "total": 6239828.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int32 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int32 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6343272.0,
+    "max": 6343272.0,
+    "mean": 6343272.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6343272.0,
+    "iqr": 0.0,
+    "q1": 6343272.0,
+    "q3": 6343272.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6343272.0,
+    "hd15iqr": 6343272.0,
+    "ops": 1.5764734666903768e-07,
+    "total": 6343272.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int32 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int32 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6245591.0,
+    "max": 6245591.0,
+    "mean": 6245591.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6245591.0,
+    "iqr": 0.0,
+    "q1": 6245591.0,
+    "q3": 6245591.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6245591.0,
+    "hd15iqr": 6245591.0,
+    "ops": 1.6011295007950408e-07,
+    "total": 6245591.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int32 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int32 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6348880.0,
+    "max": 6348880.0,
+    "mean": 6348880.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6348880.0,
+    "iqr": 0.0,
+    "q1": 6348880.0,
+    "q3": 6348880.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6348880.0,
+    "hd15iqr": 6348880.0,
+    "ops": 1.575080959161301e-07,
+    "total": 6348880.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int64 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int64 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 5851218.0,
+    "max": 5851218.0,
+    "mean": 5851218.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5851218.0,
+    "iqr": 0.0,
+    "q1": 5851218.0,
+    "q3": 5851218.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5851218.0,
+    "hd15iqr": 5851218.0,
+    "ops": 1.7090458772857207e-07,
+    "total": 5851218.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int64 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int64 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 5923007.0,
+    "max": 5923007.0,
+    "mean": 5923007.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5923007.0,
+    "iqr": 0.0,
+    "q1": 5923007.0,
+    "q3": 5923007.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5923007.0,
+    "hd15iqr": 5923007.0,
+    "ops": 1.688331619395351e-07,
+    "total": 5923007.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int64 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int64 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 5924864.0,
+    "max": 5924864.0,
+    "mean": 5924864.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5924864.0,
+    "iqr": 0.0,
+    "q1": 5924864.0,
+    "q3": 5924864.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5924864.0,
+    "hd15iqr": 5924864.0,
+    "ops": 1.6878024541997926e-07,
+    "total": 5924864.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "int64 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::int64 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 5860763.0,
+    "max": 5860763.0,
+    "mean": 5860763.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5860763.0,
+    "iqr": 0.0,
+    "q1": 5860763.0,
+    "q3": 5860763.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5860763.0,
+    "hd15iqr": 5860763.0,
+    "ops": 1.7062624781107852e-07,
+    "total": 5860763.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint8 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint8 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1373299.0,
+    "max": 1373299.0,
+    "mean": 1373299.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1373299.0,
+    "iqr": 0.0,
+    "q1": 1373299.0,
+    "q3": 1373299.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1373299.0,
+    "hd15iqr": 1373299.0,
+    "ops": 7.281735441444289e-07,
+    "total": 1373299.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint8 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint8 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1482371.0,
+    "max": 1482371.0,
+    "mean": 1482371.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1482371.0,
+    "iqr": 0.0,
+    "q1": 1482371.0,
+    "q3": 1482371.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1482371.0,
+    "hd15iqr": 1482371.0,
+    "ops": 6.745949563233495e-07,
+    "total": 1482371.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint8 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint8 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1379062.0,
+    "max": 1379062.0,
+    "mean": 1379062.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1379062.0,
+    "iqr": 0.0,
+    "q1": 1379062.0,
+    "q3": 1379062.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1379062.0,
+    "hd15iqr": 1379062.0,
+    "ops": 7.251305597572842e-07,
+    "total": 1379062.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint8 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint8 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1487979.0,
+    "max": 1487979.0,
+    "mean": 1487979.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1487979.0,
+    "iqr": 0.0,
+    "q1": 1487979.0,
+    "q3": 1487979.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1487979.0,
+    "hd15iqr": 1487979.0,
+    "ops": 6.720524953645179e-07,
+    "total": 1487979.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint16 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint16 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2876838.0,
+    "max": 2876838.0,
+    "mean": 2876838.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2876838.0,
+    "iqr": 0.0,
+    "q1": 2876838.0,
+    "q3": 2876838.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2876838.0,
+    "hd15iqr": 2876838.0,
+    "ops": 3.4760386229603473e-07,
+    "total": 2876838.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint16 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint16 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2990979.0,
+    "max": 2990979.0,
+    "mean": 2990979.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2990979.0,
+    "iqr": 0.0,
+    "q1": 2990979.0,
+    "q3": 2990979.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2990979.0,
+    "hd15iqr": 2990979.0,
+    "ops": 3.343386897734822e-07,
+    "total": 2990979.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint16 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint16 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2882601.0,
+    "max": 2882601.0,
+    "mean": 2882601.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2882601.0,
+    "iqr": 0.0,
+    "q1": 2882601.0,
+    "q3": 2882601.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2882601.0,
+    "hd15iqr": 2882601.0,
+    "ops": 3.469089201037535e-07,
+    "total": 2882601.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint16 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint16 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2996587.0,
+    "max": 2996587.0,
+    "mean": 2996587.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2996587.0,
+    "iqr": 0.0,
+    "q1": 2996587.0,
+    "q3": 2996587.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2996587.0,
+    "hd15iqr": 2996587.0,
+    "ops": 3.3371298747541786e-07,
+    "total": 2996587.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint32 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint32 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7296466.0,
+    "max": 7296466.0,
+    "mean": 7296466.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7296466.0,
+    "iqr": 0.0,
+    "q1": 7296466.0,
+    "q3": 7296466.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7296466.0,
+    "hd15iqr": 7296466.0,
+    "ops": 1.370526498718695e-07,
+    "total": 7296466.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint32 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint32 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7928677.0,
+    "max": 7928677.0,
+    "mean": 7928677.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7928677.0,
+    "iqr": 0.0,
+    "q1": 7928677.0,
+    "q3": 7928677.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7928677.0,
+    "hd15iqr": 7928677.0,
+    "ops": 1.2612444673934883e-07,
+    "total": 7928677.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint32 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint32 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7302216.0,
+    "max": 7302216.0,
+    "mean": 7302216.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7302216.0,
+    "iqr": 0.0,
+    "q1": 7302216.0,
+    "q3": 7302216.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7302216.0,
+    "hd15iqr": 7302216.0,
+    "ops": 1.3694473020244814e-07,
+    "total": 7302216.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "uint32 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::uint32 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7934282.0,
+    "max": 7934282.0,
+    "mean": 7934282.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7934282.0,
+    "iqr": 0.0,
+    "q1": 7934282.0,
+    "q3": 7934282.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7934282.0,
+    "hd15iqr": 7934282.0,
+    "ops": 1.260353488822303e-07,
+    "total": 7934282.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1671136.0,
+    "max": 1671136.0,
+    "mean": 1671136.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1671136.0,
+    "iqr": 0.0,
+    "q1": 1671136.0,
+    "q3": 1671136.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1671136.0,
+    "hd15iqr": 1671136.0,
+    "ops": 5.983953430480823e-07,
+    "total": 1671136.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 690254.0,
+    "max": 690254.0,
+    "mean": 690254.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 690254.0,
+    "iqr": 0.0,
+    "q1": 690254.0,
+    "q3": 690254.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 690254.0,
+    "hd15iqr": 690254.0,
+    "ops": 1.448742057271671e-06,
+    "total": 690254.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1607054.0,
+    "max": 1607054.0,
+    "mean": 1607054.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1607054.0,
+    "iqr": 0.0,
+    "q1": 1607054.0,
+    "q3": 1607054.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1607054.0,
+    "hd15iqr": 1607054.0,
+    "ops": 6.22256626099683e-07,
+    "total": 1607054.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 693857.0,
+    "max": 693857.0,
+    "mean": 693857.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 693857.0,
+    "iqr": 0.0,
+    "q1": 693857.0,
+    "q3": 693857.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 693857.0,
+    "hd15iqr": 693857.0,
+    "ops": 1.4412191561085353e-06,
+    "total": 693857.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3189225.0,
+    "max": 3189225.0,
+    "mean": 3189225.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3189225.0,
+    "iqr": 0.0,
+    "q1": 3189225.0,
+    "q3": 3189225.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3189225.0,
+    "hd15iqr": 3189225.0,
+    "ops": 3.1355580117426647e-07,
+    "total": 3189225.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1361282.0,
+    "max": 1361282.0,
+    "mean": 1361282.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1361282.0,
+    "iqr": 0.0,
+    "q1": 1361282.0,
+    "q3": 1361282.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1361282.0,
+    "hd15iqr": 1361282.0,
+    "ops": 7.346016475645752e-07,
+    "total": 1361282.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 A.T+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 A.T+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3192988.0,
+    "max": 3192988.0,
+    "mean": 3192988.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3192988.0,
+    "iqr": 0.0,
+    "q1": 3192988.0,
+    "q3": 3192988.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3192988.0,
+    "hd15iqr": 3192988.0,
+    "ops": 3.1318626941285093e-07,
+    "total": 3192988.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 A.T+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 A.T+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1364846.0,
+    "max": 1364846.0,
+    "mean": 1364846.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1364846.0,
+    "iqr": 0.0,
+    "q1": 1364846.0,
+    "q3": 1364846.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1364846.0,
+    "hd15iqr": 1364846.0,
+    "ops": 7.326833943170146e-07,
+    "total": 1364846.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 astype f64[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 astype f64[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 112959.0,
+    "max": 112959.0,
+    "mean": 112959.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 112959.0,
+    "iqr": 0.0,
+    "q1": 112959.0,
+    "q3": 112959.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 112959.0,
+    "hd15iqr": 112959.0,
+    "ops": 8.852769588965908e-06,
+    "total": 112959.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 astype f64[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 astype f64[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 118430.0,
+    "max": 118430.0,
+    "mean": 118430.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 118430.0,
+    "iqr": 0.0,
+    "q1": 118430.0,
+    "q3": 118430.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 118430.0,
+    "hd15iqr": 118430.0,
+    "ops": 8.443806467955754e-06,
+    "total": 118430.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex64 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex64 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3189341.0,
+    "max": 3189341.0,
+    "mean": 3189341.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3189341.0,
+    "iqr": 0.0,
+    "q1": 3189341.0,
+    "q3": 3189341.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3189341.0,
+    "hd15iqr": 3189341.0,
+    "ops": 3.1354439678917996e-07,
+    "total": 3189341.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex64 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex64 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3192961.0,
+    "max": 3192961.0,
+    "mean": 3192961.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3192961.0,
+    "iqr": 0.0,
+    "q1": 3192961.0,
+    "q3": 3192961.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3192961.0,
+    "hd15iqr": 3192961.0,
+    "ops": 3.1318891774750774e-07,
+    "total": 3192961.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 A+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 A+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6427565.0,
+    "max": 6427565.0,
+    "mean": 6427565.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6427565.0,
+    "iqr": 0.0,
+    "q1": 6427565.0,
+    "q3": 6427565.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6427565.0,
+    "hd15iqr": 6427565.0,
+    "ops": 1.5557991245518327e-07,
+    "total": 6427565.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 A+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 A+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6430943.0,
+    "max": 6430943.0,
+    "mean": 6430943.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6430943.0,
+    "iqr": 0.0,
+    "q1": 6430943.0,
+    "q3": 6430943.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6430943.0,
+    "hd15iqr": 6430943.0,
+    "ops": 1.554981905453057e-07,
+    "total": 6430943.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 exp[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 exp[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 35644835.0,
+    "max": 35644835.0,
+    "mean": 35644835.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 35644835.0,
+    "iqr": 0.0,
+    "q1": 35644835.0,
+    "q3": 35644835.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 35644835.0,
+    "hd15iqr": 35644835.0,
+    "ops": 2.8054555449618438e-08,
+    "total": 35644835.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 exp[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 exp[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 35649539.0,
+    "max": 35649539.0,
+    "mean": 35649539.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 35649539.0,
+    "iqr": 0.0,
+    "q1": 35649539.0,
+    "q3": 35649539.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 35649539.0,
+    "hd15iqr": 35649539.0,
+    "ops": 2.805085361692896e-08,
+    "total": 35649539.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 triu+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 triu+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1603293.0,
+    "max": 1603293.0,
+    "mean": 1603293.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1603293.0,
+    "iqr": 0.0,
+    "q1": 1603293.0,
+    "q3": 1603293.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1603293.0,
+    "hd15iqr": 1603293.0,
+    "ops": 6.237163138615338e-07,
+    "total": 1603293.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float32 triu+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float32 triu+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 690202.0,
+    "max": 690202.0,
+    "mean": 690202.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 690202.0,
+    "iqr": 0.0,
+    "q1": 690202.0,
+    "q3": 690202.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 690202.0,
+    "hd15iqr": 690202.0,
+    "ops": 1.4488512058788587e-06,
+    "total": 690202.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 exp[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 exp[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 61744844.0,
+    "max": 61744844.0,
+    "mean": 61744844.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 61744844.0,
+    "iqr": 0.0,
+    "q1": 61744844.0,
+    "q3": 61744844.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 61744844.0,
+    "hd15iqr": 61744844.0,
+    "ops": 1.619568429065915e-08,
+    "total": 61744844.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 exp[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 exp[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 61754294.0,
+    "max": 61754294.0,
+    "mean": 61754294.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 61754294.0,
+    "iqr": 0.0,
+    "q1": 61754294.0,
+    "q3": 61754294.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 61754294.0,
+    "hd15iqr": 61754294.0,
+    "ops": 1.61932059331777e-08,
+    "total": 61754294.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 triu+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 triu+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3189228.0,
+    "max": 3189228.0,
+    "mean": 3189228.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3189228.0,
+    "iqr": 0.0,
+    "q1": 3189228.0,
+    "q3": 3189228.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3189228.0,
+    "hd15iqr": 3189228.0,
+    "ops": 3.1355550622282257e-07,
+    "total": 3189228.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "float64 triu+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::float64 triu+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1361192.0,
+    "max": 1361192.0,
+    "mean": 1361192.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1361192.0,
+    "iqr": 0.0,
+    "q1": 1361192.0,
+    "q3": 1361192.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1361192.0,
+    "hd15iqr": 1361192.0,
+    "ops": 7.346502183380449e-07,
+    "total": 1361192.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits C+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits C+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2211918.0,
+    "max": 2211918.0,
+    "mean": 2211918.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2211918.0,
+    "iqr": 0.0,
+    "q1": 2211918.0,
+    "q3": 2211918.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2211918.0,
+    "hd15iqr": 2211918.0,
+    "ops": 4.52096325451486e-07,
+    "total": 2211918.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits C+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits C+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2199333.0,
+    "max": 2199333.0,
+    "mean": 2199333.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2199333.0,
+    "iqr": 0.0,
+    "q1": 2199333.0,
+    "q3": 2199333.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2199333.0,
+    "hd15iqr": 2199333.0,
+    "ops": 4.5468330625694244e-07,
+    "total": 2199333.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits 2.5*C+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits 2.5*C+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 8651839.0,
+    "max": 8651839.0,
+    "mean": 8651839.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8651839.0,
+    "iqr": 0.0,
+    "q1": 8651839.0,
+    "q3": 8651839.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8651839.0,
+    "hd15iqr": 8651839.0,
+    "ops": 1.1558236347208958e-07,
+    "total": 8651839.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits 2.5*C+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits 2.5*C+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6811599.0,
+    "max": 6811599.0,
+    "mean": 6811599.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6811599.0,
+    "iqr": 0.0,
+    "q1": 6811599.0,
+    "q3": 6811599.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6811599.0,
+    "hd15iqr": 6811599.0,
+    "ops": 1.4680840724769617e-07,
+    "total": 6811599.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits asarray[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits asarray[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1206663.0,
+    "max": 1206663.0,
+    "mean": 1206663.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1206663.0,
+    "iqr": 0.0,
+    "q1": 1206663.0,
+    "q3": 1206663.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1206663.0,
+    "hd15iqr": 1206663.0,
+    "ops": 8.287318000137569e-07,
+    "total": 1206663.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "bits asarray[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::bits asarray[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1206663.0,
+    "max": 1206663.0,
+    "mean": 1206663.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1206663.0,
+    "iqr": 0.0,
+    "q1": 1206663.0,
+    "q3": 1206663.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1206663.0,
+    "hd15iqr": 1206663.0,
+    "ops": 8.287318000137569e-07,
+    "total": 1206663.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "sym S*2+1[impl=pr1094,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::sym S*2+1[impl=pr1094,n=1024]",
+   "params": {
+    "impl": "pr1094",
+    "n": 1024
+   },
+   "param": "pr1094,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3985918.0,
+    "max": 3985918.0,
+    "mean": 3985918.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3985918.0,
+    "iqr": 0.0,
+    "q1": 3985918.0,
+    "q3": 3985918.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3985918.0,
+    "hd15iqr": 3985918.0,
+    "ops": 2.5088323442679953e-07,
+    "total": 3985918.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "sym S*2+1[impl=stream,n=1024]",
+   "fullname": "stream_family_map_instructions::one-input maths::sym S*2+1[impl=stream,n=1024]",
+   "params": {
+    "impl": "stream",
+    "n": 1024
+   },
+   "param": "stream,1024",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4072906.0,
+    "max": 4072906.0,
+    "mean": 4072906.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4072906.0,
+    "iqr": 0.0,
+    "q1": 4072906.0,
+    "q3": 4072906.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4072906.0,
+    "hd15iqr": 4072906.0,
+    "ops": 2.4552493968679857e-07,
+    "total": 4072906.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 9954.0,
+    "max": 9954.0,
+    "mean": 9954.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9954.0,
+    "iqr": 0.0,
+    "q1": 9954.0,
+    "q3": 9954.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9954.0,
+    "hd15iqr": 9954.0,
+    "ops": 0.00010046212577858148,
+    "total": 9954.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 9622.0,
+    "max": 9622.0,
+    "mean": 9622.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9622.0,
+    "iqr": 0.0,
+    "q1": 9622.0,
+    "q3": 9622.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9622.0,
+    "hd15iqr": 9622.0,
+    "ops": 0.00010392849719393057,
+    "total": 9622.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 24680.0,
+    "max": 24680.0,
+    "mean": 24680.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24680.0,
+    "iqr": 0.0,
+    "q1": 24680.0,
+    "q3": 24680.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24680.0,
+    "hd15iqr": 24680.0,
+    "ops": 4.051863857374392e-05,
+    "total": 24680.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 12248.0,
+    "max": 12248.0,
+    "mean": 12248.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12248.0,
+    "iqr": 0.0,
+    "q1": 12248.0,
+    "q3": 12248.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12248.0,
+    "hd15iqr": 12248.0,
+    "ops": 8.164598301763554e-05,
+    "total": 12248.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float64 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float64 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 11374.0,
+    "max": 11374.0,
+    "mean": 11374.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11374.0,
+    "iqr": 0.0,
+    "q1": 11374.0,
+    "q3": 11374.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11374.0,
+    "hd15iqr": 11374.0,
+    "ops": 8.791981712678038e-05,
+    "total": 11374.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float64 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float64 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 10146.0,
+    "max": 10146.0,
+    "mean": 10146.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10146.0,
+    "iqr": 0.0,
+    "q1": 10146.0,
+    "q3": 10146.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10146.0,
+    "hd15iqr": 10146.0,
+    "ops": 9.856100926473487e-05,
+    "total": 10146.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float64 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float64 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 25769.0,
+    "max": 25769.0,
+    "mean": 25769.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 25769.0,
+    "iqr": 0.0,
+    "q1": 25769.0,
+    "q3": 25769.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 25769.0,
+    "hd15iqr": 25769.0,
+    "ops": 3.880631766851643e-05,
+    "total": 25769.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense float64 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense float64 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 13276.0,
+    "max": 13276.0,
+    "mean": 13276.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13276.0,
+    "iqr": 0.0,
+    "q1": 13276.0,
+    "q3": 13276.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13276.0,
+    "hd15iqr": 13276.0,
+    "ops": 7.532389273877674e-05,
+    "total": 13276.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense int32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense int32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 33403.0,
+    "max": 33403.0,
+    "mean": 33403.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 33403.0,
+    "iqr": 0.0,
+    "q1": 33403.0,
+    "q3": 33403.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 33403.0,
+    "hd15iqr": 33403.0,
+    "ops": 2.9937430769691346e-05,
+    "total": 33403.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense int32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense int32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 20907.0,
+    "max": 20907.0,
+    "mean": 20907.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 20907.0,
+    "iqr": 0.0,
+    "q1": 20907.0,
+    "q3": 20907.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 20907.0,
+    "hd15iqr": 20907.0,
+    "ops": 4.783087004352609e-05,
+    "total": 20907.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense int32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense int32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 21690.0,
+    "max": 21690.0,
+    "mean": 21690.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 21690.0,
+    "iqr": 0.0,
+    "q1": 21690.0,
+    "q3": 21690.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 21690.0,
+    "hd15iqr": 21690.0,
+    "ops": 4.610419548178884e-05,
+    "total": 21690.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense int32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense int32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 10164.0,
+    "max": 10164.0,
+    "mean": 10164.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10164.0,
+    "iqr": 0.0,
+    "q1": 10164.0,
+    "q3": 10164.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10164.0,
+    "hd15iqr": 10164.0,
+    "ops": 9.838646202282565e-05,
+    "total": 10164.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense complex128 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense complex128 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 14478.0,
+    "max": 14478.0,
+    "mean": 14478.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14478.0,
+    "iqr": 0.0,
+    "q1": 14478.0,
+    "q3": 14478.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14478.0,
+    "hd15iqr": 14478.0,
+    "ops": 6.907031357922365e-05,
+    "total": 14478.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense complex128 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense complex128 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 15053.0,
+    "max": 15053.0,
+    "mean": 15053.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 15053.0,
+    "iqr": 0.0,
+    "q1": 15053.0,
+    "q3": 15053.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 15053.0,
+    "hd15iqr": 15053.0,
+    "ops": 6.643194047698133e-05,
+    "total": 15053.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense complex128 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense complex128 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 26485.0,
+    "max": 26485.0,
+    "mean": 26485.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26485.0,
+    "iqr": 0.0,
+    "q1": 26485.0,
+    "q3": 26485.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26485.0,
+    "hd15iqr": 26485.0,
+    "ops": 3.775722106852936e-05,
+    "total": 26485.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "dense complex128 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::dense complex128 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 14860.0,
+    "max": 14860.0,
+    "mean": 14860.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14860.0,
+    "iqr": 0.0,
+    "q1": 14860.0,
+    "q3": 14860.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14860.0,
+    "hd15iqr": 14860.0,
+    "ops": 6.729475100942126e-05,
+    "total": 14860.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 23104.0,
+    "max": 23104.0,
+    "mean": 23104.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 23104.0,
+    "iqr": 0.0,
+    "q1": 23104.0,
+    "q3": 23104.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 23104.0,
+    "hd15iqr": 23104.0,
+    "ops": 4.3282548476454294e-05,
+    "total": 23104.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 28150.0,
+    "max": 28150.0,
+    "mean": 28150.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28150.0,
+    "iqr": 0.0,
+    "q1": 28150.0,
+    "q3": 28150.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28150.0,
+    "hd15iqr": 28150.0,
+    "ops": 3.552397868561279e-05,
+    "total": 28150.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 28922.0,
+    "max": 28922.0,
+    "mean": 28922.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28922.0,
+    "iqr": 0.0,
+    "q1": 28922.0,
+    "q3": 28922.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28922.0,
+    "hd15iqr": 28922.0,
+    "ops": 3.4575755480257244e-05,
+    "total": 28922.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 34868.0,
+    "max": 34868.0,
+    "mean": 34868.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 34868.0,
+    "iqr": 0.0,
+    "q1": 34868.0,
+    "q3": 34868.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 34868.0,
+    "hd15iqr": 34868.0,
+    "ops": 2.8679591602615577e-05,
+    "total": 34868.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float64 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float64 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 23720.0,
+    "max": 23720.0,
+    "mean": 23720.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 23720.0,
+    "iqr": 0.0,
+    "q1": 23720.0,
+    "q3": 23720.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 23720.0,
+    "hd15iqr": 23720.0,
+    "ops": 4.215851602023609e-05,
+    "total": 23720.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float64 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float64 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 28269.0,
+    "max": 28269.0,
+    "mean": 28269.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28269.0,
+    "iqr": 0.0,
+    "q1": 28269.0,
+    "q3": 28269.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28269.0,
+    "hd15iqr": 28269.0,
+    "ops": 3.5374438430789914e-05,
+    "total": 28269.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float64 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float64 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 29295.0,
+    "max": 29295.0,
+    "mean": 29295.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29295.0,
+    "iqr": 0.0,
+    "q1": 29295.0,
+    "q3": 29295.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29295.0,
+    "hd15iqr": 29295.0,
+    "ops": 3.4135518006485746e-05,
+    "total": 29295.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular float64 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular float64 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 35370.0,
+    "max": 35370.0,
+    "mean": 35370.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 35370.0,
+    "iqr": 0.0,
+    "q1": 35370.0,
+    "q3": 35370.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 35370.0,
+    "hd15iqr": 35370.0,
+    "ops": 2.827254735651682e-05,
+    "total": 35370.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular int32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular int32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 47049.0,
+    "max": 47049.0,
+    "mean": 47049.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 47049.0,
+    "iqr": 0.0,
+    "q1": 47049.0,
+    "q3": 47049.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 47049.0,
+    "hd15iqr": 47049.0,
+    "ops": 2.1254436863695298e-05,
+    "total": 47049.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular int32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular int32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 51742.0,
+    "max": 51742.0,
+    "mean": 51742.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 51742.0,
+    "iqr": 0.0,
+    "q1": 51742.0,
+    "q3": 51742.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 51742.0,
+    "hd15iqr": 51742.0,
+    "ops": 1.932665919369178e-05,
+    "total": 51742.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular int32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular int32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 26090.0,
+    "max": 26090.0,
+    "mean": 26090.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26090.0,
+    "iqr": 0.0,
+    "q1": 26090.0,
+    "q3": 26090.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26090.0,
+    "hd15iqr": 26090.0,
+    "ops": 3.8328861632809504e-05,
+    "total": 26090.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular int32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular int32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 32051.0,
+    "max": 32051.0,
+    "mean": 32051.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32051.0,
+    "iqr": 0.0,
+    "q1": 32051.0,
+    "q3": 32051.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32051.0,
+    "hd15iqr": 32051.0,
+    "ops": 3.120027456241615e-05,
+    "total": 32051.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular complex128 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular complex128 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 27341.0,
+    "max": 27341.0,
+    "mean": 27341.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27341.0,
+    "iqr": 0.0,
+    "q1": 27341.0,
+    "q3": 27341.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27341.0,
+    "hd15iqr": 27341.0,
+    "ops": 3.657510698218792e-05,
+    "total": 27341.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular complex128 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular complex128 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 32131.0,
+    "max": 32131.0,
+    "mean": 32131.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32131.0,
+    "iqr": 0.0,
+    "q1": 32131.0,
+    "q3": 32131.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32131.0,
+    "hd15iqr": 32131.0,
+    "ops": 3.1122591889452555e-05,
+    "total": 32131.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular complex128 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular complex128 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 28998.0,
+    "max": 28998.0,
+    "mean": 28998.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28998.0,
+    "iqr": 0.0,
+    "q1": 28998.0,
+    "q3": 28998.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28998.0,
+    "hd15iqr": 28998.0,
+    "ops": 3.448513690599352e-05,
+    "total": 28998.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "triangular complex128 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::triangular complex128 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 36430.0,
+    "max": 36430.0,
+    "mean": 36430.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 36430.0,
+    "iqr": 0.0,
+    "q1": 36430.0,
+    "q3": 36430.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 36430.0,
+    "hd15iqr": 36430.0,
+    "ops": 2.7449903925336262e-05,
+    "total": 36430.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 22607.0,
+    "max": 22607.0,
+    "mean": 22607.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22607.0,
+    "iqr": 0.0,
+    "q1": 22607.0,
+    "q3": 22607.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22607.0,
+    "hd15iqr": 22607.0,
+    "ops": 4.4234086787278275e-05,
+    "total": 22607.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 26180.0,
+    "max": 26180.0,
+    "mean": 26180.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26180.0,
+    "iqr": 0.0,
+    "q1": 26180.0,
+    "q3": 26180.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26180.0,
+    "hd15iqr": 26180.0,
+    "ops": 3.819709702062643e-05,
+    "total": 26180.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 24219.0,
+    "max": 24219.0,
+    "mean": 24219.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24219.0,
+    "iqr": 0.0,
+    "q1": 24219.0,
+    "q3": 24219.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24219.0,
+    "hd15iqr": 24219.0,
+    "ops": 4.128989636236013e-05,
+    "total": 24219.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 28994.0,
+    "max": 28994.0,
+    "mean": 28994.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28994.0,
+    "iqr": 0.0,
+    "q1": 28994.0,
+    "q3": 28994.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28994.0,
+    "hd15iqr": 28994.0,
+    "ops": 3.4489894460922946e-05,
+    "total": 28994.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float64 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float64 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 22886.0,
+    "max": 22886.0,
+    "mean": 22886.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22886.0,
+    "iqr": 0.0,
+    "q1": 22886.0,
+    "q3": 22886.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22886.0,
+    "hd15iqr": 22886.0,
+    "ops": 4.369483527047103e-05,
+    "total": 22886.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float64 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float64 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 26018.0,
+    "max": 26018.0,
+    "mean": 26018.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26018.0,
+    "iqr": 0.0,
+    "q1": 26018.0,
+    "q3": 26018.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26018.0,
+    "hd15iqr": 26018.0,
+    "ops": 3.8434929664078716e-05,
+    "total": 26018.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float64 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float64 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 24592.0,
+    "max": 24592.0,
+    "mean": 24592.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24592.0,
+    "iqr": 0.0,
+    "q1": 24592.0,
+    "q3": 24592.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24592.0,
+    "hd15iqr": 24592.0,
+    "ops": 4.066363044892648e-05,
+    "total": 24592.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric float64 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric float64 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 29316.0,
+    "max": 29316.0,
+    "mean": 29316.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29316.0,
+    "iqr": 0.0,
+    "q1": 29316.0,
+    "q3": 29316.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29316.0,
+    "hd15iqr": 29316.0,
+    "ops": 3.411106562969027e-05,
+    "total": 29316.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric int32 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric int32 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 43891.0,
+    "max": 43891.0,
+    "mean": 43891.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 43891.0,
+    "iqr": 0.0,
+    "q1": 43891.0,
+    "q3": 43891.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 43891.0,
+    "hd15iqr": 43891.0,
+    "ops": 2.2783714201089062e-05,
+    "total": 43891.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric int32 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric int32 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 47464.0,
+    "max": 47464.0,
+    "mean": 47464.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 47464.0,
+    "iqr": 0.0,
+    "q1": 47464.0,
+    "q3": 47464.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 47464.0,
+    "hd15iqr": 47464.0,
+    "ops": 2.106859935951458e-05,
+    "total": 47464.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric int32 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric int32 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 21384.0,
+    "max": 21384.0,
+    "mean": 21384.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 21384.0,
+    "iqr": 0.0,
+    "q1": 21384.0,
+    "q3": 21384.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 21384.0,
+    "hd15iqr": 21384.0,
+    "ops": 4.676393565282454e-05,
+    "total": 21384.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric int32 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric int32 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 26293.0,
+    "max": 26293.0,
+    "mean": 26293.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26293.0,
+    "iqr": 0.0,
+    "q1": 26293.0,
+    "q3": 26293.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26293.0,
+    "hd15iqr": 26293.0,
+    "ops": 3.8032936523028945e-05,
+    "total": 26293.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric complex128 +3[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric complex128 +3[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 24366.0,
+    "max": 24366.0,
+    "mean": 24366.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24366.0,
+    "iqr": 0.0,
+    "q1": 24366.0,
+    "q3": 24366.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24366.0,
+    "hd15iqr": 24366.0,
+    "ops": 4.104079454978248e-05,
+    "total": 24366.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric complex128 +3[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric complex128 +3[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 27869.0,
+    "max": 27869.0,
+    "mean": 27869.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 27869.0,
+    "iqr": 0.0,
+    "q1": 27869.0,
+    "q3": 27869.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 27869.0,
+    "hd15iqr": 27869.0,
+    "ops": 3.588216297678424e-05,
+    "total": 27869.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric complex128 isnan[impl=pr1094,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric complex128 isnan[impl=pr1094,n=32]",
+   "params": {
+    "impl": "pr1094",
+    "n": 32
+   },
+   "param": "pr1094,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 24655.0,
+    "max": 24655.0,
+    "mean": 24655.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24655.0,
+    "iqr": 0.0,
+    "q1": 24655.0,
+    "q3": 24655.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24655.0,
+    "hd15iqr": 24655.0,
+    "ops": 4.0559724193875484e-05,
+    "total": 24655.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "symmetric complex128 isnan[impl=stream,n=32]",
+   "fullname": "stream_family_map_instructions::one-input maths::symmetric complex128 isnan[impl=stream,n=32]",
+   "params": {
+    "impl": "stream",
+    "n": 32
+   },
+   "param": "stream,32",
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 30414.0,
+    "max": 30414.0,
+    "mean": 30414.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 30414.0,
+    "iqr": 0.0,
+    "q1": 30414.0,
+    "q3": 30414.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 30414.0,
+    "hd15iqr": 30414.0,
+    "ops": 3.287959492339054e-05,
+    "total": 30414.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 abs, out=, one thread[impl=pr1094,n=400]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 abs, out=, one thread[impl=pr1094,n=400]",
+   "params": {
+    "impl": "pr1094",
+    "n": 400
+   },
+   "param": "pr1094,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006272000000000001,
+    "max": 0.0006272000000000001,
+    "mean": 0.0006272000000000001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006272000000000001,
+    "iqr": 0.0,
+    "q1": 0.0006272000000000001,
+    "q3": 0.0006272000000000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006272000000000001,
+    "hd15iqr": 0.0006272000000000001,
+    "ops": 1594.3877551020407,
+    "total": 0.0006272000000000001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 abs, out=, one thread[impl=stream,n=400]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 abs, out=, one thread[impl=stream,n=400]",
+   "params": {
+    "impl": "stream",
+    "n": 400
+   },
+   "param": "stream,400",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006896,
+    "max": 0.0006896,
+    "mean": 0.0006896,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0006896,
+    "iqr": 0.0,
+    "q1": 0.0006896,
+    "q3": 0.0006896,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0006896,
+    "hd15iqr": 0.0006896,
+    "ops": 1450.1160092807424,
+    "total": 0.0006896,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 abs, four threads[impl=pr1094,n=4000]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 abs, four threads[impl=pr1094,n=4000]",
+   "params": {
+    "impl": "pr1094",
+    "n": 4000
+   },
+   "param": "pr1094,4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02275,
+    "max": 0.02275,
+    "mean": 0.02275,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02275,
+    "iqr": 0.0,
+    "q1": 0.02275,
+    "q3": 0.02275,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02275,
+    "hd15iqr": 0.02275,
+    "ops": 43.956043956043956,
+    "total": 0.02275,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 abs, four threads[impl=stream,n=4000]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 abs, four threads[impl=stream,n=4000]",
+   "params": {
+    "impl": "stream",
+    "n": 4000
+   },
+   "param": "stream,4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02983,
+    "max": 0.02983,
+    "mean": 0.02983,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02983,
+    "iqr": 0.0,
+    "q1": 0.02983,
+    "q3": 0.02983,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02983,
+    "hd15iqr": 0.02983,
+    "ops": 33.523298692591354,
+    "total": 0.02983,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 copy, four threads[impl=pr1094,n=4000]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 copy, four threads[impl=pr1094,n=4000]",
+   "params": {
+    "impl": "pr1094",
+    "n": 4000
+   },
+   "param": "pr1094,4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02729,
+    "max": 0.02729,
+    "mean": 0.02729,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02729,
+    "iqr": 0.0,
+    "q1": 0.02729,
+    "q3": 0.02729,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02729,
+    "hd15iqr": 0.02729,
+    "ops": 36.64345914254306,
+    "total": 0.02729,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "one-input maths",
+   "name": "complex128 copy, four threads[impl=stream,n=4000]",
+   "fullname": "stream_family_map_instructions::one-input maths::complex128 copy, four threads[impl=stream,n=4000]",
+   "params": {
+    "impl": "stream",
+    "n": 4000
+   },
+   "param": "stream,4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0269,
+    "max": 0.0269,
+    "mean": 0.0269,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0269,
+    "iqr": 0.0,
+    "q1": 0.0269,
+    "q3": 0.0269,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0269,
+    "hd15iqr": 0.0269,
+    "ops": 37.174721189591075,
+    "total": 0.0269,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-29T23:38:49.248675+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_map_instructions",
+ "argv": [],
+ "profile": {
+  "name": "cloud-4c",
+  "timer": "time.perf_counter",
+  "env": {
+   "PYCAUSET_GUARD_PID": "24961"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.2
+}
