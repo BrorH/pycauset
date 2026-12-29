@@ -117,9 +117,10 @@ RULES: list[tuple] = [
     (lambda c, out: c.op.startswith("norm3_axis"), CAP,
      "norm(x, p, axis) of a generic p: AbsPower's term needs p, and the family's lanes are static "
      "(no parameter), so its columns are read by the transposed tiles (ACCESS_PLANNER.md, as above)"),
-    (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
-     "symmetric family, a line reduction below n = 6,144 (StreamFamily.hpp kMirroredRows; counts "
-     "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
+    (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op
+     and not c.op.startswith("count_nonzero"), CAP,
+     "symmetric family, a line reduction below n = 6,144 (StreamFamily.hpp kMirroredRows; sums and "
+     "counts read the stored rows at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
     (lambda c, out: ELEMENT[c.dtype] == 1 and _wider(out, c.dtype) and "_axis" not in c.op

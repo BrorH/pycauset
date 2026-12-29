@@ -32,7 +32,6 @@ using stream::join_lane;
 using stream::LaneOf;
 using stream::lanes_v;
 using stream::mirror_blind_v;
-using stream::mirrored_from;
 using stream::Mirror;
 using stream::positions_v;
 
@@ -131,13 +130,13 @@ Acc run(const MatrixBase& a, const Acc& init) {
             if (!b->is_transposed()) {
                 using T = Transposed<Acc>;
                 const MatrixBase* const in[] = {b.get()};
-                const core::Plan plan = entry_plan("reduce", in, 0);
+                const core::Plan plan = entry_plan("reduce", in, 0, false, stream::walk_bytes(a), Work::wanted);
                 return stream::total(Totals<C, T, Start<T>>{{T{init, b->cols(), b->rows()}}}, *b).acc;
             }
         }
     }
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan("reduce", in, 0);
+    const core::Plan plan = entry_plan("reduce", in, 0, false, stream::walk_bytes(a), Work::wanted);
     return stream::total(Totals<C, Acc, Start<Acc>>{{init}}, a);
 }
 

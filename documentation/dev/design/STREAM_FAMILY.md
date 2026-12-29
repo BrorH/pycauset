@@ -55,6 +55,7 @@ values itself (`values`, `scaled`, `repeat`) and declares how it uses them; what
 | `kNegates`, `kConjugates`, `kMirrorBlind` | a value may stand for its mirror too (a symmetric kind's stored half) |
 | `kExact` | the same answer however its spans are grouped (integers) |
 | `Lane`, `lanes`, `absorb`, `join` | down the columns it takes a row at a time |
+| `kLightLanes` | a value goes into its lane by one plain operation, about what reading it costs (sums, counts) |
 
 The step raises its own errors, so the operation's name is a field of the step. The call's plan and the trace
 name are made by the operation's entry (`Scans.cpp`).
@@ -81,9 +82,23 @@ For a step that merges:
 - **Columns** are cut into blocks of rows by panels of columns (`column_parts`), in parallel: lanes, or 64 columns transposed at a
   time, or 64 x 64 bits at a time.
 - **A symmetric kind** is read by its stored half: each value and its mirror in one call (one line), or each stored row as
-  a row's part and as a part of every column it crosses (`mirrored_totals`).
+  a row's part and as a part of every column it crosses (`mirrored_totals`). In memory, lines along the rows are read this
+  way for light lanes at every size, and for the rest from n = 6,144 (`kMirroredRows`): max and argmax were 1.3-2.5 times
+  faster by whole rows at n = 2,048 and up to 1.4 times faster by the stored rows at 8,000 (float64, int32, 4 threads).
 - **Bits** are counted by words (`picked`), a bit triangle's as a whole by the order layer.
 - **A pending element-wise result** is stepped as its rows are made (`made_total`); nothing n x n is written.
+
+**Sizes that fix the grouping of a float sum.** They are constants, not the plan's grant, because a float's digits depend on
+them and may not follow the memory that is free:
+
+| size | what it fixes |
+|---|---|
+| 64 KB to 4 MB (`flat_total`) | the parts of a whole matrix whose values lie side by side |
+| 2^21 values, 8 to 256 rows (`kTileValues`) | the rows whose column parts are stepped together in a symmetric kind |
+| 64 MB (`kStatesBytes`) | the most the blocks' running values take together, so how many blocks there are |
+
+`tests/engine/test_reduce_placement_bits.py` pins the digits on both sides of the first two (16 MB, n = 8,192). The third starts to
+matter past about 130,000 columns, too large for a test.
 
 The result is a triangle along the rows of an upper triangle or a diagonal when the step keeps zeros; otherwise
 dense. A transposed operand is walked as stored along the other axis and the result transposed (the entry does this).
@@ -94,8 +109,9 @@ The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "st
 "stream: mirrored lines"). A band is as many rows as
 the plan grants, so it shrinks when memory is tight; the values do not depend on it. A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
-checked between bands. A dense file's merged parts each walk their own rows by a cursor (`PartRows`): a band holds only two such
-parts, which would leave the other threads idle.
+checked between bands. The merged parts of one line through a file each walk their own rows by a cursor (a dense file's
+`PartRows`; a packed kind's or bits' through a reader of their own): a band holds only two such parts, which would leave the
+other threads idle. A reduction's entry declares what its walk holds of a file (`walk_bytes`) as the plan's work.
 
 ## The running sums' own rules
 
