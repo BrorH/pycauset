@@ -682,9 +682,9 @@ struct PackedRows {
     uint64_t piece = 0;
     std::optional<core::ReadRoute> route;
     PackedRows(const MatrixBase& m, const zip::Side<C>& S, bool allowed) : a(m), L(S.r.band_layout()) {
-        piece = std::min(io::kStreamPieceBytes / kSide, L.bytes / 32);
-        if (allowed && S.r.band_storage() && L.stored_rows() == a.rows() && piece >= io::kScanPieceBytes / 2)
-            route = io::explicit_route(S.r.band_storage(), L.base);
+        if (allowed && L.stored_rows() == a.rows()) route = S.r.band_route();
+        if (route) piece = std::min(io::kStreamPieceBytes / kSide, route->size / 32);
+        if (piece < io::kScanPieceBytes / 2) route.reset();  // (a small file: the band walk)
     }
     // body(t) for each of `parts` parts, kSide at a time, in order.
     template <typename Body>
