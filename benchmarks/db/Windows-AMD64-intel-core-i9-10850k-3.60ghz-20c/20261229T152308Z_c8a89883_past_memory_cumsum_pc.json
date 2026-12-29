@@ -1,0 +1,269 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c8a8988363c694016b9db9091cec91fae7ec9b43",
+  "time": "2026-12-29T14:37:12Z",
+  "author_time": "2026-12-29T14:37:12Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap42x3",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_cumsum_pc",
+   "name": "A_cumsum1[op=A_cumsum1]",
+   "fullname": "past_memory_cumsum_pc::past_memory_cumsum_pc::A_cumsum1[op=A_cumsum1]",
+   "params": {
+    "op": "A_cumsum1"
+   },
+   "param": "A_cumsum1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 791552000,
+    "kernel_peak_after": 1351757824,
+    "private_before": 791552000,
+    "peak_wset": 18727845888,
+    "device_read": 40339871232,
+    "device_written": 40363184128,
+    "ledger_read": 22134894592,
+    "ledger_written": 40327995392,
+    "ledger_mapped_read": 18194176000,
+    "ledger_mapped_written": 4608,
+    "outside_peak_private": 1351757824,
+    "lowest_available": 7477682176,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 0,
+     "read": 40328000000.0,
+     "write": 40328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 52.36804520000078,
+    "max": 52.36804520000078,
+    "mean": 52.36804520000078,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 52.36804520000078,
+    "iqr": 0.0,
+    "q1": 52.36804520000078,
+    "q3": 52.36804520000078,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 52.36804520000078,
+    "hd15iqr": 52.36804520000078,
+    "ops": 0.01909561443779049,
+    "total": 52.36804520000078,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_cumsum_pc",
+   "name": "A_cumsum0[op=A_cumsum0]",
+   "fullname": "past_memory_cumsum_pc::past_memory_cumsum_pc::A_cumsum0[op=A_cumsum0]",
+   "params": {
+    "op": "A_cumsum0"
+   },
+   "param": "A_cumsum0",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 867934208,
+    "kernel_peak_after": 1280188416,
+    "private_before": 789020672,
+    "peak_wset": 461869056,
+    "device_read": 40340366848,
+    "device_written": 40361639936,
+    "ledger_read": 40329949184,
+    "ledger_written": 40327995392,
+    "ledger_mapped_read": 0,
+    "ledger_mapped_written": 4608,
+    "outside_peak_private": 1280188416,
+    "lowest_available": 25905500160,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 0,
+     "read": 40328000000.0,
+     "write": 40328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 46.60807980000027,
+    "max": 46.60807980000027,
+    "mean": 46.60807980000027,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 46.60807980000027,
+    "iqr": 0.0,
+    "q1": 46.60807980000027,
+    "q3": 46.60807980000027,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 46.60807980000027,
+    "hd15iqr": 46.60807980000027,
+    "ops": 0.02145550737749969,
+    "total": 46.60807980000027,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_cumsum_pc",
+   "name": "A_cumsumflat[op=A_cumsumflat]",
+   "fullname": "past_memory_cumsum_pc::past_memory_cumsum_pc::A_cumsumflat[op=A_cumsumflat]",
+   "params": {
+    "op": "A_cumsumflat"
+   },
+   "param": "A_cumsumflat",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 868257792,
+    "kernel_peak_after": 1277747200,
+    "private_before": 789344256,
+    "peak_wset": 459243520,
+    "device_read": 40331752960,
+    "device_written": 40364519424,
+    "ledger_read": 40330391552,
+    "ledger_written": 40327995392,
+    "ledger_mapped_read": 0,
+    "ledger_mapped_written": 4608,
+    "outside_peak_private": 1277747200,
+    "lowest_available": 25907576832,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 0,
+     "read": 40328000000.0,
+     "write": 40328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 47.36833509999997,
+    "max": 47.36833509999997,
+    "mean": 47.36833509999997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 47.36833509999997,
+    "iqr": 0.0,
+    "q1": 47.36833509999997,
+    "q3": 47.36833509999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 47.36833509999997,
+    "hd15iqr": 47.36833509999997,
+    "ops": 0.02111114941846459,
+    "total": 47.36833509999997,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_cumsum_pc",
+   "name": "S_cumsum1[op=S_cumsum1]",
+   "fullname": "past_memory_cumsum_pc::past_memory_cumsum_pc::S_cumsum1[op=S_cumsum1]",
+   "params": {
+    "op": "S_cumsum1"
+   },
+   "param": "S_cumsum1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 785252352,
+    "kernel_peak_after": 2267869184,
+    "private_before": 783028224,
+    "peak_wset": 10638606336,
+    "device_read": 95270926848,
+    "device_written": 73906438144,
+    "ledger_read": 55419068416,
+    "ledger_written": 73727995904,
+    "ledger_mapped_read": 0,
+    "ledger_mapped_written": 4096,
+    "outside_peak_private": 2267869184,
+    "lowest_available": 15694565376,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 0,
+     "peak": 0,
+     "read": 36864384000.0,
+     "write": 73728000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 663.7578376999991,
+    "max": 663.7578376999991,
+    "mean": 663.7578376999991,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 663.7578376999991,
+    "iqr": 0.0,
+    "q1": 663.7578376999991,
+    "q3": 663.7578376999991,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 663.7578376999991,
+    "hd15iqr": 663.7578376999991,
+    "ops": 0.0015065735471615981,
+    "total": 663.7578376999991,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-29T15:23:07.890743+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_cumsum_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1075-a97e426b",
+  "pycauset": "C:\\scratch\\pr1075_a97e426b",
+  "script": "p2_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.128
+}

@@ -1249,6 +1249,17 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 882 | memory | A write through a mask of one band of rows holds 16 bytes for each true element | Windows PC (32 GB), `A[mask] = 1`, A float64 of n = 71,000 (40 GB on a file), the mask true on 10,142 whole rows (720M elements): 11.6 GB of private memory, 4 GB left free, the same at 30c73c11 and c8db0dda. A random mask with a quarter true (1.26 billion elements) adds 1.2 GB | the PC check, 28 December (benchmarks/db, suite `cleanup_moves_pc_3`) | not looked for; the size is that of a list of two 8-byte positions an element | open (Part B list) |
 | 883 | reads of a file on several threads: read-ahead read twice | `A.sum(axis=0)` of a 68.7 MiB float64 file, read explicitly past the memory, has the device read 0.46 to 3.94 MiB more than the engine asked for on 2 or 4 threads, 0.0 on one; `pc.sum(A)` 0.0 | 48 calls on 2 and 4 threads and 8 on one, on a cloud Linux machine, the process's own device counter against the I/O ledger, 28 December. Found behind catalog 879, whose test now meters on one thread and so no longer sees it | not traced in the engine. The reading that fits: the system reads ahead past one thread's piece, a neighbour's `let_go_read` (`core/ReadRoute.cpp`) drops those pages with its own, and they are read again | open: a real cost of the read route, at most 6% here (owner: the Part B lead; belongs to the step that finishes explicit reads) |
 | 884 | CI step hangs | The Linux CI step "No operation needs quadratic RAM past the memory" (10 to 25 s) sometimes does not end: 75 and 45 minutes, both cancelled by hand | Actions run 52371265723, both attempts, 28 December, on PR 1060, which changes no engine file; a third run of the same engine passed in 25 s. The same step ran over 40 and 75 minutes on 25 and 26 December (catalog 859, marked fixed since). Not reproduced on a cloud machine in 5 runs | not known, nor which case: the step printed nothing before it was cancelled. Not NumPy 2.6.0, which the hanging runs were the first to use: the third run used it too. The slowest case is `eigvals_arnoldi(A, 4)` (8 to 14 s alone), the case of 859 | open (owner: the Part B lead). Since PR 1060 the step prints each case, prints every thread's stack after 2 minutes and ends after 10, so the next hang names itself |
+| 885 | ooc / memory | `pc.eye(n) + 1` larger than the memory takes the free memory under 2 GB | Windows PC (32 GB), r2 at 123ac880: n = 71,000 (a 40 GB result): the guard of the test stopped it after 9 and 13 s, in two runs of two. Private bytes grew 0.8 GB, the working set was 25.6 GB and 18.5 GB of modified pages waited for the disk. The plan streams the result. Whether it would have recovered is not known. `A + 1` of a file of the same size keeps 8 GB free | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for; the counters fit a result written through the mapping | open (Part B list) |
+| 886 | ooc / memory | `lu` and `inv` of a matrix that just fits go over their planned memory and take the free memory under 2 GB | Windows PC (32 GB), r2 at 123ac880: dense float64 n = 54,000 (23.3 GB on a file): `lu` stopped by the guard after 310 s with 24.9 GB of private memory added (plan 23.4), `inv` after 339 s with 25.7 (plan 24.4). `solve` and `slogdet` finish in 287 and 275 s with 3.0 GB free, 24.1 GB against 23.4 | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 887 | ooc | A write at scattered positions of a matrix on a file reads and writes the file again and again, with no plan | Windows PC (32 GB), r2 at 123ac880: `A[rows, cols] = V`, A float64 of n = 71,000 (40 GB), 20M random positions: not finished after 15 minutes, 215 GB read and 54 GB written | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 888 | ooc / speed | `cumsum(S, axis=1)` of a symmetric matrix on a file reads 2.6 times its plan | Windows PC (32 GB), r2 at 123ac880: n = 96,000 (36.9 GB): 702 s, 95.7 GB read where the plan says 36.9. The triangular matrix of the same size takes 51 s and reads 36.9 GB. Values equal NumPy. PR 1061 (0fdf2fe7) and PR 1075 (a97e426b) take 662 and 664 s and read the same | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 889 | ooc / plan | `eigvalsh(S, k=4)` reads more than its plan | Windows PC (32 GB), r2 at 123ac880: n = 96,000 (36.9 GB): not finished after 15 minutes with 884 GB read, where the plan says 590 GB (16 passes) for the whole call; 2.2 GB of private memory against 0.5 | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for; see 528 for the number of passes | open (Part B list) |
+| 890 | ooc / plan | A product past the memory reads twice and writes three times what its plan says | Windows PC (32 GB), r2 at 123ac880: `B @ B`, dense float64 n = 48,000 (18.4 GB): 585 s, 36.1 GB read (plan 18.4), 60.0 GB written (plan 18.4). Values equal NumPy | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 891 | speed | A causal product whose operand is small and whose result is past the memory takes far over 15 minutes | Windows PC (32 GB), r2 at 123ac880: `C @ C`, causal bits of n = 150,000 (1.4 GB; 45 GB result): stopped after 15 minutes with 4.7 GB written and 1.5 GB read. Memory stays free, so the time is in the computing | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 892 | ooc / speed | The sum of all elements of a triangular or symmetric matrix on a file takes 5 to 6 times the same matrix's column sums | Windows PC (32 GB), r2 at 123ac880: n = 96,000 (36.9 GB): `T.sum()` 105 s and `S.sum()` 107 s, `sum(axis=0)` 19 s for both, `sum()` of a 40.3 GB dense matrix 18 s. The bytes match the plan. PR 1084 (f489c683, not merged when this was written) takes 15.6 and 14.8 s | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 893 | plan | The plan's bytes are not what the call reads and writes | Windows PC (32 GB), r2 at 123ac880: read, measured / planned in GB: `trace(A @ A)` 114.9 / 40.3, `A @ v` 40.3 / 0, `T * T` and `S * S` with one operand twice 36.9 / 73.7, `C * C` 40 / 80, `cholesky` 12.0 / 23.3 (and 11.8 / 0 written), `A[rows]` with half the rows 16.9 / 40.3. `_plan_preview` of `divmod` shows the first of its two calls only | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | partly: an operand given twice is counted twice | open (Part B list) |
+| 894 | plan / memory | The plan's memory leaves out what the call works with | Windows PC (32 GB), r2 at 123ac880: private memory added, measured / planned in GB: `kron` 7.2 / 0 (40 GB result), `A.T.copy()` 4.9 / 0 (40 GB), `A @ v` 0.8 / 0.14, `cumsum(S, axis=1)` 1.5 / 0; streamed maps, sums and scans 0.1 to 0.9 / 0 | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | not looked for | open (Part B list) |
+| 895 | plan | Calls past the memory that have no plan | Windows PC (32 GB), r2 at 123ac880: `_plan_preview` finds none, so the preview runs the call: `save`, `nonzero`, `argwhere`, `concatenate`, `arange`, `v[positions]` (880), and every write into a matrix (`A[::2, ::2] = 1`, a mask (882), positions, a transpose (881)) | the PC sweep, 29 December (benchmarks/db, suite `past_memory_pc`) | no plan is made on these routes | open (Part B list) |
 
 ### The scorecard at planner v1 (2026-12-22, 01:48-03:00 UTC; cloud)
 `residency.py --cases scorecard`, `--balloon 10` (5.6 GB left of 15 GB, no swap), `--guard-each 1024`,
@@ -1837,3 +1848,101 @@ The same on Linux (the cloud container, the 16.1 GiB file at n = 46,000, 10 GiB 
 route's, not the system's. (`max`'s first new run, 173 s with one read, was the first measurement
 after the container had been busy; it did not repeat.) To reproduce:
 `python benchmarks/residency.py --cases pc_queue --only "argmax(A,axis=0)" --n 46000 --balloon 10 --dir DIR`.
+
+## Past the memory on the Windows PC, 29 December 2026
+
+Runs: `benchmarks/db`, suite `past_memory_pc`. Findings 880 to 882 and 885 to 895.
+
+r2 at 123ac880, MSVC build, Windows 11, i9-10850K, 32 GB (26 to 28 GB free at the start of a call), NumPy 2.4.0 as the oracle. One run each, one process each, operand files not in memory at the start. A guard outside the process stopped a call after 15 minutes, or when free memory fell under 2 GB, or free disk under 30 GB. Measured / planned in GB. "Peak" is private memory added by the call (the kernel's own peak counter); bytes are the drive's, whole machine. "Values" compares chosen rows and sums with NumPy (products and factorizations through a random vector, to 1e-8 or better).
+
+Operands: A dense float64 71,000 (40.3 GB). T, S triangular and symmetric float64 96,000 (36.9 GB). C causal bits 800,000 (40 GB). a and s two dense matrices of 54,000 (23.3 GB each). b dense 48,000 (18.4 GB). V vector 3 billion float64 (24 GB). K causal bits 150,000 (1.4 GB).
+
+### Once through
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| A + 1 | finished | 48.8 s | 0.55 / 0 | 40.3 / 40.3 | 40.4 / 40.3 | 8.1 | equal |
+| A > 0.5 | finished | 18.9 s | 0.78 / 0.63 | 40.3 / 40.3 | 0 / 0 | 7.8 | equal |
+| abs(A) | finished | 51.0 s | 0.55 / 0 | 40.3 / 40.3 | 40.4 / 40.3 | 8.1 | equal |
+| cumsum(A, axis=1) | finished | 52.0 s | 0.56 / 0 | 40.4 / 40.3 | 40.4 / 40.3 | 7.9 | equal |
+| A.sum() | finished | 18.3 s | 0.14 / 0 | 40.3 / 40.3 | 0 / 0 | 8.5 | equal |
+| A.sum(axis=0) | finished | 16.0 s | 0.21 / 0 | 40.4 / 40.3 | 0 / 0 | 8.4 | equal |
+| a * s | finished | 19.9 s | 23.5 / 23.3 | 46.7 / 46.7 | 0.1 / 0 | 4.7 | equal |
+| divmod(a, x) | finished | 39.6 s | 23.6 / 23.3 | **46.7 / 23.3** | **23.3 / 0** | 4.8 | equal; two calls, the preview shows the first |
+| T.sum() | finished | **105.2 s** | 0.88 / 0 | 36.9 / 36.9 | 0 / 0 | 7.5 | equal |
+| T.sum(axis=0) | finished | 19.1 s | 0.10 / 0 | 36.9 / 36.9 | 0 / 0 | 25.5 | equal |
+| T + 1 (becomes dense) | finished | 80.0 s | 0.74 / 0 | 37.1 / 36.9 | 73.8 / 73.7 | 7.4 | equal |
+| T * T | finished | 54.2 s | 0.62 / 0 | **36.9 / 73.7** | 36.9 / 36.9 | 7.7 | equal |
+| T > 0.5 | finished | 17.0 s | 0.76 / 0.58 | 36.9 / 36.9 | 0 / 0 | 7.3 | equal |
+| abs(T) | finished | 46.7 s | 0.61 / 0 | 36.9 / 36.9 | 36.9 / 36.9 | 7.6 | equal |
+| cumsum(T, axis=1) | finished | 51.4 s | 0.60 / 0 | 36.9 / 36.9 | 36.9 / 36.9 | 7.5 | equal |
+| S.sum() | finished | **107.1 s** | 0.88 / 0 | 36.9 / 36.9 | 0 / 0 | 7.9 | equal |
+| S.sum(axis=0) | finished | 18.6 s | 0.39 / 0 | 36.9 / 36.9 | 0 / 0 | 25.6 | equal |
+| S + 1 | finished | 47.6 s | 0.60 / 0 | 37.0 / 36.9 | 36.9 / 36.9 | 7.5 | equal |
+| S * S | finished | 47.4 s | 0.62 / 0 | **36.9 / 73.7** | 36.9 / 36.9 | 7.4 | equal |
+| S > 0.5 | finished | 16.9 s | 1.37 / 1.16 | 36.9 / 36.9 | 0 / 0 | 6.7 | equal |
+| abs(S) | finished | 45.4 s | 0.60 / 0 | 37.1 / 36.9 | 36.9 / 36.9 | 7.5 | equal |
+| cumsum(S, axis=1) (becomes dense) | finished | **701.6 s** | **1.48 / 0** | **95.7 / 36.9** | 74.2 / 73.7 | 17.5 | equal |
+| C.sum() | finished | 16.0 s | 0.18 / 0 | 40.1 / 40.0 | 0.1 / 0 | 7.6 | not checked |
+| C.sum(axis=0) | finished | 14.5 s | 0.54 / 0 | 40.0 / 40.0 | 0 / 0 | 7.5 | not checked |
+| C > 0.5 | finished | 59.6 s | 0.45 / 0 | 40.0 / 40.0 | 40.0 / 40.0 | 7.3 | equal |
+| C * C | finished | 61.0 s | 0.46 / 0 | **40.0 / 80.0** | 40.0 / 40.0 | 7.3 | equal |
+| abs(C) | finished | 0.0 s | 0 / 0 | 0 / 0 | 0 / 0 | | equal |
+| C + 1 | refused at once | 0.0 s | | | plan 640 | | "would write about 640000000000 bytes ... its disk has 58253938688 bytes free" |
+| cumsum(C, axis=1) | refused at once | 0.0 s | | | plan 2,560 | | same message, 2,560 GB |
+| load | finished | 2.4 s | 0.08 / no plan | 0 | 0 | 28.5 | equal |
+| save(A) | finished | 58.1 s | 0.56 / no plan | 40.3 | 40.4 | 8.2 | equal |
+
+### Scattered
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| A[rows], half the rows | finished | 10.9 s | 20.2 / 20.2 | **16.9 / 40.3** | 0 / 0 | 5.4 | equal |
+| A[:, cols], half the columns | finished | 26.6 s | 20.2 / 20.2 | 40.4 / 40.3 | 0 / 0 | 4.3 | equal |
+| A[mask], a quarter true | finished | 23.9 s | 10.1 / 10.1 | 41.3 / 40.3 | 0 / 0 | 13.9 | equal |
+| A[mask] = 1, band of whole rows (882) | finished | 66.4 s | **11.6 / no plan** | 47.2 | 46.5 | 3.9 | equal |
+| A[::2, ::2] = 1 | finished | 105.0 s | 0.08 / no plan | 61.6 | 60.3 | 7.0 | equal |
+| A[rows, cols] = V, 20M points | **stopped, 15 min** | over 900 s | 1.84 / no plan | **215.3** | 54.3 | 6.5 | |
+| V[positions], 750M positions (880) | **stopped, 15 min** | over 900 s | **12.9 / no plan** | **617.3** | 0.1 | 4.3 | |
+| nonzero(a) | finished | 82.6 s | 1.32 / no plan | 23.3 | 46.7 | 27.5 | equal |
+| argwhere(a) | finished | 65.7 s | 0.73 / no plan | 23.3 | 46.7 | 28.0 | equal |
+
+### Tiles
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| A.T.copy() | finished | 178.5 s | **4.91 / 0** | 43.0 / 40.3 | 40.4 / 40.3 | 5.7 | equal |
+| Z = A.T; Z[...] = 1.5 (881) | **stopped, memory** | 102 s | 0.87 / no plan | 55.0 | 45.3 | 1.96 | |
+| A @ v | finished | 19.7 s | **0.81 / 0.14** | **40.3 / 0** | 0 / 0 | 8.5 | equal |
+| b @ b, 48,000 | finished | 584.7 s | 19.2 / 24.4 | **36.1 / 18.4** | **60.0 / 18.4** | 6.4 | equal |
+| trace(A @ A) | finished | 78.1 s | 0.23 / 0.17 | **114.9 / 40.3** | 0 / 0 | 7.9 | not checked |
+| K @ K, causal bits 150,000 | **stopped, 15 min** | over 900 s | 1.17 / 1.41 | 1.5 / 1.4 | 4.7 so far / 45.0 | 24.7 | |
+
+### Slabs (factorizations, n = 54,000, 23.3 GB)
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| cholesky | finished | 180.9 s | 12.8 / 12.0 | **12.0 / 23.3** | **11.8 / 0** | 11.4 | equal |
+| solve | finished | 286.9 s | 24.1 / 23.4 | 23.7 / 23.3 | 0.1 / 0 | 3.0 | equal |
+| slogdet | finished | 274.9 s | 24.1 / 23.3 | 23.7 / 23.3 | 0.1 / 0 | 3.0 | not checked |
+| lu | **stopped, memory** | 310 s | 24.9 so far / 23.4 | 23.7 / 23.3 | 0.8 / 0 | 1.99 | |
+| inv | **stopped, memory** | 339 s | 25.7 so far / 24.4 | 23.5 / 23.3 | 0.6 so far / 23.3 | 1.96 | |
+
+### Sweeps
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| eigvalsh(S, k=4) | **stopped, 15 min** | over 900 s | **2.23 / 0.47** | **884.5 so far / 589.8** | 0.2 / 0 | 6.3 | |
+
+### Generate and assemble
+
+| Call | Ended | Time | Peak | Read | Written | Lowest free | Values |
+|---|---|---|---|---|---|---|---|
+| eye(71000) + 1 | **stopped, memory, twice** | 9 and 13 s | 0.79 / 0 | 0 / 0 | 4.8 and 9.1 so far / 40.3 | 1.86 | |
+| flip(A) | finished | 63.4 s | 0.72 / 0 | 40.3 / 40.3 | 40.4 / 40.3 | 27.6 | equal |
+| concatenate([a, s]) | finished | 42.1 s | 23.6 / no plan | 46.7 | 23.4 | 5.2 | equal |
+| kron | finished | 32.5 s | **7.20 / 0** | 0 / 0 | 40.4 / 40.4 | 22.0 | equal |
+| arange(5e9) | finished | 35.0 s | 0.76 / no plan | 0 | 40.0 | 28.2 | equal |
+| eye | finished | 0.0 s | 0 | 0 | 0 | | equal |
+
+Bytes for stopped calls run up to the moment of the stop. Whether a call stopped at 2 GB free would have recovered or frozen the machine is not known.
