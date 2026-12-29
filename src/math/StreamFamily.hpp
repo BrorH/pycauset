@@ -97,6 +97,13 @@ Rows rows_by(const zip::Side<C>& S) {
     return !S.bits && (S.r.tiles() || S.r.reads_rows()) ? Rows::Bulk : Rows::Single;
 }
 
+// Whether each row is one span of values (zip::piece_of has nothing to cut in it).
+template <typename C>
+bool one_span(const zip::Side<C>& S) {
+    C d;
+    return !S.col_bc && !S.row_bc && !S.bits && !S.r.zeros_known() && !S.r.diagonal_constant(d);
+}
+
 // Row i's columns [j0, j1) as values into `to`, whatever they are stored as.
 template <typename C>
 void fill_row(const zip::Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1, zip::Lazy<C>& one, C* to) {
@@ -775,9 +782,10 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, zip::Side<
     return merge_parts(part, 0, part.size());
 }
 
-// A line along each row: along_rows' tiles, each row's running value kept in out.
+// A line along each row: along_rows' tiles, each row's running value kept in out. A dense file past the memory
+// by PartRows, a 64th of the rows a part: a band walk has one read under way at a time (3-6x slower for 128 MB).
 template <typename Step, typename C>
-void row_totals(const Step& step, zip::Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
+void row_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
     const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
     const Rows by = rows_by(S);
     bool scaled = false;  // (a factor the step applies in its own loop)
@@ -785,6 +793,33 @@ void row_totals(const Step& step, zip::Side<C>& S, uint64_t rows, uint64_t n, st
     const uint64_t cost = S.bits ? (n + 31) / 32 : n;  // (bits are counted, not read)
     const uint64_t tile = tile_rows(S, by, rows, n, cost), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
     const uint64_t read = by == Rows::Bulk ? tile : by == Rows::Stored && !scaled ? some : 0;  // rows read at once
+    const bool whole = by == Rows::Stored || (by == Rows::Single && one_span(S));  // (a dense row: nothing to cut)
+    const auto totals = [&](uint64_t r0, uint64_t r1, const C* x, zip::Scratch<C>& sc) {
+        for (uint64_t i = r0; i < r1; ++i) {
+            const C* row = x ? x + (i - r0) * n : nullptr;
+            if (whole && !scaled) {
+                at(out[i], 0);
+                out[i].values(row ? row : S.r.segment(S.row(i), 0, n, sc.a.get()), n, Mirror::None);
+                continue;
+            }
+            if constexpr (rules::Rules<C>::scaled_reads)
+                if (scaled) {
+                    at(out[i], 0), out[i].scaled(S.r.scaled_row(i, 0), n, S.r.scale(), Mirror::None);
+                    continue;
+                }
+            cut_row(step, out[i], S, i, 0, n, sc, row, static_cast<C*>(nullptr));
+        }
+        return true;
+    };
+    if (const PartRows<C> file(a, S, true); file.on) {
+        const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;
+        const core::Plan held = core::Plan::loop("stream: parts", parts, file.scratch_bytes(1) + zip::scratch_bytes<C>(n, n, 1));
+        return ParallelForFew(parts, [&](size_t t) {
+            zip::Scratch<C> sc(n, n, 1);
+            file.rows(t * part, std::min(rows, (t + 1) * part), 1,
+                      [&](uint64_t r0, uint64_t r1, const C* x) { return totals(r0, r1, x, sc); });
+        });
+    }
     each_tile<C>(S, rows, tile, cost,
                  (S.r.contiguous() ? 0 : read * n) * sizeof(C) + zip::scratch_bytes<C>(n, n, 1), [&](uint64_t i0, uint64_t i1) {
         const core::PoolScratch<C> buf(S.r.contiguous() ? 0 : std::min(read, i1 - i0) * n);
@@ -792,8 +827,7 @@ void row_totals(const Step& step, zip::Side<C>& S, uint64_t rows, uint64_t n, st
         for (uint64_t r0 = i0; r0 < i1;) {
             const uint64_t r1 = read ? std::min(i1, r0 + read) : i1;
             const C* x = read ? rows_block(S, by, r0, r1, n, buf.get()) : nullptr;
-            for (uint64_t i = r0; i < r1; ++i)
-                cut_row(step, out[i], S, i, 0, n, sc, x ? x + (i - r0) * n : nullptr, static_cast<C*>(nullptr));
+            totals(r0, r1, x, sc);
             r0 = r1;
         }
     });
@@ -1299,7 +1333,7 @@ std::vector<typename Step::State> line_totals(const Step& step, const MatrixBase
                 return mirrored_totals<true>(step, S, n, m, by_rows, out), out;
         mirrored_totals<false>(step, S, n, m, by_rows, out);
     } else if (by_rows) {
-        row_totals(step, S, rows, n, out);
+        row_totals(step, a, S, rows, n, out);
     } else {
         column_totals(step, a, S, rows, n, out);
     }
