@@ -55,6 +55,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "tools" / "doors.json"
+LIST_GCC = "13"  # the g++ whose reports the list holds (CI's job runs on the system that ships it)
 BY_HAND = ROOT / "tools" / "doors_by_hand.tsv"
 PLANTED = ROOT / "tools" / "doors_planted.cpp"
 STATUS = re.compile(r"(waits|stays|held)(?: (\d+))?: \S")
@@ -204,6 +205,20 @@ def as_gcc(use: Use, declared: str, classes: frozenset[str]) -> Use | None:
 
 def is_msvc(entry: dict) -> bool:
     return bool(re.search(r"\bcl(?:\.exe)?\"?\s", entry["command"], re.I)) and os.name == "nt"
+
+
+def other_compiler(build: Path) -> str | None:
+    """The list is what one compiler reports: another g++ counts differently (15 is silent on a plain local of a
+    marked class), so its count is no verdict."""
+    entry = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))[0]
+    if is_msvc(entry):
+        return None
+    version = subprocess.run([flags(entry)[0], "-dumpfullversion", "-dumpversion"], capture_output=True,
+                             text=True).stdout.strip()
+    if version.split(".")[0] == LIST_GCC:
+        return None
+    return (f"tools/doors.json is the list of g++ {LIST_GCC}, and {build} compiles with version "
+            f"{version or '?'}: configure it with -DCMAKE_CXX_COMPILER=g++-{LIST_GCC}")
 
 
 def flags(entry: dict) -> list[str]:
@@ -369,7 +384,11 @@ def main() -> int:
     args = sys.argv[1:]
     if "--build" not in args:
         sys.exit(__doc__)
-    uses, errors = compiled(Path(args[args.index("--build") + 1]).resolve())
+    build = Path(args[args.index("--build") + 1]).resolve()
+    if other := other_compiler(build):
+        print(other)
+        return 1
+    uses, errors = compiled(build)
     if errors:
         print("\n".join(errors[:40]))
         return 1

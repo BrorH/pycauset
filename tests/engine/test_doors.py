@@ -1,6 +1,7 @@
 """The compiler's list of ways around the shared layers (tools/check_doors.py; LAYER_ENFORCEMENT.md §2.6): what
 it holds a change to. That the compiler reports each kind of door is tried by the check itself on every run
 (tools/doors_planted.cpp), on the job that has the sources configured."""
+import json
 import sys
 from pathlib import Path
 
@@ -131,3 +132,13 @@ def test_what_msvc_reports_is_read_as_gcc_would_say_it(tmp_path, monkeypatch, de
 
 def test_the_marked_classes_are_found():
     assert {"Reader", "BlockMatrix", "Destination"} <= check_doors.marked_classes()
+
+
+def test_another_compiler_is_refused(tmp_path, monkeypatch):
+    # The list is one compiler's: g++ 15 reported 12 rows lower, which reads as uses that are gone.
+    (tmp_path / "compile_commands.json").write_text(json.dumps(
+        [{"directory": str(tmp_path), "file": "a.cpp", "command": "g++ -o a.o -c a.cpp"}]))
+    for version, refused in (("13.3.0", False), ("15.2.0", True), ("", True)):
+        monkeypatch.setattr(check_doors.subprocess, "run",
+                            lambda *a, v=version, **k: check_doors.subprocess.CompletedProcess(a, 0, stdout=v + "\n"))
+        assert bool(check_doors.other_compiler(tmp_path)) is refused, version

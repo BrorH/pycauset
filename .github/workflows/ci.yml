@@ -410,6 +410,7 @@ jobs:
   doors:
     # The compiler's list of every place that goes around a shared layer, held to tools/doors.json
     # (LAYER_ENFORCEMENT.md §2.6): every engine source compiled for its messages only, beside the tests.
+    # Linux is the system that ships g++ 13, whose reports the list holds (LIST_GCC in the script).
     # Windows, for the code that is compiled there only: the batch tier (and `full-ci` PRs).
     name: doors (the compiler's list) · ${{ matrix.os }}
     needs: scope
@@ -419,7 +420,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
     defaults:
       run:
         shell: bash

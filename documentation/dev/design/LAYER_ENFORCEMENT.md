@@ -170,6 +170,8 @@ reader, a layout's bytes. For those the compiler makes the list.
   dependent type. `tools/doors.json` holds the uses outside each layer's own files: one row for a file, a function and a
   name, with the number of places and what becomes of them (`waits:` a step of the cleanup, `stays:` with its reason,
   `held:` counted and not judged). No line numbers, so an edit elsewhere changes nothing.
+  The list is g++ 13's: compilers differ in what they report (g++ 15 is silent on a plain local of a marked class), so
+  the script refuses another version and CI's job runs on the system that ships 13.
 - **What fails.** A use that is not on the list, and a row whose uses are gone, until the list follows
   (`--update`). A count that rises is a declared exception (§6). A use may move within its file. A function that moves
   to another file with all its uses is followed and is no rise. A mark taken off a door that is still used is an
