@@ -1,0 +1,163 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "385ec9f6a2c2cb4e514f2073b7e849a1aec20f15",
+  "time": "2026-12-29T22:34:32Z",
+  "author_time": "2026-12-29T22:34:32Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-jsudza",
+  "subject": "Benchmark database: batch run at deb7decc [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_reduce_sym_pc",
+   "name": "S_sum1[op=S_sum1]",
+   "fullname": "past_memory_reduce_sym_pc::past_memory_reduce_sym_pc::S_sum1[op=S_sum1]",
+   "params": {
+    "op": "S_sum1"
+   },
+   "param": "S_sum1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 770539520,
+    "kernel_peak_after": 1157840896,
+    "private_before": 767676416,
+    "peak_wset": 980865024,
+    "device_read": 28904113664,
+    "device_written": 3497984,
+    "ledger_read": 0,
+    "ledger_written": 0,
+    "ledger_mapped_read": 0,
+    "ledger_mapped_written": 0,
+    "outside_peak_private": 1157840896,
+    "lowest_available": 24769646592,
+    "numpy": true,
+    "digest": "373caf747b3b6984",
+    "plan": {
+     "refused": false,
+     "work": 251658240,
+     "peak": 251658240,
+     "read": 28900340000.0,
+     "write": 0.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.61659530000179,
+    "max": 14.61659530000179,
+    "mean": 14.61659530000179,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14.61659530000179,
+    "iqr": 0.0,
+    "q1": 14.61659530000179,
+    "q3": 14.61659530000179,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.61659530000179,
+    "hd15iqr": 14.61659530000179,
+    "ops": 0.0684153853531046,
+    "total": 14.61659530000179,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_memory_reduce_sym_pc",
+   "name": "S_sum[op=S_sum]",
+   "fullname": "past_memory_reduce_sym_pc::past_memory_reduce_sym_pc::S_sum[op=S_sum]",
+   "params": {
+    "op": "S_sum"
+   },
+   "param": "S_sum",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 773042176,
+    "kernel_peak_after": 1391124480,
+    "private_before": 768114688,
+    "peak_wset": 18283581440,
+    "device_read": 28924989440,
+    "device_written": 26976256,
+    "ledger_read": 11291320320,
+    "ledger_written": 0,
+    "ledger_mapped_read": 17609789952,
+    "ledger_mapped_written": 0,
+    "outside_peak_private": 1391124480,
+    "lowest_available": 7591190528,
+    "numpy": true,
+    "digest": "23009ce1faa15277",
+    "plan": {
+     "refused": false,
+     "work": 251658240,
+     "peak": 251658240,
+     "read": 28900340000.0,
+     "write": 0.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 91.46210369999608,
+    "max": 91.46210369999608,
+    "mean": 91.46210369999608,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 91.46210369999608,
+    "iqr": 0.0,
+    "q1": 91.46210369999608,
+    "q3": 91.46210369999608,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 91.46210369999608,
+    "hd15iqr": 91.46210369999608,
+    "ops": 0.010933490041734552,
+    "total": 91.46210369999608,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-29T22:36:46.649452+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_reduce_sym_pc",
+ "argv": [
+  "last"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-7aff8f46",
+  "pycauset": "C:\\scratch\\r2_7aff8f46",
+  "script": "p2_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.149
+}
