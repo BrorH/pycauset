@@ -688,11 +688,16 @@ void place_picked(T* __restrict d, const uint64_t* __restrict k, const R* __rest
 }
 
 // Selected rows [r0, r1) x columns [c0, c1) of rows_into's row route into dst (c1 - c0 values a row),
-// on this thread. A run of columns in its own type is read into its place, no buffer between.
+// on this thread. A run of columns in its own type is read into its place, no buffer between, or
+// (`buffered`) a block at a time into one, each row then one copy.
 template <typename T, typename R>
-void selected_block(const RowSource<R>& src, Positions rows, const Columns& cols, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1, T* dst) {
+void selected_block(const RowSource<R>& src, Positions rows, const Columns& cols, bool buffered, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1, T* dst) {
     const uint64_t w = c1 - c0;
     if constexpr (std::is_same_v<R, T>) {
+        if (buffered)
+            return each_selected(src, rows, cols, r0, r1, c0, c1, [&](uint64_t r, uint64_t, uint64_t, const R* x, uint64_t) {
+                std::memcpy(dst + (r - r0) * w, x, w * sizeof(T));
+            });
         if (cols.run) {
             const uint64_t j0 = cols.lo + c0, j1 = cols.lo + c1;
             for (uint64_t r = r0, e; r < r1; r = e) {
@@ -834,12 +839,15 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, Out& out, ui
     const uint64_t nc = cols.size();
     const Columns sel(cols);
     const RowSource<R> src(a, rows.size(), sel.by_parts);
+    // A result the processor's cache does not hold: its rows are read into a buffer it holds and written
+    // with one copy each, not in the parts a class reads them in (a triangle's zeros and its values).
+    const bool buffered = sel.run && !sel.by_parts && rows.size() * nc * sizeof(T) > last_cache_bytes();
     io::write_rows<T>(out, width * sel.work(), [&](uint64_t i0, uint64_t i1, T* dst) {
         const uint64_t f0 = i0 * width, f1 = i1 * width;
         for (uint64_t f = f0; f < f1;) {
             const uint64_t r = f / nc, c = f % nc, c1 = std::min(nc, c + (f1 - f));
             const uint64_t r1 = c1 - c == nc ? f1 / nc : r + 1;
-            selected_block<T>(src, rows, sel, r, r1, c, c1, dst + (f - f0));
+            selected_block<T>(src, rows, sel, buffered, r, r1, c, c1, dst + (f - f0));
             f += (r1 - r) * (c1 - c);
         }
     });
