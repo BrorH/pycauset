@@ -245,7 +245,8 @@ def test_one_operand_by_every_cut(dtype, shape):
     a = values(np.random.default_rng(shape[1]), dtype, shape)
     A = pc.matrix(a)
     k = np.float32(1) if dtype == "float16" else a.dtype.type(1)
-    for X, x in ((A, a), (A.T, a.T), (A[1:, :], a[1:, :]), (A * 2, a * (2 * np.int64(1) if dtype == "bool" else 2 * k))):
+    two = np.int64(2) if dtype == "bool" else 2 * k
+    for X, x in ((A, a), (A.T, a.T), (A[1:, :], a[1:, :]), (A * 2, a * two)):
         same(pc.isfinite(X), np.isfinite(x))
         same(pc.logical_not(X), np.logical_not(x))
         same(X + 1, x + np.int64(1) if x.dtype == bool else x + 1)
@@ -281,7 +282,8 @@ def test_a_diagonal_into_a_dense_result(dtype, n):
         if dtype == "float64":
             same(pc.floor(X), y)  # (a diagonal stays one)
             same(pc.cos(X), np.cos(y))
-    assert int(pc.max((D + pc.matrix(one)).real if dtype.startswith("complex") else D + pc.matrix(one))) == int(d.real.max()) + 2
+    shifted = D + pc.matrix(one)
+    assert int(pc.max(shifted.real if dtype.startswith("complex") else shifted)) == int(d.real.max()) + 2
 
 
 @pytest.mark.parametrize("kind", ["diagonal", "triangular", "symmetric", "identity"])
