@@ -849,7 +849,6 @@ std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init
                 // Row part: the diagonal, then the rest (mirrored for a column).
                 at(out[i], i);
                 if constexpr (kScale) {
-                    // (A whole row's scratch: a view over bits that was written reads its row there.)
                     out[i].values(zip::values_of(S, zip::piece_of(S, i, i, i + 1, sc.a), i, i, i + 1, sc.a, sc.sa,
                                                  static_cast<const C*>(nullptr)), 1, Mirror::None);
                 } else {

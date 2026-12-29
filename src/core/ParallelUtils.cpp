@@ -6,6 +6,7 @@
 #include <immintrin.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 
@@ -54,6 +55,21 @@ size_t affinity_cpus() {
     const unsigned h = std::thread::hardware_concurrency();
     return h ? h : 1;
 }
+#ifdef _WIN32
+// f(part) for each of the processor's parts of one kind (its cores, its caches).
+template <typename F>
+void each_processor_part(LOGICAL_PROCESSOR_RELATIONSHIP kind, const F& f) {
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(kind, nullptr, &len);
+    std::vector<char> buf(len);
+    if (!len || !GetLogicalProcessorInformationEx(kind, reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data()), &len)) return;
+    for (DWORD off = 0; off < len;) {
+        const auto* e = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
+        if (e->Relationship == kind) f(*e);
+        off += e->Size;
+    }
+}
+#endif
 size_t default_threads() {
     const size_t e = env_threads();
     return e ? e : affinity_cpus();
@@ -67,17 +83,7 @@ size_t physical_cores() {
         const size_t logical = affinity_cpus();
         size_t n = 0;
 #if defined(_WIN32)
-        DWORD len = 0;
-        GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
-        std::vector<char> buf(len);
-        auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data());
-        if (len && GetLogicalProcessorInformationEx(RelationProcessorCore, info, &len)) {
-            for (DWORD off = 0; off < len;) {
-                auto* e = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
-                if (e->Relationship == RelationProcessorCore) ++n;
-                off += e->Size;
-            }
-        }
+        each_processor_part(RelationProcessorCore, [&](const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX&) { ++n; });
 #elif defined(__linux__)
         // (package, core) of every CPU in the affinity mask, from sysfs.
         cpu_set_t set;
@@ -105,6 +111,25 @@ size_t physical_cores() {
         return n;
     }();
     return cores;
+}
+
+size_t last_cache_bytes() {
+    static const size_t bytes = [] {
+        size_t most = 0;
+#if defined(_WIN32)
+        each_processor_part(RelationCache, [&](const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX& e) { most = std::max<size_t>(most, e.Cache.CacheSize); });
+#elif defined(__linux__)
+        for (const int level : {_SC_LEVEL2_CACHE_SIZE, _SC_LEVEL3_CACHE_SIZE}) most = std::max(most, static_cast<size_t>(std::max(0L, sysconf(level))));
+#elif defined(__APPLE__)
+        for (const char* name : {"hw.l2cachesize", "hw.l3cachesize"}) {
+            uint64_t v = 0;
+            size_t sz = sizeof(v);
+            if (sysctlbyname(name, &v, &sz, nullptr, 0) == 0) most = std::max<size_t>(most, v);
+        }
+#endif
+        return most;
+    }();
+    return bytes;
 }
 
 // OpenBLAS's count: the budget, at most the physical cores, an explicit count too. Past them

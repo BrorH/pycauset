@@ -96,6 +96,9 @@ private:
 // Physical cores among the CPUs this process may run on (hyperthread siblings counted once);
 // the logical count where the topology cannot be read.
 size_t physical_cores();
+// The bytes of the processor's last-level cache (the largest one's); 0 where the system does not say
+// (a result is then taken as larger than it).
+size_t last_cache_bytes();
 // OpenBLAS's thread count: the budget (set_num_threads, the environment variables, else the
 // CPUs this process may use) capped at the physical cores. The engine's own kernels use every
 // logical CPU (path counts, reductions gain from them); OpenBLAS's GEMM and LAPACK do not, and

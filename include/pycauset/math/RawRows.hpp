@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-// Bulk reads of stored values: rows [i0, i1) of m.get(i, j) (the class's typed accessor:
+// Bulk reads of stored values: rows [i0, i1) x columns [j0, j1) of m.get(i, j) (the class's typed accessor:
 // transposition applied, view factor and conjugation NOT applied) into a row-major buffer,
 // straight from the packed storage. The per-element `get` costs a bounds check, the
 // triangle / mirror branches and an offset lookup per element; writing structured operands
@@ -146,21 +146,21 @@ inline void row_window(const uint64_t* words, uint64_t nw, uint64_t first, uint6
     if (n) out[n - 1] &= last_word_mask(width);
 }
 
-// Rows [i0, i1) of a byte storage whose logical rows read its stored columns (a transposed
-// dense or triangle, the symmetric family's part below the diagonal) into dst (row-major, the
-// layout's cols wide): the planner's pieces (math/Access.hpp plan / read), mirrored values through
+// Rows [i0, i1) x columns [c0, c1) of a byte storage whose logical rows read its stored columns (a
+// transposed dense or triangle, the symmetric family's part below the diagonal) into dst (row-major,
+// c1 - c0 wide): the planner's pieces (math/Access.hpp plan / read), mirrored values through
 // `mirror` (the symmetric family's value rule), a triangle's structural zeros 0.
 template <typename T, typename F>
-void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, T* __restrict dst, F mirror) {
-    const uint64_t cols = L.cols;
-    const access::Region g{i0, i1, 0, cols};
+void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, uint64_t c0, uint64_t c1, T* __restrict dst, F mirror) {
+    const uint64_t w = c1 - c0;
+    const access::Region g{i0, i1, c0, c1};
     const std::vector<access::Piece> pieces = access::plan(L, g);
     uint64_t most = 0;
     for (const access::Piece& p : pieces) most = std::max(most, access::scratch_values(L, g, p));
     const core::PoolScratch<T> scratch(most);
     for (const access::Piece& p : pieces)
         access::read<T>(L, g, p, scratch.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const T* run, bool mirrored) {
-            T* __restrict out = dst + (i - i0) * cols + j0;
+            T* __restrict out = dst + (i - i0) * w + (j0 - c0);
             if (!run) std::fill(out, out + (j1 - j0), T(0));
             else if (!mirrored) std::memcpy(out, run, (j1 - j0) * sizeof(T));
             else for (uint64_t k = 0; k < j1 - j0; ++k) out[k] = mirror(run[k]);
@@ -179,20 +179,31 @@ bool bit_view_rows_readable(const Src& m) {
     else return true;
 }
 
+// Rows [i0, i1) x columns [j0, j1) of m into dst (row-major, j1 - j0 wide): only their part of each
+// stored row is read, and no more than they are is held (a part of a long row is read as a part).
 template <typename T, typename Src>
-bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
+bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, T* __restrict dst) {
     if constexpr (!has_raw_rows_v<T, Src>) {
         return false;
     } else {
         constexpr cls::Kind kKind = cls::kind_v<Src>;
-        const uint64_t cols = m.cols();
+        const uint64_t w = j1 - j0;
         const uint64_t nr = i1 - i0;
+        // The diagonal's cells among them: d(i) at (i, i).
+        const auto diagonal = [&](auto&& d) {
+            for (uint64_t i = std::max(i0, j0); i < std::min(i1, j1); ++i) dst[(i - i0) * w + (i - j0)] = d(i);
+        };
+        // The columns among them that a stored row holding [f, f + len) has: [first, second), as columns.
+        const auto stored_part = [&](uint64_t f, uint64_t len) {
+            const uint64_t b = std::clamp(f, j0, j1);
+            return std::pair{b, std::clamp(f + len, b, j1)};
+        };
         if constexpr (kKind == cls::Kind::BitScaled) {
             // Written since (K = 3 * C; K[0, 1] = 5): its packed copy, stored untransposed.
-            if (const auto* w = m.written(); w && !m.is_subview()) {
-                access::Layout L = access::layout_of(*w);
+            if (const auto* p = m.written(); p && !m.is_subview()) {
+                access::Layout L = access::layout_of(*p);
                 L.transposed = m.is_transposed();
-                planned_rows(L, i0, i1, dst, [](T v) { return v; });
+                planned_rows(L, i0, i1, j0, j1, dst, [](T v) { return v; });
                 return true;
             }
             // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
@@ -202,39 +213,37 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); };
             const T one = m.one(), zero = m.zero();
             const auto shift = m.diag();
-            if (m.is_transposed()) std::fill(dst, dst + nr * cols, T(0));
+            if (m.is_transposed()) std::fill(dst, dst + nr * w, T(0));
             if (!m.is_transposed()) {
                 // Unpacked eight at a time, and only the empty part zeroed first (bit by bit over a
                 // zeroed tile: (C * 2) + 1 read at a third of C + 1's speed).
                 bool bits[1024];
                 for (uint64_t i = i0; i < i1; ++i) {  // row i stores columns [first_col(i), n)
-                    const uint64_t len = c.row_bits(i);
-                    const uint64_t* w = srow(i);
-                    T* row = dst + (i - i0) * cols;
-                    std::fill(row, row + std::min<uint64_t>(cols, c.first_col(i)), T(0));
-                    std::fill(row + std::min<uint64_t>(cols, c.first_col(i) + len), row + cols, T(0));
-                    T* out = row + c.first_col(i);
-                    for (uint64_t b0 = 0; b0 < len; b0 += 1024) {
-                        const uint64_t nb = std::min<uint64_t>(1024, len - b0);
-                        unpack_bits(w, b0, nb, bits);
-                        select_by_bytes(bits, nb, zero, one, out + b0);
+                    const uint64_t f = c.first_col(i);
+                    const auto [a, e] = stored_part(f, c.row_bits(i));
+                    T* row = dst + (i - i0) * w;
+                    std::fill(row, row + (a - j0), T(0));
+                    std::fill(row + (e - j0), row + w, T(0));
+                    for (uint64_t b0 = a; b0 < e; b0 += 1024) {
+                        const uint64_t nb = std::min<uint64_t>(1024, e - b0);
+                        unpack_bits(srow(i), b0 - f, nb, bits);
+                        select_by_bytes(bits, nb, zero, one, row + (b0 - j0));
                     }
                 }
             } else {  // (i, j) is stored (j, i) for i >= first_col(j)
-                for (uint64_t j = 0; j < std::min(i1, cols); ++j) {
+                for (uint64_t j = j0; j < std::min(i1, j1); ++j) {
                     const uint64_t f = c.first_col(j);
-                    const uint64_t* w = srow(j);
-                    for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * cols + j] = bit_at(w, i - f) ? one : zero;
+                    const uint64_t* x = srow(j);
+                    for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * w + (j - j0)] = bit_at(x, i - f) ? one : zero;
                 }
             }
-            if (shift)  // the diagonal shift of a strict C (C + I)
-                for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = *shift;
+            if (shift) diagonal([&](uint64_t) { return *shift; });  // the diagonal shift of a strict C (C + I)
             return true;
         } else if constexpr (kKind == cls::Kind::Closure) {
             // The stored values `one` / `zero` from C's strict upper bits, as get() (no view):
             // upper (i, j) is one where C(i, j) is set; lower (i, j) mirrors (j, i), negated for
             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).
-            if (const auto* w = m.written(); w && !m.is_subview()) return raw_rows<T>(*w, i0, i1, dst);
+            if (const auto* p = m.written(); p && !m.is_subview()) return raw_rows<T>(*p, i0, i1, j0, j1, dst);
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
             const access::Layout L = access::layout_of(c);
@@ -242,19 +251,15 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             const bool anti = m.sign() < 0;
             const T one = m.one(), zero = m.zero();
             const T lower_one = anti ? static_cast<T>(-one) : one;
-            std::fill(dst, dst + nr * cols, anti ? static_cast<T>(-zero) : zero);
-            for (uint64_t i = i0; i < i1; ++i) {  // upper part: row i's own bits (columns > i)
-                if (i < cols) dst[(i - i0) * cols + i] = anti ? T(0) : zero;
-                const uint64_t len = c.row_bits(i);
-                if (!len) continue;
-                const uint64_t* w = srow(i);
-                T* out = dst + (i - i0) * cols + (i + 1);
-                select_words(w, 0, len, zero, one, out);
-            }
-            for (uint64_t j = 0; j < std::min(i1, cols); ++j) {  // lower part: column i of row j
-                const uint64_t* w = srow(j);
+            std::fill(dst, dst + nr * w, anti ? static_cast<T>(-zero) : zero);
+            diagonal([&](uint64_t) { return anti ? T(0) : zero; });
+            for (uint64_t i = i0; i < i1; ++i)  // upper part: row i's own bits (columns > i)
+                if (const auto [a, e] = stored_part(i + 1, c.row_bits(i)); a < e)
+                    select_words(srow(i), a - (i + 1), e - a, zero, one, dst + (i - i0) * w + (a - j0));
+            for (uint64_t j = j0; j < std::min(i1, j1); ++j) {  // lower part: column i of row j
+                const uint64_t* x = srow(j);
                 for (uint64_t i = std::max(i0, j + 1); i < i1; ++i)
-                    if (bit_at(w, i - (j + 1))) dst[(i - i0) * cols + j] = lower_one;
+                    if (bit_at(x, i - (j + 1))) dst[(i - i0) * w + (j - j0)] = lower_one;
             }
             return true;
         } else if constexpr (kKind == cls::Kind::DenseBits || kKind == cls::Kind::TriangleBits) {
@@ -264,26 +269,26 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             if constexpr (kKind == cls::Kind::DenseBits) {
                 auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + r * m.stride_bytes()); };
                 if (!m.is_transposed()) {
-                    for (uint64_t i = i0; i < i1; ++i) unpack_bits(srow(i), 0, cols, dst + (i - i0) * cols);
+                    for (uint64_t i = i0; i < i1; ++i) unpack_bits(srow(i), j0, w, dst + (i - i0) * w);
                 } else {  // (i, j) is bit i of storage row j
-                    for (uint64_t j = 0; j < cols; ++j) {
-                        const uint64_t* w = srow(j);
-                        for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * cols + j] = bit_at(w, i);
+                    for (uint64_t j = j0; j < j1; ++j) {
+                        const uint64_t* x = srow(j);
+                        for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * w + (j - j0)] = bit_at(x, i);
                     }
                 }
             } else {
                 const access::Layout L = access::layout_of(m);
                 auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); };
-                std::fill(dst, dst + nr * cols, false);
+                std::fill(dst, dst + nr * w, false);
                 if (!m.is_transposed()) {  // row i stores columns [first_col(i), n)
                     for (uint64_t i = i0; i < i1; ++i)
-                        if (const uint64_t len = m.row_bits(i))
-                            unpack_bits(srow(i), 0, len, dst + (i - i0) * cols + m.first_col(i));
+                        if (const auto [a, e] = stored_part(m.first_col(i), m.row_bits(i)); a < e)
+                            unpack_bits(srow(i), a - m.first_col(i), e - a, dst + (i - i0) * w + (a - j0));
                 } else {  // (i, j) is stored(j, i) for i >= first_col(j)
-                    for (uint64_t j = 0; j < std::min(i1, cols); ++j) {
+                    for (uint64_t j = j0; j < std::min(i1, j1); ++j) {
                         const uint64_t f = m.first_col(j);
-                        const uint64_t* w = srow(j);
-                        for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * cols + j] = bit_at(w, i - f);
+                        const uint64_t* x = srow(j);
+                        for (uint64_t i = std::max(i0, f); i < i1; ++i) dst[(i - i0) * w + (j - j0)] = bit_at(x, i - f);
                     }
                 }
             }
@@ -291,41 +296,42 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
         } else if constexpr (kKind == cls::Kind::Dense) {
             // Windows too: get() reads storage (row_offset + i, col_offset + j), swapped when
             // transposed.
-            const uint64_t bc = m.base_cols();
-            const T* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset();
-            if (!m.is_transposed()) {
-                // A window's runs of a file: their pages only (core::read_soon_runs).
-                core::runs_ahead(cols < bc ? &m : nullptr, base, static_cast<int64_t>(bc * sizeof(T)), cols * sizeof(T),
-                                 i0, i1, [&](size_t k0, size_t k1) {
-                                     for (uint64_t i = k0; i < k1; ++i)
-                                         std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
-                                 });
-            } else {  // element (i, j) is stored (j, i)
-                planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
+            if (m.is_transposed()) {  // element (i, j) is stored (j, i)
+                planned_rows(access::layout_of(m), i0, i1, j0, j1, dst, [](T v) { return v; });
+                return true;
             }
+            const uint64_t bc = m.base_cols();
+            const T* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset() + j0;
+            if (w == bc) {  // whole stored rows lie side by side: one copy, however short they are
+                std::memcpy(dst, base + i0 * bc, nr * w * sizeof(T));
+                return true;
+            }
+            // Runs of a file (a window's, a part of the rows'): their pages only (core::read_soon_runs).
+            core::runs_ahead(&m, base, static_cast<int64_t>(bc * sizeof(T)), w * sizeof(T), i0, i1, [&](size_t k0, size_t k1) {
+                for (uint64_t i = k0; i < k1; ++i) std::memcpy(dst + (i - i0) * w, base + i * bc, w * sizeof(T));
+            });
             return true;
         } else if constexpr (kKind == cls::Kind::Identity) {
             if (m.is_subview()) return false;
-            std::fill(dst, dst + nr * cols, T(0));
-            for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = T(1);
+            std::fill(dst, dst + nr * w, T(0));
+            diagonal([](uint64_t) { return T(1); });
             return true;
         } else if constexpr (kKind == cls::Kind::Diagonal) {
             if (m.get_structure() != Structure::DIAGONAL || m.is_subview()) return false;
-            std::fill(dst, dst + nr * cols, T(0));
-            const T* d = m.data(PYCAUSET_READ);
-            for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = d[i];
+            std::fill(dst, dst + nr * w, T(0));
+            diagonal([d = m.data(PYCAUSET_READ)](uint64_t i) { return d[i]; });
             return true;
         } else {
             if (m.is_subview()) return false;
             if constexpr (kKind == cls::Kind::Triangle) {
-                planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
+                planned_rows(access::layout_of(m), i0, i1, j0, j1, dst, [](T v) { return v; });
             } else {
                 // Symmetric family: (i, j) = stored(i, j) for j >= i, mirror(stored(j, i)) below
                 // (transposition is not applied by get() here either), the mirror of each kind
                 // chosen once (a loop over many elements).
                 const access::Layout L = access::layout_of(m);
                 auto rows = [&]<Structure K>() {
-                    planned_rows(L, i0, i1, dst, [](T v) { return Src::template mirror_as<K>(v); });
+                    planned_rows(L, i0, i1, j0, j1, dst, [](T v) { return Src::template mirror_as<K>(v); });
                 };
                 switch (m.kind()) {
                     case Structure::ANTISYMMETRIC: rows.template operator()<Structure::ANTISYMMETRIC>(); break;
@@ -335,8 +341,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 }
                 // The antisymmetric diagonal is +0 whatever is stored (a packed scalar op can
                 // store 0 * -1 = -0.0): the one place this differs from get().
-                if (m.kind() == Structure::ANTISYMMETRIC)
-                    for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = T(0);
+                if (m.kind() == Structure::ANTISYMMETRIC) diagonal([](uint64_t) { return T(0); });
             }
             return true;
         }

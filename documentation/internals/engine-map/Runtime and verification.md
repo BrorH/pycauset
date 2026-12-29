@@ -201,7 +201,10 @@ flowchart LR
   `set_num_threads` (`BlasGuard.cpp:188-191`); nothing else calls `openblas_set_num_threads` (grep).
   The engine's own loops use every logical CPU, OpenBLAS at most the physical cores.
   `physical_cores()` reads sysfs on Linux, `GetLogicalProcessorInformationEx` on Windows,
-  `hw.physicalcpu` on macOS (`src/core/ParallelUtils.cpp:65-108`).
+  `hw.physicalcpu` on macOS (`src/core/ParallelUtils.cpp`). `last_cache_bytes()` beside it reads the
+  last-level cache's size the same three ways (0: not reported). A gather of selected rows whose result
+  is larger reads them into a buffer and writes each with one copy; a smaller result is written straight
+  (`rows_into`, `src/math/Gather.cpp`).
 - **Small BLAS calls run inside engine loops**: `blas::dot_double` per 8,192-element block inside a
   `ParallelFor` (`src/compute/cpu/CpuSolver.cpp:46-49`); large calls run on the calling thread, where
   OpenBLAS threads them.

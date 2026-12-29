@@ -353,7 +353,7 @@ rest with engine tests, or say in the PR why it does not apply:
 | Need | Tool | Where |
 |---|---|---|
 | Read any operand's values in a compute type (every class, view, window, bits) | `values::Reader<C>` | `src/math/Values.hpp` |
-| Logical rows / the diagonal of any matrix into a buffer of any compute type | `read_rows`, `read_diagonal` | `math/ViewRead.hpp` |
+| Logical rows (a block of whole rows, or columns [j0, j1) of each: a long row is read a part at a time) / the diagonal of any matrix into a buffer of any compute type | `read_rows`, `read_diagonal` | `math/ViewRead.hpp` |
 | The value of one element through its view | `view_value(raw, factor, conj)` | `math/ViewValue.hpp` |
 | An operand as plain dense of a dtype; the same with the view folded in | `convert(a, dtype)`, `write_out(a)` | `math/ScalarOps.hpp` |
 | Dtype conversion keeping the class | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |

@@ -7,8 +7,8 @@
 //
 // The segment is the storage itself when the operand is stored in C, row-contiguous, with no
 // factor or conjugation (zero copy: the fast cells are the cells where the copy is skipped);
-// stored values converted by the rule when the segment lies in storage; the whole row read and
-// converted otherwise (bits, closures, transposed packed classes, identities). Every element a
+// stored values converted by the rule when the segment lies in storage; the segment's columns read in
+// bulk (RawRows.hpp) and converted otherwise (bits, closures, transposed packed classes, identities). Every element a
 // class does not store is its structural zero (ViewValue.hpp's structural-zero rule), an antisymmetric
 // diagonal is 0 and a Hermitian diagonal real, as in every other reader.
 //
@@ -191,13 +191,13 @@ void patch_hermitian(const Src& m, const MatrixBase& a, C* dst, uint64_t n, uint
     }
 }
 
-// Structural zeros of rows [i0, i1) (dst full width): +0.0 where the view rule gives a stored
-// zero another value (nan under inf / nan, -0.0 under a negative factor or a conjugation); and
-// the Hermitian diagonal.
+// Structural zeros of rows [i0, i1) x columns [j0, j1) (dst j1 - j0 wide): +0.0 where the view rule
+// gives a stored zero another value (nan under inf / nan, -0.0 under a negative factor or a
+// conjugation); and the Hermitian diagonal.
 template <typename C, typename Src>
-void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, C* dst) {
-    const uint64_t cols = a.cols();
-    for (uint64_t i = i0; i < std::min(i1, cols); ++i) patch_hermitian<C>(m, a, dst + (i - i0) * cols + i, 1, 1);
+void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) {
+    const uint64_t w = j1 - j0;
+    for (uint64_t i = std::max(i0, j0); i < std::min(i1, j1); ++i) patch_hermitian<C>(m, a, dst + (i - i0) * w + (i - j0), 1, 1);
     const std::complex<double> s = a.get_scalar();
     using In = std::decay_t<decltype(m.get(0, 0))>;
     if (!view_changes_zero<In>(s, a.is_conjugated())) return;
@@ -207,8 +207,8 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
         const C z = rule_value_as<C>({});
         const bool tr = a.is_transposed();
         for (uint64_t i = i0; i < i1; ++i) {
-            C* row = dst + (i - i0) * cols;
-            for (uint64_t j = 0; j < cols; ++j) {
+            C* row = dst + (i - i0) * w;
+            for (uint64_t j = j0; j < j1; ++j) {
                 bool structural;
                 if constexpr (kDiag) {
                     structural = i != j;
@@ -216,7 +216,7 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
                     const uint64_t r = tr ? j : i, c = tr ? i : j;
                     structural = m.has_diagonal() ? r > c : r >= c;
                 }
-                if (structural) row[j] = z;
+                if (structural) row[j - j0] = z;
             }
         }
     }
@@ -228,26 +228,26 @@ inline bool typed_readable(const MatrixBase& a) {
     return a.get_structure() != Structure::BLOCK && (!a.is_subview() || cls::typed_window(a));
 }
 
-// Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
-// stored values in bulk (RawRows.hpp), the rule over the span. Not for windows of structured
-// classes (typed_readable). Under the
-// view (s, conj): a's own, or a reader's other one.
+// Logical rows [i0, i1) x columns [j0, j1) of a typed operand into dst (row-major, j1 - j0 wide), on
+// the calling thread: stored values in bulk (RawRows.hpp), the rule over the span. Not for windows of
+// structured classes (typed_readable). Under the view (s, conj): a's own, or a reader's other one.
 template <typename C, typename Src>
-void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, bool conj, uint64_t i0, uint64_t i1, C* dst) {
+void read_rows_into(const Src& m, const MatrixBase& a, std::complex<double> s, bool conj, uint64_t i0, uint64_t i1,
+                    uint64_t j0, uint64_t j1, C* dst) {
     const bool anti = a.get_structure() == Structure::ANTISYMMETRIC;
-    const uint64_t cols = a.cols();
+    const uint64_t w = j1 - j0;
     using In = std::decay_t<decltype(m.get(0, 0))>;
     static_assert(has_raw_rows_v<In, Src>, "every class with a typed read has a bulk reader (RawRows.hpp)");
     // Stored in C with no view: straight into dst (a copy through scratch was a third of a
     // scaled causal matrix's (2.5 * C) + 1).
     const bool direct = std::is_same_v<In, C> && s == std::complex<double>(1.0, 0.0) && !conj;
-    const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * cols);
-    if (!raw_rows<In>(m, i0, i1, direct ? reinterpret_cast<In*>(dst) : raw.get()))
+    const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * w);
+    if (!raw_rows<In>(m, i0, i1, j0, j1, direct ? reinterpret_cast<In*>(dst) : raw.get()))
         throw std::logic_error("read_rows_into: a window of a structured class (typed_readable)");
-    if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * cols, s, conj);
+    if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * w, s, conj);
     if (anti)
-        for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = C(0);
-    patch_structural<C>(m, a, i0, i1, dst);
+        for (uint64_t i = std::max(i0, j0); i < std::min(i1, j1); ++i) dst[(i - i0) * w + (i - j0)] = C(0);
+    patch_structural<C>(m, a, i0, i1, j0, j1, dst);
 }
 
 // The reader. Built once per operand per call (one class dispatch); segment() is then a call
@@ -285,8 +285,7 @@ public:
     }
 
     // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
-    // else into buf (a.cols() elements: the general path reads the whole row and returns
-    // buf + j0).
+    // else into buf (j1 - j0 values, whatever the class: a part of a row reads that part alone).
     const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const {
         const C* p = fn_(*this, i, j0, j1, buf);
         measure(p, j1 - j0);
@@ -295,7 +294,7 @@ public:
     // Logical rows [i0, i1) into buf (row-major, cols() wide) whatever the class: read_rows
     // (ViewRead.hpp), measured under a MeasuredReads scope as every read here is.
     void read(uint64_t i0, uint64_t i1, C* buf) const {
-        pycauset::read_rows<C>(a_, i0, i1, buf);
+        read_rows<C>(a_, i0, i1, 0, a_.cols(), buf);
         measure(buf, (i1 - i0) * a_.cols());
     }
 
@@ -678,7 +677,7 @@ private:
 
     template <typename Src>
     static bool rows_typed(const Reader& r, uint64_t i0, uint64_t i1, C* buf) {
-        read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, r.s_, r.conj_, i0, i1, buf);
+        read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, r.s_, r.conj_, i0, i1, 0, r.a_.cols(), buf);
         return true;
     }
 
@@ -854,8 +853,8 @@ private:
             }
             return buf;
         }
-        read_rows_into<C>(m, r.a_, r.s_, r.conj_, i, i + 1, buf);
-        return buf + j0;
+        read_rows_into<C>(m, r.a_, r.s_, r.conj_, i, i + 1, j0, j1, buf);
+        return buf;
     }
 
     template <typename In>
@@ -879,10 +878,9 @@ private:
     }
 
     // Windows of structured classes: the virtual accessor (view applied) per element.
-    // A grid's row segment: each block's part of it from that leaf's reader, into buf at its
-    // columns (a leaf's general path writes its whole row there: the leaf's own columns of buf).
+    // A grid's row segment: each block's part of it from that leaf's reader, into its place in buf.
     static const C* read_grid(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
-        if (j0 >= j1) return buf + j0;
+        if (j0 >= j1) return buf;
         const BlockMatrix& g = *r.grid_->g;
         const auto& rp = g.row_partitions();
         const auto& cp = g.col_partitions();
@@ -891,10 +889,11 @@ private:
             const uint64_t a0 = std::max(j0, cp[bc]), a1 = std::min(j1, cp[bc + 1]);
             if (a0 >= a1) continue;
             const Reader& leaf = *r.grid_->leaves[br * g.block_cols() + bc];
-            const C* p = leaf.segment(li, a0 - cp[bc], a1 - cp[bc], buf + cp[bc]);
-            if (p != buf + a0) std::copy(p, p + (a1 - a0), buf + a0);
+            C* const to = buf + (a0 - j0);
+            const C* p = leaf.segment(li, a0 - cp[bc], a1 - cp[bc], to);
+            if (p != to) std::copy(p, p + (a1 - a0), to);
         }
-        return buf + j0;
+        return buf;
     }
 
     static const C* read_virtual(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {

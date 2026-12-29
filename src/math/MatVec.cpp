@@ -724,7 +724,7 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
         std::vector<std::complex<double>> z(std::min(y.size(), kPart));
         for (uint64_t j = 0; j < y.size(); j += kPart) {
             const uint64_t m = std::min(kPart, y.size() - j);
-            ooc::read_block<std::complex<double>>(*row, 0, 1, j, j + m, z.data(), nullptr);
+            ooc::read_block(*row, 0, 1, j, j + m, z.data());
             if (std::any_of(z.begin(), z.begin() + m, [&](std::complex<double> x) { return bad(x.real()) || bad(x.imag()); })) return true;
         }
         return false;
