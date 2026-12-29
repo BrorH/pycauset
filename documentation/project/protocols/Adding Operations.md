@@ -228,7 +228,8 @@ binding, `out=` and NumPy ufunc hook are shared.
 
 ### Zip and reduce operations
 
-- **Zip:** a functor `f(x, y)` with `accepts` (ZipFamily.hpp's header), and `kPredicate` for a
+- **Zip:** a functor `f(x, y)` (or of three values) with `accepts` (ZipFamily.hpp's header; the once-through loop walks
+  the operands, STREAM_FAMILY.md), and `kPredicate` for a
   bool result (comparisons: ZipCompare.cpp), and its algebra (`structure::BinaryAlgebra`,
   StructureResolver.hpp): is f(0, 0) = 0, does a zero operand give 0, does f commute or
   anticommute, what does it do to signs and conjugates. The entry resolves the result dtype with

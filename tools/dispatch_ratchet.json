@@ -37,7 +37,6 @@
     "src/math/VectorProducts.cpp": 6,
     "src/math/ViewReadKernels.hpp": 19,
     "src/math/ZipEntry.hpp": 2,
-    "src/math/ZipFamily.hpp": 2,
     "src/matrix/BlockMatrix.cpp": 1,
     "src/order/RelationMatrix.cpp": 2,
     "src/order/StoredBits.cpp": 2
@@ -68,7 +67,7 @@
     "src/math/Conversions.cpp": 9,
     "src/math/Decompositions.cpp": 10,
     "src/math/Determinant.cpp": 2,
-    "src/math/Elementwise.cpp": 36,
+    "src/math/Elementwise.cpp": 34,
     "src/math/ElementwiseMath.cpp": 5,
     "src/math/ElementwiseParams.cpp": 7,
     "src/math/Gather.cpp": 3,
@@ -110,7 +109,7 @@
     "src/math/BlockOps.cpp": 4,
     "src/math/Conversions.cpp": 6,
     "src/math/Decompositions.cpp": 1,
-    "src/math/Elementwise.cpp": 17,
+    "src/math/Elementwise.cpp": 12,
     "src/math/Gather.cpp": 6,
     "src/math/LinearAlgebra.cpp": 25,
     "src/math/LinearAlgebraShared.hpp": 3,
@@ -127,7 +126,6 @@
     "src/math/VectorOps.cpp": 1,
     "src/math/VectorProducts.cpp": 3,
     "src/math/ViewReadKernels.hpp": 5,
-    "src/math/ZipEntry.hpp": 8,
-    "src/math/ZipFamily.hpp": 2
+    "src/math/ZipEntry.hpp": 8
   }
 }

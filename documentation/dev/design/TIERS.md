@@ -66,7 +66,7 @@ much of its time on them. They stay supported and correct; they stop having kern
 2. ~~Element-wise + - * /~~ (session 13): storage-tier operands widened and results computed in
    the compute dtype; the complex32 element-wise kernels (155 lines) removed; packed half casts
    (`packed_cast`, Conversions.cpp) keep float16 / complex32 classes. Core DLL 81.9 MB.
-   uint64 from 2^63: the existing exact loops (`checked_int64_scalar` / `_elementwise`), so only
+   uint64 from 2^63: the exact loops (`checked_int64_scalar`, `exact64`), so only
    results no 64-bit type holds raise (stricter than needed: the maintainer allowed raising).
 3. ~~Comparisons and bitwise~~ (session 13): storage-tier operands compare in their compute
    dtype at `compare`'s entry (uint64 from 2^63 stays: the general kernel reads it as uint64,

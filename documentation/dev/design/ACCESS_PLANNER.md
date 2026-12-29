@@ -277,8 +277,8 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   masks of plain bits (3 reads: the mask's positions are counted, then filled, then gathered). Row
   gathers and points share one band walk (`row_bands`: bands of `bands`' rows, a gap rule, each
   row's entries); only the scatter differs (a grid of rows x columns, or points).
-- **The zip family's square route** (comparisons, `where`, every binary or n-ary op with a
-  transposed or mirrored operand): `piece_tasks` / `by_pieces` (ZipFamily.hpp) list every band's
+- **The once-through loop's square route** (comparisons, `where`, every binary or n-ary op with a
+  transposed or mirrored operand): `access::piece_tasks` / `by_pieces` (StreamFamily.hpp) list every band's
   pieces of the first such operand's layout in stored order; each piece's box is read from every
   operand by `Reader::block` and computed row by row. A packed mirror piece's box starts at its
   first stored row (from the band's first row it read every other piece's direct runs again: eq

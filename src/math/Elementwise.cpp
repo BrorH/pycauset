@@ -34,8 +34,8 @@ static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const Matr
         case promotion::BinaryOp::Subtract: f = value(a) - value(b); break;
         default: f = value(a) * value(b); break;
     }
-    // An integer factor double does not hold exactly (past 2**53): the general path, exact.
-    if (is_integer_or_bit(dt) && (std::abs(f.real()) > 9007199254740992.0 ||
+    // An integer factor double does not hold exactly (a sum past 2**53 may round to it): the general path, exact.
+    if (is_integer_or_bit(dt) && (std::abs(f.real()) >= 9007199254740992.0 ||
                                   (op != promotion::BinaryOp::Add && op != promotion::BinaryOp::Subtract &&
                                    int_factors_compose_inexact(value(a), value(b)))))
         return nullptr;
@@ -188,135 +188,42 @@ constexpr structure::BinaryAlgebra algebra[] = {
     {},
 };
 
+constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
+
 // The one entry of the four element-wise operations (defined below).
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded = DataType::UNKNOWN);
 
-// `range` is the result's exact range (the operands' extremes): when the target holds all of it,
-// no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
-// 128-bit arithmetic and no check, and they vectorize (uint64 - uint64 into int64: 12 ms at 2^20,
-// NumPy's wrapping 1.0). Rows x column spans: a vector is one row.
-static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed,
-                                                             const std::pair<uint64_t, uint64_t>& shape, const IntRange& range) {
-    const auto [rows, cols] = shape;
-    const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
-    std::vector<int64_t> x(a.rows() * a.cols()), y(b.rows() * b.cols());
-    if (!x.empty()) read_rows(a, 0, a.rows(), x.data());
-    if (!y.empty()) read_rows(b, 0, b.rows(), y.data());
-    // A range that needs a sign and reaches past int64 fits neither type, though the elements
-    // themselves may (uint64 [2**63 + 1, 0] - [1, 0]: the range [-1, 2**63 + 1], the result
-    // [2**63, 0]). The type is then the elements' own: int64
-    // when they fit it, uint64 when they are non-negative, else the OverflowError below.
-    if (to_signed && range.lo < 0 && range.hi > static_cast<int128>(std::numeric_limits<int64_t>::max())) {
-        int128 lo_seen = 0, hi_seen = 0;
-        bool any = false, past = false;
-        for (uint64_t i = 0; i < rows && !past; ++i) {
-            const uint64_t ra = (a.rows() == 1 ? 0 : i) * a.cols(), rb = (b.rows() == 1 ? 0 : i) * b.cols();
-            for (uint64_t j = 0; j < cols; ++j) {
-                const uint64_t ka = ra + (a.cols() == 1 ? 0 : j), kb = rb + (b.cols() == 1 ? 0 : j);
-                const int128 p = ua ? static_cast<int128>(static_cast<uint64_t>(x[ka])) : static_cast<int128>(x[ka]);
-                const int128 q = ub ? static_cast<int128>(static_cast<uint64_t>(y[kb])) : static_cast<int128>(y[kb]);
-                int128 r;
-                if (op == Ew::Add) r = p + q;
-                else if (op == Ew::Sub) r = p - q;
-                else if (mul_overflow(p, q, &r)) { past = true; break; }
-                lo_seen = any ? std::min(lo_seen, r) : r;
-                hi_seen = any ? std::max(hi_seen, r) : r;
-                any = true;
-            }
+// a op b exactly where the result's range (`range`: the operands' extremes) is past what the bounds rule gives a dtype
+// for: int64 (`to_signed`) or uint64, OverflowError where an element does not fit it. Each operand's 64 bits are read
+// as its own dtype says (converting one to the other's could wrap it). A range that needs a sign and reaches past int64
+// fits neither type, though the elements themselves may (uint64 [2**63 + 1, 0] - [1, 0]: the range [-1, 2**63 + 1], the
+// result [2**63, 0]): int64 where they fit it, else uint64.
+static std::unique_ptr<MatrixBase> exact64(Ew op, const MatrixBase& a, const MatrixBase& b, bool to_signed, const char* name,
+                                           const IntRange& range) {
+    (void)zip::broadcast_shape(a, b, name);  // (raises, naming the shapes as they were given)
+    if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs))
+        return exact64(op, *a.transpose(), *b.transpose(), to_signed, name, range)->transpose();
+    const IntRange i64 = dtype_range(rules::int_dtype(true, 64)), u64 = dtype_range(rules::int_dtype(false, 64));
+    const bool either = to_signed && range.lo < 0 && range.hi > i64.hi;
+    for (const bool is_signed : {to_signed, false}) {
+        const DataType dt = rules::int_dtype(is_signed, 64);
+        auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, dt,
+                                    [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
+        IntRange held = is_signed ? i64 : u64;
+        if (rs.structure == Structure::IDENTITY) rs.structure = Structure::DIAGONAL;  // (a factor is a double)
+        if (rs.structure == Structure::ANTISYMMETRIC) {  // (it stores one of x and -x)
+            if (is_signed) ++held.lo;
+            else rs = {};
         }
-        if (!past && any && hi_seen > static_cast<int128>(std::numeric_limits<int64_t>::max()) && lo_seen >= 0)
-            to_signed = false;
+        const bool fits = range.lo >= held.lo && range.hi <= held.hi;
+        bool past = false;
+        auto out = zip::run(name, a, b, dt, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& r) {
+            past = !detail::zip_exact64(ariths[static_cast<int>(op)], x, y, r, held, fits);
+        }, !fits);
+        if (!past) return out;
+        if (!either) break;
     }
-    auto out = ObjectFactory::create_matrix(rows, cols, rules::int_dtype(to_signed, 64), Structure::DENSE, "");
-    const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
-    const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                  : static_cast<int128>(std::numeric_limits<uint64_t>::max());
-    debug_trace::set_last("elementwise.checked_int64");
-    std::atomic<bool> overflow{false};
-    auto val = [](const std::vector<int64_t>& v, bool u, uint64_t k) -> int128 {
-        return u ? static_cast<int128>(static_cast<uint64_t>(v[k])) : static_cast<int128>(v[k]);
-    };
-    const bool fits = range.lo >= lo && range.hi <= hi;
-    // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants may alias).
-    io::Stored res(*out, /*whole=*/true);
-    auto dst = res.rows<uint64_t>();
-    const uint64_t spans = rows >= 32 ? 1 : std::clamp<uint64_t>(cols >> 14, 1, 64);
-    const uint64_t span = (cols + spans - 1) / spans;
-    ParallelFor(0, rows * spans, [&](size_t t) {
-        const uint64_t i = t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
-        const uint64_t sa = a.cols() == 1 ? 0 : 1, sb = b.cols() == 1 ? 0 : 1;
-        const uint64_t ra = (a.rows() == 1 ? 0 : i) * a.cols(), rb = (b.rows() == 1 ? 0 : i) * b.cols();
-        if (j0 >= j1) return;
-        uint64_t* const piece = dst.get(i, j0, j1, 0);  // (column j at piece[j])
-        uint64_t* __restrict o = piece;
-        if (fits) {
-            const int64_t* __restrict xp = x.data() + ra;
-            const int64_t* __restrict yp = y.data() + rb;
-            auto loop = [&](auto f) {
-                for (uint64_t j = j0; j < j1; ++j) o[j] = f(static_cast<uint64_t>(xp[j * sa]), static_cast<uint64_t>(yp[j * sb]));
-            };
-            if (op == Ew::Add) loop([](uint64_t p, uint64_t q) { return p + q; });
-            else if (op == Ew::Sub) loop([](uint64_t p, uint64_t q) { return p - q; });
-            else loop([](uint64_t p, uint64_t q) { return p * q; });
-            dst.put(piece, i, j0, j1, 0);
-            return;
-        }
-        for (uint64_t j = j0; j < j1; ++j) {
-            const int128 p = val(x, ua, ra + j * sa), q = val(y, ub, rb + j * sb);
-            // |p|, |q| < 2^64: a sum or difference is exact in 128 bits, a product may not be
-            // (two values near 2^64: past 2^127, signed overflow; UBSan).
-            int128 r;
-            if (op == Ew::Add) r = p + q;
-            else if (op == Ew::Sub) r = p - q;
-            else if (mul_overflow(p, q, &r)) { overflow = true; return; }
-            if (r < lo || r > hi) { overflow = true; return; }
-            o[j] = static_cast<uint64_t>(r);
-        }
-        dst.put(piece, i, j0, j1, 0);
-    });
-    if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    res.finish();
-    return out;
-}
-
-// The exact 64-bit loop writes a dense result: the class the structure rules give for these
-// operands, packed from it (D * X with uint64 values past int64 is as structured as with smaller values: a
-// DiagonalMatrix; DiagonalMatrix.md, TriangularMatrix.md). A lower triangle by the rules on the
-// transposes (they know upper ones; ZipEntry.hpp runs_transposed); never an identity result.
-static std::unique_ptr<MatrixBase> rule_structure(Ew op, const MatrixBase& a, const MatrixBase& b,
-                                                  std::unique_ptr<MatrixBase> r) {
-    if (!r || r->get_structure() != Structure::DENSE || r->rows() != r->cols()) return r;
-    auto lower = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); };
-    auto upper = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed(); };
-    if (a.is_subview() || b.is_subview()) return r;
-    if (lower(a) || lower(b)) {  // the rules on the transposes, the result packed transposed
-        if (upper(a) || upper(b)) return r;
-        const auto at = a.transpose(), bt = b.transpose();
-        const auto rs = structure::resolve_result_structure(algebra[static_cast<int>(op)], *at, *bt, r->get_data_type());
-        // A diagonal is its own transpose (T.T * D is diagonal whatever the values).
-        if (rs.structure == Structure::DIAGONAL) return pack_as(*r, rs.structure, rs.has_diagonal);
-        if (rs.structure != Structure::TRIANGULAR) return r;
-        return pack_as(*r->transpose(), rs.structure, rs.has_diagonal)->transpose();
-    }
-    const auto rs = structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type());
-    if (rs.structure == Structure::DENSE || rs.structure == Structure::IDENTITY) return r;
-    return pack_as(*r, rs.structure, rs.has_diagonal);
-}
-
-// The exact 64-bit loop for operands whose result the structure rules make diagonal (D + D,
-// D * X): the n diagonal values of each as a 1 x n row, the loop on them, a diagonal result (the
-// dense loop reads and writes n x n). Anything else: the dense loop, then the class.
-static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixBase& a, const MatrixBase& b,
-                                                            bool to_signed, const char* name, const IntRange& range) {
-    const uint64_t n = a.rows();
-    const bool square_pair = n == a.cols() && b.rows() == n && b.cols() == n && n > 0 && !a.is_subview() && !b.is_subview();
-    if (square_pair && (a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE) &&
-        structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, rules::int_dtype(to_signed, 64)).structure ==
-            Structure::DIAGONAL) {
-        const auto ra = as_row_matrix(*diagonal_of(a, 0)), rb = as_row_matrix(*diagonal_of(b, 0));
-        return diagonal_from_vector(*as_vector(checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range)));
-    }
-    return rule_structure(op, a, b, checked_int64_elementwise(op, a, b, to_signed, zip::broadcast_shape(a, b, name), range));
+    throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
 }
 
 // Value bounds (integer arithmetic never wraps silently). For
@@ -350,7 +257,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
             const auto wb = db == wide ? nullptr : widen(b, wide);
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b);
         }
-        return checked_int64_structured(op, a, b, to_signed, name, r);
+        return exact64(op, a, b, to_signed, name, r);
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
@@ -378,7 +285,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb);
     }
-    return checked_int64_structured(op, a, b, past64_signed(r, floor), name, r);
+    return exact64(op, a, b, past64_signed(r, floor), name, r);
 }
 
 // The one entry of the four element-wise operations (four copies of this body).
@@ -440,15 +347,14 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, bounded);
         }
     }
-    // Integer results past int64 (uint64 from 2^63): the exact 64-bit loop (a plain loop, not a
-    // kernel family; dense result).
+    // Integer results past int64 (uint64 from 2^63): checked element by element.
     if (res_dtype == DataType::UINT64 && op != Ew::Div) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error(std::string(name) + ": an integer operand without a value range");
         const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
         const int128 top = std::numeric_limits<int64_t>::max();
         if (ra->hi > top || rb->hi > top || r.hi > top)
-            return checked_int64_structured(op, a, b, past64_signed(r, res_dtype), name, r);
+            return exact64(op, a, b, past64_signed(r, res_dtype), name, r);
     }
     // A bool product is an AND (the zip family writes its words; any structure, broadcasting).
     if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN)
@@ -456,7 +362,6 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, res_dtype,
                                       [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
 
-    static constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
     const DataType compute = promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic);
     auto result = zip::run(name, a, b, res_dtype, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         detail::zip_arithmetic(ariths[static_cast<int>(op)], x, y, out, compute);

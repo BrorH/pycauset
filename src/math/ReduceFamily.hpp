@@ -144,7 +144,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
 // read them through the mapping (the same values), the bit product kernels (a sum's route) by the
 // explicit reads.
 template <typename C>
-bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
+bool explicit_bits(const MatrixBase& a, const stream::Side<C>& S) {
     if (!S.r.two_valued()) return false;
     const MemoryMapper* mp = S.r.bit_triangle() ? S.r.bit_triangle()->require_mapper() : a.require_mapper();
     return core::choose_read_route(*mp).explicit_route();
@@ -153,14 +153,14 @@ bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
 // Whether a's line sums are best read by each_row / each_column (not bits read with explicit reads).
 template <typename C>
 bool reads_lines(const MatrixBase& a) {
-    const zip::Side<C> S(a, a.rows(), a.cols());
+    const stream::Side<C> S(a, a.rows(), a.cols());
     return !explicit_bits(a, S);
 }
 
 // Whether a is two-valued (bits, and the views and closures over them).
 template <typename C>
 bool two_valued(const MatrixBase& a) {
-    return zip::Side<C>(a, a.rows(), a.cols()).r.two_valued();
+    return stream::Side<C>(a, a.rows(), a.cols()).r.two_valued();
 }
 
 }  // namespace pycauset::reduce

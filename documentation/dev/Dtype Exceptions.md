@@ -39,7 +39,7 @@ Three facts about the checker that matter when reading the tables:
   (`kComplex` in `BitClosureMatrix.hpp` lines 184, 213, 236, 279; `kDirect` in
   `MapFamily.hpp`; `kC` in `CpuMatvecHalf.cpp`), nor is a `std::conditional_t` on a trait.
 - A condition that mixes a rulebook member with a trait is counted for the trait
-  (`Reductions.cpp:597`, `ZipFamily.hpp:280`).
+  (`Reductions.cpp:597`, `ZipFamily.hpp:174`).
 
 ## Summary
 
@@ -61,7 +61,7 @@ Three facts about the checker that matter when reading the tables:
 | `src/math/Reductions.cpp:474` | `T` is double | The same scan on `AvxD` / `Sse2D` lanes; integers fall to the `omp simd` span. |
 | `src/math/Reductions.cpp:597` | `Rules<T>::is_float` and `Rules<T>::Wide` is `W` | Picks the result vector dtype whose accumulation type is `W` (double or complex128 sums), rounding each sum once into `T`. |
 | `src/math/VectorProducts.cpp:368` | `C` is `complex<double>` | Complex dot: complex128 calls `cblas_zdotu` / `zdotc` per block (the plain loop ran at 0.35x NumPy); complex64 accumulates the parts in double in a loop. |
-| `src/math/ZipFamily.hpp:280` | `Rules<C>::is_real` and `Out` is `C` | A float / double zip with a same-type result runs the AVX2-compiled copy of the span loop when the CPU has AVX2 (GCC / Clang only; 5-10% at 2^22). |
+| `src/math/ZipFamily.hpp:174` | `Rules<C>::is_real` and `Out` is `C` | A float / double zip with a same-type result runs the AVX2-compiled copy of the span loop when the CPU has AVX2 (GCC / Clang only; 5-10% at 2^22). |
 
 ## Half-precision storage (2)
 
