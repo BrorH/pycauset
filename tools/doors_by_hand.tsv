@@ -40,9 +40,7 @@ src/compute/cpu/CpuSolverMatvec.cpp	matrix_vector_multiply	read.route_direct	io:
 src/compute/cpu/CpuSolverMatvec.cpp	matrix_vector_multiply	read.route_direct	io::walk_of	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself
 src/compute/ooc/PanelProduct.cpp	block_kind	op.structure	structure compared	4	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/compute/ooc/SlabLu.cpp	read_columns	values	hand arithmetic	1	waits: Part B, a copy turned on its side
-src/math/BinaryFunctions.cpp	values_dtype	dtype.promotion	the common dtype of many operands, folded here	1	waits: Part B, the resolver answers for two; a fold over many belongs beside it (second copy in BlockMatrix.cpp:48)
 src/math/BlockOps.cpp	cut	op.structure	structure compared	2	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/BlockOps.cpp	result_dtype	dtype.promotion	the common dtype of many operands with "uint64 beside signed is int64 if it fits"	1	waits: Part B, uint64_with_signed_dtype answers for two ranges; one "common dtype of many values" is written four times (BinaryFunctions.cpp:170, BlockMatrix.cpp:48, BlockOps.cpp:82, Select.cpp:76)
 src/math/Conversions.cpp	pack_as	plan.entry	make_matrix	1	waits: Part B, make_matrix is one more way to write ObjectFactory::create_matrix; the same "result maker that takes the call's plan" these 113 known places wait for
 src/math/Conversions.cpp	pack_bits	plan.entry	make_matrix	1	waits: Part B, make_matrix is one more way to write ObjectFactory::create_matrix; the same "result maker that takes the call's plan" these 113 known places wait for
 src/math/Decompositions.cpp	eigvals_compute	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
@@ -68,7 +66,7 @@ src/math/EntryPlan.cpp	storages_of	plan.entry	a block matrix as operand gives an
 src/math/Gather.cpp	bit_band_rows	read.values	access::strided_layout	1	waits: Part B, packed_layout is a second way to the same bytes; the text only looks for layout_of. Waits for the same ability (the value reader as the only holder of a layout)
 src/math/Gather.cpp	bit_rows_of	read.values	access::packed_layout	1	waits: Part B, packed_layout is a second way to the same bytes; the text only looks for layout_of. Waits for the same ability (the value reader as the only holder of a layout)
 src/math/Gather.cpp	bits_into	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/Gather.cpp	rows_band	plan.questions	access::Layout::file	1	waits: Part B, is it on disk read from the layout's flag instead of is_file_backed: the text sees only the second
+src/math/Gather.cpp	stored_bit_words	plan.questions	access::Layout::file	1	waits: Part B, is it on disk read from the layout's flag instead of is_file_backed: the text sees only the second
 src/math/Gather.cpp	fill_rows_by	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/Gather.cpp	grid_dense	plan.questions	access::Layout::file	1	waits: Part B, is it on disk read from the layout's flag instead of is_file_backed: the text sees only the second
 src/math/Gather.cpp	grid_dense	read.route_direct	io::Walk::explicit_route	1	waits: Part B, the kernel asks which read route its operand has and hands it to the shared walk; the walk could ask itself
@@ -79,7 +77,6 @@ src/math/Gather.cpp	packed_principal_window	read.values	access::packed_layout	1	
 src/math/Gather.cpp	points_pieces	plan.questions	core::Plan::of	1	waits: Part B, asks the plan where one storage ended up (Plan::of) to choose a read order; goes with the read-order rule of Part B
 src/math/Gather.cpp	positions_of	plan.entry	reads the whole operand with no plan at all	1	waits: Part B, nonzero, argwhere, flatnonzero, where(c); on the known list of unplanned calls, the results on the text list
 src/math/Gather.cpp	put	bits.words	arithmetic with 64	2	waits: Part B, a bit position worked out by hand; the text only looks for / 64 with % 64, shifts and popcounts
-src/math/Gather.cpp	rows_band	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/Kron.cpp	kron_rows	values	hand arithmetic	1	waits: Part B, the shared step was tried, 1.4 times slower
 src/math/Kron.cpp	kron_rows	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/LinearAlgebra.cpp	dispatch_matmul	values	hand arithmetic	1	waits: Part B, repair a few places
@@ -98,7 +95,6 @@ src/math/LinearAlgebra.cpp	product_now	plan.entry	triangle result of diagonal x 
 src/math/LinearAlgebraShared.hpp	nonfinite_entries	values	hand arithmetic	2	waits: Part B, is every value finite
 src/math/LinearAlgebraShared.hpp	pending_result	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
 src/math/MapFamily.hpp	run	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
-src/math/MapFamily.hpp	stored_as	dtype.promotion	which dtypes a working type may be stored as, a table	1	waits: Part B, the same rule as promotion::compute_dtype_for read backwards, in three tables (map, scan, zip): one table beside the resolver
 src/math/MatVec.cpp	carried_result_suspect	values	hand arithmetic	1	waits: Part B, plain results checked by a loop of its own
 src/math/MatVec.cpp	matrix_block_multiply	plan.entry	DenseVector	1	waits: Part B, make_matrix is one more way to write ObjectFactory::create_matrix; the same "result maker that takes the call's plan" these 113 known places wait for
 src/math/MatVec.cpp	matrix_vector_multiply	op.structure	structure compared	6	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
@@ -112,15 +108,10 @@ src/math/ReduceFamily.hpp	each_row	run.scratch	norm, sum or max of a lazy result
 src/math/ReduceFamily.hpp	each_row	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/ReduceFamily.hpp	line_mirror	op.structure	structure compared	4	waits: Part B, the mirror rule (sign and conjugate of the lower half) in the family, a copy of the resolver's private mirror_sign
 src/math/Reductions.cpp	magnitudes_key	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/ScalarOps.cpp	conversion_compute	dtype.promotion	a working dtype chosen by a rule of its own (half goes to single)	1	waits: Part B, promotion::compute_dtype_for has no "convert" case; the rule belongs there
 src/math/ScanFamily.hpp	rows	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
-src/math/ScanFamily.hpp	stored_as	dtype.promotion	which dtypes a working type may be stored as, a table	1	waits: Part B, as MapFamily.hpp:500
-src/math/Select.cpp	common_dtype	dtype.promotion	the common dtype of many operands with "uint64 beside signed is int64 if it fits"	1	waits: Part B, uint64_with_signed_dtype answers for two ranges; one "common dtype of many values" is written four times (BinaryFunctions.cpp:170, BlockMatrix.cpp:48, BlockOps.cpp:82, Select.cpp:76)
 src/math/Values.hpp	piece_typed	run.scratch	a comparison, logical operation or line reduction of a symmetric, antisymmetric or Hermitian operand: 21 MB past the claim at n = 4,000, 55 MB at 8,000 (S == A)	1	waits: Part B, the claim is worked out for plainly stored operands; the reader brings mirror tiles of its own. The reader should say what it needs and the entry plan claim it
 src/math/ZipFamily.hpp	run	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/ZipFamily.hpp	run_n	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
-src/math/ZipFamily.hpp	stored_as	dtype.promotion	which dtypes a working type may be stored as, a table	1	waits: Part B, as MapFamily.hpp:500
-src/matrix/BlockMatrix.cpp	promote_dtypes	dtype.promotion	the common dtype of many operands, folded here	1	waits: Part B, as BinaryFunctions.cpp:170
 src/order/families/Closure.cpp	closure	bits.words	arithmetic with 64	1	waits: Part B, walks 64-bit words in an order family beside lines the text does count; goes with the move of the order families onto RawRows and Popcount
 src/order/families/Closure.cpp	percolation	bits.words	arithmetic with 64	1	waits: Part B, walks 64-bit words in an order family beside lines the text does count; goes with the move of the order families onto RawRows and Popcount
 src/order/families/Closure.cpp	word_mask	bits.words	arithmetic with 64	1	waits: Part B, walks 64-bit words in an order family beside lines the text does count; goes with the move of the order families onto RawRows and Popcount
