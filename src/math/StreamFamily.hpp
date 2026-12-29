@@ -140,35 +140,35 @@ enum class Mode { Bits, Const, Values };
 // (Const) or its bits and their two values (Bits).
 template <typename C>
 struct Piece {
-    Mode mode;
-    uint64_t end;
+    Mode mode = Mode::Const;
+    uint64_t end = 0;
     C value{};
     typename values::Reader<C>::BitRun run{};
 };
 
+// Written in place, a field at a time, never returned: a copy reads two fresh fields in one load, which waits for every
+// earlier store, a row of the result among them (antisymmetric + dense, 2,000 square: 24 ms became 32).
 template <typename C>
-Piece<C> piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>& buf) {
-    if (s.col_bc) return {Mode::Const, j1, s.row_bc ? s.k : *s.r.segment(i, 0, 1, buf.get())};
+void piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>& buf, Piece<C>& p) {
+    const auto constant = [&](uint64_t end, const C& v) { p.mode = Mode::Const, p.end = end, p.value = v; };
+    if (s.col_bc) return constant(j1, s.row_bc ? s.k : *s.r.segment(i, 0, 1, buf.get()));
     uint64_t end = j1;
-    if (s.bits) {
-        Piece<C> p{Mode::Bits, 0};
-        if (s.r.bit_run(i, j, p.run)) {
-            p.end = std::min(j1, p.run.end);
-            return p;
-        }
+    if (s.bits && s.r.bit_run(i, j, p.run)) {
+        p.mode = Mode::Bits, p.end = std::min(j1, p.run.end);
+        return;
     }
     C d;
     const bool diag_const = !s.row_bc && s.r.diagonal_constant(d);
-    if (diag_const && j == i) return {Mode::Const, j + 1, d};
+    if (diag_const && j == i) return constant(j + 1, d);
     if (!s.row_bc && s.r.zeros_known()) {  // a triangle's (or its transpose's) or a diagonal's empty part: its structural zero
         const auto c = s.r.columns(i);
-        if (j < c.j0) return {Mode::Const, std::min(j1, c.j0), s.r.zero()};
-        if (j >= c.j1) return {Mode::Const, j1, s.r.zero()};
+        if (j < c.j0) return constant(std::min(j1, c.j0), s.r.zero());
+        if (j >= c.j1) return constant(j1, s.r.zero());
         end = std::min(end, c.j1);
     }
     // A bit run or the diagonal's constant starts at the diagonal or just past it.
     if (s.bits || diag_const) end = std::min(end, j < i ? i : j == i ? i + 1 : end);
-    return {Mode::Values, end};
+    p.mode = Mode::Values, p.end = end;
 }
 
 // Per-task scratch of one operand's rows: its row buffer, and a span of values made from another mode.
@@ -214,8 +214,11 @@ const C* values_of(const Side<C>& s, const Piece<C>& p, uint64_t i, uint64_t j0,
 template <typename C>
 const C* diagonal_of(const Side<C>& s, uint64_t i0, uint64_t i1, C* span, Lazy<C>& buf, Lazy<C>& one) {
     if (!s.row_bc && !s.col_bc && s.r.reads_diagonal()) return s.r.diagonal(i0, i1, span);
-    for (uint64_t i = i0; i < i1; ++i)
-        span[i - i0] = *values_of(s, piece_of(s, i, i, i + 1, buf), i, i, i + 1, buf, one, static_cast<const C*>(nullptr));
+    for (uint64_t i = i0; i < i1; ++i) {
+        Piece<C> p;
+        piece_of(s, i, i, i + 1, buf, p);
+        span[i - i0] = *values_of(s, p, i, i, i + 1, buf, one, static_cast<const C*>(nullptr));
+    }
     return span;
 }
 
@@ -246,7 +249,8 @@ bool one_span(const Side<C>& S) {
 template <typename C>
 void fill_row(const Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1, Lazy<C>& one, C* to) {
     for (uint64_t j = j0; j < j1;) {
-        const Piece<C> p = piece_of(S, i, j, j1, one);
+        Piece<C> p;
+        piece_of(S, i, j, j1, one, p);
         const uint64_t e = std::min(p.end, j1);
         if (p.mode == Mode::Const) std::fill(to, to + (e - j), p.value);
         else if (p.mode == Mode::Bits) select_words(p.run.words, p.run.bit0, e - j, p.run.v0, p.run.v1, to);
@@ -461,7 +465,8 @@ template <typename Step, typename C, typename Out, typename To = NoMirror>
 void cut_row(const Step& step, typename Step::State& st, const Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1,
              Scratch<C>& sc, const C* row, Out* o, [[maybe_unused]] To to = {}, [[maybe_unused]] uint64_t base = 0) {
     for (uint64_t j = j0; j < j1;) {
-        const Piece<C> p = piece_of(S, i, j, j1, sc.a);
+        Piece<C> p;
+        piece_of(S, i, j, j1, sc.a, p);
         const uint64_t e = std::min(p.end, j1);
         if constexpr (std::is_void_v<typename Step::Result>) {
             at(st, base + j);
@@ -825,7 +830,7 @@ bool element_row(const Step& step, const std::array<Side<C>, N>& S, uint64_t i, 
         size_t bits = 0, values = 0;
         std::array<size_t, N> at{};  // the operands that are bits
         for (size_t q = 0; q < N; ++q) {
-            p[q] = piece_of(S[q], i, j, j1, sc[q].a);
+            piece_of(S[q], i, j, j1, sc[q].a, p[q]);
             e = std::min(e, p[q].end);
             if (p[q].mode == Mode::Bits) at[bits++] = q;
             else if (p[q].mode == Mode::Values) ++values;
@@ -1680,7 +1685,7 @@ struct PieceCache {
     bool set[64] = {};
     const Piece<C>& get(const Side<C>& S, uint64_t r, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>& buf) {
         if (!set[r] || p[r].end <= j || p[r].mode == Mode::Values) {
-            p[r] = piece_of(S, i, j, j1, buf), from[r] = j, set[r] = true;
+            piece_of(S, i, j, j1, buf, p[r]), from[r] = j, set[r] = true;
         } else if (p[r].mode == Mode::Bits) {
             p[r].run.bit0 += j - from[r], from[r] = j;
         }

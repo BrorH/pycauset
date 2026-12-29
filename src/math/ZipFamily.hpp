@@ -89,8 +89,8 @@ PYCAUSET_SCALAR_INLINE void span_body(const Args<C, N>& a, Out* __restrict o, ui
     // Local copies: an int8 / uint8 store may alias anything, so through the references every store
     // would reload the functor's fields and the loop would not vectorize.
     const F g = f;
-    const std::array<const C*, N> x = a.x;
-    const std::array<C, N> c = a.k;
+    const C* const x[] = {a.x[Q]...};  // (each by itself: a copy of the array waits for its stores, as in piece_of)
+    const C c[] = {a.k[Q]...};
     if constexpr (is_half_v<Out>) {
         constexpr uint64_t kChunk = 512, per = values::is_complex_v<C> ? 2 : 1;
         C tmp[kChunk];
@@ -128,9 +128,9 @@ void pick_span(unsigned modes, const Args<C, N>& a, Out* o, uint64_t len, const 
 template <unsigned M, unsigned Base, typename C, typename F, size_t N, size_t... Q>
 void bits_loop(const Args<C, N>& a, uint64_t* w, uint64_t b, uint64_t len, const F& f, std::index_sequence<Q...>) {
     const F g = f;
-    const std::array<const C*, N> x = a.x;
-    const std::array<C, N> c = a.k;
-    const std::array<double, N> s = a.scale;
+    const C* const x[] = {a.x[Q]...};  // (each by itself: a copy of the array waits for its stores, as in piece_of)
+    const C c[] = {a.k[Q]...};
+    const double s[] = {a.scale[Q]...};
     alignas(64) bool t[64];
     const auto part = [&](uint64_t k, uint64_t m) {
         for (uint64_t q = 0; q < m; ++q) t[q] = g(operand_at<mode_at(M, Base, Q)>(x[Q], c[Q], s[Q], k + q)...);
