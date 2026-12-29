@@ -12,7 +12,7 @@
 #include "pycauset/math/BinaryFunctions.hpp"
 
 #include <algorithm>
-#include <limits>
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -179,13 +179,12 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     if (r == DataType::BIT)  // (Extremum of two bools)
         return as_bits(a, b, f == BinaryFn::Maximum || f == BinaryFn::Fmax ? BitwiseOp::Or : BitwiseOp::And);
 
-    if (is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
+    // (uint64 with a signed operand, computed in int64: raises where a uint64 value does not fit it)
+    if (is_integer_or_bit(r) && uint64_with_signed(da, db)) (void)promotion::common(std::array{&a, &b});
+    // The other integer rules' results may lie outside the operands' dtypes: widened by their range.
+    if (fi.rule != Rule::Extremum && is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error("binary_function: integer range");
-        const bool mixed = uint64_with_signed(da, db);
-        if (mixed && (ra->hi > static_cast<int128>(std::numeric_limits<int64_t>::max()) ||
-                      rb->hi > static_cast<int128>(std::numeric_limits<int64_t>::max())))
-            throw std::overflow_error(std::string(fi.name) + ": a uint64 value past int64 with a signed operand (convert one operand first)");
         if (const auto range = int_result_range(f, *ra, *rb)) {
             const auto dt = bounded_int_dtype(*range, r);
             // (A uint64 result of signed operands: the loop would read them modulo 2^64.)

@@ -1666,10 +1666,25 @@ its line (and the matching cell of its chapter's adoption table).
 - **Local result-dtype rules.** No routine writes a dtype out (`dtype_named`): the picks are
   ValueBounds' (`exact_int_dtype`, `exact_in_int64`, `uint64_with_signed_dtype`, `value_dtype`) and
   promotion's. The order of the steps (resolve, `int_range`, the pick, which kernel) is still each
-  entry's: Elementwise `bounded_elementwise`, `kron_dtype`, `binary_function`, ScalarOps, `int_plan`.
+  entry's in five places. They are not `promotion::common`'s: a result that is one of the operands'
+  values has their common dtype; these results lie outside the operands' values, so their range
+  decides. What would let all five go is one shared bounds step (the operation's range function and
+  its floor in; the dtype and "computed exactly in 64 bits" out) that the shared loop runs.
+  - `bounded_elementwise` (`+ - *`): computes first in NumPy's dtype with the reads measured and
+    again wider only where the range asks. Needs the bounds step inside the loop that measures.
+  - `kron_dtype`: the range of the products, and uint64 beside a signed dtype may be uint64, which no
+    common dtype is. Needs the bounds step and its rows on the shared loop (it reads its own).
+  - `binary_function`: `maximum` / `minimum` / `fmax` / `fmin` are `common`'s, and so is its refusal of
+    uint64 past int64. `floor_divide`, `left_shift`, `power`, `gcd`, `lcm` widen by their own ranges
+    (`int_result_range`). Needs the bounds step to take that function.
+  - ScalarOps (`storage_tier_scalar`, `bounded_scalar`): the scalar's one value is in the range
+    (`C * 300` is int16), so the matrix's dtype and the number's kind do not decide. Needs the bounds
+    step with a number as an operand.
+  - `int_plan` (`outer`, `cross`): also says whether the fast kernel is exact or each element is
+    computed in 128 bits. Needs the bounds step to answer that too.
 - **Value bounds by a full pass.** Where `measured` is not used, `int_range` runs a whole
   `extremes` reduction first (`ValueBounds.cpp:59-63`, `Reductions.cpp:552-563`):
-  `binary_function`, `kron_dtype`, `where` / `clip` and `compare` with uint64, the uint64 exact
+  `binary_function` (not `maximum` and its kin), `kron_dtype`, `where` / `clip` and `compare` with uint64, the uint64 exact
   path (`Elementwise.cpp:451`), `int_dot` (`VectorProducts.cpp:129`), the grid dtype
   (`BlockOps.cpp:90`).
 - **Dtype rules in the bindings.** `bind_math.cpp:151-166`

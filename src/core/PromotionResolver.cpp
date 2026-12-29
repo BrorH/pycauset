@@ -220,8 +220,8 @@ DataType resolve_binary_fn(FnRule rule, DataType da, DataType db) {
             return resolve_int_loop(promoted(rule == FnRule::Power ? BinaryOp::ElementwiseMultiply : BinaryOp::Add));
         }
         case FnRule::FloatPower: return complex ? DataType::COMPLEX128 : DataType::FLOAT64;
-        case FnRule::Extremum:  // (bool + bool counts in int8; the larger of two bools is a bool)
-            return da == DataType::BIT && db == DataType::BIT ? DataType::BIT : promoted(BinaryOp::Add);
+        case FnRule::Extremum:  // (one of the two values: their common dtype)
+            return common(std::array<Operand, 2>{da, db}, [](size_t) { return true; });
         case FnRule::Integer:
             if (!exact || (da == DataType::BIT && db == DataType::BIT)) return DataType::UNKNOWN;
             return promoted(BinaryOp::Add);
