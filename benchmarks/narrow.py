@@ -227,7 +227,8 @@ def main() -> int:
     gone = sorted(label(k) for k in left)
     stale = sorted(set(known) - {label(k) for k in times})
     if gone:
-        print(f"\n{len(gone)} entries are fast on this machine. If a change made them so, take them off the list (--update): {', '.join(gone)}")
+        print(f"\n{len(gone)} entries are fast on this machine. If a change made them so, take them off the list "
+              f"(--update): {', '.join(gone)}")
     if stale:
         print(f"\n{len(stale)} entries name no case that runs: {', '.join(stale)}")
     if broken:
@@ -235,8 +236,8 @@ def main() -> int:
     if args.start_list:
         write_list(Path(args.start_list), {label(k): r for k, r in ratios.items() if r > LISTED})
     if args.update:
-        now = {label(k): ratio(times, k, 0) * SPREAD for k in ratios}
-        write_list(KNOWN, {n: min(was, max(LISTED, now[n])) for n, was in known.items() if n not in gone and n not in stale})
+        now = {label(k): max(LISTED, ratio(times, k, 0) * SPREAD) for k in ratios}
+        write_list(KNOWN, {n: min(was, now[n]) for n, was in known.items() if n not in gone and n not in stale})
     return 3 if red else 0
 
 
