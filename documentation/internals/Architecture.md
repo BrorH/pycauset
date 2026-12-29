@@ -1180,7 +1180,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
 
-**`op.stream`**: the once-through loop (math/StreamFamily); 1 files outside its own.
+**`op.scan`**: the once-through loop (math/StreamFamily); 1 files outside its own.
 
 - `src/math/Scans.cpp`
 
@@ -1312,7 +1312,7 @@ date.
 - `src/order/RelationMatrix.cpp`
 - `src/order/families/Products.cpp`
 
-**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 10 files outside its own.
+**`plan.sizes`**: pass, panel or band sizes taken from the plan (working memory, a step's claim); 11 files outside its own.
 
 - `include/pycauset/core/Stored.hpp`
 - `include/pycauset/math/Access.hpp`
@@ -1322,6 +1322,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/Reductions.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/order/families/Products.cpp`
 

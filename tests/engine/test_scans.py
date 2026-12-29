@@ -282,3 +282,20 @@ def test_a_long_vector_takes_no_whole_row_of_scratch():
         peak, r = scratch_of(lambda: pc.cumsum(A, axis=axis))
         assert int(np.asarray(r).ravel()[-1]) == n
         assert peak < n * 8 / 2, peak
+
+
+def test_a_band_shrinks_to_what_the_plan_grants():
+    """Bands of rows are the plan's grant, not a fixed size: less room, less scratch, the same values."""
+    psutil = pytest.importorskip("psutil")
+    a = np.random.default_rng(14).integers(-9, 9, (9000, 1500)).astype(np.int32)
+    A = pc.matrix(a, storage="disk")
+    limit = pc.get_memory_limit()
+    roomy, r = scratch_of(lambda: pc.cumsum(A, axis=0))
+    try:
+        pc.set_memory_limit(psutil.Process().memory_info().rss + (2 << 20))
+        tight, t = scratch_of(lambda: pc.cumsum(A, axis=0))
+    finally:
+        pc.set_memory_limit(limit)
+    np.testing.assert_array_equal(np.asarray(t), np.cumsum(a, axis=0))
+    np.testing.assert_array_equal(np.asarray(r), np.asarray(t))
+    assert tight < roomy, (tight, roomy)

@@ -42,8 +42,8 @@
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
-  "op.stream": [
-    {"how": "ratchet", "bypass": "a cumulative operation written outside the once-through loop: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
+  "op.scan": [
+    {"how": "ratchet", "bypass": "a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
      "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],

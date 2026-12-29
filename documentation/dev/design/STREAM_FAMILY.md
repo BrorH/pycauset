@@ -64,7 +64,8 @@ dense. A transposed operand is walked as stored along the other axis and the res
 
 ## Memory and disk
 
-The loop announces its scratch with `core::Plan::loop` ("stream: tiles", "stream: bands"). A file past the memory is read by the
+The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "stream: pieces"). A band is as many rows as
+the plan grants, so it shrinks when memory is tight; the values do not depend on it. A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
 checked between bands.
 

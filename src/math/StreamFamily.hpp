@@ -24,6 +24,7 @@
 #include "Values.hpp"
 #include "ZipFamily.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 namespace pycauset::stream {
@@ -32,14 +33,14 @@ namespace pycauset::stream {
 // line is one thread's (its values depend on the shape alone, not on the thread count).
 enum class Lines { Rows, Columns, One };
 
-// A band of rows read at once (columns, one line).
-inline constexpr uint64_t kBandBytes = uint64_t{4} << 20;
 // Rows read in bulk whose lower part is stored columns (the symmetric family's mirror, a transposed
 // operand's tiles): a band of at least a page of each stored row's run, so each stored page is read
 // once a band, not once a tile of 32 rows (n / 32 passes: the read gate's 13-16 reads a page).
 inline constexpr uint64_t kPageRun = 4096;
 // A row's values read and written at once: a longer row goes piece by piece.
 inline constexpr uint64_t kPiece = uint64_t{1} << 16;
+// The bytes of a band of rows a walk wants at once (4 MB; the plan grants them: each_band).
+inline constexpr uint64_t kBandBytes = 64 * kPiece;
 // Values of whole rows taken together (they stay in the first cache), and the rows short enough for a row at
 // a time to cost more than its values.
 inline constexpr uint64_t kBlock = uint64_t{1} << 12;
@@ -104,15 +105,23 @@ void cut_row(const Step& step, typename Step::State& st, const zip::Side<C>& S, 
 // the bytes body holds of its own for the whole walk.
 template <typename C, typename Body>
 void each_band(const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64_t beside, const Body& body) {
-    const uint64_t band = band_rows<C>(by, rows, n, 256, kPiece), task = std::max<uint64_t>(32, kBlock / n);
-    const uint64_t held = S.r.contiguous() ? 0 : band * n;  // (rows already side by side in C: read where they lie)
-    const core::Plan scratch = core::Plan::loop("stream: bands", 1, 0, held * sizeof(C) + beside);
-    const core::PoolScratch<C> buf(held);
+    uint64_t band = band_rows<C>(by, rows, n, 256, kPiece);
+    const uint64_t task = std::max<uint64_t>(32, kBlock / n), row = n * sizeof(C);
+    // Rows already side by side in C are read where they lie. Others go through a buffer of the rows the
+    // plan grants: never under a task's, and all of a bulk band (a shorter one reads its stored pages again).
+    const bool in_place = S.r.contiguous() != nullptr;
+    core::Plan scratch;
+    if (const uint64_t want = (in_place ? 0 : band * row) + beside; want >= core::budget::kSmallBytes) {
+        const uint64_t least = in_place || by == Rows::Bulk ? want : std::min(want, task * row + beside);
+        scratch = core::Plan::step("stream: bands", least, 0, want);
+        if (!in_place) band = std::clamp<uint64_t>((std::max(scratch.claimed(), beside) - beside) / row, std::min(band, task), band);
+    }
+    const core::PoolScratch<C> buf(in_place ? 0 : band * n);
     values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
         for (uint64_t b = b0; b < b1; ++b) {
             const uint64_t i0 = b * band, i1 = std::min(rows, i0 + band);
             const C* x = buf.get();
-            if (by == Rows::Single || (by == Rows::Stored && held)) {
+            if (by == Rows::Single || (by == Rows::Stored && !in_place)) {
                 ParallelBlocks((i1 - i0 + task - 1) / task, task * n, [&](size_t t0, size_t t1) {
                     const uint64_t r0 = i0 + t0 * task, r1 = std::min(i1, i0 + t1 * task);
                     rows_block(S, by, r0, r1, n, buf.get() + (r0 - i0) * n);
