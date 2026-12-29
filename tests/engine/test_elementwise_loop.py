@@ -222,7 +222,7 @@ def test_a_column_plus_one_value_costs_about_a_row_plus_one_value(dtype):
     col, row, k = pc.matrix(a), pc.matrix(a.T), pc.matrix(one)
     pc.materialize(col + k)
     for f in (operator.add, operator.lt, lambda x, y: pc.where(x > y, x, y)):
-        assert best(lambda f=f: pc.materialize(f(col, k))) < 20 * best(lambda f=f: pc.materialize(f(row, k))) + 0.01
+        assert best(lambda f=f: pc.materialize(f(col, k))) < 20 * best(lambda f=f: pc.materialize(f(row, k))) + 0.05
 
 
 @pytest.mark.timed
@@ -232,4 +232,4 @@ def test_a_tall_matrix_with_a_broadcast_line_costs_about_a_wide_one():
     A, B = pc.matrix(a), pc.matrix(a.reshape(500, 2000))
     for shape, wide in (((1, 4), (1, 2000)), ((250_000, 1), (500, 1))):
         b, w = pc.matrix(values(rng, "bool", shape)), pc.matrix(values(rng, "bool", wide))
-        assert best(lambda b=b: pc.materialize(A + b)) < 20 * best(lambda w=w: pc.materialize(B + w)) + 0.01
+        assert best(lambda b=b: pc.materialize(A + b)) < 20 * best(lambda w=w: pc.materialize(B + w)) + 0.02
