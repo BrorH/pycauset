@@ -34,6 +34,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -115,6 +116,17 @@ void fill_row(const zip::Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1, zip::
         else if (const C* x = S.r.segment(i, j, e, to); x != to) std::copy(x, x + (e - j), to);
         to += e - j, j = e;
     }
+}
+
+// Whether rows [i0, i1) are one constant v (bit for bit) in columns [j0, j1): a triangle's empty part.
+template <typename C>
+bool one_constant(const zip::Side<C>& S, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, zip::Lazy<C>& one, C& v) {
+    for (uint64_t i = i0; i < i1; ++i) {
+        const zip::Piece<C> p = zip::piece_of(S, i, j0, j1, one);
+        if (p.mode != zip::Mode::Const || p.end < j1 || (i > i0 && std::memcmp(&p.value, &v, sizeof(C)) != 0)) return false;
+        v = p.value;
+    }
+    return true;
 }
 
 // Rows [i0, i1), n wide, side by side: the storage itself where it holds them so in C, else in buf.
@@ -1187,8 +1199,11 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
             uint64_t stride = n;
             if (flat && !x) x = flat + ra * n;
             else if (bulk && !x) x = rows_block(S, by, ra, rb, n, buf.get());
-            if (x) {
+            if (C v; x) {
                 x += ca;
+            } else if (one_constant(S, ra, rb, ca, cb, one, v)) {
+                std::fill(buf.get(), buf.get() + (cb - ca), v);  // (one row stands for them all)
+                x = buf.get(), stride = 0;
             } else {
                 stride = std::min(w, pw);
                 for (uint64_t i = ra; i < rb; ++i) fill_row(S, i, ca, cb, one, buf.get() + (i - ra) * stride);
