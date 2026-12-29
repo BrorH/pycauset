@@ -739,7 +739,10 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
             wide = wide.astype(ref.dtype)
         # element by element: each within reach of NumPy's value or of the rounded wide one
         g, r, w = got.reshape(-1, 1), ref.reshape(-1, 1), wide.reshape(-1, 1)
-        return all(_ulp_close(g[i], r[i]) or _ulp_close(g[i], w[i]) for i in range(len(g)))
+        if all(_ulp_close(g[i], r[i]) or _ulp_close(g[i], w[i]) for i in range(len(g))):
+            return True
+    cell.last_digits = (np.array_equal(np.isfinite(got), np.isfinite(ref))
+                        and _ulp_close(got, ref, LAST_DIGITS))
     return False
 
 
@@ -1245,6 +1248,7 @@ class Cell:
     numpy_dtype: str = ""
     error: str = ""
     seconds: float = 0.0
+    last_digits: bool = False  # wrong by the 4 ulp check, yet within LAST_DIGITS times it, inf and nan alike
     digest: str = ""  # the result's bits (dtype, shape, bytes); past_memory --bits compares RAM and disk
 
     def key(self) -> str:
@@ -1422,7 +1426,10 @@ def _storage(storage: str):
 # records, on one system. Still "wrong" (the column and the gate see them); reports name the row
 # instead of calling them wrong. Windows: a complex power past the integer loop is exp(b log a)
 # (src/math/PowerValues.hpp), NumPy's there is the UCRT's cpow: last digits apart, by up to
-# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice).
+# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice). The note covers the
+# last digits only: a value further off than LAST_DIGITS times the 4 ulp (about 2e-13 of a double,
+# 760's worst is 6e-14), or an inf or nan of its own, is wrong there too.
+LAST_DIGITS = 256
 KNOWN_TOLERANCE = {
     "win32": ({"power", "pow_matrix", "np_power", "rpow", "rpow_float", "pow_float", "float_power"},
               "catalog 760: Windows complex power, last digits against the UCRT's cpow"),
@@ -1433,7 +1440,7 @@ def known_tolerance(cell: Cell) -> str | None:
     """The catalog row that explains a wrong cell on this system, or None (KNOWN_TOLERANCE)."""
     ops, row = KNOWN_TOLERANCE.get(sys.platform, (set(), ""))
     complex_operand = any(d.startswith("complex") for d in (cell.dtype, cell.dtype2 or ""))
-    return row if cell.outcome == "wrong" and cell.op in ops and complex_operand else None
+    return row if cell.outcome == "wrong" and cell.last_digits and cell.op in ops and complex_operand else None
 
 
 def run_cell(cell: Cell) -> Cell:

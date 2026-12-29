@@ -3,7 +3,8 @@
 One test per operation runs every cell of that operation (dtype x structure x view x storage,
 one column and one row among the structures, plus the dtype-pair and structure-pair cells) and fails on
 
-  * a wrong result (✗) that is not in KNOWN_GAPS (each entry names its finding);
+  * a wrong result (✗) that is not in KNOWN_GAPS (each entry names its finding) and not the last
+    digits a catalog row explains on this system (atlas.known_tolerance: Windows complex powers);
   * an atlas harness error (a bug in the oracle must be fixed, not ignored);
   * a regression: a cell that was correct in the committed snapshot (documentation/dev/atlas/atlas.json.gz)
     and now raises or is wrong;
@@ -16,13 +17,16 @@ The written-out path (an O(n^2) copy before the operation) is reported by
 """
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 import os
+import sys
 
 import pytest
 
-from tests.atlas.atlas import NARROW, OPS, STRUCTURES, enumerate_cells, run_cell
+from tests.atlas import atlas
+from tests.atlas.atlas import NARROW, OPS, STRUCTURES, Cell, enumerate_cells, known_tolerance, run_cell
 
 # cell key -> finding id. A fixed gap shows up as a failure here ("listed but correct"):
 # remove the entry.
@@ -55,6 +59,8 @@ def test_operation_atlas(op):
         run_cell(cell)
         key = cell.key()
         gap = KNOWN_GAPS.get(key)
+        if known_tolerance(cell):
+            continue
         if cell.outcome == "harness":
             problems.append(f"{key}: atlas harness error {cell.error}")
         elif cell.outcome == "wrong" and not gap:
@@ -66,3 +72,13 @@ def test_operation_atlas(op):
         elif cell.outcome == "ok" and cell.path in ("generic", "numpy") and key not in KNOWN_SLOW:
             problems.append(f"{key}: correct but on the {cell.path} path")
     assert not problems, f"{len(problems)} atlas problems:\n" + "\n".join(problems[:40])
+
+
+@pytest.mark.parametrize("off, known", [(2e-14, True), (1e-9, False), (float("inf"), False)])
+def test_known_tolerance_covers_the_last_digits_only(monkeypatch, off, known):
+    op = atlas.OP_BY_NAME["pow_float"]
+    shifted = dataclasses.replace(op, run=lambda x, y: atlas.pc.matrix(atlas._to_np(op.run(x, y)) * (1 + off)))
+    monkeypatch.setitem(atlas.OP_BY_NAME, "pow_float", shifted)
+    monkeypatch.setitem(atlas.KNOWN_TOLERANCE, sys.platform, ({"pow_float"}, "a row"))
+    cell = run_cell(Cell("pow_float", "complex128", "dense", "plain"))
+    assert cell.outcome == "wrong" and bool(known_tolerance(cell)) is known
