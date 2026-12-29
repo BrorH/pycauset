@@ -181,8 +181,9 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
 
     // (uint64 with a signed operand, computed in int64: raises where a uint64 value does not fit it)
     if (is_integer_or_bit(r) && uint64_with_signed(da, db)) (void)promotion::common(std::array{&a, &b});
-    // The other integer rules' results may lie outside the operands' dtypes: widened by their range.
-    if (fi.rule != Rule::Extremum && is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
+    // An integer result is widened where its range needs it (int_result_range; none for the larger
+    // of two values, whose scan is still made: the operands' extremes are kept for later calls).
+    if (is_integer_or_bit(r) && a.rows() * a.cols() > 0 && b.rows() * b.cols() > 0) {
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) throw std::logic_error("binary_function: integer range");
         if (const auto range = int_result_range(f, *ra, *rb)) {

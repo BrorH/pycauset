@@ -1684,7 +1684,8 @@ its line (and the matching cell of its chapter's adoption table).
     computed in 128 bits. Needs the bounds step to answer that too.
 - **Value bounds by a full pass.** Where `measured` is not used, `int_range` runs a whole
   `extremes` reduction first (`ValueBounds.cpp:59-63`, `Reductions.cpp:552-563`):
-  `binary_function` (not `maximum` and its kin), `kron_dtype`, `where` / `clip` and `compare` with uint64, the uint64 exact
+  `binary_function` (`maximum` and its kin scan too, without needing the range; without that scan
+  the I/O column shows `gcd`'s own second read), `kron_dtype`, `where` / `clip` and `compare` with uint64, the uint64 exact
   path (`Elementwise.cpp:451`), `int_dot` (`VectorProducts.cpp:129`), the grid dtype
   (`BlockOps.cpp:90`).
 - **Dtype rules in the bindings.** `bind_math.cpp:151-166`
