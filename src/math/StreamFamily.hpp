@@ -1039,6 +1039,52 @@ bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h
     return true;
 }
 
+// The inner loops of a part's columns, as functions of plain arguments: written in the part's lambdas they read
+// every pointer and count through the closure again after each store where the compiler keeps a lambda out of line
+// (12-23% of max(axis=0) of a 1 x 1M bool), which is the compiler's choice, not ours.
+//
+// `rows` rows of up to 64 columns, `stride` apart, as columns: column c's values at c * gap.
+template <typename C>
+void transpose_tile(const C* x, uint64_t stride, uint64_t rows, uint64_t cols, C* __restrict to, uint64_t gap) {
+    for (uint64_t r = 0; r < rows; ++r, x += stride)
+        for (uint64_t c = 0; c < cols; ++c) to[c * gap + r] = x[c];
+}
+// The ones and zeros of w columns of h bits each (bit_block's), added to their counts.
+inline void count_columns(const uint64_t* cols, uint64_t h, uint64_t w, uint64_t* __restrict ones, uint64_t* __restrict zeros) {
+    const uint64_t all = low_bits(h);
+    for (uint64_t c = 0; c < w; ++c) {
+        const uint64_t k = cpu_detail::popcount_word(cols[c] & all);
+        ones[c] += k, zeros[c] += h - k;
+    }
+}
+// w columns' counts of the values v1 (ones) and v0 (zeros) into their running values; the counts start again.
+template <typename St, typename C>
+void take_counts(St* st, uint64_t w, C v0, C v1, uint64_t* __restrict ones, uint64_t* __restrict zeros) {
+    for (uint64_t c = 0; c < w; ++c) {
+        if (ones[c]) st[c].repeat(v1, St::kCounts ? ones[c] : 1, Mirror::None);
+        if (zeros[c]) st[c].repeat(v0, St::kCounts ? zeros[c] : 1, Mirror::None);
+        ones[c] = zeros[c] = 0;
+    }
+}
+// w columns' first set and clear bit (values v1, v0), from row r0.
+template <typename St, typename C>
+void take_places(St* st, const uint64_t* cols, uint64_t h, uint64_t w, C v0, C v1, uint64_t r0) {
+    const uint64_t all = low_bits(h);
+    for (uint64_t c = 0; c < w; ++c) {
+        const uint64_t o = cols[c] & all, z = ~cols[c] & all;
+        if (o && !st[c].covers(v1)) st[c].at(r0 + std::countr_zero(o)), st[c].repeat(v1, 1, Mirror::None);
+        if (z && !st[c].covers(v0)) st[c].at(r0 + std::countr_zero(z)), st[c].repeat(v0, 1, Mirror::None);
+    }
+}
+// w columns' next `rows` values, column c's at c * gap from row r0.
+template <typename St, typename C>
+void take_tile(St* st, uint64_t w, const C* tile, uint64_t gap, uint64_t rows, uint64_t r0) {
+    for (uint64_t c = 0; c < w; ++c) {
+        at(st[c], r0);
+        st[c].values(tile + c * gap, rows, Mirror::None);
+    }
+}
+
 // How a merged step's columns are cut: blocks of `per` rows by panels of `pw` columns, a function of the shape
 // (and of how the rows are had), for memory and a file alike: a float product groups its values by it. Panels of
 // whole 64-column blocks first (a column's costs a part are paid once), then blocks of rows, about 64
@@ -1155,14 +1201,8 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
             } else {
                 for (uint64_t c0 = ca; c0 < cb; c0 += kW) {
                     const uint64_t wc = std::min(kW, cb - c0);
-                    for (uint64_t r = 0; r < rb - ra; ++r) {
-                        const C* v = x + r * stride + (c0 - ca);
-                        for (uint64_t c = 0; c < wc; ++c) T[c * kS + r] = v[c];
-                    }
-                    for (uint64_t c = 0; c < wc; ++c) {
-                        at(st[c0 + c], ra);
-                        st[c0 + c].values(T + c * kS, rb - ra, Mirror::None);
-                    }
+                    transpose_tile(x + (c0 - ca), stride, rb - ra, wc, T, kS);
+                    take_tile(st + c0, wc, T, kS, rb - ra, ra);
                 }
             }
         };
@@ -1178,17 +1218,12 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
         std::fill(counting.get(), counting.get() + nk, static_cast<unsigned char>(0));
         const auto flush = [&](uint64_t kb) {  // block kb's counts into its columns
             if (!counting.get()[kb]) return;
-            const C cv0 = cvs.get()[2 * kb], cv1 = cvs.get()[2 * kb + 1];
-            for (uint64_t c = kb * 64; c < std::min(w, kb * 64 + 64); ++c) {
-                if (ones[c]) st[j0 + c].repeat(cv1, St::kCounts ? ones[c] : 1, Mirror::None);
-                if (zeros[c]) st[j0 + c].repeat(cv0, St::kCounts ? zeros[c] : 1, Mirror::None);
-                ones[c] = zeros[c] = 0;
-            }
+            const uint64_t c0 = kb * 64;
+            take_counts(st + j0 + c0, std::min<uint64_t>(64, w - c0), cvs.get()[2 * kb], cvs.get()[2 * kb + 1], ones + c0, zeros + c0);
             counting.get()[kb] = 0;
         };
         PieceCache<C> cache;
         const auto bit_rows = [&](uint64_t b0, uint64_t h) {  // rows [b0, b0 + h), h <= 64
-            const uint64_t all = low_bits(h);
             std::fill(cache.set, cache.set + 64, false);
             for (uint64_t c0 = j0; c0 < j1; c0 += 64) {
                 const uint64_t wc = std::min<uint64_t>(64, j1 - c0);
@@ -1199,21 +1234,13 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
                     continue;
                 }
                 if constexpr (kPlaced) {
-                    for (uint64_t c = 0; c < wc; ++c) {
-                        St& q = st[c0 + c];
-                        const uint64_t o = cols[c] & all, z0 = ~cols[c] & all;
-                        if (o && !q.covers(v1)) q.at(b0 + std::countr_zero(o)), q.repeat(v1, 1, Mirror::None);
-                        if (z0 && !q.covers(v0)) q.at(b0 + std::countr_zero(z0)), q.repeat(v0, 1, Mirror::None);
-                    }
+                    take_places(st + c0, cols, h, wc, v0, v1, b0);
                 } else {
                     const uint64_t kb = (c0 - j0) / 64;
                     C* cv = cvs.get() + 2 * kb;
                     if (counting.get()[kb] && !(v0 == cv[0] && v1 == cv[1])) flush(kb);
                     cv[0] = v0, cv[1] = v1, counting.get()[kb] = 1;
-                    for (uint64_t c = 0; c < wc; ++c) {
-                        const uint64_t k = cpu_detail::popcount_word(cols[c] & all);
-                        ones[c0 - j0 + c] += k, zeros[c0 - j0 + c] += h - k;
-                    }
+                    count_columns(cols, h, wc, ones + (c0 - j0), zeros + (c0 - j0));
                 }
             }
         };
