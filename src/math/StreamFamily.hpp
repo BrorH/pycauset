@@ -534,6 +534,14 @@ std::unique_ptr<MatrixBase> run(const Step& step, const MatrixBase& a, Lines lin
     return out;
 }
 
+// The running values of lines [q0, q1) begun in a walk's scratch, by the part that uses them. (All blocks' lie in one
+// pool block: a vector a block was new pages every call on Windows, 3,000 faults for var(axis=0) of a 4,000 triangle.)
+template <typename Step, typename St = typename Step::State>
+St* begin_lines(const Step& step, St* to, uint64_t q0, uint64_t q1) {
+    for (uint64_t q = q0; q < q1; ++q) std::construct_at(to + (q - q0), step.begin(q));
+    return to;
+}
+
 // Merged parts, fixed by the shape alone, as a balanced tree in order (pairwise: a long float sum keeps
 // its accuracy, and no value depends on the thread count).
 template <typename St>
@@ -921,20 +929,19 @@ void mirrored_totals(const Step& step, const zip::Side<C>& S, uint64_t n, Mirror
     }
     for (uint64_t b = 1; b <= nb; ++b) first[b] = std::max(first[b], first[b - 1]);
     uint64_t states = 0;  // (the running values of all blocks, kept until they are merged)
-    for (uint64_t b = 0; b < nb; ++b) states += n - first[b];
-    std::vector<std::vector<St>> cols(nb);  // block b's column parts, for columns past its first row
+    std::vector<uint64_t> from(nb);  // block b's column parts from here, for columns past its first row
+    for (uint64_t b = 0; b < nb; ++b) from[b] = states, states += n - first[b];
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>(kTileValues / n, 8, 256), kS = th + 64 / sizeof(C);
     const core::Plan held_scratch = core::Plan::loop(
         "stream: mirrored lines", nb,
         (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + zip::scratch_bytes<C>(1, n, 1),
         states * sizeof(St));
+    const core::PoolScratch<St> cols(states);
     ParallelForFew(nb, [&](size_t b) {
         const uint64_t i0 = first[b], i1 = first[b + 1];
         if (i0 >= i1) return;
-        cols[b].reserve(n - i0);
-        for (uint64_t q = i0; q < n; ++q) cols[b].push_back(step.begin(q));
-        St* col = cols[b].data() - i0;  // (col[q] for q > i0)
+        St* col = begin_lines(step, cols.get() + from[b], i0, n) - i0;  // (col[q] for q > i0)
         zip::Scratch<C> sc(1, n, 1);
         const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(copies ? n : 0);
         const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
@@ -996,9 +1003,9 @@ void mirrored_totals(const Step& step, const zip::Side<C>& S, uint64_t n, Mirror
             uint64_t b = 0;
             while (b < nb && !(first[b] < q && first[b] < first[b + 1])) ++b;
             if (b == nb) continue;  // (line 0: no column part)
-            St line = cols[b][q - first[b]];
+            St line = cols.get()[from[b] + q - first[b]];
             for (++b; b < nb && first[b] < q; ++b)
-                if (first[b] < first[b + 1]) line.merge(cols[b][q - first[b]]);
+                if (first[b] < first[b + 1]) line.merge(cols.get()[from[b] + q - first[b]]);
             line.merge(out[q]);
             out[q] = std::move(line);
         }
@@ -1158,34 +1165,32 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
     // row's scattered writes do not share cache sets).
     constexpr uint64_t kW = 64, kS = 256 + 64 / sizeof(C);
     const uint64_t hm = std::min(th, cp.per), wm = std::min(n, cp.width), nkm = S.bits && !kPlaced ? words_of(wm) : 0;
+    // Rows made in memory (a triangle's) are made and transposed a panel at a time, about kPanel values: whole rows
+    // were 2 MB a thread, past its cache, and a panel left of the diagonal is one row of zeros. (Lanes take whole rows:
+    // they count the rows they hold.)
+    constexpr uint64_t kPanel = uint64_t{1} << 15;
+    const uint64_t cw = kLanes || !buffered || bulk || S.bits || S.r.in_file() ? pw : std::min(pw, std::max<uint64_t>(64, kPanel / hm / 64 * 64));
     // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
     // block's only one.
     const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     const core::Plan held_scratch = core::Plan::loop(
         "stream: columns", nb * pp,
-        ((buffered ? hm * (bulk ? n : std::min(wm, pw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
+        ((buffered ? hm * (bulk ? n : std::min(wm, cw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
             (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
         (kLanes ? nb * n * sizeof(Lane) : 0) + (own ? (nb - 1) * n * sizeof(St) : 0));
-    std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(kLanes ? nb : 0);  // (each made by its part: one panel)
-    std::vector<std::vector<St>> later(own ? nb - 1 : 0);
-    const auto begun = [&] {
-        std::vector<St> v;
-        v.reserve(n);
-        for (uint64_t q = 0; q < n; ++q) v.push_back(step.begin(q));
-        return v;
-    };
-    if (pp > 1)
-        for (auto& l : later) l = begun();
+    const core::PoolScratch<Lane> lanes(kLanes ? nb * n : 0);  // (each block's cleared by its part: one panel)
+    const core::PoolScratch<St> later(own ? (nb - 1) * n : 0);
+    if (pp > 1 && own)
+        for (uint64_t b = 1; b < nb; ++b) begin_lines(step, later.get() + (b - 1) * n, 0, n);
     ParallelForFew(nb * pp, [&](size_t t) {
         const uint64_t b = t / pp, i0 = b * cp.per, i1 = std::min(rows, i0 + cp.per);
         const uint64_t j0 = (t % pp) * cp.width, j1 = std::min(n, j0 + cp.width), w = j1 - j0;
-        if (own && pp == 1 && b > 0) later[b - 1] = begun();
-        St* st = b == 0 ? out.data() : own ? later[b - 1].data() : nullptr;
+        St* st = b == 0 ? out.data() : own ? later.get() + (b - 1) * n : nullptr;
+        if (own && pp == 1 && b > 0) begin_lines(step, st, 0, n);
         zip::Lazy<C> one(1);
-        const core::PoolScratch<C> buf(buffered ? std::min(th, i1 - i0) * (bulk ? n : std::min(w, pw)) : 0);
+        const core::PoolScratch<C> buf(buffered ? std::min(th, i1 - i0) * (bulk ? n : std::min(w, cw)) : 0);
         const core::PoolScratch<C> tile(kLanes ? 0 : kS * std::min(w, kW));
-        if constexpr (kLanes) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
-        Lane* z = kLanes ? lanes[b]->get() : nullptr;
+        Lane* z = kLanes ? lanes.get() + b * n : nullptr;
         if constexpr (kLanes) std::fill(z, z + n, Lane{});
         C* T = tile.get();
         uint64_t held = 0;  // rows added to the lanes since they were absorbed
@@ -1205,7 +1210,7 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
                 std::fill(buf.get(), buf.get() + (cb - ca), v);  // (one row stands for them all)
                 x = buf.get(), stride = 0;
             } else {
-                stride = std::min(w, pw);
+                stride = std::min(w, cw);
                 for (uint64_t i = ra; i < rb; ++i) fill_row(S, i, ca, cb, one, buf.get() + (i - ra) * stride);
                 x = buf.get();
             }
@@ -1271,7 +1276,7 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
                 if (S.bits)
                     for (uint64_t b0 = r0; b0 < r1; b0 += 64) bit_rows(b0, std::min<uint64_t>(64, r1 - b0));
                 else
-                    for (uint64_t c0 = j0; c0 < j1; c0 += pw) values(r0, r1, c0, std::min(j1, c0 + pw), x ? x + (r0 - q0) * n : nullptr);
+                    for (uint64_t c0 = j0; c0 < j1; c0 += cw) values(r0, r1, c0, std::min(j1, c0 + cw), x ? x + (r0 - q0) * n : nullptr);
             }
             return true;
         };
@@ -1281,9 +1286,9 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
     });
     if constexpr (kLanes) {
         if (!own) {  // the blocks' lanes added in block order (one vector pass each), then absorbed
-            Lane* z0 = lanes[0]->get();
+            Lane* z0 = lanes.get();
             for (uint64_t b = 1; b < nb; ++b) {
-                const Lane* __restrict zb = lanes[b]->get();
+                const Lane* __restrict zb = lanes.get() + b * n;
                 for (uint64_t j = 0; j < n; ++j) join_lane<St>(z0[j], zb[j]);
             }
             for (uint64_t j = 0; j < n; ++j) out[j].absorb(z0[j]);
@@ -1295,8 +1300,8 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
     ParallelFor(0, nb > 1 || kLanes ? (n + mc - 1) / mc : 0, [&](size_t t) {
         for (uint64_t j = t * mc; j < std::min(n, (t + 1) * mc); ++j)
             for (uint64_t b = 0; b < nb; ++b) {
-                if (b > 0 && own) out[j].merge(later[b - 1][j]);
-                if constexpr (kLanes) out[j].absorb(lanes[b]->get()[j]);
+                if (b > 0 && own) out[j].merge(later.get()[(b - 1) * n + j]);
+                if constexpr (kLanes) out[j].absorb(lanes.get()[b * n + j]);
             }
     });
 }
