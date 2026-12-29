@@ -48,6 +48,7 @@ uint64_t part_of(const std::vector<uint64_t>& p, uint64_t i) {
 // The blocks' dtype (their dtypes alone: a grid is made without reading a value).
 static DataType block_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
     std::vector<promotion::Operand> dtypes;
+    dtypes.reserve(leaves.size());
     for (const auto& l : leaves) dtypes.emplace_back(l->get_data_type());
     return promotion::common(dtypes);
 }

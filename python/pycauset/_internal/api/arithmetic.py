@@ -1127,7 +1127,12 @@ def _chain_product(x: Any, y: Any, dtypes: list[str]) -> Any:
         return _native._cast(m, "complex128" if m.dtype == "complex64" else "float64")
 
     p = _ops.matmul(held(x), held(y))
-    return p if str(p.dtype) == want else _native._cast(p, want)
+    # (two vectors: a Python number, float64 or complex128)
+    return p if isinstance(p, (float, complex)) or p.dtype == want else _native._cast(p, want)
+
+
+def _matmul_of_one_dtype(x: Any, y: Any, _: list[str]) -> Any:
+    return _ops.matmul(x, y)
 
 
 def multi_dot(arrays: Any) -> Any:
@@ -1172,37 +1177,35 @@ def multi_dot(arrays: Any) -> Any:
     matmul : the matrix product
     matrix_power : the power of one matrix
     """
-    import numpy as _np
-
     ops = [_operand_2d(x) for x in arrays]
     n = len(ops)
     if n < 2:
         raise ValueError("Expecting at least two arrays.")  # NumPy's message
     for i, (_, nd) in enumerate(ops):
         if nd != 2 and 0 < i < n - 1:
+            import numpy as _np
+
             raise _np.linalg.LinAlgError(f"{nd}-dimensional array given. Array must be two-dimensional")
     # dims[i] x dims[i + 1] is operand i's shape (a first vector a row, a last one a column).
-    dims = [1 if ops[0][1] == 1 else ops[0][0].rows()]
-    for i, (x, nd) in enumerate(ops):
-        if nd == 1:
-            dims.append(len(x) if i == 0 else 1)
-            if i == n - 1 and dims[-2] != len(x):
-                raise ValueError(f"multi_dot: shapes not aligned: {dims[-2]} != {len(x)}")
-        else:
-            if x.rows() != dims[-1]:
-                raise ValueError(f"multi_dot: shapes not aligned: {dims[-1]} != {x.rows()}")
-            dims.append(x.cols())
+    dims: list[int] = []
+    for x, nd in ops:
+        rows, cols = x.shape if nd == 2 else (len(x), 1) if dims else (1, len(x))
+        if dims and dims[-1] != rows:
+            raise ValueError(f"multi_dot: shapes not aligned: {dims[-1]} != {rows}")
+        dims += [cols] if dims else [rows, cols]
     mats = [x for x, _ in ops]
-    dtypes = [x.dtype for x in mats]
     if n == 2:
         return _ops.matmul(mats[0], mats[1])
+    dtypes = [x.dtype for x in mats]
+    # (of one dtype every order gives matmul's own)
+    chain = _matmul_of_one_dtype if dtypes.count(dtypes[0]) == n else _chain_product
     if n == 3:  # NumPy's _multi_dot_three
         a0, a1b0, b1c0, c1 = dims
         cost1 = a0 * b1c0 * (a1b0 + c1)  # (AB)C
         cost2 = a1b0 * c1 * (a0 + b1c0)  # A(BC)
         if cost1 < cost2:
-            return _chain_product(_chain_product(mats[0], mats[1], dtypes[:2]), mats[2], dtypes)
-        return _chain_product(mats[0], _chain_product(mats[1], mats[2], dtypes[1:]), dtypes)
+            return chain(chain(mats[0], mats[1], dtypes[:2]), mats[2], dtypes)
+        return chain(mats[0], chain(mats[1], mats[2], dtypes[1:]), dtypes)
     # NumPy's _multi_dot_matrix_chain_order: cost[i][j] of operands i..j, split[i][j] its last split.
     cost = [[0] * n for _ in range(n)]
     split = [[0] * n for _ in range(n)]
@@ -1219,7 +1222,7 @@ def multi_dot(arrays: Any) -> Any:
         if i == j:
             return mats[i]
         k = split[i][j]
-        return _chain_product(product(i, k), product(k + 1, j), dtypes[i : j + 1])
+        return chain(product(i, k), product(k + 1, j), dtypes[i : j + 1])
 
     return product(0, n - 1)
 

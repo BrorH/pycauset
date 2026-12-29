@@ -3,6 +3,7 @@
 #include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
 
@@ -20,23 +21,46 @@ inline int narrower_float(int x, int y) {
     return lo <= 16 ? hi : lo;
 }
 
+// What a dtype brings to a common one, by dtype, read once from the rulebook.
+struct Facts {
+    int float_bits, holding, signed_bits, unsigned_bits;
+    bool complex;
+};
+constexpr auto kFacts = [] {
+    std::array<Facts, 32> t{};
+    for (size_t k = 0; k < t.size(); ++k) {
+        const auto d = static_cast<DataType>(k);
+        const bool with_sign = is_signed_int_dtype(d);
+        t[k] = {rules::float_part_bits(d), rules::float_bits_holding(d), with_sign ? rules::int_bits(d) : 0,
+                with_sign ? 0 : rules::int_bits(d), is_complex_dtype(d)};
+    }
+    return t;
+}();
+
 // What common() keeps of the dtypes it has seen: the answer does not depend on their order.
 struct Seen {
     int float_bits = 0;     // the floats' common part width (0: none)
     int holding = 0;        // the float width holding every integer and bool, each on its own
     int signed_bits = 0, unsigned_bits = 0;
     bool complex = false;
+    DataType only = DataType::UNKNOWN;  // the one dtype seen so far (one dtype alone is itself)
+    bool any = false;
 
     void add(DataType d) {
         if (d == DataType::UNKNOWN) throw std::invalid_argument("promotion: UNKNOWN dtype");
-        float_bits = narrower_float(float_bits, rules::float_part_bits(d));
-        holding = std::max(holding, rules::float_bits_holding(d));
-        int& ints = is_signed_int_dtype(d) ? signed_bits : unsigned_bits;
-        ints = std::max(ints, rules::int_bits(d));
-        complex = complex || is_complex_dtype(d);
+        if (d == only) return;
+        only = any ? DataType::UNKNOWN : d;
+        any = true;
+        const Facts& f = kFacts[static_cast<size_t>(d)];
+        float_bits = narrower_float(float_bits, f.float_bits);
+        holding = std::max(holding, f.holding);
+        signed_bits = std::max(signed_bits, f.signed_bits);
+        unsigned_bits = std::max(unsigned_bits, f.unsigned_bits);
+        complex = complex || f.complex;
     }
     // The dtype holding them all; UNKNOWN for a signed integer with uint64.
     DataType dtype() const {
+        if (only != DataType::UNKNOWN) return only;
         if (float_bits) return rules::float_dtype(std::max(float_bits, holding), complex);
         if (!signed_bits) return unsigned_bits ? rules::int_dtype(false, unsigned_bits) : DataType::BIT;
         return rules::int_dtype(true, std::max(signed_bits, 2 * unsigned_bits));
@@ -60,32 +84,29 @@ struct Seen {
 
 DataType common(std::span<const Operand> list, const FitsInt64& fits) {
     Seen seen;
-    bool numbers = false, any = false;
+    bool numbers = false;
     for (const Operand& x : list) {
         if (x.number) numbers = true;
-        else seen.add(x.dtype), any = true;
+        else seen.add(x.dtype);
     }
-    if (!any && !numbers) throw std::invalid_argument("promotion::common: no operands");
-    const auto held = [&] {
-        const DataType d = seen.dtype();
-        if (d != DataType::UNKNOWN) return d;
-        if (!fits) no_common_integer(list);
-        for (size_t k = 0; k < list.size(); ++k)
-            if (list[k].dtype == DataType::UINT64 && !fits(k)) {
-                const char* op = core::operation_name();
-                throw std::overflow_error((op ? std::string(op) + ": " : std::string()) +
-                                          "a uint64 value past int64 with a signed operand (convert one operand first)");
-            }
-        return kInt;
-    };
-    if (!numbers) return held();
-    // The plain numbers last, each against what the others are together (numbers alone: Python's own).
-    const DataType others = any ? held() : kInt;
-    Seen all;
-    if (any) all.add(others);
-    for (const Operand& x : list)
-        if (x.number) all.add(scalar_dtype(others, *x.number));
-    return all.dtype();
+    const bool typed = seen.any;
+    if (!typed && !numbers) throw std::invalid_argument("promotion::common: no operands");
+    DataType d = seen.dtype();
+    if (numbers) {  // each against what the others are together (numbers alone, and signed with uint64: int64)
+        const DataType others = typed && d != DataType::UNKNOWN ? d : kInt;
+        for (const Operand& x : list)
+            if (x.number) seen.add(scalar_dtype(others, *x.number));
+        d = seen.dtype();
+    }
+    if (d != DataType::UNKNOWN) return d;
+    if (!fits) no_common_integer(list);
+    for (size_t k = 0; k < list.size(); ++k)
+        if (list[k].dtype == DataType::UINT64 && !fits(k)) {
+            const char* op = core::operation_name();
+            throw std::overflow_error((op ? std::string(op) + ": " : std::string()) +
+                                      "a uint64 value past int64 with a signed operand (convert one operand first)");
+        }
+    return kInt;
 }
 
 bool joins_as(DataType d, DataType into) {
@@ -106,8 +127,12 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     // dimension: int32 here, the value bounds narrowing where they prove less (C @ C by n).
     if (a == DataType::BIT && b == DataType::BIT && op != BinaryOp::ElementwiseMultiply)
         return {op == BinaryOp::Add || op == BinaryOp::Subtract ? kCounted : DataType::INT32};
-    const Operand pair[] = {a, b};
-    Decision d{common(pair)};
+    if (a == b) return {a};
+    Seen seen;  // (common() of the two: every arithmetic call resolves its pair)
+    seen.add(a);
+    seen.add(b);
+    Decision d{seen.dtype()};
+    if (d.result_dtype == DataType::UNKNOWN) no_common_integer(std::array<Operand, 2>{a, b});
     if (is_real_float_dtype(a) && is_real_float_dtype(b) &&
         rules::float_part_bits(d.result_dtype) < std::max(rules::float_part_bits(a), rules::float_part_bits(b))) {
         d.float_underpromotion = true;

@@ -82,6 +82,7 @@ uint64_t broadcast_axis(const std::vector<const MatrixBase*>& ops, bool rows) {
 // int64 is the operation's int64 on the whole matrix.
 std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<uint64_t> cp, std::vector<BlockMatrix::Leaf> leaves) {
     std::vector<const MatrixBase*> parts;
+    parts.reserve(leaves.size());
     for (const auto& l : leaves) parts.push_back(l.get());
     const DataType dt = promotion::common(parts);
     return BlockMatrix::of_leaves(std::move(rp), std::move(cp), std::move(leaves), dt);

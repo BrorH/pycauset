@@ -116,6 +116,10 @@ def test_clip_holds_each_integer_bound_on_its_own():
 def test_a_plain_number_is_weak_against_all_the_others():
     a = np.arange(6, dtype=np.int8).reshape(2, 3)
     _same(pc.clip(pc.matrix(a), np.float16(1), 2.5), np.clip(a, np.float16(1), 2.5))
+    # (a Python float makes them float64: no integer has to hold int8 and uint64)
+    _same(pc.clip(pc.matrix(a), 0.5, np.uint64(3)), np.clip(a, 0.5, np.uint64(3)))
+    with pytest.raises(ValueError, match="int8 and uint64"):
+        pc.clip(pc.matrix(a), 0, np.uint64(3))
     c = a > 2
     _same(pc.where(pc.matrix(c), np.float16(1), 2.5), np.where(c, np.float16(1), 2.5))
 
