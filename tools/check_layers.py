@@ -80,6 +80,7 @@ BLAS_DOOR = ("include/pycauset/compute/cpu/Blas.hpp", "include/pycauset/compute/
              "src/compute/cpu/CpuLinalg.cpp")  # (LAPACKE_set_nancheck: a switch, no work)
 ENGINE = ("src", "include")
 DOORS = "tools/doors.json"  # the compiler's list (check_doors.py)
+DOORS_BY_HAND = "tools/doors_by_hand.tsv"
 
 
 def table() -> dict[str, list[dict]]:

@@ -142,3 +142,34 @@ def test_another_compiler_is_refused(tmp_path, monkeypatch):
         monkeypatch.setattr(check_doors.subprocess, "run",
                             lambda *a, v=version, **k: check_doors.subprocess.CompletedProcess(a, 0, stdout=v + "\n"))
         assert bool(check_doors.other_compiler(tmp_path)) is refused, version
+
+
+_LIST = check_doors.write({("src/a.cpp", "f", "element", "get"): (3, "waits: step 4"),
+                           ("src/a.cpp", "g", "element", "get"): (2, "stays: one value is asked for")})
+_HAND = ("file\tfunction\tlayer\twhat\tcount\tstatus\n"
+         "src/a.cpp\tf\tvalues\ta loop\t2\twaits: step 4\n"
+         "src/a.cpp\tg\tvalues\ta sum\t1\tunsorted: not read yet\n")
+
+
+@pytest.mark.parametrize(("which", "old", "new", "caught"), [
+    (0, "waits: step 4", "stays: it is fine", True),
+    (0, "waits: step 4", "held: counted", True),
+    (0, "waits: step 4", "waits 1: step 4", True),  # two of the three places called settled
+    (0, "waits: step 4", "waits: step 5", False),
+    (0, "stays: one value", "waits: step 4; one value", False),
+    (0, ' "src/a.cpp | f | get | waits: step 4": 3,', "", False),  # its uses are gone
+    (0, '"element": {', '"element": {"src/b.cpp | h | get | stays: new": 1,', True),
+    (0, "src/a.cpp | g |", "src/a.cpp | h |", False),  # moved within its file
+    (1, "waits: step 4", "stays: it is fine", True),
+    (1, "unsorted: not read yet", "stays: it is fine", True),
+    (1, "unsorted: not read yet", "waits: step 4", False),
+    (1, "src/a.cpp\tg\tvalues\ta sum\t1\tunsorted: not read yet\n", "", False),
+])
+def test_work_that_is_called_settled_instead_of_done_is_an_exception(which, old, new, caught):
+    texts = [_LIST, _HAND]
+    assert old in texts[which]
+    changed = texts.copy()
+    changed[which] = texts[which].replace(old, new, 1)
+    assert not check_pr_rules.called_settled(texts, texts)
+    assert bool(check_pr_rules.called_settled(texts, changed)) is caught
+    assert not check_pr_rules.called_settled([None, None], changed)  # (the PR that adds the lists)

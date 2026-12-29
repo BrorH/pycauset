@@ -171,11 +171,16 @@ reader, a layout's bytes. For those the compiler makes the list.
   name, with the number of places and what becomes of them (`waits:` a step of the cleanup, `stays:` with its reason,
   `held:` counted and not judged). No line numbers, so an edit elsewhere changes nothing.
   The list is g++ 13's: compilers differ in what they report (g++ 15 is silent on a plain local of a marked class), so
-  the script refuses another version and CI's job runs on the system that ships 13.
+  the script refuses another version and CI's job runs on the system that ships 13. When that system goes, whoever moves
+  the job sets `LIST_GCC`, runs `--update` with the new compiler and explains each row that changed. That changes a guard
+  file, so it needs the label, and a count that rises needs Bror's sign-off.
 - **What fails.** A use that is not on the list, and a row whose uses are gone, until the list follows
   (`--update`). A count that rises is a declared exception (§6). A use may move within its file. A function that moves
   to another file with all its uses is followed and is no rise. A mark taken off a door that is still used is an
   exception too.
+  So is a place that stops waiting by its status alone: `waits:` or not sorted turned into `stays:` or `held:`, or a new
+  place that arrives as one, in either file. Otherwise the list could empty without the work. A row that goes with its
+  uses, and a hand-kept row sorted into `waits:`, are free. (What is not seen: a hand-kept row that is deleted.)
 - **Its own proof.** Every run compiles `tools/doors_planted.cpp` first: one planted way around for each kind, which must
   be reported, and a control, which must not.
 - **It took the place of 16 text counts**: `raw_keys`, `read_keys`, `fit_questions`, `placement_questions`, `read_loops`

@@ -132,6 +132,28 @@ def waiting(rows: dict[Key, tuple[int, str]]) -> int:
     return sum(int(m[2] or n) for n, m in found if m and m[1] == "waits")
 
 
+def settled(rows: dict[Key, tuple[int, str]]) -> dict[str, int]:
+    """"file: door (kind)" -> the places that wait for nothing (stays, held). Saying so of a place that waited would
+    empty the list without the work: what rises here is Bror's to accept (check_pr_rules.py)."""
+    out: collections.Counter[str] = collections.Counter()
+    for key, (n, status) in rows.items():
+        out[f"{key[0]}: {key[3]} ({key[2]})"] += n - waiting({key: (n, status)})
+    return dict(out)
+
+
+def settled_by_hand(text: str) -> dict[str, int]:
+    """The same of the hand-kept rows: all that neither waits nor is still to be sorted."""
+    out: collections.Counter[str] = collections.Counter()
+    for r in by_hand(text):
+        if not re.match(r"(?:waits|unsorted)\b", r["status"]):
+            out[f"{r['file']}: {r['what']} ({r['layer']})"] += int(r["count"])
+    return dict(out)
+
+
+def by_hand(text: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(text.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
 def per_file(rows: dict[Key, tuple[int, str]], kind: str) -> dict[str, int]:
     """"file: door" -> places, for one kind: what may not rise. A use may move within its file."""
     out: collections.Counter[str] = collections.Counter()
@@ -373,7 +395,7 @@ def grant_errors(now: dict[Key, int]) -> list[str]:
 def by_hand_errors() -> list[str]:
     """The hand-kept rows whose function left its file: the row goes with it."""
     out = []
-    for r in csv.DictReader(BY_HAND.read_text(encoding="utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+    for r in by_hand(BY_HAND.read_text(encoding="utf-8")):
         path = ROOT / r["file"]
         if not path.is_file() or not re.search(rf"\b{re.escape(r['function'])}\b", path.read_text(encoding="utf-8")):
             out.append(f"{BY_HAND.name}: {r['file']} has no {r['function']} any more: remove its row, or move it")

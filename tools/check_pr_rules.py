@@ -23,7 +23,8 @@ The layers' guards (documentation/dev/design/LAYER_ENFORCEMENT.md §6), judged f
   locks, the checks themselves) carries the label `layer-guards`;
 * an **exception** (a file added to a key's legacy list, a bypass count of tools/layers.json that
   rises in total or is removed, a new shared layer with an open lock, a lock of an existing layer
-  opened or removed, a layer declared to need no block, a door that lost its mark) is never red and never green:
+  opened or removed, a layer declared to need no block, a door that lost its mark, a place on the
+  compiler's list that no longer waits by its status alone) is never red and never green:
   `--only signoff` lists the PR's exceptions, and
   .github/workflows/bror-signoff.yml holds the required status "Bror's sign-off" at pending
   (yellow) until Bror himself signs off in a review at its head commit (SIGNOFF.md). Without an exception
@@ -178,6 +179,24 @@ def marks_removed(old: dict[str, str], new: dict[str, str]) -> list[str]:
     return out
 
 
+def called_settled(old: tuple[str | None, str | None], new: tuple[str | None, str | None]) -> list[str]:
+    """The places that the PR says wait for nothing (`stays`, `held`) and that did not say so before: a list that
+    empties by a new word is not work done. `old` and `new`: (the compiler's list, the hand-kept rows)."""
+    out = []
+    readers = ((check_layers.DOORS, lambda text: check_doors.settled(check_doors.parse(text))),
+               (check_layers.DOORS_BY_HAND, check_doors.settled_by_hand))
+    for (path, read), was, now in zip(readers, old, new):
+        if was is None:
+            continue
+        if now is None:
+            out.append(f"{path}: the file is gone, and with it what waits")
+            continue
+        before = read(was)
+        out += [f"{path}: {at}: {n} place(s) said to wait for nothing (stays / held), it was {before.get(at, 0)}: "
+                "work that is called settled, not done" for at, n in sorted(read(now).items()) if n > before.get(at, 0)]
+    return out
+
+
 def _engine_at(sha: str) -> dict[str, str]:
     files = subprocess.run(["git", "grep", "-lE", "[(]", sha, "--", *ENGINE], capture_output=True,
                            text=True).stdout.splitlines()
@@ -248,6 +267,8 @@ def layer_rules(base: str, head: str, labels: set[str]) -> tuple[list[str], list
         added = sorted(k for k, n in (new_e or {}).items() if old_e is not None and n > old_e.get(k, 0))
         if added:  # (the count did not rise, but an entry is new: one taken out, another let in)
             grew.append(f"{path}: {name} gains {', '.join(added)}: a new entry in a list that only shrinks")
+    lists = (_count_at((merge_base, head), path) for path in (check_layers.DOORS, check_layers.DOORS_BY_HAND))
+    grew += called_settled(*zip(*lists))
     if any(p.startswith(ENGINE) for p in changed):
         grew += marks_removed(_engine_at(merge_base), _engine_at(head))
     floors = sorted({(f, n) for t in (old, new) for locks in t.values() for lock in locks
