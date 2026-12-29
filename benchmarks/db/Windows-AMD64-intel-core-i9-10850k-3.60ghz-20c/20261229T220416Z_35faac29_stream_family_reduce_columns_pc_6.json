@@ -1,0 +1,267 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "35faac29d1eaf26d8a5cc45c3a765cc37a1ee30c",
+  "time": "2026-12-29T22:42:31+01:00",
+  "author_time": "2026-12-29T22:42:31+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-jsudza",
+  "subject": "PC runs of 29 December, evening: PR 1084 and PR 1094 on Windows (#1103)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_reduce_columns_pc_6",
+   "name": "max cols bool:1x1000000[op=max cols bool:1x1000000]",
+   "fullname": "stream_family_reduce_columns_pc_6::stream_family_reduce_columns_pc_6::max cols bool:1x1000000[op=max cols bool:1x1000000]",
+   "params": {
+    "op": "max cols bool:1x1000000"
+   },
+   "param": "max cols bool:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 748724224,
+    "numpy": true,
+    "digest": "36702af7e6829fd7",
+    "numpy_seconds": 0.00010536666619979466
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0153681333346564,
+    "max": 0.016465666667500045,
+    "mean": 0.01563959487229556,
+    "stddev": 0.0003662318883798949,
+    "rounds": 13,
+    "median": 0.015477733332469748,
+    "iqr": 0.00035613333360136855,
+    "q1": 0.01539766666731642,
+    "q3": 0.01575380000091779,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0153681333346564,
+    "hd15iqr": 0.01581390000016351,
+    "ops": 63.94027519033946,
+    "total": 0.20331473333984226,
+    "iterations": 1,
+    "data": [
+     0.016315866666748963,
+     0.016465666667500045,
+     0.015390000000479631,
+     0.015477733332469748,
+     0.01566340000135824,
+     0.0153681333346564,
+     0.01575380000091779,
+     0.015372666668554302,
+     0.01539766666731642,
+     0.015404133334717093,
+     0.015405133332630308,
+     0.015486633332329802,
+     0.01581390000016351
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_columns_pc_6",
+   "name": "count cols bool:1x1000000[op=count cols bool:1x1000000]",
+   "fullname": "stream_family_reduce_columns_pc_6::stream_family_reduce_columns_pc_6::count cols bool:1x1000000[op=count cols bool:1x1000000]",
+   "params": {
+    "op": "count cols bool:1x1000000"
+   },
+   "param": "count cols bool:1x1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 787402752,
+    "numpy": true,
+    "digest": "6526636aeee0099c",
+    "numpy_seconds": 0.001990566665578323
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013896466666968385,
+    "max": 0.01494293333234964,
+    "mean": 0.014232682051302757,
+    "stddev": 0.00029411204462342867,
+    "rounds": 13,
+    "median": 0.014097066666484656,
+    "iqr": 0.00033199999840386775,
+    "q1": 0.014035833334977118,
+    "q3": 0.014367833333380986,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.013896466666968385,
+    "hd15iqr": 0.01463026666897349,
+    "ops": 70.26082620235778,
+    "total": 0.18502486666693585,
+    "iterations": 1,
+    "data": [
+     0.01494293333234964,
+     0.01463026666897349,
+     0.014084866665749965,
+     0.014035833334977118,
+     0.014196666665763283,
+     0.014012299999497676,
+     0.014389399999345187,
+     0.014367833333380986,
+     0.014097066666484656,
+     0.014075166667074276,
+     0.013987366665484538,
+     0.013896466666968385,
+     0.01430870000088665
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_columns_pc_6",
+   "name": "var cols tri:4000x4000[op=var cols tri:4000x4000]",
+   "fullname": "stream_family_reduce_columns_pc_6::stream_family_reduce_columns_pc_6::var cols tri:4000x4000[op=var cols tri:4000x4000]",
+   "params": {
+    "op": "var cols tri:4000x4000"
+   },
+   "param": "var cols tri:4000x4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1109065728,
+    "numpy": true,
+    "digest": "9d795354fa35f695",
+    "numpy_seconds": 0.046421400002145674
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038446999969892204,
+    "max": 0.004585000002407469,
+    "mean": 0.003998776923533744,
+    "stddev": 0.00020720404320266657,
+    "rounds": 13,
+    "median": 0.00393919999623904,
+    "iqr": 0.00016769999638199806,
+    "q1": 0.003867800005536992,
+    "q3": 0.00403550000191899,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0038446999969892204,
+    "hd15iqr": 0.004244700001436286,
+    "ops": 250.07646565997828,
+    "total": 0.05198410000593867,
+    "iterations": 1,
+    "data": [
+     0.004043200002342928,
+     0.004585000002407469,
+     0.0038978000011411496,
+     0.0038446999969892204,
+     0.003950899998017121,
+     0.003912799998943228,
+     0.0038621000057901256,
+     0.004244700001436286,
+     0.003867800005536992,
+     0.0038486999983433634,
+     0.003951699996832758,
+     0.00393919999623904,
+     0.00403550000191899
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_columns_pc_6",
+   "name": "prod cols tri:4000x4000[op=prod cols tri:4000x4000]",
+   "fullname": "stream_family_reduce_columns_pc_6::stream_family_reduce_columns_pc_6::prod cols tri:4000x4000[op=prod cols tri:4000x4000]",
+   "params": {
+    "op": "prod cols tri:4000x4000"
+   },
+   "param": "prod cols tri:4000x4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_after": 1251323904,
+    "numpy": true,
+    "digest": "eee18df9f019f5f3",
+    "numpy_seconds": 0.007777099999657366
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002345900000364054,
+    "max": 0.0028908000022056513,
+    "mean": 0.0025096923077049162,
+    "stddev": 0.00016637360946182027,
+    "rounds": 13,
+    "median": 0.0025022999980137683,
+    "iqr": 0.0002598999999463558,
+    "q1": 0.002358400000957772,
+    "q3": 0.002618300000904128,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.002345900000364054,
+    "hd15iqr": 0.0028908000022056513,
+    "ops": 398.45521976137707,
+    "total": 0.03262600000016391,
+    "iterations": 1,
+    "data": [
+     0.0028908000022056513,
+     0.00256950000039069,
+     0.0024205000008805655,
+     0.002358400000957772,
+     0.002618300000904128,
+     0.002345900000364054,
+     0.0023519999958807603,
+     0.0026845000029425137,
+     0.0023464999976567924,
+     0.0026320000033592805,
+     0.0023808999976608902,
+     0.0025022999980137683,
+     0.0025243999989470467
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T22:04:15.390505+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_reduce_columns_pc_6",
+ "argv": [
+  "fix2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1084-a10f404d",
+  "pycauset": "C:\\scratch\\pr1084_a10f404d",
+  "script": "p6_op.py four",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.148
+}
