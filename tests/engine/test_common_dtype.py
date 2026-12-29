@@ -7,11 +7,10 @@ from __future__ import annotations
 import itertools
 
 import pycauset as pc
+from pycauset import _pycauset as native
 
 import numpy as np
 import pytest
-
-from pycauset import _pycauset as native
 
 INTS = ["int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]
 DTYPES = ["bool", *INTS, "float16", "float32", "float64", "complex64", "complex128"]
@@ -51,7 +50,8 @@ def test_the_common_dtype_is_numpys_whatever_the_order(size):
 
 
 def test_every_operation_of_several_operands_uses_the_rule():
-    for combo in itertools.product(("bool", "int8", "uint16", "int32", "float16", "float32", "float64", "complex64"), repeat=3):
+    dtypes = ("bool", "int8", "uint16", "int32", "float16", "float32", "float64", "complex64")
+    for combo in itertools.product(dtypes, repeat=3):
         want = _expected(combo)
         a, b, c = (pc.ones((2, 2), dtype=d) for d in combo)
         assert pc.concatenate([a, b, c]).dtype == want, combo
@@ -93,7 +93,8 @@ def test_uneven_block_rows_share_one_dtype():
     _same(got, want)
     _same(got * 2.0, want * 2.0)
     # Two singles in one row beside the integers of the other: still float64.
-    got = pc.block([[pc.matrix(i32)], [pc.matrix(f32), pc.matrix(np.ones((4, 8), np.float32))], [pc.matrix(np.ones((1, 12), np.float32))]])
+    ones, last = np.ones((4, 8), np.float32), np.ones((1, 12), np.float32)
+    got = pc.block([[pc.matrix(i32)], [pc.matrix(f32), pc.matrix(ones)], [pc.matrix(last)]])
     assert got.dtype == "float64" and np.asarray(got)[0, 0] == 16777217
 
 
@@ -127,10 +128,13 @@ def test_a_plain_number_is_weak_against_all_the_others():
 # ---- a chain of products (15) ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("shape", ((2, 3, 2, 5), (5, 2, 3, 2), (1, 9, 9, 9), (9, 9, 9, 1), (2, 3, 2, 5, 4), (5, 4, 3, 2, 1)))
+@pytest.mark.parametrize(
+    "shape", ((2, 3, 2, 5), (5, 2, 3, 2), (1, 9, 9, 9), (9, 9, 9, 1), (2, 3, 2, 5, 4), (5, 4, 3, 2, 1))
+)
 def test_the_dtype_of_a_chain_does_not_depend_on_its_order(shape):
     rng = np.random.default_rng(3)
-    for combo in itertools.product(("int8", "int32", "float16", "float32", "float64", "complex64"), repeat=len(shape) - 1):
+    dtypes = ("int8", "int32", "float16", "float32", "float64", "complex64")
+    for combo in itertools.product(dtypes, repeat=len(shape) - 1):
         if len(shape) == 5 and len(set(combo)) < 3:
             continue
         ops = [rng.integers(0, 4, (shape[k], shape[k + 1])).astype(d) for k, d in enumerate(combo)]
