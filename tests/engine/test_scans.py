@@ -4,6 +4,8 @@ signed zeros and integer extremes, every dtype's result dtype, the result class,
 `out=`, long and short lines, every class and view, and the out-of-core and explicit routes."""
 from __future__ import annotations
 
+from itertools import accumulate
+
 import pycauset as pc
 
 import numpy as np
@@ -204,6 +206,16 @@ def test_the_values_do_not_depend_on_the_thread_count():
         assert np.array_equal(x, y)
 
 
+def _complex_products(m, axis):
+    """np.cumprod of complex values, each multiplication and addition rounded. NumPy's Windows build fuses
+    them (2.6.0), which moves the last digit; elsewhere this is np.cumprod to the bit."""
+    def line(v):
+        pairs = accumulate(zip(v.real.tolist(), v.imag.tolist(), strict=True),
+                           lambda p, q: (p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]))
+        return np.array([complex(*p) for p in pairs], dtype=m.dtype)
+    return line(m.ravel()) if axis is None else np.apply_along_axis(line, axis, m)
+
+
 def _same_as_numpy(M):
     """Against NumPy on M's own values (whole numbers: sums only, a product of theirs does not fit)."""
     with np.errstate(all="ignore"):
@@ -212,6 +224,8 @@ def _same_as_numpy(M):
             for axis in (0, 1, None):
                 r, e = np.asarray(f(M, axis=axis)), g(m, axis=axis)
                 assert r.dtype == e.dtype
+                if m.dtype == "complex128" and "prod" in g.__name__:
+                    e = _complex_products(m, axis)
                 np.testing.assert_array_equal(r, e)
 
 
@@ -292,7 +306,7 @@ def test_a_band_shrinks_to_what_the_plan_grants():
     limit = pc.get_memory_limit()
     roomy, r = scratch_of(lambda: pc.cumsum(A, axis=0))
     try:
-        pc.set_memory_limit(1 << 20)  # (no room even after the plan gives its own file pages back)
+        pc.set_memory_limit(1)  # no room
         tight, t = scratch_of(lambda: pc.cumsum(A, axis=0))
     finally:
         pc.set_memory_limit(limit)
