@@ -317,7 +317,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         // asked for in the mapping. Read through the mapping block by block, its pages came in as
         // each block faulted them (float16 96,000 @ a float64 vector, 18.4 GB: 15.4 s). The
         // blocks, so the sums, are the same.
-        const std::optional<io::Walk> walk = file ? io::walk_of(m, base, 0, file->bytes) : std::nullopt;
+        const std::optional<io::Walk> walk = file ? io::walk_of(m, *file) : std::nullopt;
         if (walk) {
             const ooc::GemvPieces g = ooc::gemv_pieces(starts, row_bytes, ooc::gemv_piece_cap(true, file->bytes));
             io::StoredRows(*file, {g.rows}, io::Passes::again, {}, walk->explicit_route())

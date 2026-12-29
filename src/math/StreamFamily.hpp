@@ -666,7 +666,7 @@ struct PartRows {
         if constexpr (rules::Rules<C>::scaled_reads) dense = dense && !S.r.scaled_row(0, 0);
         const auto L = dense ? io::dense_file_rows(a) : std::nullopt;
         if (!L) return;
-        const std::optional<io::Walk> walk = io::walk_of(a, L->base, 0, L->bytes);
+        const std::optional<io::Walk> walk = io::walk_of(a, *L);
         if ((on = walk.has_value())) stored = *L, route = walk->route;
     }
     // Rows [i0, i1) in pieces of whole groups of `step` rows from i0: f(r0, r1, x) while it returns true.
