@@ -1,0 +1,592 @@
+file	function	kind	door	count	status
+include/pycauset/causet/Spacetime.hpp	CausalSpacetime	element	set_bit	1	stays: never runs, both spaces override it
+include/pycauset/core/ClassQuestions.hpp	Tag	grid	BlockMatrix	1	held: was in the text count own_grids
+include/pycauset/core/ClassQuestions.hpp	identity_value	element	get_element_as_complex	1	stays: one value asked
+include/pycauset/core/ObjectFactory.hpp	one_element	element	set	1	stays: one value written
+include/pycauset/core/Stored.hpp	write_bands	loop	ParallelBlocks	1	held: was in the text count own_loops
+include/pycauset/core/Stored.hpp	write_whole	loop	ParallelFor	1	held: was in the text count own_loops
+include/pycauset/math/RawRows.hpp	raw_rows	element	bit_at	4	waits: Part B, shared reader, sideways bits read singly
+include/pycauset/math/RawRows.hpp	raw_rows	raw_read	data	2	waits 1: Part B, in-memory handle: operand
+include/pycauset/math/RawRows.hpp	raw_rows	raw_read	get_data	1	stays: shared, inside the shared piece
+include/pycauset/matrix/BitClosureMatrix.hpp	BitClosure	layout	layout_of	1	held: was in the text count layout_bytes
+include/pycauset/matrix/BitClosureMatrix.hpp	BitClosure	layout	stored_row	1	held: was in the text count layout_bytes
+include/pycauset/matrix/BitClosureMatrix.hpp	BitClosure	pending	materialized_copy	6	held: was in the text count lazy_questions
+include/pycauset/matrix/BitClosureMatrix.hpp	BitScaledMatrix	layout	layout_of	1	held: was in the text count layout_bytes
+include/pycauset/matrix/BitClosureMatrix.hpp	BitScaledMatrix	layout	stored_row	1	held: was in the text count layout_bytes
+include/pycauset/matrix/BitClosureMatrix.hpp	BitScaledMatrix	pending	materialized_copy	6	held: was in the text count lazy_questions
+src/bindings/bind_block.cpp	bind_block_matrix	grid	BlockMatrix	13	held: was in the text count own_grids
+src/bindings/bind_block.cpp	bind_block_matrix	grid	cut	1	held: was in the text count own_grids
+src/bindings/bind_diagnostics.cpp	bind_diagnostics	raw_read	get_data	2	stays: boundary to NumPy or LAPACK
+src/bindings/bind_matrix.cpp	bind_matrix_classes	check	causal_input_check	1	held: was in the text count own_checks
+src/bindings/bind_matrix.cpp	bind_matrix_classes	check	has_structure	1	held: was in the text count own_checks
+src/bindings/bind_matrix.cpp	bind_matrix_classes	destination	Destination	2	held: was in the text count own_destinations
+src/bindings/bind_matrix.cpp	bind_matrix_classes	element	element_get	1	stays: one value asked by Python
+src/bindings/bind_matrix.cpp	bind_matrix_classes	element	get	1	stays: type only, never runs
+src/bindings/bind_matrix.cpp	bind_matrix_classes	element	set	1	stays: test helper, not user code
+src/bindings/bind_matrix.cpp	bind_matrix_classes	grid	BlockMatrix	1	held: was in the text count own_grids
+src/bindings/bind_matrix.cpp	bind_matrix_classes	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/bind_matrix.cpp	bind_matrix_classes	pending	is_pending	5	held: was in the text count lazy_questions
+src/bindings/bind_matrix.cpp	bind_matrix_classes	pending	materialized_copy	2	held: was in the text count lazy_questions
+src/bindings/bind_matrix.cpp	bind_matrix_classes	raw_read	get_data	1	stays: boundary to NumPy or LAPACK
+src/bindings/bind_matrix.cpp	export_copy	loop	ParallelCopy	1	held: was in the text count own_loops
+src/bindings/bind_matrix.cpp	export_numpy	layout	layout_of	1	held: was in the text count layout_bytes
+src/bindings/bind_matrix.cpp	export_numpy	layout	stored_row	1	held: was in the text count layout_bytes
+src/bindings/bind_matrix.cpp	export_numpy	loop	ParallelFor	2	held: was in the text count own_loops
+src/bindings/bind_matrix.cpp	export_numpy	raw_write	get_data	1	stays: boundary to NumPy or LAPACK
+src/bindings/bind_matrix.cpp	matrix_ass_subscript	element	element_set_checked	1	stays: one value asked by Python
+src/bindings/bind_matrix.cpp	matrix_subscript	element	element_get	1	stays: one value asked by Python
+src/bindings/bind_order.cpp	bind_order	element	pair	1	stays: one pair asked by Python
+src/bindings/bind_order.cpp	bind_order	layout	layout_of	1	held: was in the text count layout_bytes
+src/bindings/bind_order.cpp	bind_order	order	dominance	1	held: was in the text count order_routes
+src/bindings/bind_order.cpp	bind_order	order	sparse	2	held: was in the text count order_routes
+src/bindings/bind_order.cpp	bind_order	raw_read	get_data	1	waits: Part B, in-memory handle: operand
+src/bindings/bind_persistence.cpp	bind_persistence	destination	Destination	4	held: was in the text count own_destinations
+src/bindings/bind_persistence.cpp	bind_persistence	order	sparse	1	held: was in the text count order_routes
+src/bindings/bind_persistence.cpp	bind_persistence	pending	is_pending	2	held: was in the text count lazy_questions
+src/bindings/bind_vector.cpp	bind_vector_classes	element	vector_element_get	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_ass_subscript	element	vector_element_set	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_dot	element	element_get	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_dot	element	get	1	stays: type only, never runs
+src/bindings/bind_vector.cpp	vector_element_get	element	get	3	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_element_get	element	get_element_as_complex	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_element_get	element	get_element_as_double	2	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_element_set	element	set	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_fold_value_view	element	get	5	waits 3: Part B, write into a scaled view
+src/bindings/bind_vector.cpp	vector_fold_value_view	element	set	2	waits: Part B, write into a scaled view
+src/bindings/bind_vector.cpp	vector_getitem	element	vector_element_get	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_item	element	vector_element_get	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_setitem	element	vector_element_set	1	stays: one value asked by Python
+src/bindings/bind_vector.cpp	vector_subscript	element	vector_element_get	1	stays: one value asked by Python
+src/bindings/bindings_common.hpp	structure_class_of	grid	BlockMatrix	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	block_scalar_value	element	get	1	stays: type only, never runs
+src/bindings/matrix_indexing.cpp	element_get	element	element	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_get	element	element_get	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_get	element	get	3	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_get	element	get_element_as_complex	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_get	element	get_element_as_double	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_get	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	element_set	element	element_set	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_set	element	set	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	element_set	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	element_set_checked	element	element_set	2	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	fold_value_view_for_write	element	get	2	stays: type only, never runs
+src/bindings/matrix_indexing.cpp	fold_value_view_for_write	element	set	1	waits: Part B, write into a scaled view
+src/bindings/matrix_indexing.cpp	fold_value_view_for_write	element	viewed_element	2	waits: Part B, write into a scaled view
+src/bindings/matrix_indexing.cpp	matrixbase_getitem_parsed	element	element_get	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	matrixbase_getitem_parsed	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	matrixbase_getitem_parsed	pending	is_pending	1	held: was in the text count lazy_questions
+src/bindings/matrix_indexing.cpp	matrixbase_setitem_dispatch	element	element_set	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	matrixbase_setitem_dispatch	element	element_set_checked	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	matrixbase_setitem_dispatch	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	normalize_assignment_value	element	get	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	normalize_assignment_value	element	set	1	waits: Part B, Python list into a dtype
+src/bindings/matrix_indexing.cpp	pending_product_value	element	element_get	1	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	pending_product_value	pending	is_pending	1	held: was in the text count lazy_questions
+src/bindings/matrix_indexing.cpp	read_chunk	element	element	1	waits: Part B, selection read from structured classes
+src/bindings/matrix_indexing.cpp	read_chunk	grid	grid_of	1	held: was in the text count own_grids
+src/bindings/matrix_indexing.cpp	read_values	element	get	3	waits: Part B, selection read from structured classes
+src/bindings/matrix_indexing.cpp	read_values	element	get_element_as_complex	2	waits: Part B, selection read from structured classes
+src/bindings/matrix_indexing.cpp	read_values	element	viewed_element	1	waits: Part B, selection read from structured classes
+src/bindings/matrix_indexing.cpp	setitem_elementwise	element	element_get	1	waits: Part B, selection written to triangle, symmetric: the general loop of the same routine
+src/bindings/matrix_indexing.cpp	setitem_elementwise	element	element_set	2	waits: Part B, selection written to triangle, symmetric: the general loop of the same routine
+src/bindings/matrix_indexing.cpp	setitem_elementwise	element	get	1	stays: type only, never runs
+src/bindings/matrix_indexing.cpp	setitem_elementwise_typed	element	get	4	waits 3: Part B, selection written to triangle, symmetric
+src/bindings/matrix_indexing.cpp	setitem_elementwise_typed	element	set	2	waits: Part B, selection written to triangle, symmetric
+src/bindings/matrix_indexing.cpp	setitem_elementwise_typed	element	set_many	1	waits: Part B, selection written to triangle, symmetric
+src/bindings/matrix_indexing.cpp	viewed_element	element	get	2	stays: one value asked by Python
+src/bindings/matrix_indexing.cpp	write_bits	element	set_bit	2	waits: Part B, selection read from structured classes
+src/bindings/matrix_indexing.cpp	write_bits	raw_write	data	2	waits: Part B, in-memory handle: result
+src/bindings/matrix_indexing.hpp	matrixbase_setitem_dispatch	element	get	1	stays: type only, never runs
+src/bindings/numpy_import.hpp	copy_strided_body	loop	ParallelCopy	1	held: was in the text count own_loops
+src/bindings/numpy_import.hpp	copy_strided_body	loop	ParallelFor	3	held: was in the text count own_loops
+src/bindings/numpy_import.hpp	fill_from_numpy	raw_write	data	1	waits: Part B, small-object rule
+src/bindings/numpy_import.hpp	pack_bool_rows	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuBlockKrylov.cpp	BlockKrylov	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuBlockKrylov.cpp	BlockKrylov	raw_write	data	2	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuBlockKrylov.cpp	block_krylov_schur	pending	is_pending	1	held: was in the text count lazy_questions
+src/compute/cpu/CpuBlockKrylov.cpp	mul_in_place	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuBlockKrylov.cpp	par_mul	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuBlockKrylov.cpp	par_tmul	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuIterative.cpp	cpu::eig_topk	pending	is_pending	2	held: was in the text count lazy_questions
+src/compute/cpu/CpuIterative.cpp	cpu::eig_topk	raw_read	data	3	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuIterative.cpp	cpu_detail::nonzero_column	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuIterative.cpp	to_memory_flat_real_square	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuLinalg.cpp	cho_solve_t	raw_read	data	1	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuLinalg.cpp	cho_solve_t	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuLinalg.cpp	cpu::symmetric_inverse	raw_write	data	1	waits: Part B, in-memory handle: result
+src/compute/cpu/CpuLinalg.cpp	cpu::triangular_inverse	raw_write	data	1	waits: Part B, in-memory handle: result
+src/compute/cpu/CpuLinalg.cpp	eig_t	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuLinalg.cpp	eigh_t	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuLinalg.cpp	lu_factor_t	raw_write	data	1	waits: Part B, in-memory handle: result
+src/compute/cpu/CpuLinalg.cpp	lu_solve_t	raw_read	data	1	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuLinalg.cpp	lu_solve_t	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuLinalg.cpp	solve_triangular_dense	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/compute/cpu/CpuLinalg.cpp	solve_triangular_dense	raw_write	data	1	waits: Part B, in-memory handle: operand
+src/compute/cpu/CpuLinalg.cpp	svd_dense	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuLinalg.cpp	transpose_into	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	bit_x_bit_kernel	raw_read	data	4	waits: Part B, in-memory handle: operand or scratch matrix
+src/compute/cpu/CpuMatmul.cpp	bit_x_dense_kernel	element	get	2	waits: Part B, sideways bits times full
+src/compute/cpu/CpuMatmul.cpp	bit_x_dense_kernel	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	bit_x_dense_kernel	raw_read	data	2	waits: Part B, in-memory handle: operand or scratch matrix
+src/compute/cpu/CpuMatmul.cpp	dense_kernel	raw_read	data	2	waits: Part B, in-memory handle: operand or scratch matrix
+src/compute/cpu/CpuMatmul.cpp	dense_kernel	raw_write	get_data	1	stays: address handed to shared piece
+src/compute/cpu/CpuMatmul.cpp	gemm_panels	loop	ParallelBlockMap	2	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	gemm_panels	loop	ParallelFor	2	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	gemm_panels	raw_read	data	6	waits: Part B, in-memory handle: operand; in-memory handle: operand or scratch matrix
+src/compute/cpu/CpuMatmul.cpp	gemm_panels	raw_write	data	3	waits: Part B, in-memory handle: result; in-memory handle: operand
+src/compute/cpu/CpuMatmul.cpp	gemm_watched	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	gemm_watched	write_behind	write_behind_tracks	1	held: was in the text count write_loops
+src/compute/cpu/CpuMatmul.cpp	int_matmul_via_split_dgemm	loop	ParallelFor	2	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	int_matmul_via_split_dgemm	raw_read	data	5	waits: Part B, in-memory handle: operand or scratch matrix; in-memory handle: operand; in-memory handle: scratch matrix
+src/compute/cpu/CpuMatmul.cpp	int_matmul_via_split_dgemm	raw_write	data	2	waits: Part B, in-memory handle: operand or scratch matrix; in-memory handle: scratch matrix
+src/compute/cpu/CpuMatmul.cpp	triangular_gemm	layout	layout_of	3	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatmul.cpp	triangular_gemm	layout	stored_row	2	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatmul.cpp	triangular_gemm	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatmul.cpp	triangular_kernel	layout	layout_of	4	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatmul.cpp	triangular_kernel	layout	stored_row	3	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatmul.cpp	triangular_kernel	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatrixFunctions.cpp	each_row	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatrixFunctions.cpp	expm_typed	raw_read	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuMatrixFunctions.cpp	expm_typed	raw_write	data	4	waits: Part B, small-object rule; in-memory handle: scratch matrix
+src/compute/cpu/CpuMatrixFunctions.cpp	norm1	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatrixFunctions.cpp	schur_function_typed	raw_write	data	2	waits: Part B, in-memory handle: result; in-memory handle: scratch matrix
+src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	loop	ParallelFor	4	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	loop	ParallelForFew	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	placement	is_file_backed	1	held: was in the text count placement_questions
+src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_rows	raw_read	data	2	waits: Part B, in-memory handle: operand
+src/compute/cpu/CpuMatvecHalf.cpp	half_matvec_t	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuMatvecHalf.cpp	rounded_rows	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuMatvecPacked.cpp	packed_matvec_t	raw_read	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuMatvecPacked.cpp	packed_matvec_t	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuMatvecPacked.cpp	packed_matvec_t	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuMatvecPacked.cpp	packed_solve_t	layout	stored_row	1	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatvecPacked.cpp	packed_solve_t	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecPacked.cpp	packed_solve_t	loop	ParallelForFew	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecPacked.cpp	packed_t	layout	stored_row	2	held: was in the text count layout_bytes
+src/compute/cpu/CpuMatvecPacked.cpp	packed_t	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecPacked.cpp	packed_t	loop	ParallelForRange	1	held: was in the text count own_loops
+src/compute/cpu/CpuMatvecPacked.cpp	packed_t	pending	is_pending	1	held: was in the text count lazy_questions
+src/compute/cpu/CpuMatvecPacked.cpp	packed_t	raw_read	get_data	3	stays: address handed to shared piece
+src/compute/cpu/CpuMatvecPacked.cpp	solve_triangular_packed	raw_read	get_data	2	waits 1: Part B, in-memory handle: result
+src/compute/cpu/CpuMatvecPacked.cpp	solve_triangular_packed	raw_write	data	1	waits: Part B, in-memory handle: result
+src/compute/cpu/CpuProductPanels.cpp	cpu::product_panels	raw_write	data	1	waits: Part B, in-memory handle: result
+src/compute/cpu/CpuProductPanels.cpp	packed_columns	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuProductPanels.cpp	panels	loop	ParallelFor	3	held: was in the text count own_loops
+src/compute/cpu/CpuProductPanels.cpp	panels	reader	read_rows	1	held: was in the text count own_readers
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	element	bit_at	1	stays: bit decides the next step
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	layout	layout_of	2	held: was in the text count layout_bytes
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	layout	stored_row	2	held: was in the text count layout_bytes
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	loop	ParallelFor	2	held: was in the text count own_loops
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/compute/cpu/CpuSolver.cpp	cpu::compute_k_matrix	raw_write	writable_row	1	stays: shared, through the shared door
+src/compute/cpu/CpuSolver.cpp	cpu::dot	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuSolver.cpp	cpu::dot	raw_read	data	4	waits: Part B, small-object rule
+src/compute/cpu/CpuSolverMatvec.cpp	bit_matvec	raw_read	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuSolverMatvec.cpp	bit_matvec	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuSolverMatvec.cpp	closure_matvec	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::closure_block_multiply	loop	ParallelForRange	1	held: was in the text count own_loops
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::matrix_vector_multiply	check	all_finite	4	held: was in the text count own_checks
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::matrix_vector_multiply	layout	base	2	held: was in the text count layout_bytes
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::matrix_vector_multiply	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::matrix_vector_multiply	raw_write	data	1	waits: Part B, small-object rule
+src/compute/cpu/CpuSolverMatvec.cpp	cpu::matrix_vector_multiply	reader	Reader	2	held: was in the text count own_readers
+src/compute/cpu/CpuSolverMatvec.cpp	diagonal_matvec_wide	reader	read_diagonal	2	held: was in the text count own_readers
+src/compute/cpu/CpuSolverMatvec.cpp	diagonal_matvec_wide	reader	read_rows	1	held: was in the text count own_readers
+src/compute/ooc/PanelProduct.cpp	block_kind	pending	is_pending	1	held: was in the text count lazy_questions
+src/compute/ooc/PanelProduct.cpp	cpu::block_product	raw_read	get_data	1	stays: address handed to shared piece
+src/compute/ooc/PanelProduct.cpp	cpu::block_product	reader	read_rows	1	held: was in the text count own_readers
+src/compute/ooc/PanelProduct.cpp	cpu::dense_gemv	raw_read	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	cpu::dense_gemv	raw_write	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	cpu::rows_gemv	raw_read	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	cpu::rows_gemv	raw_write	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	cpu::selection_gemv	raw_read	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	cpu::selection_gemv	raw_write	data	1	waits: Part B, small-object rule
+src/compute/ooc/PanelProduct.cpp	dense_panels	raw_read	data	1	stays: address handed to shared piece
+src/compute/ooc/PanelProduct.cpp	gemv_blocks	loop	ParallelForFew	1	held: was in the text count own_loops
+src/compute/ooc/PanelProduct.cpp	panel_gemm	loop	ParallelForRange	1	held: was in the text count own_loops
+src/compute/ooc/PanelProduct.cpp	selection_panels	loop	ParallelForRange	1	held: was in the text count own_loops
+src/compute/ooc/PanelProduct.cpp	selection_panels	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/compute/ooc/Panels.hpp	read_block	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/Panels.hpp	read_block	reader	read_rows	3	held: was in the text count own_readers
+src/compute/ooc/SlabLu.cpp	copy_rows	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/SlabLu.cpp	factor_route	layout	base	1	held: was in the text count layout_bytes
+src/compute/ooc/SlabLu.cpp	factor_rows	layout	base	1	held: was in the text count layout_bytes
+src/compute/ooc/SlabLu.cpp	read_columns	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/SlabLu.cpp	slab_cholesky	layout	base	1	held: was in the text count layout_bytes
+src/compute/ooc/SlabLu.cpp	slab_cholesky	loop	ParallelFor	3	held: was in the text count own_loops
+src/compute/ooc/SlabLu.cpp	slab_cholesky	write_behind	write_behind_account	1	held: was in the text count write_loops
+src/compute/ooc/SlabLu.cpp	solve_by_chunks	loop	ParallelFor	3	held: was in the text count own_loops
+src/compute/ooc/SlabLu.cpp	unpack_rows	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/SlabLu.cpp	write_rows	write_behind	write_behind_account	1	held: was in the text count write_loops
+src/compute/ooc/TiledGemm.cpp	Side	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/TiledGemm.cpp	tiled_gemm	write_behind	write_behind_tracks	1	held: was in the text count write_loops
+src/compute/ooc/TiledGemm.hpp	GemmOut	write_behind	write_behind_account	2	held: was in the text count write_loops
+src/compute/ooc/TiledGemm.hpp	mirror_lower	hint	read_soon_runs	1	held: was in the text count read_loops
+src/compute/ooc/TiledGemm.hpp	mirror_lower	loop	ParallelFor	1	held: was in the text count own_loops
+src/compute/ooc/TiledGemm.hpp	mirror_lower	write_behind	write_behind_account	1	held: was in the text count write_loops
+src/compute/ooc/TiledGemm.hpp	mirror_lower	write_behind	write_behind_tracks	1	held: was in the text count write_loops
+src/compute/ooc/TiledGemm.hpp	packed_tiles	loop	ParallelFor	1	held: was in the text count own_loops
+src/core/Destination.cpp	assign	grid	BlockMatrix	2	held: was in the text count own_grids
+src/core/MemoryMapper.cpp	MemoryMapper::realize_now	destination	Aside	1	held: was in the text count own_destinations
+src/core/MemoryMapper.cpp	MemoryMapper::realize_now	destination	Destination	1	held: was in the text count own_destinations
+src/core/MemoryPlan.cpp	Plan::Plan	destination	Destination	1	held: was in the text count own_destinations
+src/core/MemoryPlan.cpp	Plan::Plan	destination	open	1	held: was in the text count own_destinations
+src/core/PersistentObject.cpp	PersistentObject::copy_storage_now	loop	ParallelCopy	1	held: was in the text count own_loops
+src/core/PersistentObject.cpp	PersistentObject::initialize_storage	destination	Destination	1	held: was in the text count own_destinations
+src/core/RangeWriter.cpp	copy_into	loop	ParallelCopy	1	held: was in the text count own_loops
+src/core/RangeWriter.cpp	copy_into	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/BinaryFunctions.cpp	as_bits	destination	Aside	1	held: was in the text count own_destinations
+src/math/BinaryFunctions.cpp	as_bits	destination	Destination	1	held: was in the text count own_destinations
+src/math/BlockOps.cpp	added	destination	Destination	1	held: was in the text count own_destinations
+src/math/CausalMatrix.cpp	longest_chain	element	get	1	stays: walk stops at first hit
+src/math/CausalMatrix.cpp	longest_chain	element	pair	1	stays: walk stops at first hit
+src/math/CausalMatrix.cpp	natural_labelling	element	pair	1	stays: walk stops at first hit
+src/math/CausalMatrix.cpp	natural_labelling	element	set_bit	1	stays: scattered bits, edge by edge
+src/math/CausalMatrix.cpp	ranks_dense	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/CausalMatrix.cpp	ranks_dense	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Compare.cpp	compare	element	get_element_as_double	1	stays: one value asked
+src/math/Conversions.cpp	convert	element	get_element_as_double	1	stays: one value asked
+src/math/Conversions.cpp	convert	element	set_element_as_double	1	waits: Part B, diagonal of a full matrix
+src/math/Conversions.cpp	convert_operand	destination	Aside	1	held: was in the text count own_destinations
+src/math/Conversions.cpp	convert_operand	destination	Destination	1	held: was in the text count own_destinations
+src/math/Conversions.cpp	diagonal_from_vector	element	get	1	stays: n values of a diagonal, body handed to the shared writer
+src/math/Conversions.cpp	lazy_cast	destination	Destination	1	held: was in the text count own_destinations
+src/math/Conversions.cpp	lazy_cast	destination	open	1	held: was in the text count own_destinations
+src/math/Conversions.cpp	pack_bits	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Decompositions.cpp	cholesky	layout	layout_of	1	held: was in the text count layout_bytes
+src/math/Decompositions.cpp	cholesky	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Decompositions.cpp	cholesky	raw_write	writable_row	1	stays: shared, through the shared door
+src/math/Decompositions.cpp	class_mean	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/Decompositions.cpp	diagonal_solve	raw_write	with_blas_data	1	waits: Part B, in-memory handle: result
+src/math/Decompositions.cpp	eigh_compute	element	set_complex	1	waits: Part B, diagonal of a full matrix
+src/math/Decompositions.cpp	eigvals_compute	check	all_finite	1	held: was in the text count own_checks
+src/math/Decompositions.cpp	eigvals_compute	reader	read_rows	1	held: was in the text count own_readers
+src/math/Decompositions.cpp	imaginary_closure_as_real	reader	read_rows	1	held: was in the text count own_readers
+src/math/Decompositions.cpp	inverse_compute	element	get	1	stays: type only, never runs
+src/math/Decompositions.cpp	inverse_compute	element	set_complex	1	waits: Part B, diagonal of a full matrix
+src/math/Decompositions.cpp	inverse_compute	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Decompositions.cpp	is_exactly_antisymmetric	check	has_exact_structure	1	held: was in the text count own_checks
+src/math/Decompositions.cpp	is_exactly_symmetric	check	has_exact_structure	1	held: was in the text count own_checks
+src/math/Decompositions.cpp	lu	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Decompositions.cpp	lu	raw_read	data	1	stays: address handed to shared piece
+src/math/Decompositions.cpp	lu	raw_write	data	2	waits: Part B, small-object rule
+src/math/Decompositions.cpp	operand_of	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Decompositions.cpp	pinv_compute	raw_read	data	3	waits: Part B, small-object rule
+src/math/Decompositions.cpp	real_parts	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/math/Decompositions.cpp	real_parts	reader	read_rows	1	held: was in the text count own_readers
+src/math/Decompositions.cpp	require_skew	check	has_exact_structure	1	held: was in the text count own_checks
+src/math/Decompositions.cpp	require_skew	check	has_structure	1	held: was in the text count own_checks
+src/math/Decompositions.cpp	set_complex	element	get	1	stays: type only, never runs
+src/math/Decompositions.cpp	set_complex	element	set	1	stays: one-value helper, callers judged
+src/math/Decompositions.cpp	slab_factor	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Decompositions.cpp	slab_factor	raw_write	data	2	waits: Part B, small-object rule; in-memory handle: result
+src/math/Decompositions.cpp	slab_solve_with	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Decompositions.cpp	slab_solve_with	raw_read	data	1	stays: address handed to shared piece
+src/math/Decompositions.cpp	solve	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Decompositions.cpp	solve	raw_read	data	1	stays: address handed to shared piece
+src/math/Decompositions.cpp	svd_compute	element	set_complex	2	waits: Part B, diagonal of a full matrix
+src/math/Determinant.cpp	pivots_of	raw_read	data	1	waits: Part B, small-object rule
+src/math/Elementwise.cpp	bit_shift	element	get_element_as_complex	1	stays: fixed 3 by 3 probe
+src/math/Elementwise.cpp	bit_shift	element	set	1	stays: fixed 3 by 3 probe
+src/math/Elementwise.cpp	checked_int64_elementwise	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/Elementwise.cpp	checked_int64_elementwise	reader	read_rows	2	held: was in the text count own_readers
+src/math/Elementwise.cpp	elementwise_entry	element	set_element_as_double	2	waits: Part B, repair a few places
+src/math/Elementwise.cpp	elementwise_entry	reader	read_rows	1	held: was in the text count own_readers
+src/math/Elementwise.cpp	elementwise_rows	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Elementwise.cpp	elementwise_rows	pending	recipe	1	held: was in the text count lazy_questions
+src/math/Elementwise.cpp	inputs_of	layout	base	1	held: was in the text count layout_bytes
+src/math/Elementwise.cpp	inputs_of	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Elementwise.cpp	inputs_of	raw_read	get_data	1	stays: address handed to shared piece
+src/math/Elementwise.cpp	lazy_zip	destination	Destination	1	held: was in the text count own_destinations
+src/math/Elementwise.cpp	lazy_zip	destination	open	1	held: was in the text count own_destinations
+src/math/Elementwise.cpp	make_rows	layout	stored_row	1	held: was in the text count layout_bytes
+src/math/Elementwise.cpp	make_rows	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/Elementwise.cpp	make_rows	loop	ParallelForRange	2	held: was in the text count own_loops
+src/math/Elementwise.cpp	make_rows	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Elementwise.cpp	make_rows	raw_read	get_data	1	stays: address handed to shared piece
+src/math/Elementwise.cpp	same_storage	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Elementwise.cpp	view_rows	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/ElementwiseMath.cpp	lazy_abs	destination	Destination	1	held: was in the text count own_destinations
+src/math/ElementwiseMath.cpp	lazy_abs	destination	open	1	held: was in the text count own_destinations
+src/math/EntryPlan.cpp	storages_of	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Gather.cpp	IndexResult::col_positions	raw_read	data	1	waits: Part B, small-object rule
+src/math/Gather.cpp	IndexResult::row_positions	raw_read	data	1	waits: Part B, small-object rule
+src/math/Gather.cpp	MaskBits	layout	stored_row	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	MaskBits	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	MaskBits	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	RowSource	reader	Reader	3	held: was in the text count own_readers
+src/math/Gather.cpp	RowSource	reader	read_rows	1	held: was in the text count own_readers
+src/math/Gather.cpp	TriangleBitRows	layout	stored_row	2	held: was in the text count layout_bytes
+src/math/Gather.cpp	banded	loop	ParallelBlocks	2	held: was in the text count own_loops
+src/math/Gather.cpp	banded	raw_write	data	2	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	bit_rows_of	raw_read	data	1	stays: address handed to shared piece
+src/math/Gather.cpp	bit_words	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/math/Gather.cpp	bits_into	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	bits_into	reader	read_diagonal	1	held: was in the text count own_readers
+src/math/Gather.cpp	fill_rows_by	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	grid_bits	element	bit_at	2	stays: scattered positions picked one by one
+src/math/Gather.cpp	grid_bits	loop	ParallelBlocks	2	held: was in the text count own_loops
+src/math/Gather.cpp	grid_bits	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	grid_bits	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	grid_dense	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	grid_dense	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Gather.cpp	grid_dense	raw_read	data	4	waits 1: Part B, in-memory handle: operand
+src/math/Gather.cpp	grid_dense	step	step	1	held: was in the text count own_steps
+src/math/Gather.cpp	line_bits	element	bit_at	2	stays: every k-th bit: each lies elsewhere (a run goes by row_window); a column: one bit per row
+src/math/Gather.cpp	line_bits	element	set_bit	1	stays: a column: one bit per row
+src/math/Gather.cpp	line_bits	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	line_bits	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	line_bits	raw_write	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	line_dense	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	masked_dense	layout	at	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	masked_dense	layout	layout_of	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	nonzero_words	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	packed_principal_window	layout	stored_row	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	packed_principal_window	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/Gather.cpp	packed_principal_window	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Gather.cpp	packed_principal_window	raw_read	get_data	1	stays: address handed to shared piece
+src/math/Gather.cpp	pieces_into	loop	ParallelBlocks	2	held: was in the text count own_loops
+src/math/Gather.cpp	points_dense	element	bit_at	3	stays: scattered positions picked one by one
+src/math/Gather.cpp	points_dense	loop	ParallelBlocks	2	held: was in the text count own_loops
+src/math/Gather.cpp	points_dense	raw_read	data	2	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	points_dense	raw_write	data	1	waits: Part B, in-memory handle: operand
+src/math/Gather.cpp	points_pieces	element	bit_at	1	stays: scattered positions picked one by one
+src/math/Gather.cpp	points_pieces	loop	ParallelBlocks	2	held: was in the text count own_loops
+src/math/Gather.cpp	points_pieces	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	points_rows	element	set_bit	1	stays: scattered positions picked one by one
+src/math/Gather.cpp	points_rows	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	points_rows	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	put_points	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	reshaped	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	row_bands	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	row_offsets	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	rows_by_pieces	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Gather.cpp	rows_into_bits	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Gather.cpp	rows_into_bits	reader	read_rows	1	held: was in the text count own_readers
+src/math/Gather.cpp	rows_matrix	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	rows_vector	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	scatter_t	element	bit_at	3	waits 1: Part B, write bits sideways
+src/math/Gather.cpp	scatter_t	element	put_bit	1	waits: Part B, write bits sideways
+src/math/Gather.cpp	scatter_t	loop	ParallelBlocks	5	held: was in the text count own_loops
+src/math/Gather.cpp	scatter_t	raw_read	data	2	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	scatter_t	raw_write	data	2	waits: Part B, in-memory handle: result
+src/math/Gather.cpp	stored_bit_words	hint	read_soon_runs	1	held: was in the text count read_loops
+src/math/Gather.cpp	stored_bit_words	loop	ParallelBlocks	3	held: was in the text count own_loops
+src/math/Gather.cpp	symmetric_bit_words	element	set_bit	1	stays: the last bits of a row, fewer than 64
+src/math/Gather.cpp	symmetric_bit_words	layout	at	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	symmetric_bit_words	layout	layout_of	1	held: was in the text count layout_bytes
+src/math/Gather.cpp	symmetric_bit_words	loop	ParallelFor	2	held: was in the text count own_loops
+src/math/Gather.cpp	typed_bit_words	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Gather.cpp	typed_bit_words	raw_read	data	1	stays: address handed to shared piece
+src/math/Gather.cpp	walk_pieces	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/Kron.cpp	kron_rows	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/Kron.cpp	kron_rows	reader	read_rows	2	held: was in the text count own_readers
+src/math/LinearAlgebra.cpp	capped_product	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/LinearAlgebra.cpp	dense_product_sum	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	diag_dense_blocks	loop	ParallelForRange	2	held: was in the text count own_loops
+src/math/LinearAlgebra.cpp	diag_dense_blocks	reader	read_rows	1	held: was in the text count own_readers
+src/math/LinearAlgebra.cpp	dispatch_matmul	element	get_element_as_complex	1	stays: one value asked
+src/math/LinearAlgebra.cpp	dispatch_matmul	element	get_element_as_double	1	stays: one value asked
+src/math/LinearAlgebra.cpp	dispatch_matmul	element	set_element_as_double	1	waits: Part B, repair a few places
+src/math/LinearAlgebra.cpp	int_matmul_exact	reader	read_rows	2	held: was in the text count own_readers
+src/math/LinearAlgebra.cpp	lazy_selection	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	matmul_cost	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	matmul_cost	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/LinearAlgebra.cpp	mm_dense_result	destination	Aside	1	held: was in the text count own_destinations
+src/math/LinearAlgebra.cpp	mm_dense_result	destination	Destination	1	held: was in the text count own_destinations
+src/math/LinearAlgebra.cpp	mm_dense_result	destination	take	1	held: was in the text count own_destinations
+src/math/LinearAlgebra.cpp	nonfinite_matmul_t	element	get_element_as_complex	1	waits: Part B, repair a few places
+src/math/LinearAlgebra.cpp	nonfinite_matmul_t	element	set_value	2	waits: Part B, repair a few places
+src/math/LinearAlgebra.cpp	nonfinite_matmul_t	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/LinearAlgebra.cpp	nonfinite_matmul_t	reader	read_rows	2	held: was in the text count own_readers
+src/math/LinearAlgebra.cpp	nonnegative_int_power	raw_read	data	1	waits: Part B, in-memory handle: scratch matrix
+src/math/LinearAlgebra.cpp	nonnegative_int_power	raw_write	data	1	waits: Part B, in-memory handle: scratch matrix
+src/math/LinearAlgebra.cpp	pending_product_diagonal	grid	cut	2	held: was in the text count own_grids
+src/math/LinearAlgebra.cpp	pending_product_element	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_product_view	pending	pending_recipe	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_product_window	grid	cut	2	held: was in the text count own_grids
+src/math/LinearAlgebra.cpp	pending_product_window	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_recipe	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_recipe	pending	recipe	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_selection_view	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_selection_view	pending	recipe	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	pending_sum_view	pending	pending_recipe	1	held: was in the text count lazy_questions
+src/math/LinearAlgebra.cpp	product_grid	grid	grid_of	2	held: was in the text count own_grids
+src/math/LinearAlgebra.cpp	product_now	destination	Aside	2	held: was in the text count own_destinations
+src/math/LinearAlgebra.cpp	product_now	destination	Destination	1	held: was in the text count own_destinations
+src/math/LinearAlgebra.cpp	product_now	element	get	1	stays: type only, never runs
+src/math/LinearAlgebra.cpp	product_now	element	get_element_as_complex	1	stays: one value asked
+src/math/LinearAlgebra.cpp	product_now	element	set	1	waits: Part B, triangle times diagonal (family list)
+src/math/LinearAlgebra.cpp	product_now	reader	read_rows	1	held: was in the text count own_readers
+src/math/LinearAlgebraShared.hpp	add_nonfinite_terms	element	get	1	waits: Part B, repair a few places
+src/math/LinearAlgebraShared.hpp	add_nonfinite_terms	element	set	1	waits: Part B, repair a few places
+src/math/LinearAlgebraShared.hpp	identity_factor	element	get_element_as_complex	1	stays: one value asked
+src/math/LinearAlgebraShared.hpp	nonfinite_entries	reader	read_rows	1	held: was in the text count own_readers
+src/math/LinearAlgebraShared.hpp	set_value	element	get	1	stays: type only, never runs
+src/math/LinearAlgebraShared.hpp	set_value	element	set	1	stays: one-value helper, callers judged
+src/math/MatVec.cpp	bool_symmetric_counts	layout	layout_of	1	held: was in the text count layout_bytes
+src/math/MatVec.cpp	bool_symmetric_counts	layout	stored_row	2	held: was in the text count layout_bytes
+src/math/MatVec.cpp	bool_symmetric_counts	raw_read	data	3	waits 2: Part B, small-object rule
+src/math/MatVec.cpp	bool_symmetric_counts	raw_write	data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	carried_result_suspect	raw_read	data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	closure_block_product	reader	read_rows	2	held: was in the text count own_readers
+src/math/MatVec.cpp	closure_int_matvec	raw_read	data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	closure_int_matvec	raw_write	data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	int_diagonal_matvec	raw_read	data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	int_matvec_exact	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/MatVec.cpp	int_matvec_exact	reader	read_rows	1	held: was in the text count own_readers
+src/math/MatVec.cpp	matrix_block_width	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/MatVec.cpp	matrix_vector_multiply	grid	grid_of	1	held: was in the text count own_grids
+src/math/MatVec.cpp	matvec_cost	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/MatVec.cpp	matvec_cost	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/MatVec.cpp	matvec_cost	raw_read	get_data	1	waits: Part B, small-object rule
+src/math/MatVec.cpp	nonfinite_product	element	get_element_as_double	1	waits: Part B, repair a few places
+src/math/MatVec.cpp	nonfinite_product	element	set_element_as_double	1	waits: Part B, repair a few places
+src/math/MatVec.cpp	stored_block_rule	grid	grid_of	1	held: was in the text count own_grids
+src/math/MatVec.cpp	vector_matrix_multiply	grid	grid_of	1	held: was in the text count own_grids
+src/math/ReduceFamily.hpp	FileRows	layout	base	1	held: was in the text count layout_bytes
+src/math/ReduceFamily.hpp	each_column	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/ReduceFamily.hpp	each_row	placement	is_file_backed	1	held: was in the text count placement_questions
+src/math/ReduceFamily.hpp	run	pending	is_pending	1	held: was in the text count lazy_questions
+src/math/Reductions.cpp	MeasuredReads::MeasuredReads	destination	Destination	1	held: was in the text count own_destinations
+src/math/Reductions.cpp	MeasuredReads::MeasuredReads	destination	open	1	held: was in the text count own_destinations
+src/math/Reductions.cpp	MeasuredReads::~MeasuredReads	reader	Reader	1	held: was in the text count own_readers
+src/math/Reductions.cpp	extremes_compute	element	get	2	stays: type only, never runs; one value asked
+src/math/Reductions.cpp	measures_extremes	reader	Reader	1	held: was in the text count own_readers
+src/math/Reductions.cpp	product_sum	element	get_element_as_complex	2	waits: Part B, product_sum
+src/math/Reductions.cpp	product_sum	element	get_element_as_double	4	waits: Part B, product_sum
+src/math/Reductions.cpp	sum_of_product_blocks	destination	Destination	1	held: was in the text count own_destinations
+src/math/Reductions.cpp	sum_of_product_blocks	grid	cut	2	held: was in the text count own_grids
+src/math/Reductions.cpp	sum_of_product_blocks	hint	ask_band	2	held: was in the text count read_loops
+src/math/Reductions.cpp	sum_of_product_blocks	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/Reductions.cpp	sum_of_product_blocks	reader	Reader	1	held: was in the text count own_readers
+src/math/Select.cpp	clip	element	get_element_as_complex	1	stays: one value asked
+src/math/Select.cpp	is_zero	element	get_element_as_complex	1	stays: one value asked
+src/math/StructureChecks.cpp	causal_input_check	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/StructureChecks.cpp	causal_input_check	reader	Reader	1	held: was in the text count own_readers
+src/math/StructureChecks.cpp	causal_values	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/StructureChecks.cpp	causal_values	reader	Reader	1	held: was in the text count own_readers
+src/math/StructureChecks.cpp	has_exact_structure	element	get_element_as_double	2	stays: at most 64 probes
+src/math/StructureChecks.cpp	mirrored	grid	mirrored_tiles	1	held: was in the text count own_grids
+src/math/StructureChecks.cpp	mirrored_pair	loop	ParallelFor	2	held: was in the text count own_loops
+src/math/StructureChecks.cpp	mirrored_pair	reader	Reader	4	held: was in the text count own_readers
+src/math/StructureChecks.cpp	mirrored_pair	step	step	1	held: was in the text count own_steps
+src/math/StructureChecks.cpp	row_block	reader	Reader	1	held: was in the text count own_readers
+src/math/StructureChecks.cpp	tile_of	reader	Reader	1	held: was in the text count own_readers
+src/math/ValueBounds.cpp	value_dtype	element	get_element_as_complex	1	stays: one value asked
+src/math/ValueBounds.cpp	widen	destination	Aside	1	held: was in the text count own_destinations
+src/math/ValueBounds.cpp	widen	destination	Destination	1	held: was in the text count own_destinations
+src/math/Values.hpp	Reader	element	get	3	stays: type only, never runs
+src/math/Values.hpp	Reader	element	get_element_as_complex	1	stays: never runs, no window reaches it any more
+src/math/Values.hpp	Reader	grid	BlockMatrix	3	held: was in the text count own_grids
+src/math/Values.hpp	logical	element	get	1	stays: one-value helper, callers judged
+src/math/Values.hpp	patch_hermitian	element	get	1	stays: type only, never runs
+src/math/Values.hpp	patch_structural	element	get	1	stays: type only, never runs
+src/math/Values.hpp	read_rows_into	element	get	1	stays: type only, never runs
+src/math/VectorOps.cpp	diagonal_of	raw_write	data	1	waits: Part B, small-object rule
+src/math/VectorOps.cpp	diagonal_of	reader	read_diagonal	1	held: was in the text count own_readers
+src/math/VectorProducts.cpp	complex_dot	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/VectorProducts.cpp	complex_dot	raw_read	data	2	waits: Part B, small-object rule
+src/math/VectorProducts.cpp	cross_product	raw_read	data	2	waits: Part B, small-object rule
+src/math/VectorProducts.cpp	dot	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/VectorProducts.cpp	dot	raw_read	data	2	waits: Part B, small-object rule
+src/math/VectorProducts.cpp	dot_real	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/VectorProducts.cpp	dot_views	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/VectorProducts.cpp	dot_views	raw_read	data	2	waits: Part B, small-object rule
+src/math/VectorProducts.cpp	int_dot	loop	ParallelFor	1	held: was in the text count own_loops
+src/math/VectorProducts.cpp	int_dot	raw_read	data	2	waits: Part B, small-object rule
+src/math/ViewReadKernels.hpp	diagonal_at	grid	BlockMatrix	1	held: was in the text count own_grids
+src/math/ViewReadKernels.hpp	diagonal_values	element	get	1	stays: type only, never runs
+src/math/ViewReadKernels.hpp	diagonal_values	element	logical	1	stays: one value asked
+src/math/ViewReadKernels.hpp	diagonal_values	raw_read	data	3	waits: Part B, in-memory handle: operand
+src/math/ViewReadKernels.hpp	fill_rows	element	get	1	stays: type only, never runs
+src/math/ViewReadKernels.hpp	fill_rows	loop	ParallelFor	2	held: was in the text count own_loops
+src/math/ViewReadKernels.hpp	fill_rows	loop	ParallelForRange	1	held: was in the text count own_loops
+src/math/ViewReadKernels.hpp	fill_rows	raw_read	data	1	waits: Part B, in-memory handle: operand
+src/math/ViewReadKernels.hpp	patch_structural_diagonal	element	get	1	stays: type only, never runs
+src/math/ViewReadKernels.hpp	read_pieces	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/math/ViewReadKernels.hpp	virtual_values	element	get_element_as_complex	1	stays: never runs, no window reaches it any more
+src/math/ZipEntry.hpp	operand	pending	materialized_copy	1	held: was in the text count lazy_questions
+src/math/ZipEntry.hpp	result_class	element	get_element_as_complex	2	stays: one value asked
+src/math/ZipFamily.hpp	run	hint	ask_band	2	held: was in the text count read_loops
+src/math/ZipFamily.hpp	run	raw_write	data	1	waits: Part B, in-memory handle: result
+src/math/ZipFamily.hpp	run_n	hint	ask_band	1	held: was in the text count read_loops
+src/matrix/TriangularBitMatrix.cpp	TriangularMatrix::get	pending	is_pending	1	held: was in the text count lazy_questions
+src/order/Edges.cpp	expand_row	element	set_bit	1	stays: scattered bits, edge by edge
+src/order/EmbeddedPoints.cpp	PointsSource	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/RelationMatrix.cpp	BuiltWithShortcuts	element	pair	1	stays: this class's own pair test
+src/order/RelationMatrix.cpp	BuiltWithShortcuts	order	dominance	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	BuiltWithShortcuts	order	resident	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	BuiltWithShortcuts	order	sparse	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	BuiltWithShortcuts	order	sparse_transposed	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	RelationRecipe::before_realize	order	sparse	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	RelationRecipe::realized	order	dominance	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	RelationRecipe::realized	order	sparse	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	WithoutChart	element	pair	1	stays: this class's own pair test
+src/order/RelationMatrix.cpp	WithoutChart	order	resident	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_for_passes	order	dominance	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_for_passes	order	resident	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_for_passes	order	sparse	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_for_rows_on_demand	order	resident	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_for_rows_on_demand	order	sparse	1	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	build_planned	pending	is_pending	1	held: was in the text count lazy_questions
+src/order/RelationMatrix.cpp	build_planned	pending	recipe	1	held: was in the text count lazy_questions
+src/order/RelationMatrix.cpp	edit_violation	element	pair	1	waits: Part B, a column of the order, one by one
+src/order/RelationMatrix.cpp	edit_violation	element	set_bit	1	stays: one bit
+src/order/RelationMatrix.cpp	kept_relation	pending	is_pending	1	held: was in the text count lazy_questions
+src/order/RelationMatrix.cpp	moved_matrix	element	pair	1	stays: the moved columns only, scattered bits
+src/order/RelationMatrix.cpp	moved_matrix	element	put_bit	1	stays: the moved columns only, scattered bits
+src/order/RelationMatrix.cpp	pending_relation	pending	is_pending	1	held: was in the text count lazy_questions
+src/order/RelationMatrix.cpp	pending_relation	pending	recipe	1	held: was in the text count lazy_questions
+src/order/RelationMatrix.cpp	relation_of	order	dominance	2	held: was in the text count order_routes
+src/order/RelationMatrix.cpp	relation_of	order	sparse	4	held: was in the text count order_routes
+src/order/StoredBits.cpp	StoredBits::of	raw_read	get_data	1	stays: address handed to shared piece
+src/order/StoredBits.cpp	StoredBits::pair	element	bit_at	1	stays: this class's own pair test
+src/order/StoredBits.cpp	rows_of	layout	base	1	held: was in the text count layout_bytes
+src/order/families/Closure.cpp	close_rows	element	set_bit	1	stays: scattered bits, edge by edge
+src/order/families/Closure.cpp	close_rows	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Counts.cpp	count_product	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Counts.cpp	count_product	loop	ParallelForFew	1	held: was in the text count own_loops
+src/order/families/Counts.cpp	count_product	order	resident	1	held: was in the text count order_routes
+src/order/families/Counts.cpp	relation_count	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Counts.cpp	relation_count	order	dominance	1	held: was in the text count order_routes
+src/order/families/Counts.cpp	relation_count	order	sparse	1	held: was in the text count order_routes
+src/order/families/Intervals.cpp	columns_of	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Intervals.cpp	intervals	element	bit_at	1	stays: bit decides the next step
+src/order/families/Intervals.cpp	intervals	loop	ParallelForRange	2	held: was in the text count own_loops
+src/order/families/Intervals.cpp	walk_is_cheaper	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Intervals.cpp	walk_is_cheaper	order	sparse	1	held: was in the text count order_routes
+src/order/families/Intervals.cpp	walk_rows	element	bit_at	1	stays: bit decides the next step
+src/order/families/Materialise.cpp	materialise	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Paths.cpp	path_counts	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Products.cpp	closure_product	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Products.cpp	gather_tables	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Products.cpp	gather_tables	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Products.cpp	lanes_product	order	dominance	1	held: was in the text count order_routes
+src/order/families/Products.cpp	lanes_product	order	resident	1	held: was in the text count order_routes
+src/order/families/Products.cpp	lanes_product	order	sparse	1	held: was in the text count order_routes
+src/order/families/Products.cpp	lanes_product	order	sparse_transposed	1	held: was in the text count order_routes
+src/order/families/Products.cpp	lift_block	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Products.cpp	product	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Products.cpp	rows_pass	loop	ParallelForFew	1	held: was in the text count own_loops
+src/order/families/Products.cpp	rows_pass	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Products.cpp	scatter_tables	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Products.cpp	sparse_sums	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Ranks.cpp	chain_ranks	loop	ParallelFor	1	held: was in the text count own_loops
+src/order/families/Ranks.cpp	chain_ranks	order	dominance	1	held: was in the text count order_routes
+src/order/families/Ranks.cpp	chain_ranks	order	sparse	1	held: was in the text count order_routes
+src/order/families/Reduction.cpp	links	element	bit_at	1	stays: bit decides the next step
+src/order/families/Reduction.cpp	links	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Reduction.cpp	links_by_probe	order	resident	1	held: was in the text count order_routes
+src/order/families/Reduction.cpp	links_without_rows	order	dominance	1	held: was in the text count order_routes
+src/order/families/Reduction.cpp	probe_links	element	any_precedes	1	stays: bit decides the next step
+src/order/families/Reduction.cpp	probe_links	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Restriction.cpp	line	element	pair	1	waits: Part B, a column of the order, one by one
+src/order/families/Restriction.cpp	restriction	element	bit_at	1	stays: picked columns; move tried, slower
+src/order/families/Restriction.cpp	restriction	element	set_bit	1	stays: picked columns; move tried, slower
+src/order/families/Restriction.cpp	restriction	loop	ParallelForRange	1	held: was in the text count own_loops
+src/order/families/Sweeps.cpp	NearCone	element	pair	2	stays: scattered pairs in a window
+src/order/families/Sweeps.cpp	NearCone	loop	ParallelForRange	3	held: was in the text count own_loops
+src/order/families/Sweeps.cpp	dominance_links	loop	ParallelBlocks	3	held: was in the text count own_loops
+src/order/families/Sweeps.cpp	dominance_sums	loop	ParallelBlocks	1	held: was in the text count own_loops
+src/order/families/Sweeps.cpp	sweep_plan	loop	ParallelBlocks	1	held: was in the text count own_loops

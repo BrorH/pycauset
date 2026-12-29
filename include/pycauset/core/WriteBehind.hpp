@@ -38,6 +38,7 @@
 // takes the pages anyway the scan reads them from disk again.
 // The state lives in WriteBehind.cpp (one copy per process, CLAUDE.md's Windows rule).
 
+#include "pycauset/core/Doors.hpp"
 #include <cstddef>
 #include <cstdint>
 
@@ -66,8 +67,8 @@ void write_behind_wait();
 // measured write speed, at least 256 MB, at most 1/16 of the RAM; 64 MB while memory is short).
 // On the thread that called the operation a pending Ctrl-C ends the wait. Report only bytes
 // written into a writable file mapping: `write_behind_tracks(p)` says whether `p` is in one.
-bool write_behind_tracks(const void* p);
-void write_behind_account(const void* p, uint64_t bytes);
+PYCAUSET_DOOR(write_behind) bool write_behind_tracks(const void* p);
+PYCAUSET_DOOR(write_behind) void write_behind_account(const void* p, uint64_t bytes);
 
 struct WriteBehindStats {
     uint64_t pending = 0;       // reported bytes no pass has written yet
@@ -89,7 +90,7 @@ void set_write_budget_override(uint64_t bytes);
 // instead of faulting them in a page at a time (out of core, page faults kept the disk "100%
 // busy" at a third of its bandwidth). A hint that never changes a value; on Windows it blocks
 // its caller while it queues the reads (PrefetchVirtualMemory: ~1.8 s of a 3.1 s scan), which is one reason the long scans read explicitly (core/ReadRoute.hpp).
-void read_ahead(const void* p, size_t bytes);
+PYCAUSET_DOOR(hint) void read_ahead(const void* p, size_t bytes);
 // The random-access hint on a range of a file mapping (on), or back to the default (off): its
 // page faults read no pages beside their own (RangeWriter's scattered route). Linux and macOS;
 // Windows has no per-view hint (its faults read a small cluster).
@@ -112,7 +113,7 @@ bool flush_view_for_reads(const void* base);
 // off or on (all on by default; measurements of their effect).
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident = true);
 // The bytes the registered views keep resident in total (diagnostics and tests).
-uint64_t resident_bytes();
+PYCAUSET_DOOR(hint) uint64_t resident_bytes();
 // The bytes of [p, p + bytes) inside the registered views' resident parts (Windows: the memory
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);
@@ -120,7 +121,7 @@ uint64_t resident_part(const void* p, size_t bytes);
 // name the mapping without taking a pointer into it, which the read key guards).
 void write_behind_set_keep(const ::MemoryMapper& m, uint64_t bytes);
 uint64_t resident_part(const ::MemoryMapper& m);
-uint64_t resident_bytes(const ::MemoryMapper& m);  // (IOAccelerator.hpp's resident_bytes, of the mapping)
+PYCAUSET_DOOR(hint) uint64_t resident_bytes(const ::MemoryMapper& m);  // (IOAccelerator.hpp's resident_bytes, of the mapping)
 
 // The resident parts given back (budget::give_back, before a call refuses): every view's kept
 // part released from the process, its ledger entry (Held::resident) 0; regrown a slice at a time

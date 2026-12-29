@@ -53,7 +53,8 @@ flowchart LR
     subgraph PR["every PR push (ci.yml per-PR tier, pr-rules.yml)"]
         lint["ruff + check_dead_code"]
         disp["check_dispatch: dtype switches, class questions, packed offsets, families"]
-        mem["check_memory: figures, fit questions, read and write loops, raw I/O"]
+        mem["check_memory: figures, raw I/O"]
+        doors["check_doors: the compiler's list of every way around a layer"]
         emap["check_engine_map: every file named, wiring per layer"]
         prr["check_pr_rules: growth, docs with code, benchmark db"]
         cat["catalog.py check"]
@@ -360,7 +361,7 @@ flowchart LR
 
 | workflow | trigger | gates |
 |---|---|---|
-| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards on Linux); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
+| `ci.yml` | PR (opened, synchronize, reopened, ready, edited base), push to `main`, `workflow_call` | `scope` picks tiers; lint (ruff 0.16.9, `check_dead_code`, `check_dispatch`, `check_memory`, `check_engine_map`); docs (`mkdocs --strict`); test (Linux + Windows, py3.12: `pytest -m "not timed"` on `testpaths`, `check_isa` and the builder page on Linux, `test_no_quadratic_ram`, the atlas on 4 shards on Linux); doors (Linux: `check_doors`, the compiler's list); full tier only: read gate, `PYCAUSET_LAZY=0` engine suite, `parity.py --no-record`, C++ tests on Linux and Windows |
 | `pr-rules.yml` | PR (also labeled / unlabeled, edited) | `check_dispatch`, `check_memory`, `check_layers` (with `check_bypasses`: no new way around a shared layer), `check_pr_rules`, `catalog.py check`; opens a `rule-violation` issue |
 | `batch-bench.yml` | push to `r2` (runs when 5 or more commits since the last `ci-batch` run), dispatch | the whole `ci.yml` and `asan.yml`, `speed_gate.py` (instruction counts, limit 1.10), `parity`, `causal`, `bit_products`, `benchmarks/massive.py` in a 1 GB cgroup; commits the runs to `benchmarks/db`; issues `batch-ci-failure`, `benchmark-regression` |
 | `asan.yml` | push to `main` (code only), `workflow_call`, PR changing itself | ASan + UBSan build (`-O2 -g1`), `pytest_shards.py 4` with `OPENBLAS_NUM_THREADS=2` |

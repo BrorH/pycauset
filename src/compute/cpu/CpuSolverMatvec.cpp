@@ -2,6 +2,7 @@
 // diagonal and blocked-row kernels. The packed kernel is in CpuMatvecPacked.cpp, the
 // half-precision one in CpuMatvecHalf.cpp (units of their own to keep each one's compile
 // memory down).
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"
@@ -235,7 +236,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // parts_gemv) W's real part type. A non-finite x, or a non-finite sum (inf in the rows), is
     // the complex read's: NumPy's complex product has 0 * inf = nan from each real value's
     // imaginary zero.
-    auto all_finite = [](const auto* z, uint64_t k) {
+    PYCAUSET_DOOR(check) auto all_finite = [](const auto* z, uint64_t k) {
         return std::all_of(z, z + k, [](const auto& c) { return std::isfinite(c.real()) && std::isfinite(c.imag()); });
     };
     auto blocked = [&](auto zero, auto wzero) -> bool {

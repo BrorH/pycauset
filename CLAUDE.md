@@ -82,9 +82,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   src/ + include/ by more than 150 net lines says in its description which shared piece it
   extends (or why none fits) and carries the `net-positive-ok` label. A public operation names in
   `core/Operators.inc` the shared routes that work its values, and `tests/engine/test_operation_routes.py`
-  runs it to check: a loop of its own fails. Memory and disk decisions
-  (budget questions, read hints, raw writes) outside core/ are ratcheted per file by
-  `tools/check_memory.py`: route new ones through the plan, the stored-rows source or the sink.
+  runs it to check: a loop of its own fails. Every place that reads or writes stored values, loops, plans or
+  asks the budget outside the layer that owns it is on the compiler's list (`tools/doors.tsv`,
+  `tools/check_doors.py`): route new ones through the family, the plan, the stored-rows source or the sink.
   A PR that adds an engine file or grows the engine past 60 lines changes its page under
   documentation/ (Architecture.md, its design note) or carries `docs-unchanged`.
   `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
@@ -93,7 +93,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   (`data(PYCAUSET_RAW)`, core/Keys.hpp) that compiles only in the layer's files and in the files of
   the legacy list. When your code does not compile for want of a key, write through the layer
   (`io::Stored`, `io::write_rows`, the family's sink). Never add a file to a `Legacy*Grants.inc`,
-  raise a count of `tools/memory_ratchet.json` / `dispatch_*.json` with `--update`, add a layer to
+  raise a count of `tools/doors.tsv` or `tools/*_ratchet.json` / `dispatch_*.json` with `--update`, add a layer to
   `tools/layers.json` as `open`, or change a guard file (`GUARDS` in tools/check_layers.py) to get
   past one. A route around a layer that is truly needed is a **declared exception** (one of those
   changes, said in the PR): its PR is never red and never green, the required status "Bror's

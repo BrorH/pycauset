@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ReadRoute.hpp"
@@ -118,7 +119,7 @@ std::optional<access::Layout> dense_file_rows(const MatrixBase& m);
 // not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one piece: each
 // piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
 // 25.8 ms by panels, 18.0 in one).
-bool read_by_pieces(bool file, const void* p, uint64_t bytes);
+PYCAUSET_DOOR(hint) bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 
 // How a walk over [first + at, first + at + bytes) of m's storage (`first` its first byte) reads
 // it, asked once on the calling thread: none when it is read in place at once (RAM, or a file

@@ -171,12 +171,13 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 
 ## The guard
 
-`tools/check_memory.py` (CI: `ci.yml`, `pr-rules.yml`) keeps a count per file, in `tools/memory_ratchet.json`, of: `budget::`
-questions outside core, `is_file_backed()`, read hints and `RangeReader`, write-behind reports, raw file system calls,
-and the Python side asking the budget. (The access planner, `math/Access.hpp`, is a layer file: its own read hints and
+The compiler's list (`tools/check_doors.py`, `tools/doors.tsv`; LAYER_ENFORCEMENT.md §2.6) names every place outside core
+with a `budget::` question, `is_file_backed()`, a read hint, a write-behind report or a storage pointer.
+`tools/check_memory.py` (CI: `ci.yml`, `pr-rules.yml`) keeps a count per file, in `tools/memory_ratchet.json`, of raw file
+system calls and of the Python side asking the budget. (The access planner, `math/Access.hpp`, is a layer file: its own read hints and
 `is_file_backed()` are not counted.) A file above its count fails; a file below it fails until the ratchet is
 lowered in the same PR. So the list above can only shrink, and a new private read loop, write loop or fit question
-cannot merge. It does not see raw pointer arithmetic on a mapped file: the read gate counts those reads, and step 5
+cannot merge. Neither sees pointer arithmetic on a mapped file once the pointer is taken: the read gate counts those reads, and step 5
 removes them.
 
 ## Order of work around the freeze (Thursday 2026-12-24 12:00 Paris)

@@ -1,4 +1,5 @@
 // The causal matrix of a relation without stored bits: RelationMatrix.hpp.
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -38,7 +39,7 @@ thread_local int t_planned = 0;  // open PlannedBuild scopes on this thread
 class WithoutChart final : public Relation {
 public:
     explicit WithoutChart(std::shared_ptr<const Relation> r) : r_(std::move(r)) { layout_ = r_->layout(); }
-    bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
+    PYCAUSET_DOOR(element) bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
     std::unique_ptr<RowPass> pass() const override { return r_->pass(); }
     std::unique_ptr<RowCursor> cursor() const override { return r_->cursor(); }
     const BitRows* resident() const override { return r_->resident(); }
@@ -55,7 +56,7 @@ public:
     BuiltWithShortcuts(StoredBits bits, std::shared_ptr<const Relation> r) : bits_(std::move(bits)), r_(std::move(r)) {
         layout_ = bits_.layout();
     }
-    bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
+    PYCAUSET_DOOR(element) bool pair(uint64_t i, uint64_t j) const override { return r_->pair(i, j); }
     std::unique_ptr<RowPass> pass() const override { return bits_.pass(); }
     std::unique_ptr<RowCursor> cursor() const override { return bits_.cursor(); }
     const BitRows* resident() const override { return bits_.resident(); }

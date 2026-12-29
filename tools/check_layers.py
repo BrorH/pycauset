@@ -40,6 +40,7 @@ import sys
 from pathlib import Path
 
 import check_bypasses
+import check_doors
 import check_engine_map
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +56,10 @@ HOWS = ("key", "ratchet", "tracker", "none", "open")
 GUARDS = ("include/pycauset/core/Keys.hpp", "cmake/enforcement/", "tools/layers.json", "tools/check_layers.py",
           "tools/check_pr_rules.py", "tools/check_bypasses.py", "tests/engine/test_bypasses.py",
           "tools/check_memory.py", "tools/check_dispatch.py", "tools/check_engine_map.py",
+          # The compiler's list (§2.6): the mark, the check and its planted bypasses. (The list itself changes with
+          # the code: a count that rises there is an exception.)
+          "include/pycauset/core/Doors.hpp", "tools/check_doors.py", "tools/doors_planted.cpp",
+          "tests/engine/test_doors.py",
           ".github/workflows/pr-rules.yml", ".github/workflows/layer-guards.yml", ".github/workflows/bror-signoff.yml",
           "tests/engine/test_signoff.py",
           "include/pycauset/core/Operators.hpp", "tests/engine/test_operator_table.py",
@@ -103,6 +108,8 @@ def total(text: str, file: str, name: str) -> int | None:
             return None
         v = data[name]
         return sum(v.values()) if isinstance(v, dict) else int(v)
+    if file.endswith(".tsv"):  # the compiler's list: the places of one kind of door
+        return sum(check_doors.per_file(check_doors.parse(text), name).values()) if name in check_doors.KINDS else None
     if file.endswith(".inc"):  # the operator table: its rows that say more than the default
         listed = entries(text, file, name)
         return None if listed is None else len(listed)
@@ -136,6 +143,8 @@ def entries(text: str, file: str, name: str) -> dict[str, int] | None:
     if file.endswith(".json"):
         v = json.loads(text).get(name)
         return {str(k): int(n) for k, n in v.items()} if isinstance(v, dict) else None
+    if file.endswith(".tsv"):
+        return check_doors.per_file(check_doors.parse(text), name)
     if file.endswith(".inc"):
         rows = operator_rows(text)
         if name == "reads":
@@ -282,6 +291,9 @@ def table_errors(t: dict[str, list[dict]]) -> list[str]:
             elif how in ("open", "none") and len(lock.get("reason", "")) < 20:
                 out.append(f"{key}: a lock that is {how} gives its reason (open: and the phase that locks it)")
     named = {name for locks in t.values() for lock in locks for _, name in lock.get("counts", ())}
+    for kind in check_doors.KINDS:
+        if kind not in named:
+            out.append(f"{kind}: a kind of door (tools/check_doors.py) that no layer of tools/layers.json names")
     for rule in check_bypasses.RULES:
         if rule.name not in named:
             out.append(f"{rule.name}: a count of tools/check_bypasses.py that no layer of tools/layers.json names")

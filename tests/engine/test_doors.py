@@ -1,0 +1,107 @@
+"""The compiler's list of ways around the shared layers (tools/check_doors.py; LAYER_ENFORCEMENT.md §2.6): what
+it holds a change to. That the compiler reports each kind of door is tried by the check itself on every run
+(tools/doors_planted.cpp), on the job that has the sources configured."""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import check_doors  # noqa: E402
+import check_layers  # noqa: E402
+import check_pr_rules  # noqa: E402
+
+A, B = "src/math/A.cpp", "src/math/B.cpp"
+ROWS = {(A, "sum", "element", "get"): (2, "waits: a step"), (A, "sum", "loop", "ParallelFor"): (1, "stays: a reason"),
+        (A, "norm", "element", "get"): (1, "held: a count")}
+
+
+def counted(rows):
+    return {k: n for k, (n, _) in rows.items()}
+
+
+def test_the_committed_list_reads_back_and_every_row_says_what_becomes_of_it():
+    text = check_doors.LIST.read_text(encoding="utf-8")
+    rows = check_doors.parse(text)
+    assert check_doors.write(rows) == text
+    assert not check_doors.differences(counted(rows), rows)
+    assert not check_doors.by_hand_errors()
+    assert not check_doors.grant_errors(counted(rows))
+
+
+@pytest.mark.parametrize("key, n, said", [
+    ((B, "mean", "element", "get"), 1, "the list has 0"),          # a new file
+    ((A, "norm", "raw_write", "data"), 1, "the list has 0"),       # a new kind in a listed function
+    ((A, "sum", "element", "get"), 3, "in 3 place(s), the list has 2"),
+    ((A, "sum", "element", "get"), 1, "lower the list"),
+    ((A, "sum", "element", "get"), 0, "lower the list"),
+])
+def test_a_use_that_is_not_listed_fails_and_so_does_a_row_without_its_uses(key, n, said):
+    now = {k: v for k, v in {**counted(ROWS), key: n}.items() if v}
+    found = check_doors.differences(now, ROWS)
+    assert len(found) == 1 and said in found[0]
+
+
+@pytest.mark.parametrize("status", ["", "later", "waits:", "fine: it is"])
+def test_a_row_without_a_status_fails(status):
+    rows = {**ROWS, (B, "f", "loop", "ParallelFor"): (1, status)}
+    assert len(check_doors.differences(counted(rows), rows)) == 1
+
+
+def test_what_waits_is_counted_by_place():
+    assert check_doors.waiting(ROWS) == 2
+    assert check_doors.waiting({(A, "f", "element", "get"): (5, "waits 2: a step")}) == 2
+
+
+def rises(old, new):
+    was = check_doors.per_file(check_doors.follow_moves(old, new), "element")
+    now = check_doors.per_file(new, "element")
+    return sorted(k for k, n in now.items() if n > was.get(k, 0))
+
+
+def test_a_use_moves_within_its_file_and_a_whole_function_between_files():
+    renamed = {**ROWS, (A, "total", "element", "get"): ROWS[A, "sum", "element", "get"]}
+    del renamed[A, "sum", "element", "get"]
+    assert not rises(ROWS, renamed)
+    moved = {(B if fn == "sum" else file, fn, kind, door): v for (file, fn, kind, door), v in ROWS.items()}
+    assert not rises(ROWS, moved)
+
+
+def test_a_new_use_does_not_hide_behind_one_that_went():
+    gone = {k: v for k, v in ROWS.items() if k[1] != "norm"}
+    assert rises(ROWS, {**gone, (B, "mean", "element", "get"): (1, "stays: x")}) == [f"{B}: get"]  # another function
+    copied = {**ROWS, (B, "norm", "element", "get"): (1, "stays: x")}
+    assert rises(ROWS, copied) == [f"{B}: get"]  # the first is still there
+    grown = {**gone, (B, "norm", "element", "get"): (2, "stays: x")}
+    assert rises(ROWS, grown) == [f"{B}: get"]  # it moved and grew
+
+
+def test_a_mark_taken_off_a_door_that_is_still_used_is_an_exception():
+    head = "PYCAUSET_DOOR(element) double get(int i) const;\n"
+    use = {"src/math/A.cpp": "double f(const M& m) { return m.get(0); }\n"}
+    old = {"include/pycauset/M.hpp": head, **use}
+    removed = check_pr_rules.marks_removed
+    assert not removed(old, old)
+    assert removed(old, {**old, "include/pycauset/M.hpp": "double get(int i) const;\n"})
+    assert removed(old, {**old, "include/pycauset/M.hpp": "double get(long i) const;\n"})
+    assert not removed(old, {"include/pycauset/N.hpp": head, **use})  # its header was renamed
+    assert not removed(old, {"include/pycauset/M.hpp": "", "src/math/A.cpp": ""})  # the door is gone with its uses
+
+
+def test_the_layers_count_the_list():
+    text = check_doors.LIST.read_text(encoding="utf-8")
+    assert check_layers.total(text, "tools/doors.tsv", "element") == sum(
+        n for (_, _, kind, _), (n, _) in check_doors.parse(text).items() if kind == "element")
+    assert check_layers.total(text, "tools/doors.tsv", "no_such_kind") is None
+
+
+@pytest.mark.parametrize("declared, name", [
+    ("double pycauset::MatrixBase::get_element_as_double(uint64_t, uint64_t) const", "get_element_as_double"),
+    ("T* pycauset::DenseMatrix<T>::data(pycauset::key::Raw) [with T = std::complex<double>]", "data"),
+    ("void pycauset::ParallelFor(size_t, size_t, Func) [with Func = f(X<Y<int> >)::<lambda(size_t)>; size_t = long]",
+     "ParallelFor"),
+    ("pycauset::values::Reader<std::complex<float> >", "Reader"),
+])
+def test_the_name_in_a_compiler_message(declared, name):
+    assert check_doors.door_name(declared) == name

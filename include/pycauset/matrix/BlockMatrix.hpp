@@ -22,11 +22,12 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset {
 
-class BlockMatrix : public MatrixBase {
+class PYCAUSET_DOOR(grid) BlockMatrix : public MatrixBase {
 public:
     using Leaf = std::shared_ptr<MatrixBase>;
     using Grid = std::vector<std::vector<Leaf>>;
@@ -66,7 +67,7 @@ public:
     std::shared_ptr<BlockMatrix> window(uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) const;
 
     // Element (i, j) (logical) as a 1 x 1 matrix in the grid's dtype (its leaf's view of it).
-    std::shared_ptr<const MatrixBase> element(uint64_t i, uint64_t j) const;
+    PYCAUSET_DOOR(element) std::shared_ptr<const MatrixBase> element(uint64_t i, uint64_t j) const;
 
     // The block row (column) holding row i (column j) of a plain grid: the non-empty one.
     uint64_t block_row_of(uint64_t i) const;
@@ -83,8 +84,8 @@ public:
                                                   std::vector<Leaf> leaves, DataType dtype = DataType::UNKNOWN);
 
 protected:
-    double element_as_double(uint64_t i, uint64_t j) const override;
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override;
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override;
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override;
     void set_element_double(uint64_t i, uint64_t j, double value) override;
 
 private:

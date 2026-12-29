@@ -1,6 +1,7 @@
 // Factorisations, solvers, eigen problems, matrix norms and rank, pinv and compute_k: the LAPACK
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/EntryPlan.hpp"
 #include "pycauset/math/Access.hpp"
@@ -135,7 +136,7 @@ static void divide_by_pivot(std::complex<V>* row, uint64_t k, std::complex<doubl
 
 static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const MatrixBase& b, bool least_squares);
 static std::unique_ptr<MatrixBase> diagonal_matrix_of(DataType dt, const std::vector<std::complex<double>>& d);
-static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z);
+PYCAUSET_DOOR(element) static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z);
 
 // NumPy's LinAlgError and message for a non-square operand of a square-only function (it was a
 // ValueError; LinAlgError is a ValueError subclass, so both still catch it).
@@ -753,7 +754,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
-static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
+PYCAUSET_DOOR(element) static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
         if constexpr (rules::is_blas_v<E>) typed.set(i, j, rules::Rules<E>::from_complex(z));
@@ -1373,7 +1374,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         // n = 384, NumPy 0.5-0.9.)
         const bool int_values = is_integer_or_bit(in.get_data_type());
         auto finite = [](std::complex<double> z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); };
-        auto all_finite = [&]() {
+        PYCAUSET_DOOR(check) auto all_finite = [&]() {
             if (!finite(f)) return false;
             if (int_values || st != Structure::TRIANGULAR) return true;
             const uint64_t rows = in.rows(), cols = in.cols();

@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include <chrono>
 #include "pycauset/core/WriteBehind.hpp"
@@ -23,7 +24,7 @@ namespace pycauset {
 class ThreadPool {
 public:
     // Singleton access
-    static ThreadPool& instance();
+    PYCAUSET_DOOR(loop) static ThreadPool& instance();
 
     // Delete copy/move
     ThreadPool(const ThreadPool&) = delete;
@@ -124,7 +125,7 @@ auto ThreadPool::enqueue(F&& f, Args&&... args)
 // references; for char-typed elements (int8 / uint8 / bool) every store may alias those, so
 // such loops do not vectorize. Inside func, copy the pointers to __restrict locals.
 template <typename Func>
-void ParallelForRange(size_t start, size_t end, Func func, size_t block = size_t{1} << 14);
+PYCAUSET_DOOR(loop) void ParallelForRange(size_t start, size_t end, Func func, size_t block = size_t{1} << 14);
 
 namespace detail {
 // func(j) for j in [begin, end): the one function a parallel loop compiles per call site.
@@ -140,14 +141,14 @@ void run_chunk(const void* ctx, size_t begin, size_t end) {
 // (some 4,600 instantiations, each with its own task, bound call, future and shared state),
 // this loop was 46 of the Windows core library's 65 MB (24 MB of it the type names of those
 // classes) and over half of the build's compile time.
-void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx);
+PYCAUSET_DOOR(loop) void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx);
 }  // namespace detail
 
 // ParallelFor Helper
 // Executes func(i) for i in [start, end) in parallel. `func` is called through a const
 // reference, from several threads at once.
 template<typename Func>
-void ParallelFor(size_t start, size_t end, Func func) {
+PYCAUSET_DOOR(loop) void ParallelFor(size_t start, size_t end, Func func) {
     size_t range = end - start;
     if (range == 0) return;
 
@@ -175,7 +176,7 @@ void ParallelFor(size_t start, size_t end, Func func) {
 // for a few heavy items, such as ranges of a row cut in one per thread. Inline only for one
 // item, one thread, or on a pool worker (as ParallelFor).
 template <typename Func>
-void ParallelForFew(size_t count, const Func& func) {
+PYCAUSET_DOOR(loop) void ParallelForFew(size_t count, const Func& func) {
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
     if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
         ParallelFor(0, count, func);
@@ -193,7 +194,7 @@ void ParallelForFew(size_t count, const Func& func) {
 // 3.5 s past Ctrl-C, with the GIL held. A copy past kCopySegment is copied a segment at a time,
 // Ctrl-C checked between them on the calling thread.)
 inline void ParallelCopySegment(void* dst, const void* src, size_t bytes);
-inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
+PYCAUSET_DOOR(loop) inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
     constexpr size_t kCopySegment = size_t{64} << 20;
     if (bytes >= (size_t{4} << 20)) core::gil_audit_point("copy");
     if (bytes <= kCopySegment || ThreadPool::on_worker_thread()) {
@@ -234,7 +235,7 @@ inline void ParallelCopySegment(void* dst, const void* src, size_t bytes) {
 // Iterates over a 2D range [0, rows) x [0, cols) in blocks
 // Kernel signature: void(size_t i_start, size_t i_end, size_t j_start, size_t j_end)
 template<typename Kernel>
-void ParallelBlockMap(size_t rows, size_t cols, size_t block_size, Kernel kernel) {
+PYCAUSET_DOOR(loop) void ParallelBlockMap(size_t rows, size_t cols, size_t block_size, Kernel kernel) {
     size_t num_block_rows = (rows + block_size - 1) / block_size;
     
     ParallelFor(0, num_block_rows, [&](size_t bi) {
@@ -251,7 +252,7 @@ void ParallelBlockMap(size_t rows, size_t cols, size_t block_size, Kernel kernel
 }
 
 template <typename Func>
-void ParallelForRange(size_t start, size_t end, Func func, size_t block) {
+PYCAUSET_DOOR(loop) void ParallelForRange(size_t start, size_t end, Func func, size_t block) {
     if (end <= start) return;
     const size_t blocks = (end - start + block - 1) / block;
     ParallelFor(0, blocks, [&](size_t b) {
@@ -273,7 +274,7 @@ inline constexpr size_t kParallelBlocksWork = size_t{1} << 17;
 // tiles) or rows blocked 2^14 elements a block stayed on one thread. func(begin, end) is called
 // from several threads at once on disjoint ranges.
 template <typename Func>
-void ParallelBlocks(size_t n, size_t work_per_item, Func func) {
+PYCAUSET_DOOR(loop) void ParallelBlocks(size_t n, size_t work_per_item, Func func) {
     if (n == 0) return;
     const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
     const size_t w = std::max<size_t>(work_per_item, 1);

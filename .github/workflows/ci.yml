@@ -385,16 +385,16 @@ jobs:
     # came last. GitHub also does not count a workflow_dispatch run's check run at all (pr-rules.yml), and
     # does count its status. No job may be NAMED `tests`: a skipped check run of that name would pass the rule.
     name: tests status
-    needs: [scope, test]
+    needs: [scope, test, doors]
     if: always() && needs.scope.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       statuses: write
     env:
-      OK: ${{ needs.scope.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.scope.outputs.engine == 'false')) }}
+      OK: ${{ needs.scope.result == 'success' && (needs.doors.result == 'success' || needs.doors.result == 'skipped') && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.scope.outputs.engine == 'false')) }}
     steps:
-      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, test ${{ needs.test.result }}"
+      - run: echo "scope ${{ needs.scope.result }}, engine ${{ needs.scope.outputs.engine }}, test ${{ needs.test.result }}, doors ${{ needs.doors.result }}"
       - name: The status
         if: (github.event.pull_request || inputs.pr) && needs.scope.outputs.judged != 'false'
         env:
@@ -406,6 +406,26 @@ jobs:
       - name: Fail
         if: env.OK != 'true'
         run: exit 1
+
+  doors:
+    # The compiler's list of every place that goes around a shared layer, held to tools/doors.tsv
+    # (LAYER_ENFORCEMENT.md §2.6): every engine source compiled for its messages only, beside the tests.
+    name: doors (the compiler's list)
+    needs: scope
+    if: needs.scope.outputs.engine == 'true' && needs.scope.outputs.warm != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3" ninja
+      - name: Configure (nothing is built)
+        run: >-
+          cmake -S . -B build/doors -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          -Dpybind11_DIR="$(python -c 'import pybind11; print(pybind11.get_cmake_dir())')"
+      - run: python tools/check_doors.py --build build/doors
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW, the RangeWriter,

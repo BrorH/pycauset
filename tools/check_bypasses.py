@@ -15,6 +15,9 @@ which files are the layer's own (`owners`: not counted), what to call instead, a
 proof: `bypass`, code the rule must count, and `control`, the same thing done through the layer, which
 it must not. Both are tried on every run, so a pattern that stops biting fails the check.
 
+What the compiler can name is not counted here: a way around a layer that is a call of a marked function
+or class is on the compiler's list (tools/check_doors.py). A rule stays only for what has no name to mark.
+
 What a count is not: a proof that today's uses are wrong (it holds the places that exist, sorted or
 not), and a parser (comments and strings are left out; a macro, or a new helper that hides the
 ingredient behind another name, is not seen). The stronger lock each layer still wants is its `next`
@@ -30,6 +33,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from check_doors import FAMILIES, READER
 from check_memory import _COMMENT  # (string and character literals, then comments)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -280,46 +284,11 @@ def python_destinations(code: str) -> Iterator[int]:
 
 # --- the table ---------------------------------------------------------------------------------------
 
-FAMILIES = (
-    "math/MapFamily.hpp",
-    "math/ZipFamily.hpp",
-    "math/ZipEntry.hpp",
-    "math/ReduceFamily.hpp",
-    "math/ReduceAccumulators.hpp",
-    "math/ScanFamily.hpp",
-)
-READER = ("math/Values.hpp", "math/ViewRead", "math/RawRows.hpp", "math/Access.hpp")
 DISPLAY = ("vis.py", "_internal/formatting.py", "_internal/export_guard.py", "_internal/api/plots.py")
 _CLASS = r"(?:\w+::)*(?:Dense|Triangular|Symmetric|Diagonal|Identity|Bit\w*|Block)(?:Bit)?(?:Matrix|Vector|Closure)\b"
 
 RULES = (
     # Plans (LAYER_ENFORCEMENT.md §2.4, §4.9)
-    Rule(
-        "own_plans",
-        "make the call's plan with entry_plan (math/EntryPlan.hpp; order::family_plan for the order "
-        "layer), not a core::Plan of this file's own",
-        made(r"Plan"),
-        ("core/MemoryPlan", "math/EntryPlan"),
-        (
-            "const core::Plan plan(matmul_cost(a, b, c, r));",
-            "plan = core::Plan(cost);",
-            "auto p = std::make_unique<core::Plan>(cost);",
-        ),
-        (
-            'const core::Plan plan = entry_plan("map", in, bytes);',
-            "core::Plan gather_plan(const char* name, int n);",
-            "core::Plan plan;",
-        ),
-    ),
-    Rule(
-        "own_steps",
-        "a band's or a loop's working memory is claimed by the shared walk (access::bands, the families' loops), not "
-        "by a step or loop claim of this file's own",
-        rx(r"\bPlan::(?:step|loop)\s*\("),
-        ("core/", "math/Access.hpp", *FAMILIES),
-        ('band.claim = core::Plan::step("mine", 0, kHeld, bytes);',),
-        ("access::Bands b = access::bands(L, r0, r1);",),
-    ),
     Rule(
         "own_costs",
         "the cost of a call is declared where the plan reads it: extend entry_plan's cost, not a "
@@ -402,56 +371,7 @@ RULES = (
         ("out[j / 64] |= uint64_t{1} << (j & 63);", "n += std::popcount(w[k]);"),
         ("n += popcount_words(w, words);", "values::bit_words(a, r0, r1, out);"),
     ),
-    # The operation families
-    Rule(
-        "own_loops",
-        "an operation's loop over the matrix is its family's (map::run, zip::run, reduce::run, scan::run: "
-        "Adding Operations.md): write the functor or accumulator, not a parallel loop here",
-        rx(
-            r"\b(?:ParallelFor|ParallelForRange|ParallelForFew|ParallelBlocks|ParallelBlockMap|ParallelCopy"
-            r"|parallel_for_chunks)\s*[(<]|\bThreadPool::instance\b"
-        ),
-        (*FAMILIES, "core/ParallelUtils"),
-        ("ParallelFor(0, n, [&](size_t i) { out[i] = f(x[i]); });",),
-        ("return map::run(a, Square{}, dt);",),
-    ),
-    Rule(
-        "own_readers",
-        "an operation reads its operand's values through its family, not with a value reader of its own",
-        rx(r"\bvalues::Reader\b|\bread_rows\s*[<(]|\bread_diagonal\s*[<(]"),
-        (*FAMILIES, *READER),
-        ("values::Reader<double> r(a);", "read_rows<float>(a, 0, n, buf);"),
-        ("return reduce::run(a, Sum{});",),
-    ),
-    Rule(
-        "own_grids",
-        "a block matrix is lowered onto its leaves by block::tilewise / block::matmul (math/BlockOps.hpp)",
-        rx(r"\bblock::(?:grid_of|cut|mirrored_tiles)\b|\bBlockMatrix\b|\bget_block\s*\("),
-        ("math/BlockOps", "matrix/BlockMatrix"),
-        ("if (const auto* g = block::grid_of(a)) for (auto& t : g->leaves()) f(t);",),
-        ("if (auto g = block::tilewise(a, f)) return g;",),
-    ),
     # Reading and writing
-    Rule(
-        "layout_bytes",
-        "values are read through values::Reader or io::StoredRows, not from an access::Layout's bytes",
-        rx(r"(?:\.|->)stored_row\s*\(|\baccess::layout_of\s*\(|\b(?:L\w?|\w*[lL]ayout_?)\.(?:base|at)\b"),
-        (*READER, "core/StoredRows", "core/Stored.", "core/ReadRoute"),
-        ("const char* p = L.stored_row(i).ptr;", "const auto L = access::layout_of(m);"),
-        ("const auto piece = reader.rows(r0, r1);",),
-    ),
-    Rule(
-        "own_destinations",
-        "out= and in-place results are taken by the family (Destination::take in map, zip and scan) "
-        "and opened by inplace.into",
-        rx(
-            r"\bDestination::(?:take|open|Aside)\b|\bDestination\s+\w+\s*[({]"
-            r"|<\s*(?:\w+::)*Destination\s*>"
-        ),
-        ("core/Destination", *FAMILIES),
-        ("core::Destination d(*into);", "auto out = core::Destination::take(m, n, dt, st, false, true, in);"),
-        ("return map::run(a, f, dt);",),
-    ),
     Rule(
         "py_destinations",
         "a function's out= goes to inplace.maybe_into, an in-place operator to inplace.METHODS",
@@ -465,15 +385,6 @@ RULES = (
         python=True,
     ),
     # Lazy and derived values
-    Rule(
-        "lazy_questions",
-        "whether an operand is pending is the recipe's and the shared layer's to answer "
-        "(pending_result, the recipe views of LinearAlgebra.hpp), not a route picked here",
-        rx(r"\bis_pending\s*\(\s*\)|(?:\.|->)recipe\s*\(\s*\)|\bpending_recipe\s*<|\bmaterialized_copy\s*\("),
-        ("core/", "math/LinearAlgebraShared.hpp"),
-        ("if (mp->is_pending()) return slow(a);", "auto r = mp->recipe();"),
-        ('return pending_result(std::move(recipe), st, dt, m, n, false, "lazy", f);',),
-    ),
     Rule(
         "dropped_forms",
         "a recipe that is a cheaper form of its values keeps itself when it is computed "
@@ -513,17 +424,6 @@ RULES = (
         ("def f(a): return _native.trace(a)\n",),
         python=True,
     ),
-    Rule(
-        "own_checks",
-        "a check of an operand's values (finite, symmetric, nan) goes through the derived-value cache or "
-        "the class, so an unchanged operand is not read again",
-        rx(
-            r"\b(?:has_nan|has_nonfinite|all_finite|check_finite|has_structure|has_exact_structure|causal_input_check)\s*[(<]"
-        ),
-        ("math/StructureChecks", "math/ScalarOps.hpp", "math/DerivedCache.hpp"),
-        ("if (!all_finite(a)) throw std::invalid_argument(e);",),
-        ("if (cls::stored_diagonal(a)) return;",),
-    ),
     # Running
     Rule(
         "heap_blocks",
@@ -560,19 +460,6 @@ RULES = (
         ("core/ParallelUtils",),
         ("std::thread t(work);", "#pragma omp parallel for", "openblas_set_num_threads(1);"),
         ("#pragma omp simd reduction(+ : s)", "std::this_thread::yield();"),
-    ),
-    # The order layer
-    Rule(
-        "order_routes",
-        "a family of the order layer reads the relation's rows; a shortcut by representation (lists, a "
-        "chart, stored bits) is a capability with a route in the planner (Order Layer.md, Extending it)",
-        rx(
-            r"(?:\.|->)(?:resident|dominance|sparse|sparse_transposed)\s*\(\s*\)"
-            r"|\b(?:cast|as|expect)<\s*(?:const\s+)?(?:order::)?(?:Edges|EmbeddedPoints|StoredBits)\b"
-        ),
-        ("order/Edges", "order/EmbeddedPoints", "order/StoredBits", "order/Relation.hpp"),
-        ("if (const SparseRows* s = m.sparse()) return s->edges();",),
-        ("auto rows = m.pass()->rows(0, n, 1);",),
     ),
     # The Python package
     Rule(

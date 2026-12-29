@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
@@ -34,7 +35,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);  // (VectorOps.h
 // view-applied: each class's typed reader (values::read_rows_into), in parallel tiles; windows of
 // structured classes through the virtual accessor. Compiled with the value reader (Values*.cpp).
 template <typename C>
-void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
+PYCAUSET_DOOR(reader) void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
 // A class whose whole rows read its storage's columns (the symmetric family's lower half, a
 // transposed dense matrix: values::Reader::tiles) is read in the access planner's pieces where its
 // rows would be read down those columns past the memory (math/Access.hpp). read_pieces: logical
@@ -70,10 +71,10 @@ inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
     return m >= rows ? 0 : std::min(rows - m, cols);
 }
 template <typename C>
-void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
+PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
 // The main diagonal, min(rows, cols) entries.
 template <typename C>
-void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
+PYCAUSET_DOOR(reader) void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
 // The whole main diagonal, or a whole vector, in a buffer of its own.
 template <typename C>
 std::vector<C> diagonal_values(const MatrixBase& a) {

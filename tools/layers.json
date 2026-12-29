@@ -1,5 +1,5 @@
 {
-  "_about": "How each shared layer (tools/check_engine_map.py LAYERS) is locked: what going around it looks like and what stops that. Kinds: key (the bypass does not compile: core/Keys.hpp), ratchet (the bypass is counted per file and the count only goes down: tools/check_bypasses.py, check_dispatch.py, check_memory.py; `next` is the stronger lock still to come), tracker (the entry lists a bypass of another layer), none (nothing to go around: the reason, approved by the maintainer), open (not locked yet: the reason and the phase of LAYER_ENFORCEMENT.md that locks it). No layer may have open locks only (tools/check_layers.py); a new layer may not be open, and a locked one may not become open (tools/check_pr_rules.py). Procedure: documentation/project/protocols/Adding Shared Layers.md.",
+  "_about": "How each shared layer (tools/check_engine_map.py LAYERS) is locked: what going around it looks like and what stops that. Kinds: key (the bypass does not compile: core/Keys.hpp), ratchet (the bypass is counted per file and the count only goes down: by the compiler, tools/check_doors.py and its list tools/doors.tsv, or by a text search, check_bypasses.py, check_dispatch.py, check_memory.py; `next` is the stronger lock still to come), tracker (the entry lists a bypass of another layer), none (nothing to go around: the reason, approved by the maintainer), open (not locked yet: the reason and the phase of LAYER_ENFORCEMENT.md that locks it). No layer may have open locks only (tools/check_layers.py); a new layer may not be open, and a locked one may not become open (tools/check_pr_rules.py). Procedure: documentation/project/protocols/Adding Shared Layers.md.",
   "dtype.promotion": [
     {"how": "ratchet", "bypass": "a routine decides its result or compute dtype itself: a DataType written out as a value outside the resolver",
      "counts": [["tools/bypass_ratchet.json", "dtype_named"]],
@@ -27,34 +27,34 @@
   ],
   "op.map": [
     {"how": "ratchet", "bypass": "an element-wise operation written outside its family, or one that uses the family for part of its work: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/doors.tsv", "loop"], ["tools/doors.tsv", "reader"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"},
     {"how": "ratchet", "bypass": "a public operation (of any family) whose values are worked by a loop of its own, in C++ or in Python. Held by running it, not by reading its source: its row names its shared routes, and tests/engine/test_operation_routes.py measures that those routes, no other, did the work on all of the operand. Counted: the rows that name no route",
      "counts": [["include/pycauset/core/Operators.inc", "unrouted"], ["include/pycauset/core/Operators.inc", "moves"]]}
   ],
   "op.zip": [
     {"how": "ratchet", "bypass": "a binary operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/doors.tsv", "loop"], ["tools/doors.tsv", "reader"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.reduce": [
     {"how": "ratchet", "bypass": "a reduction written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/doors.tsv", "loop"], ["tools/doors.tsv", "reader"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.scan": [
     {"how": "ratchet", "bypass": "a cumulative operation written outside its family: it needs a parallel loop, a value reader or a result of its own (one count for the four families)",
-     "counts": [["tools/bypass_ratchet.json", "own_loops"], ["tools/bypass_ratchet.json", "own_readers"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/doors.tsv", "loop"], ["tools/doors.tsv", "reader"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "op.grid": [
     {"how": "ratchet", "bypass": "a block-matrix operation that lowers its tiles itself",
-     "counts": [["tools/bypass_ratchet.json", "own_grids"]],
+     "counts": [["tools/doors.tsv", "grid"]],
      "next": "a public operation is held to its family by running it (op.map's second lock); what is left here is a loop inside an operation that also uses the family"}
   ],
   "read.values": [
-    {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived",
-     "counts": [["tools/bypass_ratchet.json", "layout_bytes"]],
+    {"how": "ratchet", "bypass": "a kernel reads values through the storage's own pointer with the view rule re-derived, or one value a call",
+     "counts": [["tools/doors.tsv", "layout"], ["tools/doors.tsv", "element"]],
      "next": "phase 1b, the rest: the read key locks the storages' pointers; an access::Layout (its public base, at(), stored_row()) still hands any kernel the bytes, and goes behind the key when the reader rewrite (ONE_READ_PATH.md phase C) leaves the value reader its only holder"}
   ],
   "read.access": [
@@ -63,13 +63,13 @@
   ],
   "read.stored_rows": [
     {"how": "ratchet", "bypass": "a private read loop with I/O hints of its own, or file I/O outside core",
-     "counts": [["tools/memory_ratchet.json", "read_loops"], ["tools/memory_ratchet.json", "raw_io"]]},
+     "counts": [["tools/doors.tsv", "hint"], ["tools/memory_ratchet.json", "raw_io"]]},
     {"how": "ratchet", "bypass": "a call that reads an operand more often than once, writes a result twice or past the writer, or makes a temporary file, let through by a row of the operator table that says more than the default (a read class, an exemption: core/Operators.inc) or by a hand-kept entry of the meter (KNOWN: today's breaches; DECLARED: until the table replaces it)",
      "counts": [["include/pycauset/core/Operators.inc", "reads"], ["include/pycauset/core/Operators.inc", "exempt"],
                 ["tests/atlas/io_column.py", "KNOWN"], ["tests/atlas/io_column.py", "DECLARED"]]},
     {"how": "key", "bypass": "a kernel reads a storage's bytes through its own pointer (the const data(), MemoryMapper::get_data() const), past the value reader and the stored-rows source",
      "key": "Read", "macro": "PYCAUSET_READ", "legacy": "include/pycauset/core/LegacyReadGrants.inc",
-     "counts": [["tools/memory_ratchet.json", "read_keys"]],
+     "counts": [["tools/doors.tsv", "raw_read"]],
      "planted": ["read_outside_grant", "mapper_read_without_key", "write_through_read_pointer", "root/src/math/ungranted_read"]}
   ],
   "read.route_direct": [
@@ -77,15 +77,15 @@
   ],
   "plan.entry": [
     {"how": "ratchet", "bypass": "a memory or placement decision made below the entry",
-     "counts": [["tools/memory_ratchet.json", "fit_questions"], ["tools/memory_ratchet.json", "placement_questions"], ["tools/memory_ratchet.json", "python_fit"]]},
+     "counts": [["tools/doors.tsv", "budget"], ["tools/doors.tsv", "placement"], ["tools/memory_ratchet.json", "python_fit"]]},
     {"how": "ratchet", "bypass": "a plan made by hand, or storage made by the routine, outside the shared entry plan",
-     "counts": [["tools/bypass_ratchet.json", "own_plans"], ["tools/bypass_ratchet.json", "own_steps"], ["tools/bypass_ratchet.json", "own_storage"]],
+     "counts": [["tools/doors.tsv", "plan"], ["tools/doors.tsv", "step"], ["tools/bypass_ratchet.json", "own_storage"]],
      "next": "phase 2: the factories take the call's plan; at run time the ledger's unplanned-placement breach (PYCAUSET_IO_CHECK)"},
     {"how": "ratchet", "bypass": "a call's cost or route written in the routine (core::Cost, core::Route), beside the entry plan's",
      "counts": [["tools/bypass_ratchet.json", "own_costs"]],
      "next": "entry_plan takes a cost, and the routines with several routes move onto it (the plan's owner)"},
     {"how": "ratchet", "bypass": "memory past RAM that the engine does not own: what is free answered from the OS's counters by several figures (a term counted twice), and a controller (the write-behind, the keep rule, give-back) writing out, pausing or releasing during a call beside its plan",
-     "counts": [["tools/bypass_ratchet.json", "os_memory"], ["tools/memory_ratchet.json", "shared_layer"], ["tools/memory_ratchet.json", "write_loops"]],
+     "counts": [["tools/bypass_ratchet.json", "os_memory"], ["tools/memory_ratchet.json", "shared_layer"], ["tools/doors.tsv", "write_behind"]],
      "next": "phase 4e (LAYER_ENFORCEMENT.md 4.10): room conserved and the ledger equal to the device, tested on Linux and Windows; one core operation on owned buffers measured at real size; then the figures, the write-behind and the hints go"},
     {"how": "open", "bypass": "a call that costs or runs something else than its plan said: predicted cost held against no measurement after, a route run that the plan did not choose, a second estimate beside the plan's (the progress line's, the BLAS turn's, a solver's own forecast). Seen only at run time",
      "floors": [["include/pycauset/core/Operators.inc", "core"]],
@@ -102,7 +102,7 @@
   "write.sink": [
     {"how": "key", "bypass": "a kernel takes a writable pointer into a result's storage",
      "key": "Raw", "macro": "PYCAUSET_RAW", "legacy": "include/pycauset/core/LegacyRawGrants.inc",
-     "counts": [["tools/memory_ratchet.json", "raw_keys"]],
+     "counts": [["tools/doors.tsv", "raw_write"]],
      "planted": ["raw_key_outside_grant", "write_through_read_pointer", "forged_grant", "keyless_raw", "mapper_without_key",
                  "root/src/math/ungranted_write", "root/src/core_extra/lookalike_directory"]},
     {"how": "ratchet", "bypass": "file I/O outside core", "counts": [["tools/memory_ratchet.json", "raw_io"]]},
@@ -112,16 +112,16 @@
   ],
   "write.private": [
     {"how": "tracker", "of": "write.sink", "bypass": "a private writer reporting to the write-behind",
-     "counts": [["tools/memory_ratchet.json", "write_loops"]]}
+     "counts": [["tools/doors.tsv", "write_behind"]]}
   ],
   "write.destination": [
     {"how": "ratchet", "bypass": "an operation that takes out= or works in place with a destination rule of its own",
-     "counts": [["tools/bypass_ratchet.json", "own_destinations"], ["tools/bypass_ratchet.json", "py_destinations"]],
+     "counts": [["tools/doors.tsv", "destination"], ["tools/bypass_ratchet.json", "py_destinations"]],
      "next": "phase 4: the registry's out= column, checked against the Python signatures"}
   ],
   "eval.lazy": [
     {"how": "ratchet", "bypass": "an operation that asks itself whether an operand is pending, or takes its recipe apart, outside the shared recipe views",
-     "counts": [["tools/bypass_ratchet.json", "lazy_questions"]],
+     "counts": [["tools/doors.tsv", "pending"]],
      "next": "phase 4: the registry's lazy column, run by the atlas with PYCAUSET_LAZY on and off"},
     {"how": "ratchet", "bypass": "a recipe that drops a value's cheaper form (points and a chart, factors, a generator) when it is computed, so later calls read the stored bytes",
      "counts": [["tools/bypass_ratchet.json", "dropped_forms"]],
@@ -132,7 +132,7 @@
      "counts": [["tools/bypass_ratchet.json", "kept_state"], ["tools/bypass_ratchet.json", "py_kept_state"]],
      "next": "phase 5: the syntax-tree checker tells a kept result from a setting or a counter"},
     {"how": "ratchet", "bypass": "a check or a derived quantity read again on every call (a symmetry or nan check before a solver), or read where the class already answers",
-     "counts": [["tools/bypass_ratchet.json", "own_checks"]],
+     "counts": [["tools/doors.tsv", "check"]],
      "next": "phase 4: the meter's relations (a question asked twice of an unchanged value reads nothing; a more specific class never costs more: LAYER_ENFORCEMENT.md 4.8)"}
   ],
   "run.scratch": [
@@ -170,7 +170,7 @@
   ],
   "order.layer": [
     {"how": "ratchet", "bypass": "a kernel per representation and question: a family that asks for the lists, the chart or the stored bits itself, or walks bit words by hand",
-     "counts": [["tools/bypass_ratchet.json", "order_routes"], ["tools/bypass_ratchet.json", "bit_words"]],
+     "counts": [["tools/doors.tsv", "order"], ["tools/bypass_ratchet.json", "bit_words"]],
      "next": "the order layer's own procedure (Order Layer.md, Extending it); its plans and walks are with the thread Move the order layer onto shared plans; its key follows the read key"}
   ],
   "py.import_operand": [

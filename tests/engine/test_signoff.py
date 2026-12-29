@@ -108,13 +108,13 @@ def test_who_signs_off(reviews, signed):
 
 
 def test_a_raised_bypass_count_and_a_layer_without_a_block_ask_for_bror(tmp_path):
-    """A plan of a routine's own, declared by raising its count; a layer declared to need no block."""
+    """A cost of a routine's own, declared by raising its count; a layer declared to need no block."""
     import json
     path = "tools/bypass_ratchet.json"
     counts = json.loads(git("show", f"HEAD:{path}"))
-    counts["own_plans"]["src/math/Planted.cpp"] = 1
+    counts["own_costs"]["src/math/Planted.cpp"] = 1
     out = report("HEAD", planted(tmp_path, path, json.dumps(counts))).decode()
-    assert "own_plans rose" in out
+    assert "own_costs rose" in out
     table = json.loads(git("show", "HEAD:tools/layers.json"))
     table["run.threads"] = [{"how": "none", "bypass": "none", "reason": "planted: nothing to see here at all"}]
     out = report("HEAD", planted(tmp_path, "tools/layers.json", json.dumps(table))).decode()

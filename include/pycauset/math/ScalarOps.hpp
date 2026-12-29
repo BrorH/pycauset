@@ -16,6 +16,7 @@
 #include <vector>
 #include <utility>
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ScalarArg.hpp"
@@ -80,7 +81,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
 // integer and bool dtypes (in the dtype's wrapping arithmetic, as NumPy's -A); NumPy's
 // isclose(rtol, atol) element by element for float and complex. Raises for a non-square matrix
 // and for antisymmetric with an unsigned or bool dtype.
-bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
+PYCAUSET_DOOR(check) bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
 
 // Whether a (view applied) has structure s exactly, with no tolerance: every mirrored pair equal
 // (opposite, with a zero diagonal; conjugate) in a's dtype, integers exactly, NaN equal to nothing,
@@ -92,11 +93,11 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
 // answered by its class, unread: the top-k solvers' question, which picks a route. Without it every
 // value is read, so an antisymmetric matrix holding nan is not exactly antisymmetric (the skew
 // solvers then name the nan).
-bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class = false);
+PYCAUSET_DOOR(check) bool has_exact_structure(const MatrixBase& a, Structure s, bool by_class = false);
 
 // For pc.causal_matrix(data): (some value is neither 0 nor 1, some non-zero value is on or below
 // the diagonal), read a block of rows at a time.
-std::pair<bool, bool> causal_input_check(const MatrixBase& a);
+PYCAUSET_DOOR(check) std::pair<bool, bool> causal_input_check(const MatrixBase& a);
 
 // A DiagonalMatrix of v's dtype with v (view applied) on its diagonal.
 std::unique_ptr<MatrixBase> diagonal_from_vector(const VectorBase& v);
