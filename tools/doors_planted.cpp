@@ -17,18 +17,18 @@ namespace pycauset {
 
 void planted_raw_write(DenseMatrix<double>& m, key::Raw k) { m.data(k)[0] = 1.0; }
 double planted_raw_read(const DenseMatrix<double>& m, key::Read k) { return m.data(k)[0]; }
-double planted_element(const MatrixBase& a) {
+double planted_element(const MatrixBase& a, key::Element k) {
     double s = 0;
     for (uint64_t i = 0; i < a.rows(); ++i)
-        for (uint64_t j = 0; j < a.cols(); ++j) s += a.get_element_as_double(i, j);
+        for (uint64_t j = 0; j < a.cols(); ++j) s += a.get_element_as_double(i, j, k);
     return s;
 }
 // (through a template and a dependent type: the element's class is known only where it is made)
 template <typename M>
-double planted_through_a_template(const M& m) {
-    return static_cast<double>(m.get(0, 0));
+double planted_through_a_template(const M& m, key::Element k) {
+    return static_cast<double>(m.get(0, 0, k));
 }
-template double planted_through_a_template(const DenseMatrix<float>&);
+template double planted_through_a_template(const DenseMatrix<float>&, key::Element);
 const char* planted_layout(const access::Layout& L) { return L.at(0, 0); }
 void planted_reader(const MatrixBase& a, double* out) { read_rows(a, 0, 1, out); }
 uint64_t planted_reader_class(const values::Reader<double>& r) { return sizeof(r); }
