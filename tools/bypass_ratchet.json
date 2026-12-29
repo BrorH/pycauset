@@ -29,7 +29,7 @@
   "dtype_named": {
     "include/pycauset/core/MatrixTraits.hpp": 14,
     "src/bindings/numpy_dtypes.hpp": 14,
-    "src/matrix/BlockMatrix.cpp": 3,
+    "src/matrix/BlockMatrix.cpp": 2,
     "src/matrix/DenseBitMatrix.cpp": 5,
     "src/matrix/TriangularBitMatrix.cpp": 5,
     "src/vector/DenseVector.cpp": 3

@@ -167,6 +167,17 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     return std::nullopt;
 }
 
+DataType promotion::common(std::span<const MatrixBase* const> operands) {
+    std::vector<Operand> list;
+    list.reserve(operands.size());
+    for (const MatrixBase* m : operands) list.emplace_back(m->get_data_type());
+    return common(list, [&](size_t k) {
+        if (operands[k]->rows() * operands[k]->cols() == 0) return true;
+        const auto r = int_range(*operands[k]);
+        return r && fits_int64(*r);
+    });
+}
+
 bool fits_int64(IntRange r) { return bounded_int_dtype(r, DataType::INT64).has_value(); }
 
 DataType exact_int_dtype(IntRange r, DataType floor) {

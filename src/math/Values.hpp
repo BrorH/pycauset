@@ -330,6 +330,10 @@ public:
     // hold(L): while a band is held, every stored read (segment, stored_bytes, scaled_row) is
     // served from L (band_layout() rebased onto the held bytes); hold(nullptr) lets it go.
     const MatrixBase* band_storage() const { return band_storage_; }
+    // The explicit route of the storage whose bands can be held (a file past the memory), or none.
+    std::optional<core::ReadRoute> band_route() const {
+        return band_storage() ? io::explicit_route(band_storage(), band_layout().base) : std::nullopt;
+    }
     // (A bit storage's band is its rows of words: bit_rows_.)
     const access::Layout& band_layout() const { return bit_band_ ? bit_rows_ : layout_; }
     void hold(const access::Layout* held) const { held_ = held ? *held : access::Layout{}; }

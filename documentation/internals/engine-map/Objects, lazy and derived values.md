@@ -449,8 +449,6 @@ classDiagram
   `LinearAlgebra.cpp:1624`); pickling realizes deferred leaves (`bind_matrix.cpp:939-941`). Sums of terms are eager:
   `added` opens a `Destination` on the accumulator (`BlockOps.cpp:116-123`), so `lazy_zip` declines and
   the sum is written into the tile.
-- **Two grid-dtype rules**: `promote_dtypes` / `block_dtype` at construction (`BlockMatrix.cpp:48-59`),
-  `result_dtype` with a uint64-fits-int64 scan (`extremes`) for results (`BlockOps.cpp:82-94`).
 - **`writable_leaf` converts the whole leaf** to write one element: to the grid's dtype, and to dense
   when the class cannot hold the element (`BlockMatrix.cpp:263-265`).
 - **The refinement** is `refine` (`BlockOps.cpp:45-53`, internal); the public `refine_partitions` lives in
@@ -511,8 +509,8 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
 | save of a pending result (`_save_pending`, `bind_persistence.cpp:409-442`) | yes | yes | recipe | yes (`entry_plan("save")`) | n/a | yes: into the section through `Destination` | n/a | the eager call's | yes |
 | in place / `out=` (`Destination::take`, `assign`; `Destination.cpp`) | yes (no casting, `inplace.py:47-60`) | yes | n/a | n/a | n/a | yes: the family writes into the destination's storage, else O(1) state transfer | n/a | n/a | part: a pending result is realized by `adopt_storage` (`PersistentObject.cpp:192`) |
 | copy on write (`gate`, `copy_storage_now`; `PersistentObject.cpp:138-211`) | n/a | n/a | n/a | part: `Plan::Outside` placement, not the writing call's plan | n/a | no: `ParallelCopy` raw | n/a | no: blocking copy | yes: new version |
-| `BlockMatrix(...)`, clone, `resolved()` (`BlockMatrix.cpp:61-180`) | part: own fold `promote_dtypes` (`:48-53`) | yes | n/a | n/a | n/a | n/a | n/a | n/a | part: each object a new 0-byte storage, no shared cache (`:103-128`) |
-| grid element-wise (`block::tilewise`, `BlockOps.cpp:181-210`) | part: `result_dtype` scans uint64 leaves (`:82-94`) | yes (per leaf, the entry's own) | yes (each leaf's entry) | yes (each leaf's entry) | the leaf entries' | the leaf entries' | n/a | the leaf entries' | n/a: per-leaf results eager (not through `add`) |
+| `BlockMatrix(...)`, clone, `resolved()` (`BlockMatrix.cpp:61-180`) | yes (`promotion::common`) | yes | n/a | n/a | n/a | n/a | n/a | n/a | part: each object a new 0-byte storage, no shared cache (`:103-128`) |
+| grid element-wise (`block::tilewise`, `BlockOps.cpp:181-210`) | yes (`promotion::common`) | yes (per leaf, the entry's own) | yes (each leaf's entry) | yes (each leaf's entry) | the leaf entries' | the leaf entries' | n/a | the leaf entries' | n/a: per-leaf results eager (not through `add`) |
 | grid product (`block::matmul`, `BlockOps.cpp:212-260`) | part: as above | yes | yes (each leaf product's) | yes: per term (`dense_product_sum` makes its result under the first term's plan) | the leaf products' | the leaf products' | n/a | the leaf products' | part: a single-term leaf may be a pending product |
 | grid element write (`writable_leaf`, `BlockMatrix.cpp:252-267`) | yes (grid dtype) | part: the leaf converted to dense to hold one element | n/a | n/a | n/a | part: a whole-leaf `convert` for one element | n/a | n/a | yes: the grid's write gate |
 | `refine_partitions` (`bind_block.cpp:91-102`) | yes | part: cut non-dense leaves copied dense or packed (`BlockOps.cpp:150-161`) | part: `window_copy` | no | n/a | part: copies | n/a | n/a | n/a |

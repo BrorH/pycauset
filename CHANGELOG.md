@@ -100,6 +100,14 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- One rule for the dtype several operands have together (`promotion::common`: `where`, `clip`,
+  `concatenate`, `block`, `multi_dot`), whatever their order: integers beside two or more float32
+  operands give float64 and keep their digits (they were rounded in float32), float32 with int16 and
+  uint16 stays float32, `concatenate(..., dtype="float64")` takes float32 operands, uneven rows of `block` keep
+  their float64 blocks exact, and the dtype of `multi_dot` no longer depends on the shapes. A plain
+  Python number is converted once, from its full value: `float_power(float32 M, 2.1)` is exact to
+  double precision, `logical_and(M, 1e-8)` and `where(1e-9, x, y)` read the number as true, and
+  `copysign(uint16 M, -1)` is float32, as NumPy's.
 - An element-wise, map, scan or gather result past the memory that the backing directory's disk
   cannot hold is refused before its file, with the same message as the linear algebra entries
   (`abs(A @ B)`, `A + B`, `(A @ B)[idx]`, `cumsum`, `flip` on a small disk failed at the file's sizing,

@@ -1349,6 +1349,45 @@ struct PartRows {
     uint64_t scratch_bytes(uint64_t step) const { return on ? piece_rows(step) * (n * sizeof(C) + 2 * stored.stride) : 0; }
 };
 
+// The same for a packed kind's stored rows, or bits', past the memory: a part holds its pieces through a reader of its
+// own. In the bands of values::walk_bands (whole parts) one or two parts were in memory at a time, so past 4 GB a
+// part was the piece: 498 MB of buffers for an 8.5 GB triangle. Two parts at a time with pieces of 32 MB, each piece
+// read in slices side by side, hold 128 MB and read as fast; four parts with 4, 16 and 32 MB took 1.3, 1.05 and 1.05
+// times as long, and one stream of 64 MB 1.2 (the buffers do not grow with the threads: the disk is the limit).
+template <typename C>
+struct PackedRows {
+    static constexpr uint64_t kSide = 2;
+    const MatrixBase& a;
+    const access::Layout& L;
+    uint64_t piece = 0;
+    std::optional<core::ReadRoute> route;
+    PackedRows(const MatrixBase& m, const Side<C>& S, bool allowed) : a(m), L(S.r.band_layout()) {
+        if (allowed && L.stored_rows() == a.rows()) route = S.r.band_route();
+        if (route) piece = std::min(io::kStreamPieceBytes / kSide, route->size / 32);
+        if (piece < io::kScanPieceBytes / 2) route.reset();  // (a small file: the band walk)
+    }
+    // body(t) for each of `parts` parts, kSide at a time, in order.
+    template <typename Body>
+    void each(uint64_t parts, const Body& body) const {
+        std::atomic<uint64_t> next{0};
+        ParallelForFew(kSide, [&](size_t) {
+            for (uint64_t t; (t = next.fetch_add(1, std::memory_order_relaxed)) < parts;) body(t);
+        });
+    }
+    // Rows [i0, i1) in pieces: f(X, r0, r1) while it returns true, X the operand with those rows held.
+    template <typename F>
+    void rows(uint64_t i0, uint64_t i1, F&& f) const {
+        const Side<C> mine(a, a.rows(), a.cols());
+        access::Layout held;
+        io::StoredRows(L, io::pieces_by_bytes(L, i0, i1, 1, piece), io::Passes::once, io::MadeRows{}, &*route)
+            .for_each_while([&](const io::RowPiece& q) {
+                held = L.rebased(q.data, q.r0);
+                mine.r.hold(&held);
+                return f(mine, q.r0, q.r1);
+            });
+    }
+};
+
 // One line through all the rows, in parts (parts_of) stepped side by side: a symmetric kind by its stored half.
 template <typename Step, typename C>
 typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S) {
@@ -1378,18 +1417,7 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
     };
     const PartRows<C> file(a, S, !upper && by != Rows::Bulk && pt.spans == 1);
     const bool bulk = by == Rows::Bulk;
-    // The stored rows of a packed kind or of bits past the memory: each part by a cursor of its own too (it holds
-    // its pieces through a reader of its own). In the bands of values::walk_bands (whole parts) one or
-    // two parts were in memory at a time, so one or two threads worked and past 4 GB a part was the piece: 498 MB of
-    // buffers for an 8.5 GB triangle, now 145 (a 36.9 GB one took 105 s on Windows, a dense one of 40.3 GB 18).
-    const access::Layout& packed = S.r.band_layout();
-    std::optional<core::ReadRoute> own;
-    if (!file.on && !bulk && pt.spans == 1 && S.r.band_storage() && packed.stored_rows() == rows &&
-        packed.bytes / parts >= io::kScanPieceBytes / 4)
-        own = io::explicit_route(S.r.band_storage(), packed.base);
-    // (A stream's piece shared out between the threads: 4 MB each on 4 threads read at 0.75 of the disk's speed.)
-    const uint64_t threads = std::max<uint64_t>(ThreadPool::get_num_threads(), 1);
-    const uint64_t piece = std::min(std::max(io::kScanPieceBytes, io::kStreamPieceBytes / threads), packed.bytes / parts / 16);
+    const PackedRows<C> packed(a, S, !file.on && !bulk && !lower && pt.spans == 1);
     const core::Plan held_scratch = core::Plan::loop(
         "stream: parts", parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + scratch_bytes<C>(pt.span, width));
     // Row i's columns [jb, je) of X, S or a part's own reader (x: the row, where it was read already).
@@ -1431,16 +1459,8 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
         };
         if (file.on) {
             file.rows(i0, i1, 1, some);
-        } else if (own) {
-            const Side<C> mine(a, rows, n);
-            X = &mine;
-            access::Layout held;
-            io::StoredRows(packed, io::pieces_by_bytes(packed, i0, i1, 1, piece), io::Passes::once, io::MadeRows{}, &*own)
-                .for_each_while([&](const io::RowPiece& q) {
-                    held = packed.rebased(q.data, q.r0);
-                    mine.r.hold(&held);
-                    return some(q.r0, q.r1, nullptr);
-                });
+        } else if (packed.route) {
+            packed.rows(i0, i1, [&](const Side<C>& mine, uint64_t r0, uint64_t r1) { return X = &mine, some(r0, r1, nullptr); });
         } else {
             const core::PoolScratch<C> buf(bulk ? (i1 - i0) * n : 0);
             some(i0, i1, bulk ? rows_block(S, by, i0, i1, n, buf.get()) : nullptr);
@@ -1457,7 +1477,8 @@ typename Step::State one_total(const Step& step, const MatrixBase& a, Side<C>& S
         if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
         return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
     };
-    if (file.on || own) run_parts(0, pt.tiles);
+    if (packed.route) packed.each(parts, one_part);
+    else if (file.on) run_parts(0, pt.tiles);
     else values::walk_bands(rows, pt.tile, run_parts, S.r);
     return merge_parts(part, 0, part.size());
 }
@@ -1474,30 +1495,36 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
     const uint64_t tile = tile_rows(S, by, rows, n, cost), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
     const uint64_t read = by == Rows::Bulk ? tile : by == Rows::Stored && !scaled ? some : 0;  // rows read at once
     const bool whole = by == Rows::Stored || (by == Rows::Single && one_span(S));  // (a dense row: nothing to cut)
-    const auto totals = [&](uint64_t r0, uint64_t r1, const C* x, Scratch<C>& sc) {
+    const auto totals = [&](const Side<C>& X, uint64_t r0, uint64_t r1, const C* x, Scratch<C>& sc) {
         for (uint64_t i = r0; i < r1; ++i) {
             const C* row = x ? x + (i - r0) * n : nullptr;
             if (whole && !scaled) {
                 at(out[i], 0);
-                out[i].values(row ? row : S.r.segment(S.row(i), 0, n, sc.a.get()), n, Mirror::None);
+                out[i].values(row ? row : X.r.segment(X.row(i), 0, n, sc.a.get()), n, Mirror::None);
                 continue;
             }
             if constexpr (rules::Rules<C>::scaled_reads)
                 if (scaled) {
-                    at(out[i], 0), out[i].scaled(S.r.scaled_row(i, 0), n, S.r.scale(), Mirror::None);
+                    at(out[i], 0), out[i].scaled(X.r.scaled_row(i, 0), n, X.r.scale(), Mirror::None);
                     continue;
                 }
-            cut_row(step, out[i], S, i, 0, n, sc, row, static_cast<C*>(nullptr));
+            cut_row(step, out[i], X, i, 0, n, sc, row, static_cast<C*>(nullptr));
         }
         return true;
     };
+    const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;  // (a file's)
+    if (const PackedRows<C> packed(a, S, by == Rows::Single && !lower); packed.route)
+        return packed.each(parts, [&](uint64_t t) {
+            Scratch<C> sc(n, n);
+            packed.rows(t * part, std::min(rows, (t + 1) * part),
+                        [&](const Side<C>& X, uint64_t r0, uint64_t r1) { return totals(X, r0, r1, nullptr, sc); });
+        });
     if (const PartRows<C> file(a, S, true); file.on) {
-        const uint64_t part = (rows + 63) / 64, parts = (rows + part - 1) / part;
         const core::Plan held = core::Plan::loop("stream: parts", parts, file.scratch_bytes(1) + scratch_bytes<C>(n, n));
         return ParallelForFew(parts, [&](size_t t) {
             Scratch<C> sc(n, n);
             file.rows(t * part, std::min(rows, (t + 1) * part), 1,
-                      [&](uint64_t r0, uint64_t r1, const C* x) { return totals(r0, r1, x, sc); });
+                      [&](uint64_t r0, uint64_t r1, const C* x) { return totals(S, r0, r1, x, sc); });
         });
     }
     each_tile<C>(S, rows, tile, cost,
@@ -1507,7 +1534,7 @@ void row_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t rows
         for (uint64_t r0 = i0; r0 < i1;) {
             const uint64_t r1 = read ? std::min(i1, r0 + read) : i1;
             const C* x = read ? rows_block(S, by, r0, r1, n, buf.get()) : nullptr;
-            totals(r0, r1, x, sc);
+            totals(S, r0, r1, x, sc);
             r0 = r1;
         }
     });
@@ -1559,12 +1586,15 @@ void mirrored_totals(const Step& step, const Side<C>& S, uint64_t n, Mirror m, b
         first[b] = std::min<uint64_t>(n, b == 0 ? 0 : static_cast<uint64_t>(std::max(0.0, std::ceil(r))));
     }
     for (uint64_t b = 1; b <= nb; ++b) first[b] = std::max(first[b], first[b - 1]);
+    uint64_t states = 0;  // (the running values of all blocks, kept until they are merged)
+    for (uint64_t b = 0; b < nb; ++b) states += n - first[b];
     std::vector<std::vector<St>> cols(nb);  // block b's column parts, for columns past its first row
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>(kTileValues / n, 8, 256), kS = th + 64 / sizeof(C);
     const core::Plan held_scratch = core::Plan::loop(
         "stream: mirrored lines", nb,
-        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + scratch_bytes<C>(1, n));
+        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + scratch_bytes<C>(1, n),
+        states * sizeof(St));
     ParallelForFew(nb, [&](size_t b) {
         const uint64_t i0 = first[b], i1 = first[b + 1];
         if (i0 >= i1) return;
@@ -1747,15 +1777,15 @@ void column_totals(const Step& step, const MatrixBase& a, Side<C>& S, uint64_t r
     // row's scattered writes do not share cache sets).
     constexpr uint64_t kW = 64, kS = 256 + 64 / sizeof(C);
     const uint64_t hm = std::min(th, cp.per), wm = std::min(n, cp.width), nkm = S.bits && !kPlaced ? words_of(wm) : 0;
+    // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
+    // block's only one.
+    const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     const core::Plan held_scratch = core::Plan::loop(
         "stream: columns", nb * pp,
         ((buffered ? hm * (bulk ? n : std::min(wm, pw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
             (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
-        kLanes ? nb * n * sizeof(Lane) : 0);
+        (kLanes ? nb * n * sizeof(Lane) : 0) + (own ? (nb - 1) * n * sizeof(St) : 0));
     std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(kLanes ? nb : 0);  // (each made by its part: one panel)
-    // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
-    // block's only one.
-    const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     std::vector<std::vector<St>> later(own ? nb - 1 : 0);
     const auto begun = [&] {
         std::vector<St> v;

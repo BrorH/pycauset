@@ -15,7 +15,8 @@ The order is NumPy's: the cost of each parenthesisation counted from the shapes 
 x columns per product), the cheapest chosen (three matrices by NumPy's closed form, more by
 its dynamic programme, ties broken as NumPy's), then the products by `matmul`. The first
 operand may be a vector (a row), and the last (a column): the result then has one dimension
-less, as NumPy's. Values are `matmul`'s: the same dtype rules and exact integers.
+less, as NumPy's. Values are `matmul`'s, with exact integers; a float or complex result has the
+dtype of all the operands together, whatever the order.
 
 ## Parameters
 

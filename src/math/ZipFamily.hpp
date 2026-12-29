@@ -185,13 +185,6 @@ struct Each {
     }
 };
 
-// The storage types a result computed in C may have: C itself, half precision for single, and
-// the unsigned dtypes a float operand's result is narrowed to (promotion::compute_dtype_for).
-template <typename C> struct stored_as { using types = std::tuple<C>; };
-template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
-template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
-
 // go<C, Out>() for the stored type Out of a result of dtype d among Outs.
 template <typename C, typename Go, typename... Outs>
 void run_stored(DataType d, const Go& go, std::tuple<Outs...>*) {
@@ -206,7 +199,7 @@ void computed(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const
     const auto go = [&]<typename K, typename Out>() { stream::elements(Each<K, Out, N, F>{f}, in, out); };
     if constexpr (requires { F::kPredicate; }) run_stored<C>(out.get_data_type(), go, static_cast<std::tuple<bool>*>(nullptr));
     else if constexpr (requires { typename F::Stored; }) run_stored<C>(out.get_data_type(), go, static_cast<typename F::Stored*>(nullptr));
-    else run_stored<C>(out.get_data_type(), go, static_cast<typename stored_as<C>::types*>(nullptr));
+    else run_stored<C>(out.get_data_type(), go, static_cast<stored_as<C, promotion::Compute::Arithmetic>*>(nullptr));
 }
 template <size_t N, typename F>
 void nary(const std::array<const MatrixBase*, N>& in, MatrixBase& out, DataType compute, const F& f, const char* trace) {

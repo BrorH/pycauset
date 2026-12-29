@@ -135,16 +135,13 @@ std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, c
     // its size: with PR 632 that estimate also decides a disk refusal).
     const stream::ResultClass c = stream::result_class(step, a, lines);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(step.name, in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure));
+    const core::Plan plan = entry_plan(step.name, in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), true,
+                                       stream::walk_bytes(a), Work::wanted);
     auto out = stream::run(step, a, lines, step.dt, c);
     pattern::count_loop(*out, work::Route::scan);
     debug_trace::set_last(lines == stream::Lines::One ? "scan.flat" : lines == stream::Lines::Rows ? "scan.rows" : "scan.columns");
     return out;
 }
-
-// The types a running value R is stored as: R itself, or half precision for a single precision R.
-template <typename R> struct stored_as { using types = std::tuple<R>; };
-template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 
 // (A function, not a lambda in scan's: MSVC takes an outer generic lambda's type alias from another instantiation.)
 template <typename R, typename F, typename... Outs>
@@ -177,7 +174,7 @@ std::unique_ptr<MatrixBase> scan(const MatrixBase& a, stream::Lines lines, DataT
     visit_dtype(compute, [&](auto ct) {
         using R = typename decltype(ct)::type;
         if constexpr (values::is_compute_v<R>)
-            out = stored_in<R>(a, lines, result, f, name, static_cast<typename stored_as<R>::types*>(nullptr));
+            out = stored_in<R>(a, lines, result, f, name, static_cast<stored_as<R, promotion::Compute::Running>*>(nullptr));
     });
     if (!out) throw std::logic_error(std::string(name) + ": no loop runs in " + dtype_name(compute) + " into " + dtype_name(result));
     return out;
@@ -205,8 +202,7 @@ std::unique_ptr<MatrixBase> accumulate(const MatrixBase& m, ScanOp op, int axis,
     if (axis < -1 || axis > 1) throw std::invalid_argument(std::string(name) + ": axis must be 0, 1 or None");
     const DataType result = dtype == DataType::UNKNOWN ? promotion::resolve_accumulate(m.get_data_type()) : dtype;
     if (result == DataType::BIT) throw std::invalid_argument(std::string(name) + ": a bool result is not supported");
-    const DataType compute =
-        is_integer_or_bit(result) ? result : promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Math);
+    const DataType compute = promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Running);
     const stream::Lines lines = axis == -1 ? stream::Lines::One : axis == 1 ? stream::Lines::Rows : stream::Lines::Columns;
     switch (op) {
         case ScanOp::Sum: return scan(m, lines, compute, result, Plus<false>{}, name);

@@ -6,6 +6,7 @@
 //               bounds where a value needs it; clip's with its bounds' promotion; angle's float)
 //   class:      the map's algebra (f(0) = 0 keeps a triangle or a diagonal; round is odd)
 //   kernels:    one functor each, its parameters converted once per call into the compute type
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -190,13 +191,9 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<Scalar
     for (const auto* s : {&lo, &hi})
         if (*s && (*s)->beyond_64_bits && is_integer_or_bit(d))
             throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
-    // NumPy's dtype: a's promoted with each bound's (a Python scalar weak: a's kind).
-    DataType r = d;
-    for (const auto* s : {&lo, &hi})
-        if (*s) {
-            const DataType sd = promotion::scalar_dtype(d, **s);
-            if (!(r == DataType::BIT && sd == DataType::BIT)) r = promotion::resolve(promotion::BinaryOp::Add, r, sd).result_dtype;
-        }
+    // NumPy's dtype: a's and the bounds' together (a Python scalar weak; no bound: a's again).
+    const auto operand = [d](const std::optional<ScalarArg>& s) { return s ? promotion::Operand(*s) : promotion::Operand(d); };
+    DataType r = promotion::common(std::array<promotion::Operand, 3>{d, operand(lo), operand(hi)});
     if (r == DataType::BIT) {  // bools: | and & of the bound (the larger of two bools is a bool)
         std::unique_ptr<MatrixBase> x = convert(a, d, Keep::Structure);
         if (lo) x = binary_function(*x, *scalar_operand(x->get_data_type(), *lo), BinaryFn::Maximum);
