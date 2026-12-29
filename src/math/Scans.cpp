@@ -146,6 +146,17 @@ std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, c
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 
+// (A function, not a lambda in scan's: MSVC takes an outer generic lambda's type alias from another instantiation.)
+template <typename R, typename F, typename... Outs>
+std::unique_ptr<MatrixBase> stored_in(const MatrixBase& a, stream::Lines lines, DataType result, const F& f, const char* name,
+                                      std::tuple<Outs...>*) {
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype_in<Outs...>(result, [&](auto tag) {
+        out = prefixes(a, lines, Prefixes<R, typename decltype(tag)::type, F>{f, name, result});
+    });
+    return out;
+}
+
 // f along a's lines, running in `compute`, stored as `result`. A transposed dense or triangular
 // operand is scanned as stored along the other axis (its rows are the logical columns), the result
 // transposed; an operand equal to its transpose (the symmetric class, a diagonal) scans its columns
@@ -166,11 +177,7 @@ std::unique_ptr<MatrixBase> scan(const MatrixBase& a, stream::Lines lines, DataT
     visit_dtype(compute, [&](auto ct) {
         using R = typename decltype(ct)::type;
         if constexpr (values::is_compute_v<R>)
-            [&]<typename... Outs>(std::tuple<Outs...>*) {
-                visit_dtype_in<Outs...>(result, [&](auto tag) {
-                    out = prefixes(a, lines, Prefixes<R, typename decltype(tag)::type, F>{f, name, result});
-                });
-            }(static_cast<typename stored_as<R>::types*>(nullptr));
+            out = stored_in<R>(a, lines, result, f, name, static_cast<typename stored_as<R>::types*>(nullptr));
     });
     if (!out) throw std::logic_error(std::string(name) + ": no loop runs in " + dtype_name(compute) + " into " + dtype_name(result));
     return out;

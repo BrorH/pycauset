@@ -53,7 +53,8 @@ A path depends on the storage and the direction alone.
 - **Bulk rows** (the symmetric family, transposed operands): bands of a page of each stored row, by mirror tiles.
 - **Short rows** of bits or of a window (at most 64 values): several rows gathered, then stepped.
 - **Any other row** is cut into spans of values, bits and constants.
-- **A row over 65,536 values** is read and written piece by piece. No whole row is held.
+- **A row over 65,536 values**, along the rows or as one line, is read and written piece by piece; no whole row is held
+  (bulk rows and columns do hold a band of whole rows).
 - **One line and columns:** bands of at most 4 MB (more for bulk rows), read in parallel. One line is stepped on one thread, because a float
   sum's digits depend on the order. Columns are stepped in parallel, 256 a task.
 - **One column** is one line.
