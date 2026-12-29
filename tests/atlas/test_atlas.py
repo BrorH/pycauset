@@ -1,7 +1,7 @@
 """The operation atlas as a test (documentation/dev/design/ATLAS.md §4).
 
 One test per operation runs every cell of that operation (dtype x structure x view x storage,
-plus the dtype-pair and structure-pair cells) and fails on
+one column and one row among the structures, plus the dtype-pair and structure-pair cells) and fails on
 
   * a wrong result (✗) that is not in KNOWN_GAPS (each entry names its finding);
   * an atlas harness error (a bug in the oracle must be fixed, not ignored);
@@ -22,7 +22,7 @@ import os
 
 import pytest
 
-from tests.atlas.atlas import OPS, enumerate_cells, run_cell
+from tests.atlas.atlas import NARROW, OPS, STRUCTURES, enumerate_cells, run_cell
 
 # cell key -> finding id. A fixed gap shows up as a failure here ("listed but correct"):
 # remove the entry.
@@ -44,7 +44,7 @@ def _previously_ok() -> set[str]:
     return {key for key, value in snapshot.items() if value.startswith("ok")}
 
 
-_CELLS = enumerate_cells(storages=("ram", "file"))
+_CELLS = enumerate_cells(storages=("ram", "file"), structures=(*STRUCTURES, *NARROW))
 _OK_BEFORE = _previously_ok()
 
 
