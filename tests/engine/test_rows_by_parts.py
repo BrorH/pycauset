@@ -84,6 +84,20 @@ def test_parts_of_rows_of_every_class(name, m):
         np.testing.assert_array_equal(to_np(got), want)
 
 
+@pytest.mark.parametrize("dtype", ["float64", "int32"])
+def test_rows_past_the_cache(dtype):
+    """A result larger than the processor's cache is read through a buffer (Gather.cpp rows_into; a triangle's
+    rows were 1.2x slower written in two parts): a triangle's rows, picked, stepped, repeated, a flatten."""
+    n = 4_000
+    a = np.triu(data(dtype, (n, n)))
+    A = pc.triu(pc.matrix(a))
+    picked = np.sort(np.random.default_rng(2).permutation(n)[: n - 7])
+    for rows in (picked, picked[::-1], np.arange(0, n, 1), np.repeat(np.arange(0, n, 2), 2)):
+        np.testing.assert_array_equal(to_np(A[rows]), a[rows])
+    np.testing.assert_array_equal(to_np(A[picked, 3:-5]), a[picked, 3:-5])
+    np.testing.assert_array_equal(to_np(A.flatten()), a.ravel())
+
+
 def scratch_of(f):
     pc._native._plan_scratch(True)
     out = f()

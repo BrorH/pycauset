@@ -75,6 +75,10 @@ def is_int(d: str) -> bool:
 
 STRUCTURES = ["dense", "triangular", "strict_triangular", "diagonal", "identity", "symmetric",
               "antisymmetric", "hermitian", "skew_hermitian", "causal", "c_plus_ct", "block", "vector"]
+# Dense matrices of N * N values one column wide and one row high (the matrices above are all square):
+# a shared loop handed one row a call works a column one value at a time. Only the atlas test and
+# its report ask for them (enumerate_cells); their speed is benchmarks/narrow.py's.
+NARROW = {"column": (N * N, 1), "row": (1, N * N)}
 # A block matrix's grid: uneven partitions, so element-wise pairs with another grid or matrix refine.
 BLOCK_ROWS, BLOCK_COLS = (0, 5, N), (0, 9, 11, N)
 
@@ -147,13 +151,15 @@ def reference(structure: str, dtype: str, seed: int) -> np.ndarray:
         return u | u.T if dtype == "bool" else u + u.T
     if structure == "vector":
         return _values(dtype, (N,), seed)
+    if structure in NARROW:
+        return _values(dtype, NARROW[structure], seed)
     raise ValueError(structure)
 
 
 def build(structure: str, dtype: str, ref: np.ndarray, seed: int):
     """The PyCauset object holding `ref`, built through the public constructors."""
     try:
-        if structure == "dense":
+        if structure == "dense" or structure in NARROW:
             return pc.matrix(ref, dtype=dtype)
         if structure == "block":
             # Each block its own matrix; one held transposed (a leaf with a view of its own).
@@ -733,7 +739,10 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
             wide = wide.astype(ref.dtype)
         # element by element: each within reach of NumPy's value or of the rounded wide one
         g, r, w = got.reshape(-1, 1), ref.reshape(-1, 1), wide.reshape(-1, 1)
-        return all(_ulp_close(g[i], r[i]) or _ulp_close(g[i], w[i]) for i in range(len(g)))
+        if all(_ulp_close(g[i], r[i]) or _ulp_close(g[i], w[i]) for i in range(len(g))):
+            return True
+    cell.last_digits = (np.array_equal(np.isfinite(got), np.isfinite(ref))
+                        and _ulp_close(got, ref, LAST_DIGITS))
     return False
 
 
@@ -1239,6 +1248,7 @@ class Cell:
     numpy_dtype: str = ""
     error: str = ""
     seconds: float = 0.0
+    last_digits: bool = False  # wrong by the 4 ulp check, yet within LAST_DIGITS times it, inf and nan alike
     digest: str = ""  # the result's bits (dtype, shape, bytes); past_memory --bits compares RAM and disk
 
     def key(self) -> str:
@@ -1416,7 +1426,10 @@ def _storage(storage: str):
 # records, on one system. Still "wrong" (the column and the gate see them); reports name the row
 # instead of calling them wrong. Windows: a complex power past the integer loop is exp(b log a)
 # (src/math/PowerValues.hpp), NumPy's there is the UCRT's cpow: last digits apart, by up to
-# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice).
+# 1 + |b log a| ulp, neither always the closer (catalog 760, a design choice). The note covers the
+# last digits only: a value further off than LAST_DIGITS times the 4 ulp (about 2e-13 of a double,
+# 760's worst is 6e-14), or an inf or nan of its own, is wrong there too.
+LAST_DIGITS = 256
 KNOWN_TOLERANCE = {
     "win32": ({"power", "pow_matrix", "np_power", "rpow", "rpow_float", "pow_float", "float_power"},
               "catalog 760: Windows complex power, last digits against the UCRT's cpow"),
@@ -1427,7 +1440,7 @@ def known_tolerance(cell: Cell) -> str | None:
     """The catalog row that explains a wrong cell on this system, or None (KNOWN_TOLERANCE)."""
     ops, row = KNOWN_TOLERANCE.get(sys.platform, (set(), ""))
     complex_operand = any(d.startswith("complex") for d in (cell.dtype, cell.dtype2 or ""))
-    return row if cell.outcome == "wrong" and cell.op in ops and complex_operand else None
+    return row if cell.outcome == "wrong" and cell.last_digits and cell.op in ops and complex_operand else None
 
 
 def run_cell(cell: Cell) -> Cell:
@@ -1560,7 +1573,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         ) and not (value_bounds.is_mixed64(xdt, ydt) and kind(got_dtype) in "iu"):  # exact, F-035b
             ok, cell.error = False, f"result kind {got_dtype} below NumPy's {cell.numpy_dtype}"
     cell.outcome = "ok" if ok else "wrong"
-    cell.path = classify(cell, op)
+    cell.path = classify(cell, op, max(N, a.shape[0]))
     return cell
 
 
@@ -1689,7 +1702,7 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     return _close(got, ref, xdt if op.linalg and xdt in _SINGLE else arith, op.linalg)
 
 
-def classify(cell: Cell, op: Op) -> str:
+def classify(cell: Cell, op: Op, rows: int = N) -> str:
     if cell.exports > 0:
         return "numpy"
     # Per-element accessor use is the generic path, also for O(n^3) operations: a virtual-call
@@ -1697,7 +1710,7 @@ def classify(cell: Cell, op: Op) -> str:
     # (measured by the timing pass, tests/atlas/timing.py). The threshold is one call per
     # element of a row (N), not a fixed count: a 16-element vector op makes 32 calls, which a
     # fixed threshold of 64 classified as fast.
-    if cell.accesses >= N and not (op.per_element and cell.accesses <= op.per_element * N):
+    if cell.accesses >= N and not (op.per_element and cell.accesses <= op.per_element * rows):
         return "generic"
     if "write_out" in cell.kernels:
         return "written-out" if op.o_n2 else "fast"
@@ -1721,6 +1734,8 @@ def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
         return False
     if view == "vwindow" and not is_vec:
         return False
+    if structure in NARROW and ("window" in view or "rect" in view):
+        return False  # (their windows are cut from an N x N matrix)
     if is_vec and VIEWS[view][2] is False:
         return False
     if op.linalg and view not in LINALG_VIEWS:
@@ -1744,10 +1759,10 @@ def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
 PAIRED_GROUPS = ("binary", "elementwise", "bitwise", "compare", "product")
 
 
-def enumerate_cells(storages=("ram",)) -> list[Cell]:
+def enumerate_cells(storages=("ram",), structures=STRUCTURES) -> list[Cell]:
     cells = []
     for op in OPS:
-        for structure in STRUCTURES:
+        for structure in structures:
             for dtype in DTYPES:
                 for view in VIEWS:
                     if applicable(op, dtype, structure, view):

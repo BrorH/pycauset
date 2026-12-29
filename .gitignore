@@ -87,6 +87,7 @@ benchmarks/*
 !benchmarks/*.py
 !benchmarks/*.cpp
 !benchmarks/README.md
+!benchmarks/narrow_known.json
 !benchmarks/db/
 .pycauset/
 *.pycauset
