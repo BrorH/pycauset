@@ -37,5 +37,5 @@ def test_a_case_without_its_square_is_not_judged():
 
 def test_the_list_names_narrow_shapes_over_the_lower_line():
     entries = json.loads(narrow.KNOWN.read_text())["cases"]
-    assert entries and all(r >= narrow.LEAVES for r in entries.values())
+    assert entries and all(r >= narrow.LISTED for r in entries.values())
     assert {name.rsplit("/", 1)[1] for name in entries} <= set(narrow.SHAPES) - {"square"}

@@ -13,9 +13,14 @@ A case is **slow** when it takes over 5 times NumPy's time and is over 5 times w
 than the same call on the square matrix (a call under 0.2 ms never is). The slow cases of today are
 named, with their times against NumPy, in benchmarks/narrow_known.json. The run is red (exit 3) when
 a case not on the list is slow, or a listed one became twice as slow as listed, both times it was
-measured. An entry that is under 3 times twice is reported until it leaves the list (`--update`), so
-the list only shrinks. It starts with every case over 3 times, not 5: a case near the line would be
-red on one machine and not on the next.
+measured. An entry that is under 1.5 times twice is reported until it leaves the list (`--update`), so
+the list only shrinks.
+
+The runners of the batch benchmark are not one machine: the same commit measured up to 3.4 times
+further from NumPy on one processor than on another (NumPy's own loops are what differs). So the list
+holds the highest figure of three processors (AMD EPYC 7763, Intel Xeon 6975P-C and a 2.1 GHz Xeon),
+with every case over 3 times on any of them; and `--update`, which sees one machine, keeps a factor of
+3.4 for the others when it lowers an entry, and drops one only under 1.5 times (5 / 3.4).
 
 The batch benchmark (.github/workflows/batch-bench.yml) runs it and records it in benchmarks/db.
 """
@@ -36,7 +41,9 @@ ROOT = Path(__file__).resolve().parent.parent
 KNOWN = Path(__file__).with_name("narrow_known.json")
 VALUES = 1 << 18
 SHAPES = {"square": (512, 512), "one_column": (VALUES, 1), "four_columns": (VALUES // 4, 4), "one_row": (1, VALUES)}
-RED, LEAVES, WORSE = 5.0, 3.0, 2.0
+RED, LISTED, WORSE = 5.0, 3.0, 2.0
+SPREAD = 3.4  # between the processors the run lands on
+LEAVES = RED / SPREAD
 FIXED = 2e-4  # seconds: a call's fixed cost. 262,144 values worked one at a time take longer.
 Case = tuple[Callable, Callable]  # (PyCauset's call, NumPy's)
 Key = tuple[str, str]  # ("group/operation/dtype", shape)
@@ -45,13 +52,13 @@ Key = tuple[str, str]  # ("group/operation/dtype", shape)
 # --- judging -----------------------------------------------------------------------------------------
 
 
-def ratio(times: dict[Key, tuple[float, float]], key: Key) -> float:
+def ratio(times: dict[Key, tuple[float, float]], key: Key, fixed: float = FIXED) -> float:
     """How far over the line's two measures the case is: the smaller of its time against NumPy's and
-    of that against the square matrix's. A call under FIXED is 0."""
+    of that against the square matrix's. A call under `fixed` is 0."""
     if key not in times or (key[0], "square") not in times:
         return 0.0
     mine, numpy = times[key]
-    if mine < FIXED:
+    if mine < fixed:
         return 0.0
     square, numpy_square = times[key[0], "square"]
     return min(mine / numpy, (mine / numpy) / (square / numpy_square))
@@ -187,7 +194,7 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--update", action="store_true", help="drop and lower the entries of the list (never adds one)")
-    ap.add_argument("--start-list", metavar="FILE", help="write every case over 3 times to FILE")
+    ap.add_argument("--start-list", metavar="FILE", help="write every case over 3 times on this machine to FILE")
     benchdb.add_arguments(ap)
     args = ap.parse_args()
     known: dict[str, float] = json.loads(KNOWN.read_text())["cases"] if KNOWN.exists() else {}
@@ -195,12 +202,12 @@ def main() -> int:
     times, broken = measure()
     ratios = {key: ratio(times, key) for key in times if key[1] != "square"}
     red = {k for k, r in ratios.items() if is_red(r, known.get(label(k)))}
-    left = {k for k, r in ratios.items() if label(k) in known and r < LEAVES}
+    left = {k for k in ratios if label(k) in known and ratio(times, k, 0) < LEAVES}  # (a short call too)
     if red | left:  # measured again: a busy neighbour slows a call, never twice in the same place
         again, _ = measure({(k[0], s) for k in red | left for s in (k[1], "square")})
         second = {k: ratio(again, k) for k in red | left if k in again}
         red = {k for k in red if is_red(second.get(k, 0.0), known.get(label(k)))}
-        left = {k for k in left if second.get(k, LEAVES) < LEAVES}
+        left = {k for k in left if k in again and ratio(again, k, 0) < LEAVES}
 
     rec = benchdb.Run("narrow", args, settings={"values": VALUES})
     for (name, shape), (mine, numpy) in times.items():
@@ -220,16 +227,16 @@ def main() -> int:
     gone = sorted(label(k) for k in left)
     stale = sorted(set(known) - {label(k) for k in times})
     if gone:
-        print(f"\n{len(gone)} entries are fast now: take them off the list (--update): {', '.join(gone)}")
+        print(f"\n{len(gone)} entries are fast on this machine. If a change made them so, take them off the list (--update): {', '.join(gone)}")
     if stale:
         print(f"\n{len(stale)} entries name no case that runs: {', '.join(stale)}")
     if broken:
         print(f"\n{len(broken)} cases NumPy runs and PyCauset refuses:\n" + "\n".join(broken))
     if args.start_list:
-        write_list(Path(args.start_list), {label(k): r for k, r in ratios.items() if r > LEAVES})
+        write_list(Path(args.start_list), {label(k): r for k, r in ratios.items() if r > LISTED})
     if args.update:
-        now = {label(k): r for k, r in ratios.items()}
-        write_list(KNOWN, {n: min(was, now[n]) for n, was in known.items() if n not in gone and n not in stale})
+        now = {label(k): ratio(times, k, 0) * SPREAD for k in ratios}
+        write_list(KNOWN, {n: min(was, max(LISTED, now[n])) for n, was in known.items() if n not in gone and n not in stale})
     return 3 if red else 0
 
 
