@@ -9,8 +9,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.engine.test_explicit_writes import _Explicit, _routes
 from tests.engine import test_explicit_reads as reads
+from tests.engine.test_explicit_writes import _Explicit, _routes
 from tests.engine.test_out_of_core import _file_backed, _NoRam
 from tests.engine.test_rows_by_parts import classes, scratch_of
 
@@ -234,7 +234,7 @@ def test_a_grid_and_a_shifted_causal_matrix():
 @pytest.mark.parametrize("shape", [(150_000, 1), (40_000, 3), (3_000, 64), (3_000, 65), (2, 70_000), (0, 4), (4, 0)])
 @pytest.mark.parametrize("dtype", ["bool", "int32", "float16", "float64", "complex64"])
 def test_short_and_long_rows(dtype, shape):
-    """Rows taken many at a time (up to 64 values) and in pieces (over 65,536), whole, under a factor and in a window."""
+    """Rows taken many at a time (up to 64 values) and in pieces (over 65,536): whole, scaled and windowed."""
     a = _values(np.random.default_rng(10), shape, dtype)
     a = np.where(a == 0, 1, a // 2 if a.dtype.kind in "iu" else a).astype(dtype) if dtype != "bool" else a
     A = pc.matrix(a)
@@ -266,7 +266,8 @@ def test_explicit_and_mapped_reads_give_the_same_values(dtype, shape):
     with reads._Explicit():
         A = pc.matrix(a)
         operands = [A, A.astype("float64") * 2.5] + ([pc.triu(A)] if shape[0] == shape[1] else [])
-        on, off, log, _ = reads._routes(lambda: [np.asarray(pc.cumsum(x, axis=k)) for x in operands for k in (0, 1, None)])
+        on, off, log, _ = reads._routes(
+            lambda: [np.asarray(pc.cumsum(x, axis=k)) for x in operands for k in (0, 1, None)])
         assert "io.explicit" in log
         refs = [np.asarray(x) for x in operands]
     for x, y in zip(on, off, strict=True):
