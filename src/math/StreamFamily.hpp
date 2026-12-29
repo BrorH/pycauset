@@ -108,8 +108,10 @@ template <typename C>
 const C* rows_block(const zip::Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
     if (by == Rows::Stored) return S.r.stored_rows(i0, i1, buf);
     if (by == Rows::Bulk) {
+        // (In memory the reader's whole rows: tiles, for a file's pages, hold three times the scratch.)
+        const bool paged = S.r.in_file() && S.r.tiles();
+        if (!paged && S.r.rows(i0, i1, buf)) return buf;
         if (S.r.tiles()) return S.r.block(i0, i1, 0, n, buf), buf;
-        if (S.r.rows(i0, i1, buf)) return buf;
     }
     zip::Lazy<C> one(1);
     for (uint64_t i = i0; i < i1; ++i) fill_row(S, i, 0, n, one, buf + (i - i0) * n);
@@ -122,6 +124,14 @@ template <typename C>
 uint64_t band_rows(Rows by, uint64_t rows, uint64_t n, uint64_t most, uint64_t values) {
     if (by == Rows::Bulk) return std::clamp<uint64_t>(kPageRun / sizeof(C), std::min<uint64_t>(rows, 32), std::max<uint64_t>(rows, 1));
     return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(C)), 1, std::max(most, values / n)));
+}
+
+// Rows of a tile of whole rows, tiles side by side: a band's; a bulk read in memory, which has no pages to
+// read once, about a 64th of the rows (its buffer stays in a cache; a page run's rows were 2-5x slower).
+template <typename C>
+uint64_t tile_rows(const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n) {
+    if (by != Rows::Bulk || S.r.in_file()) return band_rows<C>(by, rows, n, 32, kBlock);
+    return std::clamp<uint64_t>(std::max(kBlock, rows * n / 64) / n, 1, std::max<uint64_t>(rows, 1));
 }
 
 // ---- Steps without a result (Result = void): each line's running value is kept, and is the answer.
@@ -288,9 +298,10 @@ void picked(St& st, const typename values::Reader<C>::BitRun& r, uint64_t len, M
 // meet; o[j] is the result's (i, j); `row`: the row's values where they were read already. A step without a
 // result: `to` what each value also stands for, column j at place base + j, a run of bits by its two values, a real
 // factor in the step's own loop.
-template <typename Step, typename C, typename Out>
+using NoMirror = std::integral_constant<Mirror, Mirror::None>;  // (a constant: the step's loops drop the mirror)
+template <typename Step, typename C, typename Out, typename To = NoMirror>
 void cut_row(const Step& step, typename Step::State& st, const zip::Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1,
-             zip::Scratch<C>& sc, const C* row, Out* o, [[maybe_unused]] Mirror to = Mirror::None, [[maybe_unused]] uint64_t base = 0) {
+             zip::Scratch<C>& sc, const C* row, Out* o, [[maybe_unused]] To to = {}, [[maybe_unused]] uint64_t base = 0) {
     for (uint64_t j = j0; j < j1;) {
         const zip::Piece<C> p = zip::piece_of(S, i, j, j1, sc.a);
         const uint64_t e = std::min(p.end, j1);
@@ -421,9 +432,9 @@ template <typename C, typename Body>
 void each_tile(const zip::Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cost, uint64_t scratch, const Body& body) {
     const core::Plan held_scratch = core::Plan::loop("stream: tiles", (rows + tile - 1) / tile, scratch);
     values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
-        ParallelBlocks(t1 - t0, tile * cost, [&](size_t b0, size_t b1) {
-            for (uint64_t t = t0 + b0; t < t0 + b1; ++t) body(t * tile, std::min(rows, (t + 1) * tile));
-        });
+        const auto one = [&](size_t t) { body((t0 + t) * tile, std::min(rows, (t0 + t + 1) * tile)); };
+        if ((t1 - t0) * tile * cost >= kParallelBlocksWork) return ParallelForFew(t1 - t0, one);
+        for (uint64_t t = 0; t < t1 - t0; ++t) one(t);
     }, S.r);
 }
 
@@ -432,7 +443,7 @@ void each_tile(const zip::Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cos
 // into the running value only.
 template <typename Step, typename C, typename Sink>
 void along_rows(const Step& step, const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, ResultClass c, Sink& dst) {
-    const uint64_t tile = band_rows<C>(by, rows, n, 32, kBlock), piece = std::min(n, kPiece);
+    const uint64_t tile = tile_rows(S, by, rows, n), piece = std::min(n, kPiece);
     // Whole rows side by side into whole rows side by side, a cache's worth at a time.
     const bool blocks = c.structure == Structure::DENSE && n <= kPiece && !S.r.zeros_known() &&
                         (by != Rows::Single || (n <= kShortRow && !S.r.bit_triangle()));
@@ -743,7 +754,7 @@ void row_totals(const Step& step, zip::Side<C>& S, uint64_t rows, uint64_t n, st
     const Rows by = rows_by(S);
     bool scaled = false;  // (a factor the step applies in its own loop)
     if constexpr (rules::Rules<C>::scaled_reads) scaled = S.r.scaled_row(0, 0) != nullptr;
-    const uint64_t tile = band_rows<C>(by, rows, n, 32, kBlock), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
+    const uint64_t tile = tile_rows(S, by, rows, n), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
     const uint64_t read = by == Rows::Bulk ? tile : by == Rows::Stored && !scaled ? some : 0;  // rows read at once
     each_tile<C>(S, rows, tile, S.bits ? (n + 31) / 32 : n,
                  (S.r.contiguous() ? 0 : read * n) * sizeof(C) + zip::scratch_bytes<C>(n, n, 1), [&](uint64_t i0, uint64_t i1) {
