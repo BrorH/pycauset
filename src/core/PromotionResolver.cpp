@@ -1,5 +1,5 @@
 #include "pycauset/core/PromotionResolver.hpp"
-#include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
@@ -11,163 +11,109 @@ namespace pycauset::promotion {
 namespace {
 
 // The dtype facts are the rulebook's (DtypeRules.hpp, "by dtype"): widths in bits.
-inline uint8_t int_rank_bits(DataType dt) { return static_cast<uint8_t>(rules::int_bits(dt)); }
-inline uint8_t float_rank(DataType dt) { return static_cast<uint8_t>(rules::float_part_bits(dt)); }
-// Cross-kind (int with float) results must hold the integer operand's values, otherwise
-// e.g. int32(100000) + float16 silently overflows to inf. Under-promotion still applies
-// *within* floats (float32 with float64 -> float32).
-inline uint8_t float_rank_for_int(DataType dt) { return static_cast<uint8_t>(rules::float_bits_holding(dt)); }
-
-inline uint8_t round_up_int_bits(uint8_t bits) {
-    if (bits <= 8) return 8;
-    if (bits <= 16) return 16;
-    if (bits <= 32) return 32;
-    if (bits <= 64) return 64;
-    return 0;
-}
-
-inline DataType smallest_float(DataType a, DataType b) {
-    // Caller guarantees at least one is float. Half precision is the exception to "the smaller
-    // one": with a wider float the result is the wider one (choose_rank).
-    if (a == DataType::FLOAT16 && b == DataType::FLOAT16) return DataType::FLOAT16;
-    if (a == DataType::FLOAT16) return b;
-    if (b == DataType::FLOAT16) return a;
-    if (a == DataType::FLOAT32 || b == DataType::FLOAT32) return DataType::FLOAT32;
-    return DataType::FLOAT64;
-}
-
-inline DataType largest_float(DataType a, DataType b) {
-    // Caller guarantees both are float.
-    if (a == DataType::FLOAT64 || b == DataType::FLOAT64) return DataType::FLOAT64;
-    if (a == DataType::FLOAT32 || b == DataType::FLOAT32) return DataType::FLOAT32;
-    return DataType::FLOAT16;
-}
-
 // Under-promotion within floats: of float32 and float64 the smaller wins (float32's range and
 // seven digits are enough for the work, at half the memory). Half precision does not win: it
 // rounds to three digits and ends at 65,504, so float16 with a wider float is the wider one,
-// as in NumPy.
-inline uint8_t choose_rank(uint8_t ra, uint8_t rb) {
-    const uint8_t lo = std::min(ra, rb), hi = std::max(ra, rb);
-    return lo == 16 ? hi : lo;
+// as in NumPy. (0: no float yet.)
+inline int narrower_float(int x, int y) {
+    const int lo = std::min(x, y), hi = std::max(x, y);
+    return lo <= 16 ? hi : lo;
 }
+
+// What common() keeps of the dtypes it has seen: the answer does not depend on their order.
+struct Seen {
+    int float_bits = 0;     // the floats' common part width (0: none)
+    int holding = 0;        // the float width holding every integer and bool, each on its own
+    int signed_bits = 0, unsigned_bits = 0;
+    bool complex = false;
+
+    void add(DataType d) {
+        if (d == DataType::UNKNOWN) throw std::invalid_argument("promotion: UNKNOWN dtype");
+        float_bits = narrower_float(float_bits, rules::float_part_bits(d));
+        holding = std::max(holding, rules::float_bits_holding(d));
+        int& ints = is_signed_int_dtype(d) ? signed_bits : unsigned_bits;
+        ints = std::max(ints, rules::int_bits(d));
+        complex = complex || is_complex_dtype(d);
+    }
+    // The dtype holding them all; UNKNOWN for a signed integer with uint64.
+    DataType dtype() const {
+        if (float_bits) return rules::float_dtype(std::max(float_bits, holding), complex);
+        if (!signed_bits) return unsigned_bits ? rules::int_dtype(false, unsigned_bits) : DataType::BIT;
+        return rules::int_dtype(true, std::max(signed_bits, 2 * unsigned_bits));
+    }
+};
+
+[[noreturn]] void no_common_integer(std::span<const Operand> list) {
+    // (Which dtypes, and what to do: the first operand of each kind, in their order.)
+    std::string names;
+    bool seen[2] = {false, false};
+    for (const Operand& x : list)
+        if ((x.dtype == DataType::UINT64 || is_signed_int_dtype(x.dtype)) && !seen[is_signed_int_dtype(x.dtype)]) {
+            seen[is_signed_int_dtype(x.dtype)] = true;
+            names += (names.empty() ? "" : " and ") + std::string(dtype_name(x.dtype));
+        }
+    throw std::invalid_argument("no integer dtype holds both " + names + " (NumPy would give float64, which rounds above "
+                                "2**53); convert one operand first, e.g. to int64 or float64");
+}
+
+}  // namespace
+
+DataType common(std::span<const Operand> list, const FitsInt64& fits) {
+    Seen seen;
+    bool numbers = false, any = false;
+    for (const Operand& x : list) {
+        if (x.number) numbers = true;
+        else seen.add(x.dtype), any = true;
+    }
+    if (!any && !numbers) throw std::invalid_argument("promotion::common: no operands");
+    const auto held = [&] {
+        const DataType d = seen.dtype();
+        if (d != DataType::UNKNOWN) return d;
+        if (!fits) no_common_integer(list);
+        for (size_t k = 0; k < list.size(); ++k)
+            if (list[k].dtype == DataType::UINT64 && !fits(k)) {
+                const char* op = core::operation_name();
+                throw std::overflow_error((op ? std::string(op) + ": " : std::string()) +
+                                          "a uint64 value past int64 with a signed operand (convert one operand first)");
+            }
+        return kInt;
+    };
+    if (!numbers) return held();
+    // The plain numbers last, each against what the others are together (numbers alone: Python's own).
+    const DataType others = any ? held() : kInt;
+    Seen all;
+    if (any) all.add(others);
+    for (const Operand& x : list)
+        if (x.number) all.add(scalar_dtype(others, *x.number));
+    return all.dtype();
+}
+
+bool joins_as(DataType d, DataType into) {
+    const int from = rules::float_part_bits(d);
+    if (from && rules::float_part_bits(into) >= from && (is_complex_dtype(into) || !is_complex_dtype(d))) return true;
+    const Operand pair[] = {d, into};
+    return common(pair) == into;
 }
 
 Decision resolve(BinaryOp op, DataType a, DataType b) {
-    if (a == DataType::UNKNOWN || b == DataType::UNKNOWN) {
-        throw std::invalid_argument("promotion::resolve: UNKNOWN dtype");
-    }
-
-    // Complex dominates real float/int/bit for every op. Precision rule: the narrowest
-    // participating float precision; an int/bit operand raises the floor to the float that
-    // holds it (DType System 4.3).
-    if (is_complex_dtype(a) || is_complex_dtype(b)) {
-        const uint8_t ra = float_rank(a);
-        const uint8_t rb = float_rank(b);
-        const uint8_t r = (ra && rb) ? choose_rank(ra, rb)
-                                     : static_cast<uint8_t>(std::max({ra, rb, float_rank_for_int(a), float_rank_for_int(b)}));
-        return Decision{rules::float_dtype(r, true), false, DataType::UNKNOWN};
-    }
-
-    // Fundamental kind rule: float dominates.
-    if (is_real_float_dtype(a) || is_real_float_dtype(b)) {
-        Decision d;
-        if (is_real_float_dtype(a) && is_real_float_dtype(b)) {
-            d.result_dtype = smallest_float(a, b);
-
-            // Underpromotion is only meaningful for mixed-float ops.
-            if (a != b) {
-                const DataType max_dt = largest_float(a, b);
-                d.float_underpromotion = (d.result_dtype != max_dt);
-                if (d.float_underpromotion) {
-                    d.chosen_float_dtype = d.result_dtype;
-                }
-            }
-            return d;
-        }
-
-        // Only one side is a real float: the result float must also be able to hold the
-        // integer operand's values, otherwise e.g. int32 + float16 -> inf.
-        const DataType f = is_real_float_dtype(a) ? a : b;
-        const DataType other = is_real_float_dtype(a) ? b : a;
-        const uint8_t r = std::max(float_rank(f), float_rank_for_int(other));
-        d.result_dtype = rules::float_dtype(r, false);
-        return d;
-    }
-
+    const bool exact = is_integer_or_bit(a) && is_integer_or_bit(b);
     // Division of integers/bits yields a float that must hold both operand types:
     // float32 at least (int8/int16/bit), float64 for 32/64-bit integers.
     // (int32 / int32 must not lose precision to float32.)
-    if (op == BinaryOp::Divide) {
-        const uint8_t need = std::max<uint8_t>(32, std::max(float_rank_for_int(a), float_rank_for_int(b)));
-        return Decision{rules::float_dtype(need, false), false, DataType::UNKNOWN};
+    if (op == BinaryOp::Divide && exact)
+        return {rules::float_dtype(std::max({32, rules::float_bits_holding(a), rules::float_bits_holding(b)}), false)};
+    // bool +- bool counts in int8: every value is in [-1, 2]. Products count up to the inner
+    // dimension: int32 here, the value bounds narrowing where they prove less (C @ C by n).
+    if (a == DataType::BIT && b == DataType::BIT && op != BinaryOp::ElementwiseMultiply)
+        return {op == BinaryOp::Add || op == BinaryOp::Subtract ? kCounted : DataType::INT32};
+    const Operand pair[] = {a, b};
+    Decision d{common(pair)};
+    if (is_real_float_dtype(a) && is_real_float_dtype(b) &&
+        rules::float_part_bits(d.result_dtype) < std::max(rules::float_part_bits(a), rules::float_part_bits(b))) {
+        d.float_underpromotion = true;
+        d.chosen_float_dtype = d.result_dtype;
     }
-
-    // Fundamental kind rule: integer dominates bit for numeric ops.
-    if (is_int_dtype(a) || is_int_dtype(b)) {
-        // NOTE: bit×bit reduction/count ops are handled in the bit×bit section below
-        // and intentionally produce int32 for practical count semantics.
-        if ((a == DataType::BIT)) {
-            return Decision{b, false, DataType::UNKNOWN};
-        }
-        if ((b == DataType::BIT)) {
-            return Decision{a, false, DataType::UNKNOWN};
-        }
-
-        const bool a_signed = is_signed_int_dtype(a);
-        const bool b_signed = is_signed_int_dtype(b);
-        const uint8_t a_bits = int_rank_bits(a);
-        const uint8_t b_bits = int_rank_bits(b);
-
-        if (a_bits == 0 || b_bits == 0) {
-            throw std::invalid_argument("promotion::resolve: invalid integer dtype");
-        }
-
-        // Same signedness: widen within that family.
-        if (a_signed == b_signed) {
-            const uint8_t bits = static_cast<uint8_t>(std::max(a_bits, b_bits));
-            return Decision{rules::int_dtype(a_signed, bits), false, DataType::UNKNOWN};
-        }
-
-        // Mixed signed/unsigned: choose a signed type that can represent:
-        // - all values of the unsigned operand (needs signed_bits - 1 >= unsigned_bits)
-        // - and all values of the signed operand.
-        const uint8_t signed_bits = a_signed ? a_bits : b_bits;
-        const uint8_t unsigned_bits = a_signed ? b_bits : a_bits;
-        const uint8_t required_signed_bits = static_cast<uint8_t>(std::max<uint8_t>(signed_bits, unsigned_bits + 1));
-
-        const uint8_t rounded_signed_bits = round_up_int_bits(required_signed_bits);
-        if (rounded_signed_bits == 0) {
-            // There is no integer dtype that can represent both int64 and uint64 ranges.
-            // Which dtypes, and what to do (it named an internal function).
-            throw std::invalid_argument(std::string("no integer dtype holds both ") + dtype_name(a) + " and " +
-                                        dtype_name(b) + " (NumPy would give float64, which rounds above 2**53); "
-                                        "convert one operand first, e.g. to int64 or float64");
-        }
-
-        return Decision{rules::int_dtype(true, rounded_signed_bits), false, DataType::UNKNOWN};
-    }
-
-    // Both are bit.
-    if ((a == DataType::BIT) && (b == DataType::BIT)) {
-        switch (op) {
-            // bool +- bool counts in int8: every value is in [-1, 2]. Products count up to the inner dimension: int32 here, the value bounds
-            // narrowing where they prove less (C @ C by n).
-            case BinaryOp::Add:
-            case BinaryOp::Subtract:
-                return Decision{kCounted, false, DataType::UNKNOWN};
-            case BinaryOp::Matmul:
-            case BinaryOp::MatrixVectorMultiply:
-            case BinaryOp::VectorMatrixMultiply:
-                return Decision{DataType::INT32, false, DataType::UNKNOWN};
-            case BinaryOp::ElementwiseMultiply:
-                return Decision{DataType::BIT, false, DataType::UNKNOWN};
-            case BinaryOp::Divide:
-                break;  // unreachable: integer / bit division is decided above (float32 / float64)
-        }
-    }
-
-    throw std::invalid_argument("promotion::resolve: unsupported dtype combination");
+    return d;
 }
 
 DataType resolve_exact(BinaryOp op, DataType a, DataType b) {
@@ -268,6 +214,18 @@ DataType resolve_binary_fn(FnRule rule, DataType da, DataType db) {
     throw std::logic_error("resolve_binary_fn: unknown rule");
 }
 
+DataType resolve_number(FnRule rule, DataType a, const ScalarArg& s) {
+    switch (rule) {
+        case FnRule::Logical: return kTruth;
+        case FnRule::FloatPower: return resolve_binary_fn(rule, a, scalar_dtype(a, s));
+        case FnRule::Float:
+            if (!s.strong && s.kind == ScalarArg::Kind::Int) return resolve_float(scalar_dtype(a, s, false));
+            break;
+        default: break;
+    }
+    return scalar_dtype(a, s);
+}
+
 DataType resolve_linalg(DataType a, DataType b) {
     auto single = [](DataType d) { return rules::float_part_bits(d) == 16 || rules::float_part_bits(d) == 32; };
     return rules::float_dtype(single(a) && single(b) ? 32 : 64, is_complex_dtype(a) || is_complex_dtype(b));
@@ -300,20 +258,6 @@ DataType resolve_float(DataType d) {
 DataType resolve_accumulate(DataType d) {
     if (is_unsigned_int_dtype(d)) return DataType::UINT64;
     return is_integer_or_bit(d) ? DataType::INT64 : d;
-}
-
-DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
-    if ((result == DataType::UINT8 || result == DataType::UINT16) && (is_real_float_dtype(operand) || is_complex_dtype(operand)))
-        return DataType::INT32;
-    // An unsigned result from integers: computed in it (the result fits; + - * and the casts are
-    // exact modulo 2^bits).
-    if (is_unsigned_int_dtype(result) && kind != Compute::Math && is_integer_or_bit(operand))
-        return result;
-    if (result == DataType::UINT64) return result;
-    const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 || operand == DataType::COMPLEX64;
-    const bool wide = kind == Compute::Mixed || (kind == Compute::Convert && !narrow_operand);
-    if (wide && result == DataType::FLOAT16) return DataType::FLOAT64;
-    return rules::compute_dtype(result);
 }
 
 DataType resolve_compare(DataType a, DataType b) {

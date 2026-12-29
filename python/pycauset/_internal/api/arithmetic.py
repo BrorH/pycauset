@@ -6,6 +6,7 @@ from __future__ import annotations
 import operator as _operator
 from typing import Any
 
+from .. import dtypes as _dtypes
 from .. import ops as _ops
 from ..context import native as _native
 from ..debug import debug as _debug
@@ -1112,6 +1113,23 @@ def tensordot(a: Any, b: Any, axes: Any = 2) -> Any:
     return _sum(x * (y if ax[0] == bx[0] else y.T))
 
 
+def _chain_product(x: Any, y: Any, dtypes: list[str]) -> Any:
+    """x @ y, a part of a chain of operands of these dtypes, in the dtype they have together
+    (promotion::common), so that the chain's dtype does not depend on its order. Integers alone
+    stay `matmul`'s: exact, their dtype by their values."""
+    if all(d in _dtypes.INTEGER_DTYPES for d in dtypes):
+        return _ops.matmul(x, y)
+    want = _native._common_dtype(dtypes)
+
+    def held(m: Any) -> Any:  # a single precision operand of a double result: `matmul` would take the single
+        if m.dtype in _dtypes.INTEGER_DTYPES or _native._common_dtype([m.dtype, want]) == want:
+            return m
+        return _native._cast(m, "complex128" if m.dtype == "complex64" else "float64")
+
+    p = _ops.matmul(held(x), held(y))
+    return p if str(p.dtype) == want else _native._cast(p, want)
+
+
 def multi_dot(arrays: Any) -> Any:
     """The product of two or more matrices in the cheapest order (NumPy's `linalg.multi_dot`).
 
@@ -1119,7 +1137,8 @@ def multi_dot(arrays: Any) -> Any:
     x columns per product), the cheapest chosen (three matrices by NumPy's closed form, more by
     its dynamic programme, ties broken as NumPy's), then the products by `matmul`. The first
     operand may be a vector (a row), and the last (a column): the result then has one dimension
-    less, as NumPy's. Values are `matmul`'s: the same dtype rules and exact integers.
+    less, as NumPy's. Values are `matmul`'s, with exact integers; a float or complex result has the
+    dtype of all the operands together, whatever the order.
 
     Parameters
     ----------
@@ -1174,6 +1193,7 @@ def multi_dot(arrays: Any) -> Any:
                 raise ValueError(f"multi_dot: shapes not aligned: {dims[-1]} != {x.rows()}")
             dims.append(x.cols())
     mats = [x for x, _ in ops]
+    dtypes = [x.dtype for x in mats]
     if n == 2:
         return _ops.matmul(mats[0], mats[1])
     if n == 3:  # NumPy's _multi_dot_three
@@ -1181,8 +1201,8 @@ def multi_dot(arrays: Any) -> Any:
         cost1 = a0 * b1c0 * (a1b0 + c1)  # (AB)C
         cost2 = a1b0 * c1 * (a0 + b1c0)  # A(BC)
         if cost1 < cost2:
-            return _ops.matmul(_ops.matmul(mats[0], mats[1]), mats[2])
-        return _ops.matmul(mats[0], _ops.matmul(mats[1], mats[2]))
+            return _chain_product(_chain_product(mats[0], mats[1], dtypes[:2]), mats[2], dtypes)
+        return _chain_product(mats[0], _chain_product(mats[1], mats[2], dtypes[1:]), dtypes)
     # NumPy's _multi_dot_matrix_chain_order: cost[i][j] of operands i..j, split[i][j] its last split.
     cost = [[0] * n for _ in range(n)]
     split = [[0] * n for _ in range(n)]
@@ -1199,7 +1219,7 @@ def multi_dot(arrays: Any) -> Any:
         if i == j:
             return mats[i]
         k = split[i][j]
-        return _ops.matmul(product(i, k), product(k + 1, j))
+        return _chain_product(product(i, k), product(k + 1, j), dtypes[i : j + 1])
 
     return product(0, n - 1)
 

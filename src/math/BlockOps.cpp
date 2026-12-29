@@ -10,6 +10,7 @@
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -76,26 +77,13 @@ uint64_t broadcast_axis(const std::vector<const MatrixBase*>& ops, bool rows) {
     return n;
 }
 
-// The dtype of a result grid. An integer result is widened by its values (ValueBounds.hpp), so the
-// leaves of one operation can differ: a signed leaf beside a uint64 one whose values all fit int64
-// is the operation's int64 on the whole matrix (no dtype holds int64 and uint64 in general).
-DataType result_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
-    const auto with_sign = std::find_if(leaves.begin(), leaves.end(), [](const auto& l) {
-        return is_signed_int_dtype(l->get_data_type());
-    });
-    // (a uint64 leaf's values are scanned only beside a signed one)
-    std::vector<DataType> dts;
-    for (const auto& l : leaves) {
-        const DataType d = l->get_data_type();
-        const bool fits = with_sign != leaves.end() && d == DataType::UINT64 &&
-                          (l->rows() * l->cols() == 0 || extremes(*l).hi.i <= static_cast<int128>(INT64_MAX));
-        dts.push_back(fits ? promotion::resolve_exact(promotion::BinaryOp::Add, d, (*with_sign)->get_data_type()) : d);
-    }
-    return promote_dtypes(dts);
-}
-
+// The grid of an operation's results. An integer result is widened by its values (ValueBounds.hpp),
+// so the leaves of one operation can differ: a signed leaf beside a uint64 one whose values all fit
+// int64 is the operation's int64 on the whole matrix.
 std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<uint64_t> cp, std::vector<BlockMatrix::Leaf> leaves) {
-    const DataType dt = result_dtype(leaves);
+    std::vector<const MatrixBase*> parts;
+    for (const auto& l : leaves) parts.push_back(l.get());
+    const DataType dt = promotion::common(parts);
     return BlockMatrix::of_leaves(std::move(rp), std::move(cp), std::move(leaves), dt);
 }
 

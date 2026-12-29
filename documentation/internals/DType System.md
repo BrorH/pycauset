@@ -121,6 +121,20 @@ further from the exact answer than NumPy's float32 results (n = 300, relative: `
 8e-7 against 4e-8, `eigvals` 4e-6 against 5e-8, `solve` and `inv` 1e-5 to 3e-5 against 4e-8). Convert to float64 first (`a.astype("float64")`) for
 NumPy's digits.
 
+### 3.0) Several operands at once
+
+`where`, `clip`, the joins, a grid and a chain of products (`multi_dot`) take their dtype from all
+operands together: `promotion::common(list)`, NumPy's `result_type` under the rule above. The
+floats' common dtype comes first, then it is widened to hold each integer on its own, so the order
+never matters: int32 with two float32 is float64 (a fold of pairs forgot the integer and gave
+float32), and float32 with int16 and uint16 is float32.
+
+A plain Python number has no dtype of its own. It keeps its full value until the dtype of the
+computation is known and is converted once, to that: the others' common dtype within its kind;
+its truth value for the logical functions and the condition of `where` (`1e-9` is true beside
+float16); float64 for `float_power`; for a float function (`hypot`, `copysign`) the float of the
+array alone (`copysign(uint16, -1)` is float32).
+
 ## 3.1) Underpromotion within integers
 
 PyCauset applies the same ethos to integer widths as to floats: if an operation can be executed and stored in a smaller integer width, PyCauset will not silently widen “for safety”.
@@ -309,7 +323,8 @@ decide the result (`promotion::resolve_scalar` in `core/PromotionResolver.cpp`, 
   scalar whose type no integer holds together with it (`int8 M + np.uint64(1)`) follows §7: the
   exact result in int64 when it fits (here), uint64 when non-negative, else `OverflowError`.
 - A Python int that does not fit the matrix's integer dtype widens the result (value bounds,
-  §5.1: `int8 M + 300` is int16); NumPy raises `OverflowError`.
+  §5.1: `int8 M + 300` is int16); NumPy raises `OverflowError` (a float
+  function's result has no integer to widen: `np.copysign(uint16 M, -1)` is float32, as NumPy's).
 
 `tests/engine/test_scalar_ops.py` checks every dtype against these rules, and the values
 against NumPy.

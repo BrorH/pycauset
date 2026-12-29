@@ -143,22 +143,32 @@ void bind_math_ops(py::module_& m) {
         std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
         for (size_t q = 0; q < 3; ++q)
             if (py::isinstance<pycauset::MatrixBase>(in[q])) m[q] = in[q].cast<std::shared_ptr<pycauset::MatrixBase>>();
-        // A scalar is weak (NEP 50) against the dtype of the matrix values beside it: where's x / y
-        // the other value (else c, for where(C, a, b) of two scalars), clip's bounds a and a
-        // matrix bound together (values_dtype).
+        if (!m[0] && !m[1] && !m[2]) throw py::type_error(name + ": needs a matrix or vector operand");
+        // The values' dtype together (promotion::common): where's x and y (two plain numbers: c's kind),
+        // clip's a and bounds; a plain number is converted once, to it. where's condition is a truth value.
         const bool where = name == "where";
-        std::vector<pycauset::DataType> dtypes;
-        for (size_t q = where ? 1 : 0; q < 3; ++q)
-            if (m[q]) dtypes.push_back(m[q]->get_data_type());
-        if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
+        std::array<pycauset::ScalarArg, 3> numbers;
+        std::vector<pycauset::promotion::Operand> values;
+        bool typed = false;
         for (size_t q = 0; q < 3; ++q) {
-            if (m[q] || in[q].is_none()) continue;
-            const auto s = pycauset_bindings::operand_of(in[q]);
-            if (dtypes.empty() || !s.is_scalar())
-                throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(
-                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s.number()).release());
+            if (!m[q] && !in[q].is_none()) {
+                const auto s = pycauset_bindings::operand_of(in[q]);
+                if (!s.is_scalar())
+                    throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
+                numbers[q] = s.number();
+            }
+            if (in[q].is_none() || (where && q == 0)) continue;
+            if (m[q]) values.emplace_back(m[q]->get_data_type());
+            else values.emplace_back(numbers[q]);
+            typed = typed || !values.back().number;
         }
+        if (where && !typed && m[0]) values.emplace_back(m[0]->get_data_type());
+        const auto common = pycauset::promotion::common(values, [](size_t) { return true; });  // (the entry asks the values)
+        for (size_t q = 0; q < 3; ++q)
+            if (!m[q] && !in[q].is_none())
+                m[q] = std::shared_ptr<pycauset::MatrixBase>(
+                    (where && q == 0 ? pycauset::number_operand(pycauset::promotion::kTruth, numbers[q])
+                                     : pycauset::scalar_operand(common, numbers[q])).release());
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;
         for (const auto& x : m)

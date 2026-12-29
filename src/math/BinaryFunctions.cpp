@@ -168,19 +168,6 @@ std::optional<BinaryFn> binary_fn_by_name(std::string_view name) {
 
 const char* binary_fn_name(BinaryFn f) { return info(f).name; }
 
-DataType binary_function_dtype(BinaryFn f, DataType a, DataType b) { return result_dtype(info(f), a, b); }
-
-DataType values_dtype(BinaryFn f, std::span<const DataType> dtypes) {
-    DataType part[2] = {DataType::UNKNOWN, DataType::UNKNOWN};  // floats, integers and bools
-    for (const DataType d : dtypes) {
-        DataType& p = part[is_integer_or_bit(d) ? 1 : 0];
-        p = p == DataType::UNKNOWN ? d : binary_function_dtype(f, p, d);
-    }
-    if (part[0] == DataType::UNKNOWN) return part[1];
-    if (part[1] == DataType::UNKNOWN) return part[0];
-    return binary_function_dtype(f, part[0], part[1]);
-}
-
 std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBase& b, BinaryFn f) {
     if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return binary_function(*t[0], *t[1], f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const FnInfo& fi = info(f);
@@ -223,15 +210,15 @@ std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::
     const DataType ad = integer ? promotion::kInt : a;
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
-    // (A float function's result is not widened by the value: a Python int with a bool matrix is
-    // NumPy's int64 there, float64, never int8's float16: np.hypot(B, 2) was float16.)
-    DataType d = promotion::scalar_dtype(ad, s, !(f && info(*f).rule == Rule::Float));
-    if (s.kind == ScalarArg::Kind::Int && !s.strong && is_integer_or_bit(d)) {
-        const auto r = int_range(s);
-        const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;
-        if (!w) throw std::overflow_error("Python integer out of bounds for int64 / uint64");
-        d = *w;
-    }
+    const DataType d = f ? promotion::resolve_number(info(*f).rule, ad, s) : promotion::scalar_dtype(ad, s);
+    if (s.kind != ScalarArg::Kind::Int || s.strong || !is_int_dtype(d)) return number_operand(d, s);
+    const auto r = int_range(s);
+    const auto w = r ? bounded_int_dtype(*r, d) : std::nullopt;
+    if (!w) throw std::overflow_error("Python integer out of bounds for int64 / uint64");
+    return number_operand(*w, s);
+}
+
+std::unique_ptr<MatrixBase> number_operand(DataType d, const ScalarArg& s) {
     return visit_dtype(d, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         using R = rules::Rules<T>;

@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "Extremum.hpp"
 #include "MapFamily.hpp"
@@ -190,13 +191,11 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<Scalar
     for (const auto* s : {&lo, &hi})
         if (*s && (*s)->beyond_64_bits && is_integer_or_bit(d))
             throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
-    // NumPy's dtype: a's promoted with each bound's (a Python scalar weak: a's kind).
-    DataType r = d;
+    // NumPy's dtype: a's and the bounds' together (a Python scalar weak).
+    std::vector<promotion::Operand> operands{d};
     for (const auto* s : {&lo, &hi})
-        if (*s) {
-            const DataType sd = promotion::scalar_dtype(d, **s);
-            if (!(r == DataType::BIT && sd == DataType::BIT)) r = promotion::resolve(promotion::BinaryOp::Add, r, sd).result_dtype;
-        }
+        if (*s) operands.emplace_back(**s);
+    DataType r = promotion::common(operands);
     if (r == DataType::BIT) {  // bools: | and & of the bound (the larger of two bools is a bool)
         std::unique_ptr<MatrixBase> x = convert(a, d, Keep::Structure);
         if (lo) x = binary_function(*x, *scalar_operand(x->get_data_type(), *lo), BinaryFn::Maximum);
