@@ -69,8 +69,12 @@ struct Prefixes {
                                   " (PyCauset does not wrap; NumPy would)");
     }
     static PYCAUSET_SCALAR_INLINE bool same_bits(const R& a, const R& b) { return std::memcmp(&a, &b, sizeof(R)) == 0; }
-    // r as the result holds it.
-    static PYCAUSET_SCALAR_INLINE R kept(R r) { return static_cast<R>(static_cast<Out>(r)); }
+    // The prefix r as the result holds it; r goes on from that value.
+    static PYCAUSET_SCALAR_INLINE Out kept(R& r) {
+        const Out v = static_cast<Out>(r);
+        r = static_cast<R>(v);
+        return v;
+    }
 
     State begin() const { return {}; }
     // (The line's first element is out of the loop: the flattening of 2^20 complex values ran at 0.3x
@@ -79,13 +83,12 @@ struct Prefixes {
         uint64_t k = 0;
         R r = s.r;
         if (!s.started && len) {
-            r = kept(f.template first<R>(x[0])), s.started = true;
-            o[k++] = static_cast<Out>(r);
+            r = f.template first<R>(x[0]), s.started = true;
+            o[k++] = kept(r);
         }
         for (; k < len; ++k) {
             if (!f(r, x[k])) overflow();
-            r = kept(r);
-            o[k] = static_cast<Out>(r);
+            o[k] = kept(r);
         }
         s.r = r;
     }
@@ -97,26 +100,26 @@ struct Prefixes {
             const bool was = s.started;
             if (!was) s.r = f.template first<R>(v), s.started = true;
             else if (!f(s.r, v)) overflow();
-            s.r = kept(s.r);
+            const Out p = kept(s.r);
             if (was && same_bits(before, s.r)) {
-                if (o) std::fill(o + k, o + count, static_cast<Out>(s.r));
+                if (o) std::fill(o + k, o + count, p);
                 return;
             }
-            if (o) o[k] = static_cast<Out>(s.r);
+            if (o) o[k] = p;
         }
     }
     // (A function of its own: inlined into the loop over the bands, GCC kept a spilled register in it, an
     // instruction a value.)
     PYCAUSET_NOINLINE void across(R* __restrict z, const R* __restrict x, uint64_t len, Out* __restrict o, bool first) const {
         if (first) {
-            for (uint64_t j = 0; j < len; ++j) z[j] = kept(f.template first<R>(x[j])), o[j] = static_cast<Out>(z[j]);
+            for (uint64_t j = 0; j < len; ++j) z[j] = f.template first<R>(x[j]), o[j] = kept(z[j]);
             return;
         }
         for (uint64_t j = 0; j < len; ++j) {
             R r = z[j];
             if (!f(r, x[j])) overflow();
-            z[j] = r = kept(r);
-            o[j] = static_cast<Out>(r);
+            o[j] = kept(r);
+            z[j] = r;
         }
     }
     // Whether a line's leading structural zeros scan to 0.
