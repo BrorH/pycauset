@@ -321,6 +321,9 @@ rest with engine tests, or say in the PR why it does not apply:
 - **Rounding per step**: the reference runs in the arithmetic dtype. A result whose every step is
   rounded to a narrow dtype (a float16 scan) needs its own
   reference in `_check` (atlas.py's `_scan_reference`, `_scan_defined`).
+- **Speed on a narrow matrix**: the atlas checks the values of one column and one row; that they are
+  not worked one row a call shows only in time. `python benchmarks/narrow.py` times every operation of the
+  atlas's table on narrow shapes (the batch benchmark runs it), and a new operation never joins its list.
 - **Speed of a new operation**: r2 has no base for it, so its speed gate is the NumPy ratio
   (`python -m tests.atlas.timing op ...`). That pass times only cells a *full*
   `python -m tests.atlas.report` run marked fast: run the full report first. Its report covers

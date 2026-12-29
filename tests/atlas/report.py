@@ -9,15 +9,16 @@ import os
 import sys
 import time
 
-from tests.atlas.atlas import DTYPES, OPS, STRUCTURES, VIEWS, enumerate_cells, run_cell, symbol
+from tests.atlas.atlas import DTYPES, NARROW, OPS, STRUCTURES, VIEWS, enumerate_cells, run_cell, symbol
 
+SHAPES = (*STRUCTURES, *NARROW)
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev", "atlas")
 
 
 def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     only = set(argv)
-    cells = [c for c in enumerate_cells(storages=("ram", "file")) if not only or c.op in only]
+    cells = [c for c in enumerate_cells(("ram", "file"), SHAPES) if not only or c.op in only]
     t0 = time.time()
     for i, c in enumerate(cells):
         run_cell(c)
@@ -120,12 +121,12 @@ def render(cells) -> str:
         if not c.dtype2 and not c.structure2 and c.storage == "ram"
     }
     for op in OPS:
-        views = [v for v in VIEWS if any((op.name, s, d, v) in by for s in STRUCTURES for d in DTYPES)]
+        views = [v for v in VIEWS if any((op.name, s, d, v) in by for s in SHAPES for d in DTYPES)]
         if not views:
             continue
         out += [f"## {op.name} ({op.group})", "", "| structure / dtype | " + " | ".join(views) + " |",
                 "|---|" + "---|" * len(views)]
-        for s in STRUCTURES:
+        for s in SHAPES:
             for d in DTYPES:
                 row = [by.get((op.name, s, d, v)) for v in views]
                 if all(r is None or r.outcome == "unavailable" for r in row):

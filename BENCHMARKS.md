@@ -24,7 +24,7 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
   `Run.add`, then `Run.save`).
 - **The batch benchmark records itself.** Every 5 PRs merged into r2,
   `.github/workflows/batch-bench.yml` runs the speed gate (instruction counts, compared with the
-  last `ci-batch` run in the database), then `parity.py`, `causal.py` and `bit_products.py`,
+  last `ci-batch` run in the database), then `narrow.py`, `parity.py`, `causal.py` and `bit_products.py`,
   and commits the runs to r2 (`[skip ci]`).
 - **Reading it:** `python benchmarks/benchdb.py list | show RUN | compare OLD NEW | history NAME`
   (RUN: a file, or a unique part of its name such as a commit). Compare runs of one machine and
@@ -56,6 +56,7 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 | `python benchmarks/parity.py` I/O rows | import from / export to NumPy, `save`, `load` + a full read |
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
+| `python benchmarks/narrow.py` | the same values one column wide, four columns wide and one row high against square and against NumPy; red when a case not named in `narrow_known.json` is over 5 times both |
 | `python benchmarks/bit_products.py [--n N ...]` | bit-matrix products with float vectors (`C @ x`, `(C - C.T) @ x`, the block product) |
 | `python benchmarks/out_of_core.py --dir D [--n N]` | causal sets bigger than RAM: wall time, peak memory, file sizes |
 | `python benchmarks/overhead.py [--label L]` | the machine-headroom checks in normal use (element writes, a loaded file's first write, products, save, export, the skew eigensolver): run once per build, compare the medians |
