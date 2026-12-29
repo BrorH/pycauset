@@ -29,8 +29,8 @@ Built on the `r2` branch (Release 2).
   `cholesky` 120 s, relative errors 1e-15 (they raised `MemoryError` before).
 - Running sums and products: `pc.cumsum`, `pc.cumprod`, `pc.nancumsum`, `pc.nancumprod` and the
   methods `A.cumsum(axis)` / `A.cumprod(axis)` (so `np.cumsum(A)` stays in PyCauset), with `axis`
-  (0, 1 or None: a vector in C order), `dtype=` (a safe cast) and `out=`. The first operation of the
-  scan family (`src/math/ScanFamily.hpp`, design note `documentation/dev/design/SCAN_FAMILY.md`):
+  (0, 1 or None: a vector in C order), `dtype=` (a safe cast) and `out=`. They run on
+  the once-through loop (`src/math/StreamFamily.hpp`, design note `documentation/dev/design/STREAM_FAMILY.md`):
   one loop per axis for every step, every class and view read in stored order through the value
   reader, the result written through the families' sink (in RAM, on disk, explicit writes). NumPy's
   dtypes (int64 / uint64 for integers); integers exact (`OverflowError` where NumPy wraps); floats

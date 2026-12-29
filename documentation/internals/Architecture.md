@@ -49,7 +49,7 @@ procedure) and why it is built that way (the design record, under `documentation
 | Bindings | [[internals/Bindings & Dispatch|Bindings & Dispatch]], [[internals/engine-map/Bindings|Bindings]] | its "Adding a binding" | `VECTORS_AS_MATRICES.md` |
 | Entry functions | section 3, [[project/protocols/Adding Operations|Adding Operations]] | [[project/protocols/Adding Operations|Adding Operations]] | |
 | Dtype layer | [[internals/DType System|DType System]] (value bounds: its §5.1) | [[project/protocols/Adding Types|Adding Types]] | `TIERS.md`, `VALUE_BOUNDS.md` (its first design, superseded in part) |
-| Operator layer | sections 2 and 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] | [[project/protocols/Adding Operations|Adding Operations]] | `OPERATOR_LAYER.md`, `SCAN_FAMILY.md`, `LINES_FAMILY.md` (not built) |
+| Operator layer | sections 2 and 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] | [[project/protocols/Adding Operations|Adding Operations]] | `OPERATOR_LAYER.md`, `STREAM_FAMILY.md`, `LINES_FAMILY.md` (not built) |
 | Access planner | the same chapter ("Access planner" component), `include/pycauset/math/Access.hpp` | | `ACCESS_PLANNER.md` |
 | Memory: governor, budget, placement, pool | [[internals/Memory and Data|Memory and Data]], [[internals/engine-map/Memory and IO|Memory and I/O]] | | `MEMORY_SAFETY.md` |
 | Memory plan | [[internals/Out of Core|Out of Core]], [[internals/Memory and Data|Memory and Data]] "The plan at the entry" | [[project/protocols/Adding Operations|Adding Operations]] §1b | `MEMORY_PLAN.md` |
@@ -215,7 +215,7 @@ flowchart LR
 | **Dtype: dispatch** | a runtime (structure, dtype) to the concrete class; which of the 83 pairs exist | `core/DTypeDispatch.hpp`, `core/ClassQuestions.hpp`, `core/Types.hpp` | `visit_dtype`, `visit_matrix`, `make_matrix`, `open_matrix`, `cls::as`, `cls::expect` | [[project/protocols/Adding Types|Adding Types]], [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
 | **Bits as words** | bool storage packed, unpacked, counted and combined 64 bits at a time (whether a result is bits at all is its dtype) | `core/BitWords.hpp` (the masks, the word count, one bit, bits to bytes or two values and back), `math/RawRows.hpp`, `compute/cpu/Popcount.hpp/.cpp` | `low_bits`, `words_of`, `bit_at`, `set_bit`, `put_bit`, `last_word_mask`, `unpack_bits`, `pack_bytes`, `select_words`, `values::bit_words`, `lower_bits`, `row_window`, `popcount_and`, `popcount_words` | [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]] |
 | **Operator: structure algebra** | the class of f(a), f(a, b), f(a, b, c), a @ b from the operation's declared algebra; O(1) zero results | `core/StructureResolver.hpp/.cpp`, `src/math/Pattern.hpp` | `resolve_result_structure`, `resolve_product_structure`, `pattern::unary_result`, `zero_result`, `class_under` | section 5.1, [[internals/engine-map/Element-wise, reductions and shapes|Element-wise, reductions and shapes]], `OPERATOR_LAYER.md` (why) |
-| **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `ScanFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `scan::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `SCAN_FAMILY.md` |
+| **Operator: families** | one loop per kind of operation; the operator is a functor | `src/math/MapFamily.hpp`, `ZipFamily.hpp` + `ZipEntry.hpp`, `ReduceFamily.hpp` + `ReduceAccumulators.hpp`, `StreamFamily.hpp` | `map::unary`, `map::run`, `map::two_valued`, `zip::result_class`, `zip::run`, `zip::binary`, `zip::nary`, `reduce::run`, `each_row`, `each_column`, `stream::run` | [[project/protocols/Adding Operations|Adding Operations]], the same chapter, `STREAM_FAMILY.md` |
 | **Operator: value reader** | an operand's logical values in the compute type, a row segment, a block or a bit run at a time | `src/math/Values.hpp`, `Values*.cpp`, `math/ViewRead.hpp`, `src/math/ViewReadKernels.hpp`, `math/RawRows.hpp` | `values::Reader<C>`, `read_rows`, `read_diagonal`, `raw_rows` | the same chapter |
 | **Operator: view rule** | an element's value from its stored value: `conj?(raw * factor)`, structural zeros, the Hermitian diagonal; transposition and windows are the access planner's | `math/ViewValue.hpp` | `view_value`, `view_values`, `view_changes_zero`, `hermitian_diagonal`, `compose_factors` | [[internals/engine-map/Objects, lazy and derived values|Objects, lazy and derived values]] |
 | **Operator: access planner** | where packed or transposed storage keeps a logical element, in which order a region is read, how tall a band is (a nested `Plan::step` past 64 MB) | `math/Access.hpp` (header only) | `access::layout_of`, `plan`, `piece_runs`, `read` (from held runs too), `bands`, `ask_band` | the same chapter, `ACCESS_PLANNER.md` |
@@ -430,7 +430,7 @@ flowchart TB
     entry --> vb["value bounds: int_range, bounded_int_dtype, measured"]
     entry --> rc["zip::result_class, pattern::unary_result, zero_result"]
     rc --> sr["structure::resolve_result_structure (BinaryAlgebra)"]
-    entry --> zrun["zip::run, map::run, scan::run, reduce::run"]
+    entry --> zrun["zip::run, map::run, stream::run, reduce::run"]
     zrun --> ep["entry_plan: core::Plan with no working memory"]
     zrun --> dst["Destination::take or ObjectFactory"]
     zrun --> kern["zip::binary, nary; map loop; reduce accumulators; scan steps"]
@@ -881,7 +881,7 @@ chapter); the chapters name each file again where it plugs in.
 | `ZipArithmetic.hpp` / `ZipArithmetic.cpp`, `ZipBitwise.cpp`, `ZipCompare.cpp`, `ZipDivision.cpp`, `ZipExtremum.cpp`, `ZipFloatFunctions.cpp`, `ZipShiftPower.cpp` | the zip family's operators by group |
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
 | `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family and its accumulators |
-| `ScanFamily.hpp` | the scan family |
+| `StreamFamily.hpp` | the once-through loop (running sums and products; map, zip and reduce move onto it) |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
 | `DerivedCache.hpp`, `DerivedAlgebra.hpp` | the derived-value cache and deriving one view's value from another's |
@@ -1089,7 +1089,7 @@ date.
 - `src/math/ReductionsAxis.cpp`
 - `src/math/ReductionsAxisOrder.cpp`
 - `src/math/ScalarOps.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/Scans.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/VectorOps.cpp`
@@ -1124,7 +1124,7 @@ date.
 - `src/math/Gather.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/ReduceFamily.hpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/Values.hpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ZipEntry.hpp`
@@ -1134,7 +1134,7 @@ date.
 - `src/order/families/Products.cpp`
 - `src/order/families/Restriction.cpp`
 
-**`op.structure`**: the result's class from the operation's algebra (core/StructureResolver, math/Pattern); 11 files outside its own.
+**`op.structure`**: the result's class from the operation's algebra (core/StructureResolver, math/Pattern); 13 files outside its own.
 
 - `src/math/BinaryFunctions.cpp`
 - `src/math/Bitwise.cpp`
@@ -1145,7 +1145,9 @@ date.
 - `src/math/ElementwiseMath.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
+- `src/math/Scans.cpp`
 - `src/math/Select.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/ZipEntry.hpp`
 
 **`op.map`**: the map family (math/MapFamily); 5 files outside its own.
@@ -1163,8 +1165,8 @@ date.
 - `src/math/Compare.cpp`
 - `src/math/Elementwise.cpp`
 - `src/math/ReduceFamily.hpp`
-- `src/math/ScanFamily.hpp`
 - `src/math/Select.cpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/ZipArithmetic.cpp`
 - `src/math/ZipBitwise.cpp`
 - `src/math/ZipCompare.cpp`
@@ -1178,7 +1180,7 @@ date.
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
 
-**`op.scan`**: the scan family (math/ScanFamily); 1 files outside its own.
+**`op.stream`**: the once-through loop (math/StreamFamily); 1 files outside its own.
 
 - `src/math/Scans.cpp`
 
@@ -1222,7 +1224,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 - `src/math/ZipFamily.hpp`
@@ -1304,7 +1306,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/Scans.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/ZipEntry.hpp`
 - `src/order/RelationMatrix.cpp`
@@ -1359,7 +1361,7 @@ date.
 - `src/math/Kron.cpp`
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/VectorOps.cpp`
 - `src/math/ZipFamily.hpp`
 - `src/matrix/DenseBitMatrix.cpp`
@@ -1391,7 +1393,7 @@ date.
 - `src/math/LinearAlgebra.cpp`
 - `src/math/MapFamily.hpp`
 - `src/math/Reductions.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/ValueBounds.cpp`
 - `src/math/ZipEntry.hpp`
 
@@ -1440,7 +1442,7 @@ date.
 - `src/math/MapFamily.hpp`
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/Values.hpp`
 - `src/math/ViewReadKernels.hpp`
@@ -1472,7 +1474,7 @@ date.
 - `src/compute/ooc/TiledGemm.cpp`
 - `src/core/ParallelUtils.cpp`
 - `src/core/WriteBehind.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/order/families/Closure.cpp`
 - `src/order/families/Counts.cpp`
 - `src/order/families/Intervals.cpp`
@@ -1510,7 +1512,7 @@ date.
 - `src/math/MatVec.cpp`
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/StreamFamily.hpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorProducts.cpp`
 - `src/math/ViewReadKernels.hpp`
@@ -1565,7 +1567,7 @@ date.
 - `src/math/ReduceFamily.hpp`
 - `src/math/Reductions.cpp`
 - `src/math/ReductionsAxis.cpp`
-- `src/math/ScanFamily.hpp`
+- `src/math/Scans.cpp`
 - `src/math/StructureChecks.cpp`
 - `src/math/VectorOps.cpp`
 - `src/math/VectorProducts.cpp`

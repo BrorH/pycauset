@@ -286,7 +286,7 @@ FAMILIES = (
     "math/ZipEntry.hpp",
     "math/ReduceFamily.hpp",
     "math/ReduceAccumulators.hpp",
-    "math/ScanFamily.hpp",
+    "math/StreamFamily.hpp",
 )
 READER = ("math/Values.hpp", "math/ViewRead", "math/RawRows.hpp", "math/Access.hpp")
 DISPLAY = ("vis.py", "_internal/formatting.py", "_internal/export_guard.py", "_internal/api/plots.py")
@@ -405,7 +405,7 @@ RULES = (
     # The operation families
     Rule(
         "own_loops",
-        "an operation's loop over the matrix is its family's (map::run, zip::run, reduce::run, scan::run: "
+        "an operation's loop over the matrix is its family's (map::run, zip::run, reduce::run, stream::run: "
         "Adding Operations.md): write the functor or accumulator, not a parallel loop here",
         rx(
             r"\b(?:ParallelFor|ParallelForRange|ParallelForFew|ParallelBlocks|ParallelBlockMap|ParallelCopy"

@@ -81,7 +81,7 @@ that layer is what changes, and phase A's measurement (below) shows it closes ce
 hundred without touching a kernel.
 It is a **rewrite of one layer**, the reader's storage access (`src/math/Values.hpp`, ~1,000
 lines; `ViewRead.hpp` / `ViewReadKernels.hpp`, its bulk row reads), and an **adoption** in the
-families' outer loops: about ten files (MapFamily, ZipFamily, ReduceFamily, ScanFamily, Gather,
+families' outer loops: about ten files (MapFamily, ZipFamily, ReduceFamily, StreamFamily, Gather,
 Reductions, StructureChecks, CpuSolverMatvec, the pack routines). Each family has one or two row
 loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger measuring each step.
 

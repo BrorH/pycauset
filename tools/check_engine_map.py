@@ -68,7 +68,7 @@ LAYERS: list[tuple[str, str, tuple[str, ...], str]] = [
      r"\bzip::(binary|nary|run|operand|result_class|runs_transposed|broadcast_shape|Side)\b"),
     ("op.reduce", "the reduce family (math/ReduceFamily)", ("ReduceFamily", "ReduceAccumulators"),
      r"\breduce::(run|each_row|each_column|run_rows|reads_lines|two_valued)\b"),
-    ("op.scan", "the scan family (math/ScanFamily)", ("ScanFamily",), r"\bscan::(run|result)\b"),
+    ("op.stream", "the once-through loop (math/StreamFamily)", ("StreamFamily",), r"\bstream::(run|result_class)\b"),
     ("op.grid", "block-matrix grids lowered onto leaves (math/BlockOps)", ("BlockOps",),
      r"\bblock::(tilewise|matmul|cut|mirrored_tiles|grid_of)\b"),
     ("read.values", "the value reader and typed row readers (math/Values, math/ViewRead)",

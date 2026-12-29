@@ -59,7 +59,7 @@
     "src/math/MatVec.cpp": 2,
     "src/math/ReduceAccumulators.hpp": 5,
     "src/math/ReduceFamily.hpp": 5,
-    "src/math/ScanFamily.hpp": 1,
+    "src/math/StreamFamily.hpp": 1,
     "src/math/StructureChecks.cpp": 1,
     "src/math/Values.hpp": 2,
     "src/order/Edges.cpp": 1,

@@ -115,7 +115,7 @@ Pick by the *shape of the computation*, not by the subject:
 | one value in, one value out, per element (any parameters fixed for the call) | **map** (`MapFamily.hpp`) | a functor `f(x)` + its algebra | `exp`, `sqrt`, `abs`, `A + s`, `astype`, `A ** k`, a Taylor polynomial of order n |
 | two operands, per element (NumPy broadcasting) | **zip** (`ZipFamily.hpp`) | a functor `f(x, y)` | `+ - * /`, `== < ...`, `& \| ^`, `maximum`, `hypot`, `arctan2` |
 | many values to one (or one per row / column) | **reduce** (`ReduceFamily.hpp`) | an accumulator | `sum`, `min` / `max`, norms, `any` / `all`, `count_nonzero`, `mean` |
-| a running value along each line, every prefix kept | **scan** (`ScanFamily.hpp`; `documentation/dev/design/SCAN_FAMILY.md`) | a step `f(r, x)` + `first(x)` | `cumsum`, `cumprod`, `nancumsum`, `nancumprod` |
+| a running value along each line, every prefix kept | **the once-through loop** (`StreamFamily.hpp`; `documentation/dev/design/STREAM_FAMILY.md`) | a step: `span`, `repeat`, `across` | `cumsum`, `cumprod`, `nancumsum`, `nancumprod` |
 | matrix products, solves, factorisations, eigenproblems | linear-algebra routes (BLAS / LAPACK, the bit products) | a route in `LinearAlgebra.cpp`, `Decompositions.cpp` | `@`, `solve`, `eigvalsh`, `det` |
 | a question about the causal order (relations, intervals, chains, links) | the order layer's families | a question on a family ([[internals/Order Layer|Order Layer]], "Extending it") | `C @ C` counts, interval sizes |
 
@@ -246,9 +246,9 @@ binding, `out=` and NumPy ufunc hook are shared.
   `SumOf` / `ExtremesOf` (`src/math/ReduceAccumulators.hpp`, entries in `Reductions.cpp`,
   along an axis `ReductionsAxis.cpp`) are the pattern. Exact integer sums; float sums in
   fixed parts merged in order, so results do not depend on the thread count.
-- **Scan:** a step (ScanFamily.hpp's header: `first(x)`, `f(r, x)` returning false on an integer
-  overflow) over the running type. `Plus` / `Times` (`src/math/Scans.cpp`) are the pattern; the
-  result class (a triangle kept along its rows) is the family's, from the step's values on zeros.
+- **The once-through loop:** a step (StreamFamily.hpp's header). `Prefixes` over `Plus` / `Times`
+  (`src/math/Scans.cpp`) is the pattern, and raises on an integer overflow; the result class (a
+  triangle kept along its rows) is the family's, from the step's `zeros_stay`.
 
 ## 4. Dtypes
 
