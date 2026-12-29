@@ -7,6 +7,9 @@
 // however it is written: through a template, a macro, an alias or a dependent type. Each use outside the
 // layer's own files is on the committed list (tools/doors.tsv) with its reason, or the check fails
 // (documentation/dev/design/LAYER_ENFORCEMENT.md §2.6). A new door is marked in the PR that adds it.
+//
+// An `extern template` of a marked name stands inside #ifndef PYCAUSET_LIST_DOORS: MSVC takes the mark of the
+// explicit instantiation, which has none, and reports no use.
 #pragma once
 
 #ifdef PYCAUSET_LIST_DOORS

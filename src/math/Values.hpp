@@ -1093,6 +1093,7 @@ void walk_bands(uint64_t rows, uint64_t tile, const Body& body, const R&... read
     walk_bands_of(rows, tile, body, std::vector<BandOperand>{band_operand(readers)...});
 }
 
+#ifndef PYCAUSET_LIST_DOORS  // (as in ViewRead.hpp)
 extern template class Reader<int8_t>;
 extern template class Reader<int16_t>;
 extern template class Reader<int32_t>;
@@ -1105,5 +1106,6 @@ extern template class Reader<float>;
 extern template class Reader<double>;
 extern template class Reader<std::complex<float>>;
 extern template class Reader<std::complex<double>>;
+#endif
 
 }  // namespace pycauset::values

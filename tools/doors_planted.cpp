@@ -31,6 +31,7 @@ double planted_through_a_template(const M& m) {
 template double planted_through_a_template(const DenseMatrix<float>&);
 const char* planted_layout(const access::Layout& L) { return L.at(0, 0); }
 void planted_reader(const MatrixBase& a, double* out) { read_rows(a, 0, 1, out); }
+uint64_t planted_reader_class(const values::Reader<double>& r) { return sizeof(r); }
 void planted_loop(double* x, size_t n) {
     ParallelFor(0, n, [&](size_t i) { x[i] = 0; });
 }

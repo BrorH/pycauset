@@ -95,6 +95,7 @@ std::vector<C> vector_values(const VectorBase& v) {
     EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
     EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t, access::Bands&); \
     EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
+#ifndef PYCAUSET_LIST_DOORS  // (MSVC drops a mark at an explicit instantiation: core/Doors.hpp)
 PYCAUSET_VIEW_READ(int8_t, extern)
 PYCAUSET_VIEW_READ(int16_t, extern)
 PYCAUSET_VIEW_READ(int32_t, extern)
@@ -107,5 +108,6 @@ PYCAUSET_VIEW_READ(float, extern)
 PYCAUSET_VIEW_READ(double, extern)
 PYCAUSET_VIEW_READ(std::complex<float>, extern)
 PYCAUSET_VIEW_READ(std::complex<double>, extern)
+#endif
 
 }  // namespace pycauset
