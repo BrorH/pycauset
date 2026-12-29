@@ -1,6 +1,6 @@
 # The once-through loop (design note, 2026-12-29)
 
-**Status:** waits for Bror's approval. File: `src/math/StreamFamily.hpp`. Built with the running
+**Status:** approved by Bror, 29 December 2026. File: `src/math/StreamFamily.hpp`. Built with the running
 sums and products (`cumsum`, `cumprod`, `nancumsum`, `nancumprod`), whose own loops it replaces.
 
 ## The shape
