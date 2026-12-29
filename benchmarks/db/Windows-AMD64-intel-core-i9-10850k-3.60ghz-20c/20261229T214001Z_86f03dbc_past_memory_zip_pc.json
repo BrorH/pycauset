@@ -1,0 +1,111 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "86f03dbcc7617225d1caa6ae71f43f23b501e907",
+  "time": "2026-12-29T19:56:33Z",
+  "author_time": "2026-12-29T19:56:33Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/pc-rows-1084-1094-1798578007",
+  "subject": "Benchmark database: batch run at 7aff8f46 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "past_memory_zip_pc",
+   "name": "as_add[op=as_add]",
+   "fullname": "past_memory_zip_pc::past_memory_zip_pc::as_add[op=as_add]",
+   "params": {
+    "op": "as_add"
+   },
+   "param": "as_add",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 805015552,
+    "kernel_peak_after": 1011404800,
+    "private_before": 805015552,
+    "peak_wset": 17739198464,
+    "device_read": 46965739008,
+    "device_written": 23380828672,
+    "ledger_read": 6483677184,
+    "ledger_written": 23327993856,
+    "ledger_mapped_read": 17112760320,
+    "ledger_mapped_written": 6144,
+    "outside_peak_private": 1011404800,
+    "lowest_available": 7759642624,
+    "numpy": true,
+    "plan": {
+     "refused": false,
+     "work": 268435456,
+     "peak": 268435456,
+     "read": 46656000000.0,
+     "write": 23328000000.0
+    }
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 42.74949170000036,
+    "max": 46.07366780000302,
+    "mean": 44.41157975000169,
+    "stddev": 2.3505474621701317,
+    "rounds": 2,
+    "median": 44.41157975000169,
+    "iqr": 1.66208805000133,
+    "q1": 43.58053572500103,
+    "q3": 45.24262377500236,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 42.74949170000036,
+    "hd15iqr": 46.07366780000302,
+    "ops": 0.022516650063544787,
+    "total": 88.82315950000338,
+    "iterations": 1,
+    "data": [
+     42.74949170000036,
+     46.07366780000302
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T21:40:01.659793+00:00",
+ "version": "5.1.0",
+ "suite": "past_memory_zip_pc",
+ "argv": [
+  "job2",
+  "fix"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1084-c53421c2",
+  "pycauset": "C:\\scratch\\pr1084_c53421c2",
+  "script": "p7_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.133
+}
