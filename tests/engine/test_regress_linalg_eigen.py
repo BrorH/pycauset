@@ -2037,7 +2037,8 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
 
 def test_catalog_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
     """?potrf('L') on the column-major A, as NumPy: inf + 0j below the pivot, not 'U' on A^T's
-    inf + nan j (catalog 191). Finite float64 / complex128 factors are NumPy's bit for bit."""
+    inf + nan j (catalog 191). Finite float64 / complex128 factors are NumPy's to the last bits (each
+    has an OpenBLAS of its own: with NumPy 2.6 on Windows 60 of 1,600 values differ by up to 2.2e-16)."""
     import warnings
 
     h = np.array([[4, np.inf], [np.inf, 9]], dtype=complex)
@@ -2053,7 +2054,9 @@ def test_catalog_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
         for n in (2, 5, 40):
             x = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype == "complex128" else 0)
             a = (x @ x.conj().T + n * np.eye(n)).astype(dtype)
-            np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))
+            want = np.linalg.cholesky(a)
+            tol = 8 * np.finfo(np.float64).eps * np.abs(want).max()
+            np.testing.assert_allclose(np.asarray(pc.cholesky(pc.matrix(a))), want, rtol=0, atol=tol)
 
 
 def test_topk_tol_below_the_rounding_floor_warns():
