@@ -1212,7 +1212,7 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
             uint64_t stride = n;
             if (flat && !x) x = flat + ra * n;
             else if (bulk && !x) x = rows_block(S, by, ra, rb, n, buf.get());
-            if (C v; x) {
+            if (C v{}; x) {
                 x += ca;
             } else if (one_constant(S, ra, rb, ca, cb, one, v)) {
                 std::fill(buf.get(), buf.get() + (cb - ca), v);  // (one row stands for them all)
