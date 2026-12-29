@@ -152,7 +152,7 @@ flowchart LR
   | `ParallelFor(start, end, f)` (`ParallelUtils.hpp:149-171`) | inline below `max(threads, 32)` items or on a worker; else `parallel_for_chunks` | 39 files (kernels, families, order families, bindings, `Stored.hpp`, `RangeWriter.cpp`, `BitClosureMatrix.hpp`) |
   | `ParallelForRange(start, end, f, block = 2^14)` (`:253-261`) | `ParallelFor` over blocks | 14 files: `CpuSolverMatvec`, `CpuMatvecPacked`, `PanelProduct`, `LinearAlgebra`, `ViewReadKernels.hpp`, `Elementwise`, `RelationMatrix`, order `Restriction`, `Reduction`, `Sweeps`, `Products`, `Intervals`, `MapFamily.hpp`, `matrix_indexing` |
   | `ParallelForFew(count, f)` (`:177-185`) | on the pool even below 32 items | 7 files: `CpuMatvecHalf`, `CpuMatvecPacked`, `ReduceFamily.hpp`, `MapFamily.hpp`, order `Counts`, `Intervals`, `Products` |
-  | `ParallelBlocks(n, work_per_item, f)` (`:276-294`) | inline below 2^17 elementary steps; else `max(32, 4 x threads)` blocks | 12 files: `CpuMatrixFunctions`, `ScanFamily.hpp`, `Kron`, `StructureChecks`, `ViewReadKernels.hpp`, `Gather`, `VectorOps`, order `Sweeps`, `Products`, `Closure`, `Gather.hpp`, `Stored.hpp` |
+  | `ParallelBlocks(n, work_per_item, f)` (`:276-294`) | inline below 2^17 elementary steps; else `max(32, 4 x threads)` blocks | 12 files: `CpuMatrixFunctions`, `StreamFamily.hpp`, `Kron`, `StructureChecks`, `ViewReadKernels.hpp`, `Gather`, `VectorOps`, order `Sweeps`, `Products`, `Closure`, `Gather.hpp`, `Stored.hpp` |
   | `ParallelBlockMap(rows, cols, block, k)` (`:236-251`) | `ParallelFor` over row blocks | `CpuMatmul.cpp` only |
   | `ParallelCopy(dst, src, bytes)` (`:196-231`) | one memcpy below 4 MiB; one worker per 2 MiB; 64 MiB segments with a Ctrl-C check between | 5 files: `bind_matrix`, `numpy_import.hpp`, `PersistentObject.cpp`, `RangeWriter.cpp/.hpp` |
 
@@ -251,7 +251,7 @@ flowchart LR
   |---|---|---|
   | `ParallelFor` ticks | fraction = items done, Ctrl-C between pieces | every routine on the pool |
   | `long_run_tick` direct | a loop's own fraction | `gemm_watched` (`CpuMatmul.cpp:139`), integer panels (`CpuProductPanels.cpp:134`), tiled GEMM (`TiledGemm.cpp:124`), slab LU / Cholesky (`SlabLu.cpp:316,434,612`), save (`bind_persistence.cpp:96,327`) |
-  | `long_run_check_interrupt` | Ctrl-C only | `Sprinkler.cpp:44,53`, `CpuBlockKrylov.cpp:559`, `CpuIterative.cpp:79`, `CpuLinalg.cpp` (6), `CpuMatmul.cpp:729`, `CpuMatrixFunctions.cpp` (10), `LuFactor.hpp` (3), `SlabLu.cpp` (8), `WriteBehind.cpp`, `ScanFamily.hpp:214,292`, order `Sweeps.cpp` (6), `ParallelCopy` |
+  | `long_run_check_interrupt` | Ctrl-C only | `Sprinkler.cpp:44,53`, `CpuBlockKrylov.cpp:559`, `CpuIterative.cpp:79`, `CpuLinalg.cpp` (6), `CpuMatmul.cpp:729`, `CpuMatrixFunctions.cpp` (10), `LuFactor.hpp` (3), `SlabLu.cpp` (8), `WriteBehind.cpp`, `StreamFamily.hpp`, order `Sweeps.cpp` (6), `ParallelCopy` |
   | `stop_flag()` + `throw_if_stopped` | a flag read inside inner loops on any thread | `CpuMatmul.cpp:978`, order `Closure.cpp:53` |
   | `cpu::blocking(Work, work, f)` | estimate, own thread from 0.5 s, learns the rate | `CpuLinalg.cpp` (eigh `:291`, eig `:326`, qr `:384,399`, svd `:500`, lstsq `:684`, triangular `:794,817`), `CpuMatrixFunctions.cpp:491,727,779`, `LuFactor.hpp:161`, `SlabLu.cpp:678` (Cholesky) |
   | `begin_blocking_step` alone | an estimate, no thread | `CpuLinalg.cpp` (2: the Bunch-Kaufman inverse, `:834-839` around `?sytrf` / `?sytri`) |

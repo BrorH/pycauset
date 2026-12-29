@@ -1,6 +1,6 @@
 #pragma once
-// Running sums and products (NumPy's cumsum, cumprod, nancumsum, nancumprod) on the scan family
-// (src/math/ScanFamily.hpp; documentation/dev/design/SCAN_FAMILY.md).
+// Running sums and products (NumPy's cumsum, cumprod, nancumsum, nancumprod) on the once-through loop
+// (src/math/StreamFamily.hpp; documentation/dev/design/STREAM_FAMILY.md).
 
 #include <memory>
 

@@ -62,7 +62,7 @@ STATUS = re.compile(r"(waits|stays|held)(?: (\d+))?: \S")
 Key = tuple[str, str, str, str]  # (file, function, kind, door)
 
 FAMILIES = ("math/MapFamily.hpp", "math/ZipFamily.hpp", "math/ZipEntry.hpp", "math/ReduceFamily.hpp",
-            "math/ReduceAccumulators.hpp", "math/ScanFamily.hpp")
+            "math/ReduceAccumulators.hpp", "math/StreamFamily.hpp")
 READER = ("math/Values", "math/ViewRead", "math/RawRows.hpp", "math/Access.hpp")
 STORAGE = ("matrix/", "vector/")
 # kind -> (the layer's own files, below src/ or include/pycauset/; what to do instead)
@@ -76,7 +76,7 @@ KINDS: dict[str, tuple[tuple[str, ...], str]] = {
                "read values through values::Reader or io::StoredRows, not from an access::Layout's bytes"),
     "reader": ((*FAMILIES, *READER), "an operation reads its operand through its family, not with a reader of its own"),
     "loop": ((*FAMILIES, "core/ParallelUtils"),
-             "an operation's loop is its family's (map::run, zip::run, reduce::run, scan::run): write the functor"),
+             "an operation's loop is its family's (map::run, zip::run, reduce::run, stream::run): write the functor"),
     "grid": (("math/BlockOps", "matrix/BlockMatrix"),
              "a block matrix is lowered onto its leaves by block::tilewise / block::matmul (math/BlockOps.hpp)"),
     "destination": (("core/Destination", *FAMILIES),

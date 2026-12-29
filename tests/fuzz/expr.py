@@ -305,7 +305,7 @@ def _nodes() -> list[Node]:
                 text=f'{{}}.astype("{target}")',
                 accepts=(_ints if target == "int64" else _real if target.startswith("float") else None),
                 floor={"int64": 0, "float32": 2, "float64": 2}.get(target, 3), **s)
-        # the scan family (PR 332)
+        # the running sums (the once-through loop)
         for name in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
             f, g = _pcf(name), getattr(np, name)
             if f is None:

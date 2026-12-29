@@ -108,7 +108,6 @@ src/math/ReduceFamily.hpp	each_row	run.scratch	norm, sum or max of a lazy result
 src/math/ReduceFamily.hpp	each_row	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/ReduceFamily.hpp	line_mirror	op.structure	structure compared	4	waits: Part B, the mirror rule (sign and conjugate of the lower half) in the family, a copy of the resolver's private mirror_sign
 src/math/Reductions.cpp	magnitudes_key	op.structure	structure compared	1	unsorted: picks a kernel or a read order for a class already decided; about 45 of these 66 wait for Part B (the audit of 28 December)
-src/math/ScanFamily.hpp	rows	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/Values.hpp	piece_typed	run.scratch	a comparison, logical operation or line reduction of a symmetric, antisymmetric or Hermitian operand: 21 MB past the claim at n = 4,000, 55 MB at 8,000 (S == A)	1	waits: Part B, the claim is worked out for plainly stored operands; the reader brings mirror tiles of its own. The reader should say what it needs and the entry plan claim it
 src/math/ZipFamily.hpp	run	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)
 src/math/ZipFamily.hpp	run_n	values	row walk	1	waits: Part B, short rows not taken together (first item of Part B)

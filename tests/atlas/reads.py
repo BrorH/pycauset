@@ -93,7 +93,7 @@ KNOWN: dict[tuple, tuple[float, str]] = {
     **{(op, "c_plus_ct", view, "bool"): _CLOSURE for op in ("matvec", "vecmat") for view in ("plain", "T")},
     **{("vecmat", s, "scaled_float", "bool"): _SCALED_BITS for s in ("causal", "triangular", "strict_triangular")},
 }
-# The scans (SCAN_FAMILY.md) read a symmetric-family operand's rows in bulk, its lower part a run of
+# The running sums (STREAM_FAMILY.md) read a symmetric-family operand's rows in bulk, its lower part a run of
 # each stored row a band (2.3-6.8 here: 1-byte runs share a page between 8 bands), and the C-order
 # flattening of a transposed operand by mirror tiles of its logical rows (2-16: no stored-order
 # traversal keeps NumPy's sequential order of a float line). The access planner's tiles on page

@@ -121,7 +121,6 @@
     "src/math/Reductions.cpp": 2,
     "src/math/ReductionsAxis.cpp": 1,
     "src/math/ScalarOps.cpp": 12,
-    "src/math/ScanFamily.hpp": 1,
     "src/math/Select.cpp": 2,
     "src/math/StructureChecks.cpp": 1,
     "src/math/ValueBounds.cpp": 1,

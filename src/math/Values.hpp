@@ -310,6 +310,14 @@ public:
         measure(p, (i1 - i0) * a_.cols());
         return p;
     }
+    // The same from where the storage's bytes are now: the band a walk holds (hold), else the storage,
+    // its read-ahead told of every piece the rows reach, as a segment a row would tell it.
+    const C* stored_rows(uint64_t i0, uint64_t i1, C* buf) const {
+        const bool held = held_.base != nullptr;
+        if (ahead_ && !held)
+            for (uint64_t p = (i0 + ahead_ - 1) / ahead_; p * ahead_ < i1; ++p) ahead_rows_->reached(p);
+        return from_stored(i0, i1, (held ? held_ : layout_).at(i0, 0), buf);
+    }
 
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among

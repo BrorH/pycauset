@@ -911,7 +911,7 @@ def _axis_ops() -> list[Op]:
             for name, f, g, compare in _AXIS_REDUCTIONS for ax in (0, 1)]
 
 
-# The scan family (SCAN_FAMILY.md): running sums and products along each axis and in C order.
+# The once-through loop (STREAM_FAMILY.md): running sums and products along each axis and in C order.
 _SCANS = [("cumsum", pc.cumsum, np.cumsum), ("cumprod", pc.cumprod, np.cumprod),
           ("nancumsum", pc.nancumsum, np.nancumsum), ("nancumprod", pc.nancumprod, np.nancumprod)]
 

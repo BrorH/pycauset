@@ -466,7 +466,7 @@ classDiagram
 
 ### Destinations
 
-- **Every taker**: `ZipEntry.hpp:178` (zip family), `MapFamily.hpp:203` (map family), `ScanFamily.hpp:174`
+- **Every taker**: `ZipEntry.hpp:178` (zip family), `MapFamily.hpp:203` (map family), `StreamFamily.hpp` (`stream::run`)
   (scans), `mm_dense_result` through `Destination::Aside::take` (`LinearAlgebra.cpp:73-82`, `:1293`),
   `BlockOps.cpp:119` (grid sums), `sum_of_product_blocks`, which uses a `Destination` to recycle its
   per-block scratch matrices (`Reductions.cpp:257-262`), the save sections (`bind_persistence.cpp:431`,
