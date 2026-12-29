@@ -906,12 +906,15 @@ void mirrored_totals(const Step& step, const zip::Side<C>& S, uint64_t n, Mirror
         first[b] = std::min<uint64_t>(n, b == 0 ? 0 : static_cast<uint64_t>(std::max(0.0, std::ceil(r))));
     }
     for (uint64_t b = 1; b <= nb; ++b) first[b] = std::max(first[b], first[b - 1]);
+    uint64_t states = 0;  // (the running values of all blocks, kept until they are merged)
+    for (uint64_t b = 0; b < nb; ++b) states += n - first[b];
     std::vector<std::vector<St>> cols(nb);  // block b's column parts, for columns past its first row
     constexpr uint64_t kW = 64;
     const uint64_t th = std::clamp<uint64_t>(kTileValues / n, 8, 256), kS = th + 64 / sizeof(C);
     const core::Plan held_scratch = core::Plan::loop(
         "stream: mirrored lines", nb,
-        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + zip::scratch_bytes<C>(1, n, 1));
+        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + zip::scratch_bytes<C>(1, n, 1),
+        states * sizeof(St));
     ParallelForFew(nb, [&](size_t b) {
         const uint64_t i0 = first[b], i1 = first[b + 1];
         if (i0 >= i1) return;
@@ -1094,15 +1097,15 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
     // row's scattered writes do not share cache sets).
     constexpr uint64_t kW = 64, kS = 256 + 64 / sizeof(C);
     const uint64_t hm = std::min(th, cp.per), wm = std::min(n, cp.width), nkm = S.bits && !kPlaced ? words_of(wm) : 0;
+    // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
+    // block's only one.
+    const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     const core::Plan held_scratch = core::Plan::loop(
         "stream: columns", nb * pp,
         ((buffered ? hm * (bulk ? n : std::min(wm, pw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
             (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
-        kLanes ? nb * n * sizeof(Lane) : 0);
+        (kLanes ? nb * n * sizeof(Lane) : 0) + (own ? (nb - 1) * n * sizeof(St) : 0));
     std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(kLanes ? nb : 0);  // (each made by its part: one panel)
-    // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
-    // block's only one.
-    const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
     std::vector<std::vector<St>> later(own ? nb - 1 : 0);
     const auto begun = [&] {
         std::vector<St> v;
