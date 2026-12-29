@@ -118,7 +118,7 @@ RULES: list[tuple] = [
      "norm(x, p, axis) of a generic p: AbsPower's term needs p, and the family's lanes are static "
      "(no parameter), so its columns are read by the transposed tiles (ACCESS_PLANNER.md, as above)"),
     (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
-     "symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts "
+     "symmetric family, a line reduction below n = 6,144 (StreamFamily.hpp kMirroredRows; counts "
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
@@ -132,7 +132,7 @@ RULES: list[tuple] = [
     (lambda c, out: c.structure in ("dense", "triangular", "strict_triangular") and c.dtype != "bool"
      and c.op.split("_axis")[0] in ("argmax", "argmin", "var", "std", "prod")
      and (c.op.endswith("_axis0") and c.view != "T" or c.op.endswith("_axis1") and c.view == "T"), CAP,
-     "a line reduction down the stored columns without lanes, in RAM (ReduceFamily.hpp each_column): parts "
+     "a line reduction down the stored columns without lanes, in RAM (StreamFamily.hpp column_totals): parts "
      "of a block of rows by a 64-column panel, several panels a page, so each panel's part reads the "
      "block's pages again. Blocks of a tile's rows read them once but argmax(A, axis=0) of float32 at "
      "n = 4000 took 1.8x its time (benchmarks/db run 20261222T102137Z, argF0). A file reads the same "

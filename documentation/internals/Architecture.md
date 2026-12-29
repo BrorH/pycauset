@@ -880,8 +880,8 @@ chapter); the chapters name each file again where it plugs in.
 | `ZipFamily.hpp`, `ZipEntry.hpp` | the zip family and the steps every two-operand entry shares |
 | `ZipArithmetic.hpp` / `ZipArithmetic.cpp`, `ZipBitwise.cpp`, `ZipCompare.cpp`, `ZipDivision.cpp`, `ZipExtremum.cpp`, `ZipFloatFunctions.cpp`, `ZipShiftPower.cpp` | the zip family's operators by group |
 | `Extremum.hpp`, `PowerValues.hpp` | per-element max / min and power, shared by families |
-| `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family and its accumulators |
-| `StreamFamily.hpp` | the once-through loop (running sums and products; map, zip and reduce move onto it) |
+| `ReduceFamily.hpp`, `ReduceAccumulators.hpp` | the reduce family's accumulators and their entry |
+| `StreamFamily.hpp` | the once-through loop (running sums and products, and the reduce family's walks; map and zip move onto it) |
 | `Scans.hpp` / `Scans.cpp` | cumsum, cumprod and their nan forms |
 | `ExactSum.hpp` | exact sums (the order layer's domains) |
 | `DerivedCache.hpp`, `DerivedAlgebra.hpp` | the derived-value cache and deriving one view's value from another's |
@@ -1726,7 +1726,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`Bitwise.cpp:65-78`); `bitwise_nand / nor / xnor` and `divmod` are two engine passes from
   Python (`ops.py:148-163`, `binary.py:73`).
 - **Refusals named by the family, not the operation.** `map::run` always names its plan "map"
-  (`MapFamily.hpp:144`) and `reduce::run` "reduce" (`ReduceFamily.hpp:491`).
+  (`MapFamily.hpp:144`) and `reduce::run` "reduce" (`ReduceFamily.hpp`).
 - **Structure checks.** No cache, and up to 128 element probes by
   `get_element_as_double` before the scan (`StructureChecks.cpp:280-291`).
 
@@ -1734,8 +1734,7 @@ its line (and the matching cell of its chapter's adoption table).
 
 - **`entry_plan` claims no working memory** (`EntryPlan.cpp:48-51`), so no family reads a size
   back; the families' bands are separate `Plan::step` claims.
-- **Axis reductions make no plan** (`ReduceFamily.hpp:895`, `:1031`, `ReductionsAxis.cpp:165-219`),
-  and `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
+- **Axis reductions** plan in their entries (`ReductionsAxis.cpp`), but `vector_of` makes its result by `std::make_unique` with a virtual `set` per line
   (`ReduceAccumulators.hpp:1383-1387`).
 - **Two plans are handed no operand** by their entry: the matrix-vector product's (`matvec_cost`
   holds the file's pages as working memory, `Route::pages`) and the order layer's row pass (its
@@ -1760,7 +1759,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`Decompositions.cpp:94`, `:198`, `:228`, `MatrixFunctions.cpp:131`).
 - **Routes chosen beside the plan.** `ooc::slabbed()`, the thin-product test and
   `is_file_backed()` (`PersistentObject.cpp:45-48`: true for a file whole in the page cache;
-  `ReduceFamily.hpp:917`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
+  `StreamFamily.hpp`, `CpuMatvecHalf.cpp:205-206`) choose routes the Cost does not name;
   Arnoldi or block Krylov is picked by `Plan::of` with no governing plan
   (`CpuIterative.cpp:384-391`).
 - **No plan at all.** `dot`, the diagonal product rules
@@ -1788,7 +1787,7 @@ its line (and the matching cell of its chapter's adoption table).
 
 ### Reads
 
-- **The read route asked beside the source.** `choose_read_route` in `ReduceFamily.hpp:674-679`,
+- **The read route asked beside the source.** `choose_read_route` in `ReduceFamily.hpp`,
   `Elementwise.cpp:711`, `StoredBits.cpp:87` and `bind_persistence.cpp`; the slab `Loader`; tiled
   GEMM strips on the mapped route.
 - **File-backed storage read by pointer.** The order layer's `cursor()` and `resident()` (raw

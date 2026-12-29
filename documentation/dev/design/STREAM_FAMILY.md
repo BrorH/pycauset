@@ -1,7 +1,8 @@
 # The once-through loop (design note, 2026-12-29)
 
 **Status:** waits for Bror's approval. File: `src/math/StreamFamily.hpp`. Built with the running
-sums and products (`cumsum`, `cumprod`, `nancumsum`, `nancumprod`), whose own loops it replaces.
+sums and products (`cumsum`, `cumprod`, `nancumsum`, `nancumprod`), whose own loops it replaced; the reduce family
+(every reduction of a matrix or of its lines) moved onto it next, 2 of 4 families.
 
 ## The shape
 
@@ -10,7 +11,7 @@ result. A line has a running value. Lines run along the rows, down the columns, 
 all the rows in turn (`axis=None`).
 
 map, zip and reduce are the same shape with parts switched off: map has no running value, zip has two
-operands, reduce keeps the running value and writes no result. Today each has its own loops over the
+operands, reduce keeps the running value and writes no result. Map and zip still have their own loops over the
 same storage. They move here one a pull request, each deleting its own loops, so there is one place that
 knows how to walk a matrix.
 
@@ -20,8 +21,8 @@ knows how to walk a matrix.
 |---|---|---|
 | `cumsum`, `cumprod`, `nancumsum`, `nancumprod` | `r + x`, `r * x`, a nan taken as 0 or 1 | built |
 | `np.maximum.accumulate` / `minimum.accumulate`, `logaddexp.accumulate` | one step each | when wanted |
-| `sum`, `max`, norms, `mean`, `any`, per line or whole | the accumulators of the reduce family | next |
-| `A + B`, `A < B`, `where` | the functors of the zip family | after reduce |
+| `sum`, `max`, norms, `mean`, `any`, per line or whole | the accumulators of the reduce family | built |
+| `A + B`, `A < B`, `where` | the functors of the zip family | next |
 | `sqrt`, `abs`, `astype` | the functors of the map family | after zip |
 | `vdot`, `divmod` | two operands into one value; one read into two results | last |
 
@@ -42,6 +43,19 @@ the operation. The step is a template argument and says how it uses values:
 | `across(z, x, len, o, first)` | the next value of `len` lines (down the columns) |
 | `zeros_stay(zero)` | whether leading zeros give zeros, so a triangle stays a triangle |
 
+A step whose `Result` is `void` (a reduction) keeps each line's running value and stores nothing. Its `State` takes the
+values itself (`values`, `scaled`, `repeat`) and declares how it uses them; what it does not declare is off:
+
+| the state's | meaning |
+|---|---|
+| `merge(next)` | a line may be cut into parts, joined in order |
+| `done()`, `covers(v)` | nothing can change it; the value v would not (a walk of bits stops once every value is in) |
+| `kCounts` | it needs how often a value occurs, not only whether it does |
+| `kPositions`, `at(k, step)` | it needs where each value is (argmax) |
+| `kNegates`, `kConjugates`, `kMirrorBlind` | a value may stand for its mirror too (a symmetric kind's stored half) |
+| `kExact` | the same answer however its spans are grouped (integers) |
+| `Lane`, `lanes`, `absorb`, `join` | down the columns it takes a row at a time |
+
 The step raises its own errors, so the operation's name is a field of the step. The call's plan and the trace
 name are made by the operation's entry (`Scans.cpp`).
 
@@ -59,15 +73,29 @@ A path depends on the storage and the direction alone.
   sum's digits depend on the order. Columns are stepped in parallel, 256 a task.
 - **One column** is one line.
 
+For a step that merges:
+
+- **One line** is cut into at most 64 parts of rows (`parts_of`), or 64 KB to 4 MB of values where they lie side by side, stepped in
+  parallel and joined as a balanced tree. The cut is a function of the shape alone, so a float sum has the same digits
+  whatever the thread count and wherever the operand lives.
+- **Columns** are cut into blocks of rows by panels of columns (`column_parts`), in parallel: lanes, or 64 columns transposed at a
+  time, or 64 x 64 bits at a time.
+- **A symmetric kind** is read by its stored half: each value and its mirror in one call (one line), or each stored row as
+  a row's part and as a part of every column it crosses (`mirrored_totals`).
+- **Bits** are counted by words (`picked`), a bit triangle's as a whole by the order layer.
+- **A pending element-wise result** is stepped as its rows are made (`made_total`); nothing n x n is written.
+
 The result is a triangle along the rows of an upper triangle or a diagonal when the step keeps zeros; otherwise
 dense. A transposed operand is walked as stored along the other axis and the result transposed (the entry does this).
 
 ## Memory and disk
 
-The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "stream: pieces"). A band is as many rows as
+The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "stream: pieces", "stream: parts", "stream: columns",
+"stream: mirrored lines"). A band is as many rows as
 the plan grants, so it shrinks when memory is tight; the values do not depend on it. A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
-checked between bands.
+checked between bands. A dense file's merged parts each walk their own rows by a cursor (`PartRows`): a band holds only two such
+parts, which would leave the other threads idle.
 
 ## The running sums' own rules
 
@@ -84,13 +112,10 @@ Each is an option that a step declares. A step that does not declare it compiles
 
 | option | declared by | what changes |
 |---|---|---|
-| no result | `Result = void` | the sink is left out and `o` with it |
-| merged parts | `merge(State&, const State&)` | long lines may be split into parts fixed by the shape, joined in order |
-| early stop | `done(const State&)` | asked between spans; stops the walk |
 | N operands | `Value` spans as an array | `cut_row` cuts where the nearest operand's piece ends; `walk_bands` already takes several |
-| bits as values | `picked(...)` | bits and constants reach the step without being written out |
 | bits as a result | `Result = bool` | the sink is `io::Bits` |
 | several results | a tuple as `Result` | one sink each |
 
-`run`, `along_rows`, `one_line` and `columns` stay; reduce extends them and does not copy them. When the last family has
-moved, `MapFamily.hpp`, `ZipFamily.hpp` and `ReduceFamily.hpp` keep only their steps.
+Reduce attached this way: `cut_row`, `rows_block`, `each_tile` and the band walk serve steps with and without a result, and
+`ReduceFamily.hpp` keeps the accumulators' entry and one adapter (`Transposed`). When the last family has moved, `MapFamily.hpp` and
+`ZipFamily.hpp` keep only their steps.

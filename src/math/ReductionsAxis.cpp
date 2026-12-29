@@ -26,7 +26,7 @@ namespace pycauset {
 //            the view's dtype; ptp of integers exact, OverflowError past the dtype); any / all
 //            bool; argmax / argmin / count_nonzero / count_notnan int64; sqdev (var's sum of
 //            squared deviations from each line's mean, one pass) float64
-//   kernel:  reduce::each_row / reduce::each_column with the whole-matrix accumulators; a
+//   kernel:  reduce::each_row / each_column with the whole-matrix accumulators; a
 //            symmetric matrix's columns are its rows
 namespace {
 
@@ -213,7 +213,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
         // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
-        // (causal n = 4096: 0.5 ms, each_column's bit blocks 1.4) and for the sums of bits read
+        // (causal n = 4096: 0.5 ms, the loop's bit blocks 1.4) and for the sums of bits read
         // with explicit reads (the other reductions read their lines through the mapping).
         if (op == "sum" && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
         out = axis_lines<C>(a, op, by_rows, axis, dt);

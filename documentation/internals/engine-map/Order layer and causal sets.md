@@ -359,7 +359,7 @@ sequenceDiagram
   `closure_block_multiply`. `closure_int_matvec` (`:278-305`) makes two matvecs (one on a
   `transposed_clone`), not one closure pass.
 - `Reductions.cpp`: `count_ones` (`:75-77`) and `relation_extremes` (`:444-470`, only for
-  pending relations); `ReduceFamily.hpp:543-545` (value counts of a two-valued triangle from
+  pending relations); `StreamFamily.hpp` `whole_total` (value counts of a two-valued triangle from
   `relation_count`); `ReductionsAxis.cpp:82`, `:190` (axis sums of a pending relation refuse
   the line readers and go to the caller's product route, `ones @ C`). Every other axis
   reduction of a pending C (`any`, `max`, `count_nonzero` along an axis) reads the storage and
@@ -414,7 +414,7 @@ layer; "part" = some of it; "no" = local; "n/a" = not applicable.
 | `C @ X`, `X @ C`, `iD @ X`, w at most 64 (`closure_block_product`) | yes (`promotion::resolve` Matmul) | yes | part: `read_rows` of X into a `std::vector<complex>`; a relation pass per 16 columns (`MatVec.cpp:1326-1340`) | no own plan | own (`kChunk = 16`) | part: result built from a `std::vector` (`:1324`) | no: `std::vector` | yes | yes |
 | eigensolver block product (`closure_block_multiply`, OneDigit) | yes (`kOneDigit`) | yes | as products | part: Krylov's `krylov_cost` plan; `build_for_passes` before it (`CpuBlockKrylov.cpp:469-471`) | part | n/a | as products | yes | yes: builds bits when 4+ passes, no chart, `derived_fits` |
 | `sum(C)`, `relation_fraction` (`count_ones` then `relation_count`) | yes (int128) | yes | yes: `pass()` with StoredRows, lists' length, or the sweep | no | own (256 ranges) | n/a | `std::vector` partials | yes | yes: cached as `sum` (`Reductions.cpp:142`) |
-| value counts of a two-valued triangle (`ReduceFamily.hpp:543`) | yes | yes | yes (`relation_count`) | no | n/a | n/a | n/a | yes | not cached separately |
+| value counts of a two-valued triangle (`StreamFamily.hpp` `whole_total`) | yes | yes | yes (`relation_count`) | no | n/a | n/a | n/a | yes | not cached separately |
 | `min` / `max` of C or `k * C` (`relation_extremes`) | part: int128 cells | yes | yes (`relation_count`) | no | n/a | n/a | n/a | yes | part: pending only, not cached (`Reductions.cpp:444-470`) |
 | axis `sum` of a pending C (`ReductionsAxis.cpp:190`) | yes | yes | yes (product route) | caller's | caller's | caller's | caller's | yes | yes; other axis reductions build the bits |
 | `c.links()` (`transitive_reduction`, `links`) | n/a (bits) | yes (`cls::causal`) | part: cursor through the mapping (no StoredRows); probe; chart | no (`derived_fits` only) | own (`kProbeLinksFrom`, ranges of 8) | part: `EdgesBuilder` (`std::vector`), no sink | no: `std::vector covered` per range (`Reduction.cpp:95`) | yes | yes: cached `links`; a new L object per call (`CausalMatrix.cpp:49`) |

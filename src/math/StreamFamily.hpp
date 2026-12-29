@@ -14,18 +14,47 @@
 //     void across(Value* z, const Value* x, uint64_t len, Result* o, bool first) const;
 //                                                                           // the next value of len lines
 //     bool zeros_stay(Value zero) const;  // whether a line that starts with zeros gives 0 for each
+// A step whose Result is void keeps each line's running value and nothing else; the State then takes the values
+// itself and says what it needs (its options: below):
+//     State begin(uint64_t line) const;
+//     State: void values(const C* x, uint64_t len, Mirror m);              // a span (m: what it also stands for)
+//            void scaled(const C* x, uint64_t len, double k, Mirror m);    // C(double(x) * k) (floats)
+//            void repeat(C v, uint64_t count, Mirror m);                   // count times v
+//            void merge(const State& next);  bool done() const;            // the next part's; nothing can change it
+//            static constexpr bool kCounts;  bool covers(C v) const;       // not kCounts: v would change nothing
+//            static constexpr bool kNegates, kConjugates, kExact, kMirrorBlind, kPositions;  // (the last four optional)
+//            void at(uint64_t k, uint64_t step);                           // kPositions: where the next values are
+//            Lane, lanes(z, x, len), absorb(z), join(z, y), kLanesFrom;    // down the columns, a row at a time
 // x and o may be the same storage (out= the operand itself): element k is read before it is written.
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cmath>
+#include <complex>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <type_traits>
+#include <vector>
 
 #include "MapFamily.hpp"
 #include "Values.hpp"
 #include "ZipFamily.hpp"
+#include "../compute/cpu/CpuKernelsCommon.hpp"
+#include "pycauset/core/BitWords.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
+#include "pycauset/math/Access.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
+#include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset::stream {
 
@@ -56,6 +85,19 @@ Rows rows_by(const zip::Side<C>& S) {
     return !S.bits && (S.r.tiles() || S.r.reads_rows()) ? Rows::Bulk : Rows::Single;
 }
 
+// Row i's columns [j0, j1) as values into `to`, whatever they are stored as.
+template <typename C>
+void fill_row(const zip::Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1, zip::Lazy<C>& one, C* to) {
+    for (uint64_t j = j0; j < j1;) {
+        const zip::Piece<C> p = zip::piece_of(S, i, j, j1, one);
+        const uint64_t e = std::min(p.end, j1);
+        if (p.mode == zip::Mode::Const) std::fill(to, to + (e - j), p.value);
+        else if (p.mode == zip::Mode::Bits) select_words(p.run.words, p.run.bit0, e - j, p.run.v0, p.run.v1, to);
+        else if (const C* x = S.r.segment(i, j, e, to); x != to) std::copy(x, x + (e - j), to);
+        to += e - j, j = e;
+    }
+}
+
 // Rows [i0, i1), n wide, side by side: the storage itself where it holds them so in C, else in buf.
 template <typename C>
 const C* rows_block(const zip::Side<C>& S, Rows by, uint64_t i0, uint64_t i1, uint64_t n, C* buf) {
@@ -65,16 +107,7 @@ const C* rows_block(const zip::Side<C>& S, Rows by, uint64_t i0, uint64_t i1, ui
         if (S.r.rows(i0, i1, buf)) return buf;
     }
     zip::Lazy<C> one(1);
-    for (uint64_t i = i0; i < i1; ++i)
-        for (uint64_t j = 0; j < n;) {
-            const zip::Piece<C> p = zip::piece_of(S, i, j, n, one);
-            const uint64_t e = std::min(p.end, n);
-            C* const to = buf + (i - i0) * n + j;
-            if (p.mode == zip::Mode::Const) std::fill(to, to + (e - j), p.value);
-            else if (p.mode == zip::Mode::Bits) select_words(p.run.words, p.run.bit0, e - j, p.run.v0, p.run.v1, to);
-            else if (const C* x = S.r.segment(i, j, e, to); x != to) std::copy(x, x + (e - j), to);
-            j = e;
-        }
+    for (uint64_t i = i0; i < i1; ++i) fill_row(S, i, 0, n, one, buf + (i - i0) * n);
     return buf;
 }
 
@@ -86,16 +119,189 @@ uint64_t band_rows(Rows by, uint64_t rows, uint64_t n, uint64_t most, uint64_t v
     return values::walk_tile(rows, std::clamp<uint64_t>(kBandBytes / (n * sizeof(C)), 1, std::max(most, values / n)));
 }
 
+// ---- Steps without a result (Result = void): each line's running value is kept, and is the answer.
+
+// What a value read stands for besides itself: its mirror's in a symmetric kind read by its stored half.
+enum class Mirror { None, Same, Negated, Conjugated, NegConjugated };
+
+// The options a running value declares (each off where it says nothing):
+template <typename St>  // it needs each value's place (at)
+inline constexpr bool positions_v = requires { requires St::kPositions; };
+template <typename St>  // down the columns it takes a row at a time into a lane a column
+inline constexpr bool lanes_v = requires { typename St::Lane; requires !std::is_void_v<typename St::Lane>; };
+template <typename St>  // a value and any mirror of it are the same to it
+inline constexpr bool mirror_blind_v = requires { requires St::kMirrorBlind; };
+template <typename St>  // the same answer however its spans are grouped
+inline constexpr bool exact_v = requires { requires St::kExact; };
+template <typename St>  // it takes a span standing for its conjugate mirror too
+inline constexpr bool conjugates_v = requires { requires St::kConjugates; };
+// Whether its lanes also serve a packed kind's stored rows, and the order from which those are read
+// for lines in memory (mirrored_lines).
+template <typename St>
+inline constexpr bool lanes_first_v = requires { St::kLanesFrom; };
+inline constexpr uint64_t kMirroredRows = 6144;
+template <typename St>
+constexpr uint64_t mirrored_from() {
+    if constexpr (lanes_first_v<St>) return St::kLanesFrom;
+    else return kMirroredRows;
+}
+template <typename St, typename C, typename = void>
+struct LaneOf {
+    using type = C;
+};
+template <typename St, typename C>
+struct LaneOf<St, C, std::void_t<typename St::Lane>> {
+    using type = std::conditional_t<std::is_void_v<typename St::Lane>, C, typename St::Lane>;
+};
+// Lanes of two row blocks of a column as one: the running value's join, else their sum.
+template <typename St, typename Lane>
+inline void join_lane(Lane& z, const Lane& y) {
+    if constexpr (requires { St::join(z, y); }) St::join(z, y);
+    else z += y;
+}
+// Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
+inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
+
+// Tells a positional running value where its next values start (nothing for the others).
+template <typename St>
+PYCAUSET_SCALAR_INLINE void at(St& st, uint64_t k, uint64_t step = 1) {
+    if constexpr (positions_v<St>) st.at(k, step);
+}
+
+// x's mirror element under m (an integer's negation wraps: the class's one rule).
+template <typename C>
+PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
+    if constexpr (rules::Rules<C>::is_complex) {
+        if (m == Mirror::Conjugated) return std::conj(x);
+        if (m == Mirror::NegConjugated) return -std::conj(x);
+    }
+    if (m == Mirror::Negated) return SymmetricMatrix<C>::template mirror_as<Structure::ANTISYMMETRIC>(x);
+    return x;
+}
+
+// The mirror by which a's stored half gives the other half, by its class (no window, not transposed);
+// a complex factor breaks a conjugate one: k conj(x) is not conj(k x).
+inline Mirror stored_mirror(const MatrixBase& a) {
+    if (a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
+    const Structure s = a.get_structure();
+    if (s == Structure::SYMMETRIC) return Mirror::Same;
+    if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
+    if (a.get_scalar().imag() != 0.0) return Mirror::None;
+    return s == Structure::HERMITIAN ? Mirror::Conjugated : s == Structure::SKEW_HERMITIAN ? Mirror::NegConjugated : Mirror::None;
+}
+// Whether St may take a whole matrix by its stored half (a value and its mirror in one call). (Positions too:
+// an upper element comes before its mirror in C order.)
+template <typename St>
+Mirror half_mirror(const MatrixBase& a) {
+    const Mirror m = stored_mirror(a);
+    if (m == Mirror::Negated && !(St::kNegates || positions_v<St>)) return Mirror::None;
+    if ((m == Mirror::Conjugated || m == Mirror::NegConjugated) && !(conjugates_v<St> || positions_v<St>)) return Mirror::None;
+    return m;
+}
+
+namespace bits {
+// The set bits among len bits of w from bit b.
+inline uint64_t count(const uint64_t* w, uint64_t b, uint64_t len) {
+    uint64_t c = 0;
+    const uint64_t* p = w + b / 64;
+    const uint64_t r = b % 64;
+    if (r) {
+        const uint64_t m = std::min<uint64_t>(len, 64 - r);
+        c += cpu_detail::popcount_word((p[0] >> r) & low_bits(m));
+        len -= m;
+        ++p;
+    }
+    c += cpu_detail::popcount_bits(p, len);
+    return c;
+}
+
+// Whether len bits of w from bit b include a set one / a clear one (a scan that stops once both
+// are seen).
+inline void seen(const uint64_t* w, uint64_t b, uint64_t len, bool& one, bool& zero) {
+    const auto partial = [&](uint64_t q, uint64_t r, uint64_t m) {  // m bits of word q from bit r
+        const uint64_t mask = low_bits(m), v = (w[q] >> r) & mask;
+        one = one || v != 0;
+        zero = zero || v != mask;
+    };
+    uint64_t k = 0;
+    if (b % 64 && len) {
+        const uint64_t m = std::min<uint64_t>(len, 64 - b % 64);
+        partial(b / 64, b % 64, m);
+        k = m;
+    }
+    // Whole words, 8 at a time (a word at a time with its shift ran at 1.3 bytes a cycle).
+    const uint64_t* p = w + (b + k) / 64;
+    const uint64_t words = (len - k) / 64;
+    for (uint64_t q = 0; q < words && !(one && zero);) {
+        const uint64_t e = std::min(words, q + 8);
+        uint64_t any = 0, all = ~uint64_t{0};
+        for (; q < e; ++q) any |= p[q], all &= p[q];
+        one = one || any != 0;
+        zero = zero || all != ~uint64_t{0};
+    }
+    k += words * 64;
+    if (k < len && !(one && zero)) partial((b + k) / 64, 0, len - k);
+}
+
+// The first set (one) or clear (!one) bit among len bits of w from bit b: its offset, or len.
+inline uint64_t first(const uint64_t* w, uint64_t b, uint64_t len, bool one) {
+    const uint64_t flip = one ? 0 : ~uint64_t{0};
+    for (uint64_t k = 0; k < len;) {
+        const uint64_t q = (b + k) / 64, r = (b + k) % 64, m = std::min<uint64_t>(len - k, 64 - r);
+        const uint64_t mask = low_bits(m), v = ((w[q] ^ flip) >> r) & mask;
+        if (v) return k + static_cast<uint64_t>(std::countr_zero(v));
+        k += m;
+    }
+    return len;
+}
+}  // namespace bits
+
+// A run of bits as its two values, without writing them out: how often each occurs, whether each does, or
+// where each occurs first (k: the run's place).
+template <typename St, typename C>
+void picked(St& st, const typename values::Reader<C>::BitRun& r, uint64_t len, Mirror m, uint64_t k) {
+    if constexpr (positions_v<St>) {
+        for (const bool one : {true, false}) {
+            if (st.covers(one ? r.v1 : r.v0)) continue;
+            const uint64_t q = bits::first(r.words, r.bit0, len, one);
+            if (q < len) st.at(k + q), st.repeat(one ? r.v1 : r.v0, 1, m);
+        }
+    } else if constexpr (St::kCounts) {
+        const uint64_t ones = bits::count(r.words, r.bit0, len);
+        if (ones) st.repeat(r.v1, ones, m);
+        if (len > ones) st.repeat(r.v0, len - ones, m);
+    } else {
+        bool one = st.covers(r.v1), zero = st.covers(r.v0);
+        const bool need_one = !one, need_zero = !zero;
+        if (need_one || need_zero) bits::seen(r.words, r.bit0, len, one, zero);
+        if (need_one && one) st.repeat(r.v1, 1, m);
+        if (need_zero && zero) st.repeat(r.v0, 1, m);
+    }
+}
+
 // Row i's columns [j0, j1) through the step, cut where the operand's values, bits and constants
-// meet; o[j] is the result's (i, j); `row`: the row's values where they were read in bulk.
+// meet; o[j] is the result's (i, j); `row`: the row's values where they were read already. A step without a
+// result: `to` what each value also stands for, column j at place base + j, a run of bits by its two values, a real
+// factor in the step's own loop.
 template <typename Step, typename C, typename Out>
 void cut_row(const Step& step, typename Step::State& st, const zip::Side<C>& S, uint64_t i, uint64_t j0, uint64_t j1,
-             zip::Scratch<C>& sc, const C* row, Out* o) {
+             zip::Scratch<C>& sc, const C* row, Out* o, [[maybe_unused]] Mirror to = Mirror::None, [[maybe_unused]] uint64_t base = 0) {
     for (uint64_t j = j0; j < j1;) {
         const zip::Piece<C> p = zip::piece_of(S, i, j, j1, sc.a);
         const uint64_t e = std::min(p.end, j1);
-        if (p.mode == zip::Mode::Const) step.repeat(st, p.value, e - j, o + j);
-        else step.span(st, zip::values_of(S, p, i, j, e, sc.a, sc.sa, row, 0), e - j, o + j);
+        if constexpr (std::is_void_v<typename Step::Result>) {
+            at(st, base + j);
+            const C* x = nullptr;
+            if constexpr (rules::Rules<C>::scaled_reads)
+                if (p.mode == zip::Mode::Values && !row && (x = S.r.scaled_row(i, j))) st.scaled(x, e - j, S.r.scale(), to);
+            if (p.mode == zip::Mode::Const) st.repeat(p.value, e - j, to);
+            else if (p.mode == zip::Mode::Bits) picked<typename Step::State, C>(st, p.run, e - j, to, base + j);
+            else if (!x) st.values(zip::values_of(S, p, i, j, e, sc.a, sc.sa, row, 0), e - j, to);
+        } else if (p.mode == zip::Mode::Const) {
+            step.repeat(st, p.value, e - j, o + j);
+        } else {
+            step.span(st, zip::values_of(S, p, i, j, e, sc.a, sc.sa, row, 0), e - j, o + j);
+        }
         j = e;
     }
 }
@@ -204,6 +410,18 @@ ResultClass result_class(const Step& step, const MatrixBase& a, Lines lines) {
     return {Structure::TRIANGULAR, r.columns(0).j0 == 0};
 }
 
+// Tiles of rows in parallel, body(i0, i1), in the bands the stored-rows source holds (ONE_READ_PATH.md);
+// `cost`: a row's work; `scratch`: the bytes a tile takes of its own.
+template <typename C, typename Body>
+void each_tile(const zip::Side<C>& S, uint64_t rows, uint64_t tile, uint64_t cost, uint64_t scratch, const Body& body) {
+    const core::Plan held_scratch = core::Plan::loop("stream: tiles", (rows + tile - 1) / tile, scratch);
+    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
+        ParallelBlocks(t1 - t0, tile * cost, [&](size_t b0, size_t b1) {
+            for (uint64_t t = t0 + b0; t < t0 + b1; ++t) body(t * tile, std::min(rows, (t + 1) * tile));
+        });
+    }, S.r);
+}
+
 // A line along each row: tiles of rows in parallel. A triangular result stores columns [first, n) of
 // row i; what lies before them is the operand's structural zero (the caller chose the class for it) and goes
 // into the running value only.
@@ -215,8 +433,7 @@ void along_rows(const Step& step, const zip::Side<C>& S, Rows by, uint64_t rows,
                         (by != Rows::Single || (n <= kShortRow && !S.r.bit_triangle()));
     const uint64_t some = std::clamp<uint64_t>(kBlock / n, 1, tile);  // rows written at once
     const uint64_t read = by == Rows::Bulk ? tile : blocks && !S.r.contiguous() ? some : 0;  // rows read at once into a buffer
-    const auto one_tile = [&](uint64_t t) {
-        const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
+    const auto one_tile = [&](uint64_t i0, uint64_t i1) {
         const core::PoolScratch<C> buf(std::min(read, i1 - i0) * n);
         const C* bulk = by == Rows::Bulk ? rows_block(S, by, i0, i1, n, buf.get()) : nullptr;
         if (blocks) {
@@ -245,21 +462,14 @@ void along_rows(const Step& step, const zip::Side<C>& S, Rows by, uint64_t rows,
             }
         }
     };
-    // (One tile's rows and row buffers for each thread at once.)
-    const core::Plan held_scratch = core::Plan::loop("stream: tiles", (rows + tile - 1) / tile,
-                                                     read * n * sizeof(C) + zip::scratch_bytes<C>(piece, piece, 1));
-    // The tiles in bands the stored-rows source holds (ONE_READ_PATH.md).
-    values::walk_bands(rows, tile, [&](uint64_t t0, uint64_t t1) {
-        ParallelBlocks(t1 - t0, tile * n, [&](size_t b0, size_t b1) {
-            for (size_t t = b0; t < b1; ++t) one_tile(t0 + t);
-        });
-    }, S.r);
+    each_tile(S, rows, tile, n, read * n * sizeof(C) + zip::scratch_bytes<C>(piece, piece, 1), one_tile);
 }
 
-// The family's one entry: a's elements through the step, stored as dt (Step::Result) in class c
+// The entry of a step with a result: a's elements through the step, stored as dt (Step::Result) in class c
 // (result_class): the destination's storage where one is open (out=), else new storage, each stored
 // element written once. One line's result is one row. The call's plan is the caller's.
 template <typename Step>
+    requires(!std::is_void_v<typename Step::Result>)
 std::unique_ptr<MatrixBase> run(const Step& step, const MatrixBase& a, Lines lines, DataType dt, ResultClass c) {
     using C = typename Step::Value;
     const uint64_t rows = a.rows(), n = a.cols();
@@ -281,6 +491,771 @@ std::unique_ptr<MatrixBase> run(const Step& step, const MatrixBase& a, Lines lin
     else if (lines == Lines::Columns) columns(step, S, by, rows, n, dst);
     else along_rows(step, S, by, rows, n, c, dst);
     stored.finish();
+    return out;
+}
+
+// Merged parts, fixed by the shape alone, as a balanced tree in order (pairwise: a long float sum keeps
+// its accuracy, and no value depends on the thread count).
+template <typename St>
+St merge_parts(const std::vector<St>& part, size_t lo, size_t hi) {
+    if (hi - lo == 1) return part[lo];
+    const size_t mid = lo + (hi - lo) / 2;
+    St left = merge_parts(part, lo, mid);
+    left.merge(merge_parts(part, mid, hi));
+    return left;
+}
+
+// The parts of one line through all the rows: tiles of `tile` rows, each row in `spans` column spans of
+// `span` columns. At least kPartCost values a part (bits count a 32nd: a popcount), at most 64 of them; a
+// few long rows (a vector) cut into column spans instead.
+inline constexpr uint64_t kPartCost = uint64_t{1} << 12;
+struct Parts {
+    uint64_t tile, spans, span, tiles;
+};
+inline Parts parts_of(uint64_t rows, uint64_t n, bool bits) {
+    const uint64_t row_cost = bits ? (n + 31) / 32 : n;
+    const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
+    uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows), spans = 1;
+    if (rows < 32 && rows * row_cost >= 2 * target) spans = std::clamp<uint64_t>(row_cost / target, 1, 64), tile = 1;
+    uint64_t span = (n + spans - 1) / spans;
+    span = (span + 63) / 64 * 64;
+    spans = (n + span - 1) / span;
+    return {tile, spans, span, (rows + tile - 1) / tile};
+}
+
+// One line whose values lie side by side (stored, before a real factor `scale`, or made: a pending
+// result's rows): parts of a 256th, 64 KB to 4 MB (a piece of a file, at most 64 MB, then holds many for the
+// pool), walked through the stored-rows source. Stops once a part is done (not with positions: a
+// later part's answer must not hide an earlier one).
+template <typename Step, typename C>
+typename Step::State flat_total(const Step& step, uint64_t total, const C* flat, const MatrixBase* stored,
+                                const io::MadeRows& made, const double* scale = nullptr) {
+    using St = typename Step::State;
+    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C),
+                                              std::min<uint64_t>((total + 255) / 256, (uint64_t{4} << 20) / sizeof(C)));
+    std::vector<St> part((total + chunk - 1) / chunk, step.begin(0));
+    const std::optional<core::ReadRoute> route = io::explicit_route(stored, flat);  // (a file that does not stay in memory)
+    io::Pieces pieces = map::flat_pieces(total, chunk, sizeof(C), made.make || route);
+    std::atomic<bool> stop{false};
+    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), route.has_value()), std::move(pieces), io::Passes::once, made,
+                   route ? &*route : nullptr)
+        .for_each_while([&](const io::RowPiece& q) {
+            const uint64_t c0 = q.r0 / chunk;
+            ParallelForFew((q.r1 + chunk - 1) / chunk - c0, [&](size_t i) {  // (a piece may hold a few parts)
+                if (stop.load(std::memory_order_relaxed)) return;
+                St& st = part[c0 + i];
+                const uint64_t k0 = (c0 + i) * chunk, len = std::min(total, k0 + chunk) - k0;
+                const C* x = reinterpret_cast<const C*>(q.data) + (k0 - q.r0);
+                at(st, k0);
+                bool taken = false;
+                if constexpr (rules::Rules<C>::scaled_reads)
+                    if (scale) st.scaled(x, len, *scale, Mirror::None), taken = true;
+                if (!taken) st.values(x, len, Mirror::None);
+                if (!positions_v<St> && st.done()) stop.store(true, std::memory_order_relaxed);
+            });
+            return !stop.load(std::memory_order_relaxed);
+        });
+    return merge_parts(part, 0, part.size());
+}
+
+// One line through a pending element-wise result whose rows its operands give (elementwise_rows): the
+// rows made a panel at a time and stepped as the stored result's would be (the same parts and calls: the
+// same digits), nothing n x n written (catalog 574). Dense, a symmetric kind (its upper half) or an upper
+// triangle; none where the stored result would be read otherwise. (No reader: it would compute the result.)
+template <typename Step, typename C = typename Step::Value>
+std::optional<typename Step::State> made_total(const Step& step, const ElementwiseRows& src, const MatrixBase& a) {
+    using St = typename Step::State;
+    const uint64_t rows = a.rows(), n = a.cols();
+    const Structure s = a.get_structure();
+    if (positions_v<St> || src.dtype != MatrixTraits<C>::data_type || a.is_transposed() || a.is_subview() ||
+        a.is_conjugated() || a.get_scalar() != std::complex<double>(1.0, 0.0))
+        return std::nullopt;
+    if (s == Structure::DENSE) return flat_total(step, rows * n, static_cast<const C*>(nullptr), nullptr, made_rows(src));
+    Mirror m = half_mirror<St>(a);
+    const bool upper = m != Mirror::None;
+    if (!St::kCounts && m == Mirror::Same) m = Mirror::None;
+    const Parts pt = parts_of(rows, n, false);
+    if ((!upper && s != Structure::TRIANGULAR) || rows != n || pt.spans != 1) return std::nullopt;
+    const auto& tri = cls::expect<TriangularMatrixBase>(a);
+    const bool diag = s != Structure::TRIANGULAR || tri.has_diagonal();
+    const access::Layout L = access::packed_layout(tri, sizeof(C), nullptr, src.bytes, false);  // (rows made: no base)
+    io::Pieces pieces{{0}};  // panels of whole parts, about 64 MB of stored rows each
+    for (uint64_t t = 1; t < pt.tiles; ++t)
+        if (L.offset(t * pt.tile) - L.offset(pieces.starts.back()) >= io::kStreamPieceBytes) pieces.starts.push_back(t * pt.tile);
+    pieces.starts.push_back(rows);
+    std::vector<St> part(pt.tiles, step.begin(0));
+    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::RowPiece& q) {
+        ParallelFor(q.r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
+            St st = step.begin(0);
+            for (uint64_t i = t * pt.tile; i < std::min(rows, (t + 1) * pt.tile); ++i) {
+                const C* x = reinterpret_cast<const C*>(q.data + (L.offset(i) - L.offset(q.r0)));
+                const uint64_t j0 = diag ? i : i + 1;  // the row's first stored column
+                if (!upper && j0 > 0) st.repeat(C(0), std::min(j0, n), Mirror::None);
+                const uint64_t own = upper && m != Mirror::None ? 1 : n - std::min(j0, n);  // (the diagonal stands for itself)
+                if (own) st.values(x, own, Mirror::None);
+                if (j0 + own < n) st.values(x + own, n - j0 - own, m);
+            }
+            part[t] = st;
+        });
+    });
+    return merge_parts(part, 0, part.size());
+}
+
+// The rows of a dense file past the memory for parts that are walked side by side, each by its own cursor of
+// the stored-rows source (the next piece read while this one is stepped), the values from the piece. A
+// band walk (values::walk_bands) holds a 32nd of the operand, two such parts: one or two threads. `on`
+// false for anything else (`allowed`: what the caller reads the operand by allows it).
+template <typename C>
+struct PartRows {
+    const zip::Side<C>& S;
+    uint64_t n;
+    bool on = false;
+    access::Layout stored;
+    core::ReadRoute route;
+    PartRows(const MatrixBase& a, const zip::Side<C>& s, bool allowed) : S(s), n(a.cols()) {
+        bool dense = allowed && !S.bits && S.r.reads_stored();
+        if constexpr (rules::Rules<C>::scaled_reads) dense = dense && !S.r.scaled_row(0, 0);
+        const auto L = dense ? io::dense_file_rows(a) : std::nullopt;
+        if (!L) return;
+        const std::optional<io::Walk> walk = io::walk_of(a, L->base, 0, L->bytes);
+        if ((on = walk.has_value())) stored = *L, route = walk->route;
+    }
+    // Rows [i0, i1) in pieces of whole groups of `step` rows from i0: f(r0, r1, x) while it returns true.
+    template <typename F>
+    void rows(uint64_t i0, uint64_t i1, uint64_t step, F&& f) const {
+        const uint64_t per = piece_rows(step);
+        io::Pieces pieces{{i0}};
+        for (uint64_t r = i0; r < i1;) pieces.starts.push_back(r = std::min(i1, r + per));
+        const io::StoredRows rs(stored, std::move(pieces), io::Passes::once);
+        io::StoredRows::Cursor cur(rs, route);
+        for (size_t p = 0; p < rs.pieces(); ++p) {
+            const io::RowPiece q = cur.get(p);
+            if (p + 1 < rs.pieces()) cur.prefetch(p + 1);
+            const core::PoolScratch<C> buf((q.r1 - q.r0) * n);
+            if (!f(q.r0, q.r1, S.r.from_stored(q.r0, q.r1, q.data, buf.get()))) return;
+        }
+    }
+    uint64_t piece_rows(uint64_t step) const {
+        return std::max<uint64_t>(1, io::kScanPieceBytes / (step * stored.stride)) * step;
+    }
+    uint64_t scratch_bytes(uint64_t step) const { return on ? piece_rows(step) * n * sizeof(C) : 0; }
+};
+
+// One line through all the rows, in parts (parts_of) stepped side by side: a symmetric kind by its stored half.
+template <typename Step, typename C>
+typename Step::State one_total(const Step& step, const MatrixBase& a, zip::Side<C>& S) {
+    using St = typename Step::State;
+    const uint64_t rows = a.rows(), n = a.cols();
+    // (m: what each off-diagonal element stands for; to a step that asks only which values occur, a symmetric
+    // matrix's upper half holds them all.)
+    Mirror m = half_mirror<St>(a);
+    const bool upper = m != Mirror::None;
+    if (!St::kCounts && m == Mirror::Same) m = Mirror::None;
+    const std::unique_ptr<MatrixBase> lower = upper ? nullptr : zip::lower_bits(S);  // (a closure in full rows)
+    const Rows by = upper ? Rows::Single : rows_by(S);
+    const Parts pt = parts_of(rows, n, S.bits);
+    const uint64_t parts = pt.tiles * pt.spans, width = S.r.segments_cheap() ? pt.span : n;
+    std::vector<St> part(parts, step.begin(0));
+    // Done, or every value a two-valued operand can take is in. (A mirror's positions come out of C order: a
+    // part's first nan is not the first.)
+    constexpr bool kPlaced = positions_v<St>;
+    const bool in_order = !(kPlaced && m != Mirror::None);
+    C vals[6];
+    const int nv = St::kCounts || !in_order ? 0 : S.r.value_set(vals);
+    const auto finished = [&](const St& st) {
+        if (st.done()) return in_order;
+        for (int q = 0; q < nv; ++q)
+            if (!st.covers(vals[q])) return false;
+        return nv > 0;
+    };
+    const PartRows<C> file(a, S, !upper && by != Rows::Bulk && pt.spans == 1);
+    const bool bulk = by == Rows::Bulk;
+    const core::Plan held_scratch = core::Plan::loop(
+        "stream: parts", parts, std::max(file.scratch_bytes(1), (bulk ? pt.tile * n : 0) * sizeof(C)) + zip::scratch_bytes<C>(pt.span, width, 1));
+    // Row i's columns [jb, je) (x: the row, where it was read already).
+    const auto one_row = [&](St& st, uint64_t i, uint64_t jb, uint64_t je, const C* x, zip::Scratch<C>& sc) {
+        const auto cut = [&](uint64_t j0, uint64_t j1, Mirror to) {
+            if (j0 < j1) cut_row(step, st, S, i, j0, j1, sc, x, static_cast<C*>(nullptr), to, i * n);
+        };
+        if (!upper) return cut(jb, je, Mirror::None);
+        if (m == Mirror::None) return cut(std::max(jb, i), je, m);
+        if (i >= jb) cut(i, std::min(je, i + 1), Mirror::None);  // (the diagonal stands for itself)
+        const uint64_t j0 = std::max(jb, i + 1);
+        if constexpr (kPlaced) {
+            // The row's values, then their mirror at its own places: column i below the diagonal, (j, i) at j * n + i.
+            cut(j0, je, Mirror::None);
+            if (j0 >= je) return;
+            C* y = sc.sb.get();
+            fill_row(S, i, j0, je, sc.a, y);
+            for (uint64_t q = 0; q < je - j0; ++q) y[q] = mirrored_value(y[q], m);
+            st.at(j0 * n + i, n);
+            st.values(y, je - j0, Mirror::None);
+        } else {
+            cut(j0, je, m);
+        }
+    };
+    std::atomic<bool> stop{false};
+    const auto one_part = [&](uint64_t t) {
+        if (stop.load(std::memory_order_relaxed)) return;
+        const uint64_t i0 = t / pt.spans * pt.tile, i1 = std::min(rows, i0 + pt.tile);
+        const uint64_t jb = t % pt.spans * pt.span, je = std::min(n, jb + pt.span);
+        zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, je - jb);
+        St st = step.begin(0);
+        const auto some = [&](uint64_t r0, uint64_t r1, const C* x) {
+            for (uint64_t i = r0; i < r1; ++i) {
+                if (finished(st) || stop.load(std::memory_order_relaxed)) return false;
+                one_row(st, i, jb, je, x ? x + (i - r0) * n : nullptr, sc);
+            }
+            return true;
+        };
+        if (file.on) {
+            file.rows(i0, i1, 1, some);
+        } else {
+            const core::PoolScratch<C> buf(bulk ? (i1 - i0) * n : 0);
+            some(i0, i1, bulk ? rows_block(S, by, i0, i1, n, buf.get()) : nullptr);
+        }
+        if (!kPlaced && finished(st)) stop.store(true, std::memory_order_relaxed);
+        part[t] = st;
+    };
+    // (A two-valued operand usually shows all its values in its first rows: the first part on this thread, the
+    // rest only if it did not; waking the pool cost more than the scan.)
+    const auto run_parts = [&](uint64_t t0, uint64_t t1) {
+        uint64_t first = t0 * pt.spans;
+        const uint64_t last = std::min(parts, t1 * pt.spans);
+        if (first == 0 && nv > 0) one_part(first++);
+        if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, last, one_part);
+        return !stop.load(std::memory_order_relaxed);  // (stopped: the walk reads no later band)
+    };
+    if (file.on) run_parts(0, pt.tiles);
+    else values::walk_bands(rows, pt.tile, run_parts, S.r);
+    return merge_parts(part, 0, part.size());
+}
+
+// A line along each row: along_rows' tiles, each row's running value kept in out.
+template <typename Step, typename C>
+void row_totals(const Step& step, zip::Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
+    const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
+    const Rows by = rows_by(S);
+    bool scaled = false;  // (a factor the step applies in its own loop)
+    if constexpr (rules::Rules<C>::scaled_reads) scaled = S.r.scaled_row(0, 0) != nullptr;
+    const uint64_t tile = band_rows<C>(by, rows, n, 32, kBlock), some = std::clamp<uint64_t>(kBlock / n, 1, tile);
+    const uint64_t read = by == Rows::Bulk ? tile : by == Rows::Stored && !scaled ? some : 0;  // rows read at once
+    each_tile<C>(S, rows, tile, S.bits ? (n + 31) / 32 : n,
+                 (S.r.contiguous() ? 0 : read * n) * sizeof(C) + zip::scratch_bytes<C>(n, n, 1), [&](uint64_t i0, uint64_t i1) {
+        const core::PoolScratch<C> buf(S.r.contiguous() ? 0 : std::min(read, i1 - i0) * n);
+        zip::Scratch<C> sc(n, n, 1);
+        for (uint64_t r0 = i0; r0 < i1;) {
+            const uint64_t r1 = std::min(i1, r0 + std::max<uint64_t>(read, 1));
+            const C* x = read ? rows_block(S, by, r0, r1, n, buf.get()) : nullptr;
+            for (uint64_t i = r0; i < r1; ++i)
+                cut_row(step, out[i], S, i, 0, n, sc, x ? x + (i - r0) * n : nullptr, static_cast<C*>(nullptr));
+            r0 = r1;
+        }
+    });
+}
+
+// The lines of a packed kind (stored_mirror) from its stored rows, read once, in order, whichever way the lines
+// run: line q is column q above the diagonal, then row q from it. (Read as full rows, the lower half is the
+// stored columns, a value of every stored row's page: catalog 565, 569.) Blocks of rows of about
+// equal stored area side by side; a block's rows give each of its rows its row part, and each column right of
+// them a column part (lanes, or a span through a transposed tile); a line is its column parts in block order, then
+// its row part. The mirror applies to the column parts of rows and to the row parts of columns.
+// kScale (a complex factor over a conjugate or negated mirror): the stored rows are read without the view, and
+// each value off the diagonal is the view of its value or of its mirror (ViewValue.hpp).
+template <bool kScale, typename Step, typename C>
+void mirrored_totals(const Step& step, const zip::Side<C>& S, uint64_t n, Mirror m, bool by_rows, std::vector<typename Step::State>& out) {
+    using St = typename Step::State;
+    std::optional<zip::Side<C>> raw;
+    [[maybe_unused]] const std::complex<double> k = S.m.get_scalar();
+    [[maybe_unused]] const bool conj = S.m.is_conjugated(),
+        c64 = pycauset::visit_dtype_in<std::complex<float>>(S.m.get_data_type(), [](auto) {});  // the stored precision
+    if constexpr (kScale) raw.emplace(S.m, n, n, values::Reader<C>(S.m, 1.0, false));
+    const zip::Side<C>& R = kScale ? *raw : S;  // the stored rows' reader
+    const auto logical = [&](C x, Mirror to) {
+        const C y = mirrored_value(x, to);
+        if constexpr (kScale) {
+            const std::complex<double> z = scalar::to_complex_double(y);
+            using F = std::complex<float>;
+            using D = std::complex<double>;
+            return static_cast<C>(c64 ? (conj ? pycauset::detail::complex_view<2, true, F>(z, k) : pycauset::detail::complex_view<2, false, F>(z, k))
+                                      : (conj ? pycauset::detail::complex_view<2, true, D>(z, k) : pycauset::detail::complex_view<2, false, D>(z, k)));
+        } else {
+            return y;
+        }
+    };
+    // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
+    if (mirror_blind_v<St>) m = Mirror::Same;
+    const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
+    const bool copies = kScale || m != Mirror::Same;
+    // (Lanes where the step says they come first: the extremes' were 1.2-2.3x slower here than the tiles.)
+    constexpr bool kLanes = lanes_v<St> && lanes_first_v<St>;
+    using Lane = typename LaneOf<St, C>::type;
+    const uint64_t cap = std::max<uint64_t>(32, (uint64_t{64} << 20) / (n * sizeof(St)));  // (the blocks' running values: 64 MB)
+    const uint64_t nb = std::clamp<uint64_t>(n / 32, 1, std::min<uint64_t>(64, cap));
+    std::vector<uint64_t> first(nb + 1, n);  // block b's first row: the stored area above it is b / nb of the triangle's
+    const double area = 0.5 * static_cast<double>(n) * static_cast<double>(n + 1);
+    for (uint64_t b = 0; b < nb; ++b) {
+        const double left = area * static_cast<double>(nb - b) / static_cast<double>(nb);  // stored area from the row on
+        const double r = static_cast<double>(n) + 0.5 - std::sqrt(2.0 * left + 0.25);  // (n - i)(n - i + 1) / 2 = left
+        first[b] = std::min<uint64_t>(n, b == 0 ? 0 : static_cast<uint64_t>(std::max(0.0, std::ceil(r))));
+    }
+    for (uint64_t b = 1; b <= nb; ++b) first[b] = std::max(first[b], first[b - 1]);
+    std::vector<std::vector<St>> cols(nb);  // block b's column parts, for columns past its first row
+    constexpr uint64_t kW = 64;
+    const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / n, 8, 256), kS = th + 64 / sizeof(C);
+    const core::Plan held_scratch = core::Plan::loop(
+        "stream: mirrored lines", nb,
+        (th * n + (kLanes ? 0 : kS * kW) + (copies ? n : 0)) * sizeof(C) + (kLanes ? n * sizeof(Lane) : 0) + zip::scratch_bytes<C>(1, n, 1));
+    ParallelForFew(nb, [&](size_t b) {
+        const uint64_t i0 = first[b], i1 = first[b + 1];
+        if (i0 >= i1) return;
+        cols[b].reserve(n - i0);
+        for (uint64_t q = i0; q < n; ++q) cols[b].push_back(step.begin(q));
+        St* col = cols[b].data() - i0;  // (col[q] for q > i0)
+        zip::Scratch<C> sc(1, n, 1);
+        const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(copies ? n : 0);
+        const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
+        Lane* z = lanes.get();
+        if constexpr (kLanes) std::fill(z, z + n, Lane{});
+        uint64_t held = 0;
+        const auto absorb = [&] {
+            if constexpr (kLanes)
+                for (uint64_t c = i0 + 1; c < n; ++c) col[c].absorb(z[c]), z[c] = Lane{};
+            held = 0;
+        };
+        // len values standing for their mirror under `to` where that changes them.
+        const auto seen_as = [&](const C* x, uint64_t len, Mirror to) {
+            if (!kScale && to == Mirror::None) return x;
+            C* y = mir.get();
+            for (uint64_t q = 0; q < len; ++q) y[q] = logical(x[q], to);
+            return static_cast<const C*>(y);
+        };
+        for (uint64_t ra = i0; ra < i1; ra += th) {
+            const uint64_t rb = std::min(i1, ra + th);
+            // The stored rows [ra, rb) from their diagonals (row r at rows + (r - ra) * n, by column).
+            for (uint64_t i = ra; i < rb; ++i) {
+                C* row = rows.get() + (i - ra) * n;
+                fill_row(R, i, i, n, sc.a, row + i);
+                C d = row[i];  // (the diagonal through the view: its Hermitian rule)
+                if constexpr (kScale) fill_row(S, i, i, i + 1, sc.a, &d);
+                at(out[i], i);
+                out[i].values(&d, 1, Mirror::None);
+                if (i + 1 == n) continue;
+                at(out[i], i + 1);
+                out[i].values(seen_as(row + i + 1, n - i - 1, mr), n - i - 1, Mirror::None);
+            }
+            // Column c takes rows [ra, min(rb, c)).
+            if constexpr (kLanes) {
+                for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
+                    St::lanes(z + i + 1, seen_as(rows.get() + (i - ra) * n + i + 1, n - i - 1, mc), n - i - 1);
+                    if (++held >= kLaneRows) absorb();
+                }
+                continue;
+            }
+            C* t = T.get();
+            for (uint64_t c0 = ra + 1; c0 < n; c0 += kW) {
+                const uint64_t c1 = std::min(n, c0 + kW);
+                for (uint64_t i = ra; i < rb && i + 1 < c1; ++i) {
+                    const C* x = rows.get() + (i - ra) * n;
+                    for (uint64_t c = std::max(c0, i + 1); c < c1; ++c) t[(c - c0) * kS + (i - ra)] = logical(x[c], mc);
+                }
+                for (uint64_t c = c0; c < c1; ++c) {
+                    at(col[c], ra);
+                    col[c].values(t + (c - c0) * kS, std::min(rb, c) - ra, Mirror::None);
+                }
+            }
+        }
+        absorb();
+    });
+    const uint64_t mcols = std::max<uint64_t>(16, words_of(n));
+    ParallelFor(0, (n + mcols - 1) / mcols, [&](size_t t) {
+        for (uint64_t q = t * mcols; q < std::min(n, (t + 1) * mcols); ++q) {
+            uint64_t b = 0;
+            while (b < nb && !(first[b] < q && first[b] < first[b + 1])) ++b;
+            if (b == nb) continue;  // (line 0: no column part)
+            St line = cols[b][q - first[b]];
+            for (++b; b < nb && first[b] < q; ++b)
+                if (first[b] < first[b + 1]) line.merge(cols[b][q - first[b]]);
+            line.merge(out[q]);
+            out[q] = std::move(line);
+        }
+    });
+}
+
+// A two-valued operand's pieces of 64 rows, kept while the columns move right (a bit run or a constant serves
+// the next 64 columns too; piece_of per row and block cost more than the counting).
+template <typename C>
+struct PieceCache {
+    zip::Piece<C> p[64];
+    uint64_t from[64];
+    bool set[64] = {};
+    const zip::Piece<C>& get(const zip::Side<C>& S, uint64_t r, uint64_t i, uint64_t j, uint64_t j1, zip::Lazy<C>& buf) {
+        if (!set[r] || p[r].end <= j || p[r].mode == zip::Mode::Values) {
+            p[r] = zip::piece_of(S, i, j, j1, buf), from[r] = j, set[r] = true;
+        } else if (p[r].mode == zip::Mode::Bits) {
+            p[r].run.bit0 += j - from[r], from[r] = j;
+        }
+        return p[r];
+    }
+};
+
+// A block of h <= 64 rows from r0 by w <= 64 columns from j0 of a two-valued operand as bits: every row a bit run
+// of the same two values or a constant that is one of them (or every row the same constant), transposed
+// (cols[c]: column c's h bits). False when the block mixes others.
+template <typename C>
+bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h, uint64_t j0, uint64_t w, uint64_t j1,
+               zip::Lazy<C>& buf, uint64_t* cols, C& v0, C& v1) {
+    int pair = -1;
+    for (uint64_t r = 0; r < h; ++r) {
+        const zip::Piece<C>& p = pc.get(S, r, r0 + r, j0, j1, buf);
+        if (p.end < j0 + w || p.mode == zip::Mode::Values) return false;
+        if (pair < 0 && p.mode == zip::Mode::Bits) pair = static_cast<int>(r);
+    }
+    v0 = pair < 0 ? pc.p[0].value : pc.p[pair].run.v0, v1 = pair < 0 ? pc.p[0].value : pc.p[pair].run.v1;
+    std::fill(cols + h, cols + 64, uint64_t{0});
+    for (uint64_t r = 0; r < h; ++r) {
+        const zip::Piece<C>& p = pc.p[r];
+        if (p.mode == zip::Mode::Bits) {
+            if (!(p.run.v0 == v0 && p.run.v1 == v1)) return false;
+            cols[r] = zip::load_bits(p.run.words, p.run.bit0, w);
+        } else if (p.value == v0) {
+            cols[r] = 0;
+        } else if (pair < 0 || !(p.value == v1)) {
+            return false;
+        } else {
+            cols[r] = low_bits(w);
+        }
+    }
+    transpose_bits64(cols);
+    return true;
+}
+
+// How a merged step's columns are cut: blocks of `per` rows by panels of `pw` columns, a function of the shape
+// (and of how the rows are had), for memory and a file alike: a float product groups its values by it. Panels of
+// whole 64-column blocks first (a column's costs a part are paid once), then blocks of rows, about 64
+// parts in all; readers of whole rows, lanes (a row's values as stored) and bits one panel. Their running
+// values within 64 MB; blocks of at least 32 rows. A part is a block by a panel; on a file by whole panels 8-32 KB
+// of a row wide, taken in turn within each tile of `th` rows (panels as parts share the stored pages at
+// their edges, each read again by every part over them: a 51 GB float32 file 2.4-4 times).
+struct ColumnParts {
+    uint64_t pw, per, blocks, width, across, th;
+};
+template <typename St, typename C>
+ColumnParts column_parts(const MatrixBase& a, const zip::Side<C>& S, bool panels, uint64_t rows, uint64_t n) {
+    uint64_t np = panels ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
+    const uint64_t pw = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
+    np = (n + pw - 1) / pw;
+    uint64_t nb = std::clamp<uint64_t>((64 + np - 1) / np, 1, std::max<uint64_t>(1, rows / (S.bits ? 512 : 32)));
+    nb = std::min<uint64_t>(nb, std::max<uint64_t>(1, rows * pw >> (lanes_v<St> ? 15 : 12)));  // (lanes: 32K values a block)
+    nb = std::clamp<uint64_t>(nb, 1, std::max<uint64_t>(1, (uint64_t{64} << 20) / (n * sizeof(St))));
+    const uint64_t per = S.bits ? ((rows + nb - 1) / nb + 63) / 64 * 64 : (rows + nb - 1) / nb;  // (bits: whole 64-row blocks)
+    nb = (rows + per - 1) / per;
+    uint64_t gp = 1;  // panels a part
+    if (a.is_file_backed()) {
+        const uint64_t bytes = S.bits ? (pw + 7) / 8 : pw * sizeof(C);  // a panel's of a row
+        const uint64_t lo = (8192 + bytes - 1) / bytes, hi = (access::kRunBytes + bytes - 1) / bytes;
+        gp = std::clamp<uint64_t>(std::clamp<uint64_t>(np * nb / 32, lo, hi), 1, np);
+        debug_trace::log_only("reduce.columns: a file's runs");
+    }
+    const uint64_t width = gp * pw;
+    // Tiles of 256 rows, fewer for wide panels (a multiple of 64 for bits), 2^18 values at most.
+    const uint64_t th = std::max<uint64_t>(S.bits ? 64 : 1, std::min<uint64_t>(256, (uint64_t{1} << 18) / pw) / 64 * 64);
+    return {pw, per, nb, width, (n + width - 1) / width, th};
+}
+
+// A line down each column for a step whose parts merge (columns() is the walk of one whose values depend on
+// the order): blocks of rows by panels of columns (column_parts) side by side. In a part, tiles of rows:
+//   lanes   a running value with lanes takes each row's values (no transpose);
+//   values  else a tile is transposed 64 columns at a time, so a column's values are one span;
+//   bits    a two-valued operand by 64 x 64 bits (one bit transpose each): each column's ones and zeros
+//           counted (held a part long while the two values stay), or its first set and clear bit (positions); a
+//           block that is not bits as values.
+template <typename Step, typename C>
+void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint64_t rows, uint64_t n, std::vector<typename Step::State>& out) {
+    using St = typename Step::State;
+    using Lane = typename LaneOf<St, C>::type;
+    constexpr bool kLanes = lanes_v<St>, kPlaced = positions_v<St>;
+    const std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
+    const Rows by = rows_by(S);
+    const bool bulk = by == Rows::Bulk;
+    const C* const flat = S.r.contiguous();
+    const PartRows<C> file(a, S, true);
+    const ColumnParts cp = column_parts<St>(a, S, !kLanes && !bulk && !S.bits && (flat || S.r.segments_cheap()), rows, n);
+    const uint64_t nb = cp.blocks, pp = cp.across, pw = cp.pw, th = cp.th;
+    const bool walk = file.on && pp == 1;  // (whole rows; parts of a part of each row keep their runs in the mapping)
+    const bool buffered = !flat && !walk;
+    // Transposed tiles: column c's values at c * kS (one cache line past 256, an odd number of lines apart, so a
+    // row's scattered writes do not share cache sets).
+    constexpr uint64_t kW = 64, kS = 256 + 64 / sizeof(C);
+    const uint64_t hm = std::min(th, cp.per), wm = std::min(n, cp.width), nkm = S.bits && !kPlaced ? words_of(wm) : 0;
+    const core::Plan held_scratch = core::Plan::loop(
+        "stream: columns", nb * pp,
+        ((buffered ? hm * (bulk ? n : std::min(wm, pw)) : 0) + (kLanes ? 0 : kS * std::min(wm, kW)) + 2 * nkm + 1) * sizeof(C) +
+            (walk ? file.scratch_bytes(th) : 0) + nkm * (2 * 64 * sizeof(uint64_t) + 1),
+        kLanes ? nb * n * sizeof(Lane) : 0);
+    std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(kLanes ? nb : 0);  // (each made by its part: one panel)
+    // The running values of blocks 1.. (block 0: out) where a part adds to them: made by their part when it is the
+    // block's only one.
+    const bool own = !kLanes || S.bits || cp.per >= kLaneRows;
+    std::vector<std::vector<St>> later(own ? nb - 1 : 0);
+    const auto begun = [&] {
+        std::vector<St> v;
+        v.reserve(n);
+        for (uint64_t q = 0; q < n; ++q) v.push_back(step.begin(q));
+        return v;
+    };
+    if (pp > 1)
+        for (auto& l : later) l = begun();
+    ParallelForFew(nb * pp, [&](size_t t) {
+        const uint64_t b = t / pp, i0 = b * cp.per, i1 = std::min(rows, i0 + cp.per);
+        const uint64_t j0 = (t % pp) * cp.width, j1 = std::min(n, j0 + cp.width), w = j1 - j0;
+        if (own && pp == 1 && b > 0) later[b - 1] = begun();
+        St* st = b == 0 ? out.data() : own ? later[b - 1].data() : nullptr;
+        zip::Lazy<C> one(1);
+        const core::PoolScratch<C> buf(buffered ? std::min(th, i1 - i0) * (bulk ? n : std::min(w, pw)) : 0);
+        const core::PoolScratch<C> tile(kLanes ? 0 : kS * std::min(w, kW));
+        if constexpr (kLanes) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
+        Lane* z = kLanes ? lanes[b]->get() : nullptr;
+        if constexpr (kLanes) std::fill(z, z + n, Lane{});
+        C* T = tile.get();
+        uint64_t held = 0;  // rows added to the lanes since they were absorbed
+        const auto absorb = [&] {
+            if constexpr (kLanes)
+                for (uint64_t c = 0; c < w; ++c) st[j0 + c].absorb(z[c]), z[c] = Lane{};
+            held = 0;
+        };
+        // Columns [ca, cb) of rows [ra, rb) as values (x: whole rows from ra, where they were read already).
+        const auto values = [&](uint64_t ra, uint64_t rb, uint64_t ca, uint64_t cb, const C* x) {
+            uint64_t stride = n;
+            if (flat && !x) x = flat + ra * n;
+            else if (bulk && !x) x = rows_block(S, by, ra, rb, n, buf.get());
+            if (x) {
+                x += ca;
+            } else {
+                stride = std::min(w, pw);
+                for (uint64_t i = ra; i < rb; ++i) fill_row(S, i, ca, cb, one, buf.get() + (i - ra) * stride);
+                x = buf.get();
+            }
+            if constexpr (kLanes) {
+                for (uint64_t r = 0; r < rb - ra; ++r) {
+                    if constexpr (kPlaced) St::lanes(z + (ca - j0), x + r * stride, cb - ca, ra + r);  // (a row's position)
+                    else St::lanes(z + (ca - j0), x + r * stride, cb - ca);
+                }
+                held += rb - ra;
+                if (held >= kLaneRows) absorb();
+            } else {
+                for (uint64_t c0 = ca; c0 < cb; c0 += kW) {
+                    const uint64_t wc = std::min(kW, cb - c0);
+                    for (uint64_t r = 0; r < rb - ra; ++r) {
+                        const C* v = x + r * stride + (c0 - ca);
+                        for (uint64_t c = 0; c < wc; ++c) T[c * kS + r] = v[c];
+                    }
+                    for (uint64_t c = 0; c < wc; ++c) {
+                        at(st[c0 + c], ra);
+                        st[c0 + c].values(T + c * kS, rb - ra, Mirror::None);
+                    }
+                }
+            }
+        };
+        // Bits: each column's ones and zeros (of the values v0 / v1) until the values change, held by 64-column
+        // block (a triangle's blocks change values at its diagonal).
+        const uint64_t nk = S.bits && !kPlaced ? words_of(w) : 0;
+        const core::PoolScratch<uint64_t> counts(2 * nk * 64);
+        uint64_t* ones = counts.get();
+        uint64_t* zeros = ones + nk * 64;
+        std::fill(ones, ones + 2 * nk * 64, uint64_t{0});
+        const core::PoolScratch<C> cvs(2 * nk);  // a block's v0, v1
+        const core::PoolScratch<unsigned char> counting(nk);
+        std::fill(counting.get(), counting.get() + nk, static_cast<unsigned char>(0));
+        const auto flush = [&](uint64_t kb) {  // block kb's counts into its columns
+            if (!counting.get()[kb]) return;
+            const C cv0 = cvs.get()[2 * kb], cv1 = cvs.get()[2 * kb + 1];
+            for (uint64_t c = kb * 64; c < std::min(w, kb * 64 + 64); ++c) {
+                if (ones[c]) st[j0 + c].repeat(cv1, St::kCounts ? ones[c] : 1, Mirror::None);
+                if (zeros[c]) st[j0 + c].repeat(cv0, St::kCounts ? zeros[c] : 1, Mirror::None);
+                ones[c] = zeros[c] = 0;
+            }
+            counting.get()[kb] = 0;
+        };
+        PieceCache<C> cache;
+        const auto bit_rows = [&](uint64_t b0, uint64_t h) {  // rows [b0, b0 + h), h <= 64
+            const uint64_t all = low_bits(h);
+            std::fill(cache.set, cache.set + 64, false);
+            for (uint64_t c0 = j0; c0 < j1; c0 += 64) {
+                const uint64_t wc = std::min<uint64_t>(64, j1 - c0);
+                uint64_t cols[64];
+                C v0, v1;
+                if (!bit_block(S, cache, b0, h, c0, wc, j1, one, cols, v0, v1)) {
+                    values(b0, b0 + h, c0, c0 + wc, nullptr);
+                    continue;
+                }
+                if constexpr (kPlaced) {
+                    for (uint64_t c = 0; c < wc; ++c) {
+                        St& q = st[c0 + c];
+                        const uint64_t o = cols[c] & all, z0 = ~cols[c] & all;
+                        if (o && !q.covers(v1)) q.at(b0 + std::countr_zero(o)), q.repeat(v1, 1, Mirror::None);
+                        if (z0 && !q.covers(v0)) q.at(b0 + std::countr_zero(z0)), q.repeat(v0, 1, Mirror::None);
+                    }
+                } else {
+                    const uint64_t kb = (c0 - j0) / 64;
+                    C* cv = cvs.get() + 2 * kb;
+                    if (counting.get()[kb] && !(v0 == cv[0] && v1 == cv[1])) flush(kb);
+                    cv[0] = v0, cv[1] = v1, counting.get()[kb] = 1;
+                    for (uint64_t c = 0; c < wc; ++c) {
+                        const uint64_t k = cpu_detail::popcount_word(cols[c] & all);
+                        ones[c0 - j0 + c] += k, zeros[c0 - j0 + c] += h - k;
+                    }
+                }
+            }
+        };
+        const auto some = [&](uint64_t q0, uint64_t q1, const C* x) {
+            for (uint64_t r0 = q0; r0 < q1; r0 += th) {
+                const uint64_t r1 = std::min(q1, r0 + th);
+                bool done = own;  // (lanes alone: their running values are not reached before the end)
+                for (uint64_t c = 0; c < w && done; ++c) done = st[j0 + c].done();
+                if (done) return false;
+                if (S.bits)
+                    for (uint64_t b0 = r0; b0 < r1; b0 += 64) bit_rows(b0, std::min<uint64_t>(64, r1 - b0));
+                else
+                    for (uint64_t c0 = j0; c0 < j1; c0 += pw) values(r0, r1, c0, std::min(j1, c0 + pw), x ? x + (r0 - q0) * n : nullptr);
+            }
+            return true;
+        };
+        if (walk) file.rows(i0, i1, th, some);
+        else some(i0, i1, nullptr);
+        for (uint64_t kb = 0; kb < nk; ++kb) flush(kb);
+    });
+    if constexpr (kLanes) {
+        if (!own) {  // the blocks' lanes added in block order (one vector pass each), then absorbed
+            Lane* z0 = lanes[0]->get();
+            for (uint64_t b = 1; b < nb; ++b) {
+                const Lane* __restrict zb = lanes[b]->get();
+                for (uint64_t j = 0; j < n; ++j) join_lane<St>(z0[j], zb[j]);
+            }
+            for (uint64_t j = 0; j < n; ++j) out[j].absorb(z0[j]);
+            return;
+        }
+    }
+    // Each column's blocks merged in order (a block's running value, then its lanes), the columns in parallel.
+    const uint64_t mc = std::max<uint64_t>(16, words_of(n));
+    ParallelFor(0, nb > 1 || kLanes ? (n + mc - 1) / mc : 0, [&](size_t t) {
+        for (uint64_t j = t * mc; j < std::min(n, (t + 1) * mc); ++j)
+            for (uint64_t b = 0; b < nb; ++b) {
+                if (b > 0 && own) out[j].merge(later[b - 1][j]);
+                if constexpr (kLanes) out[j].absorb(lanes[b]->get()[j]);
+            }
+    });
+}
+
+// A diagonal's or an identity's lines: line q its value at q, its zeros from 0 (from 1 on line 0). False for
+// anything else.
+template <typename Step, typename C>
+bool diagonal_totals(const MatrixBase& a, const zip::Side<C>& S, std::vector<typename Step::State>& out) {
+    const uint64_t n = a.cols();
+    if (!S.r.patterned() || !S.r.reads_diagonal() || a.rows() != n) return false;
+    zip::Lazy<C> buf(n);
+    const C* d = S.r.diagonal(0, n, buf.get());
+    for (uint64_t q = 0; q < n; ++q) {
+        at(out[q], q);
+        out[q].values(d + q, 1, Mirror::None);
+        at(out[q], q == 0 ? 1 : 0);
+        if (n > 1) out[q].repeat(S.r.zero(), n - 1, Mirror::None);
+    }
+    return true;
+}
+
+// The whole of a diagonal or an identity (a rectangular one too): its values, then its zeros at once.
+template <typename Step, typename C>
+std::optional<typename Step::State> diagonal_total(const Step& step, const MatrixBase& a, const zip::Side<C>& S) {
+    using St = typename Step::State;
+    const uint64_t rows = a.rows(), n = a.cols(), nd = std::min(rows, n);
+    C v{};
+    const bool identity = a.get_structure() == Structure::IDENTITY && S.r.diagonal_constant(v);
+    if (!S.r.patterned() || !(identity || (S.r.reads_diagonal() && rows == n))) return std::nullopt;
+    St st = step.begin(0);
+    if (identity) {  // (one value nd times: O(1); the first at 0)
+        at(st, 0);
+        st.repeat(v, nd, Mirror::None);
+    } else {
+        zip::Lazy<C> buf(n);
+        const C* d = S.r.diagonal(0, n, buf.get());
+        if constexpr (positions_v<St>)  // (element i at i * (n + 1))
+            for (uint64_t i = 0; i < n; ++i) st.at(i * (n + 1)), st.values(d + i, 1, Mirror::None);
+        else st.values(d, n, Mirror::None);
+    }
+    at(st, 1);  // (the first zero: (0, 1), or (1, 0) of one column)
+    if (rows * n > nd) st.repeat(S.r.zero(), rows * n - nd, Mirror::None);
+    return st;
+}
+
+// The answer of one line through all the rows, by what the storage gives: a diagonal's values, one span, a bit
+// triangle's count, else the parts of its rows.
+template <typename Step, typename C>
+typename Step::State whole_total(const Step& step, const MatrixBase& a, zip::Side<C>& S) {
+    using St = typename Step::State;
+    const uint64_t rows = a.rows(), n = a.cols();
+    if (auto d = diagonal_total(step, a, S)) return *d;
+    if (const C* flat = S.r.contiguous()) return flat_total(step, rows * n, flat, &a, io::MadeRows{});
+    if constexpr (rules::Rules<C>::scaled_reads) {
+        const C* x = S.r.scaled_row(0, 0);
+        const double scale = S.r.scale();
+        if (x && (rows == 1 || S.r.scaled_row(1, 0) - x == static_cast<std::ptrdiff_t>(n)))
+            return flat_total(step, rows * n, x, &a, io::MadeRows{}, &scale);
+    }
+    // (The order layer's count of the bits: a relation held as lists answers without them.)
+    if constexpr (St::kCounts) {
+        C v[6];
+        uint64_t count[6];
+        const int k = S.r.value_set(v);
+        if (k && S.r.bit_triangle() &&
+            S.r.value_counts(order::relation_count(*order::relation_of(*S.r.bit_triangle())), count)) {
+            St st = step.begin(0);
+            for (int q = 0; q < k; ++q)
+                if (count[q]) st.repeat(v[q], count[q], Mirror::None);
+            return st;
+        }
+    }
+    return one_total(step, a, S);
+}
+
+// The entry of a step without a result: each line's running value after its last element (one for
+// Lines::One). The call's plan is the caller's.
+template <typename Step>
+    requires std::is_void_v<typename Step::Result>
+std::vector<typename Step::State> run(const Step& step, const MatrixBase& a, Lines lines) {
+    using C = typename Step::Value;
+    using St = typename Step::State;
+    const uint64_t rows = a.rows(), n = a.cols(), count = lines == Lines::One ? 1 : lines == Lines::Rows ? rows : n;
+    std::vector<St> out;
+    out.reserve(count);
+    for (uint64_t q = 0; q < count; ++q) out.push_back(step.begin(q));
+    if (rows == 0 || n == 0) return out;
+    pattern::count_loop(a, work::Route::reduce);
+    if (lines == Lines::One) {
+        if (a.shared_mapper() && a.shared_mapper()->is_pending())
+            if (const auto src = elementwise_rows(a))
+                if (auto r = made_total(step, *src, a)) return out[0] = std::move(*r), out;
+        zip::Side<C> S(a, rows, n);
+        out[0] = whole_total(step, a, S);
+        return out;
+    }
+    zip::Side<C> S(a, rows, n);
+    if (diagonal_totals<Step>(a, S, out)) return out;
+    // A packed kind by its stored rows: down the columns always, along the rows in a file (it can page), for a step
+    // whose digits depend on the grouping (the route must not depend on where the operand lives), and in memory
+    // from mirrored_from. Below it the reader's full rows, each a long span, are faster.
+    const Mirror m = S.bits ? Mirror::None : stored_mirror(a);
+    if (m != Mirror::None && (lines == Lines::Columns || (St::kCounts && !exact_v<St>) || n >= mirrored_from<St>() || a.is_file_backed())) {
+        debug_trace::set_last("reduce.mirrored_lines");
+        if constexpr (rules::Rules<C>::is_complex)
+            if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && m != Mirror::Same)
+                return mirrored_totals<true>(step, S, n, m, lines == Lines::Rows, out), out;
+        mirrored_totals<false>(step, S, n, m, lines == Lines::Rows, out);
+    } else if (lines == Lines::Rows) {
+        row_totals(step, S, rows, n, out);
+    } else {
+        column_totals(step, a, S, rows, n, out);
+    }
     return out;
 }
 

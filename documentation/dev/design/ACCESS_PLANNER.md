@@ -16,7 +16,7 @@ rows** (a transposed dense matrix, the lower half of a packed symmetric / triang
 mirrored bit matrix), and reads a value or a short run from every stored row's page for each line.
 In RAM that is only slower; past the memory each line faults the whole file again (4-48 passes,
 hundreds of GB read). The rule ("read packed and transposed storage in stored order") is right, and
-it has been applied about seven times, once per family: `mirrored_lines` (ReduceFamily.hpp),
+it has been applied about seven times, once per family: `mirrored_totals` (StreamFamily.hpp),
 `Reader::block_symmetric` (Values.hpp), `reads_by_tiles` / `read_tile` (ViewRead.hpp, Gather.cpp),
 `mirror_tile` / `straight_tile` (ooc/MirrorTiles.hpp), `mirror_lower` (TiledGemm.hpp), the
 packed matvec / solve row readers (CpuMatvecPacked.cpp, MatVec.cpp, CpuSolver.cpp). Packed row

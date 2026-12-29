@@ -291,7 +291,7 @@ classDiagram
   - matrix products: `reordered_product` (chain order by multiply-adds, `LinearAlgebra.cpp:361-404`), the
     relation route of `closure_block_product`.
   - `sum`: `product_sum` (`(1^T L)(R 1)`, `Reductions.cpp:109-140`); `reduce::run` reads a pending
-    element-wise result's made rows (`ReduceFamily.hpp:491-494`, `run_rows` `:354-371`); axis sums:
+    element-wise result's made rows (`StreamFamily.hpp`, `made_total`); axis sums:
     `distributed_sums` over pending sums (`ReductionsAxis.cpp:77-82`, `:176-189`), the product route for a
     pending product or relation (`:190-192`).
   - `trace`: `trace_compute` (`Reductions.cpp:289-300`, `sum_of_product_blocks`).

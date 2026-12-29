@@ -117,7 +117,7 @@ loops; each becomes a band walk. Estimated 1-2 weeks of work with the ledger mea
   then to map; a closure's lower half; `tensordot_crossed` of bits): now counted, each a D item.
 - Left on the mapping: `planned_rows` (RawRows.hpp: raw_rows' transposed and mirrored rows, called
   inside parallel tiles, so it needs its route from the caller), the narrow-run tiles above,
-  Reader::ahead_rows_, FileRows, Gather, ViewRead read_rows.
+  Reader::ahead_rows_, PartRows, Gather, ViewRead read_rows.
 
 ### State (2026-12-25, part 5)
 - **D, nanmean read twice:** the sum and the count were two calls. `reduce::Both<A, B>`

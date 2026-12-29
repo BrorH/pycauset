@@ -157,7 +157,7 @@ def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
 
 
 # The symmetric family's line reductions from the order where they read the stored rows once
-# (ReduceFamily.hpp kMirroredRows; counts from 3,000): the route the read gate's operands are too
+# (StreamFamily.hpp kMirroredRows; counts from 3,000): the route the read gate's operands are too
 # small to take (its budget, tests/atlas/reads.py RULES).
 @pytest.fixture(scope="module")
 def large_mirrored():
