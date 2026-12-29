@@ -92,6 +92,8 @@ For a step that merges:
   whatever the thread count and wherever the operand lives.
 - **Columns** are cut into blocks of rows by panels of columns (`column_parts`), in parallel: lanes, or 64 columns transposed at a
   time, or 64 x 64 bits at a time.
+  Its inner loops are functions with plain arguments (`transpose_tile`, `count_columns`, `take_tile`, ...), not lambdas: a lambda
+  the compiler keeps out of line reads each captured pointer again after every store.
 - **A symmetric kind** is read by its stored half: each value and its mirror in one call (one line), or each stored row as
   a row's part and as a part of every column it crosses (`mirrored_totals`). In memory, lines along the rows are read this
   way for light lanes at every size, and for the rest from n = 6,144 (`kMirroredRows`): max and argmax were 1.3-2.5 times
@@ -131,7 +133,9 @@ dense. A transposed operand is walked as stored along the other axis and the res
 
 The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "stream: pieces", "stream: parts", "stream: columns",
 "stream: mirrored lines", "stream: tiles of rows", "stream: pieces of rows"). A band is as many rows as
-the plan grants, so it shrinks when memory is tight; the values do not depend on it. A file past the memory is read by the
+the plan grants, so it shrinks when memory is tight; the values do not depend on it. A shorter band of
+bulk rows reads its stored pages again, so its claim asks for all of it as the least, and it shrinks only past 64 MB
+(`access::kHeld`, the rule of `access::bands`). A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
 checked between bands. The merged parts of one line through a file, and the parts of a dense file's rows when each row has its own answer, walk their rows by a cursor each (a dense file's
 `PartRows`; a packed kind's or bits', `PackedRows`, two parts at a time with 32 MB pieces through a reader of their own): a band holds only two such parts, which would leave the

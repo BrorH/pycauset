@@ -236,12 +236,13 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // reduction's scratch): Floor::none for a reader that writes straight into its result (the
 // selections' pieces, Gather.cpp), where taller bands only crowd the cache (S[::3] / S[:, ::3] of a
 // 4.2 GB packed int8 file at --balloon 11.5: 6.5 -> 7.4 GB read with them).
+// kHeld: the bytes a band may hold whatever was granted.
+inline constexpr uint64_t kHeld = uint64_t{64} << 20;
 enum class Floor { pages, none };
 inline Bands bands(const Layout& L, uint64_t out_bytes, Floor with = Floor::pages) {
     const uint64_t elem = std::max<uint64_t>(L.elem, 1);
     const uint64_t run = std::max(kTile, kRunBytes / elem);
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
-    constexpr uint64_t kHeld = uint64_t{64} << 20;
     const uint64_t want = std::min({run, L.rows, L.file ? run : std::max(kTile, kHeld / row)});  // (rows)
     const uint64_t floor = std::min(want, std::max<uint64_t>(kTile, 8192 / elem));             // (rows)
     Bands out{0, core::Plan()};
