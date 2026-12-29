@@ -426,8 +426,8 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         const auto rk = int_range(s);
         if (ra && rk) {
             const IntRange r = range_of(op, *ra, *rk);
-            // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
-            // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
+            // Operands or results past int64 (uint64 from 2^63): computed in the result's own 64-bit
+            // type, in the class the operation keeps (checked_int64_scalar).
             if (ra->hi > kInt64Top || rk->hi > kInt64Top || r.hi > kInt64Top || r.lo < std::numeric_limits<int64_t>::min()) {
                 const bool to_signed = mixed64 ? exact_in_int64(r) : past64_signed(r, target);
                 return checked_int64_scalar(a, op, rk->lo, to_signed, r);

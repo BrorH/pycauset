@@ -457,11 +457,12 @@ struct PieceTask {
     size_t band;       // the band's index
 };
 template <typename Cols>
-std::vector<PieceTask> piece_tasks(const Layout& L, uint64_t rows, uint64_t n, uint64_t h, const Cols& row_cols) {
+std::vector<PieceTask> piece_tasks(const Layout& L, uint64_t rows, uint64_t n, uint64_t h, const Cols& row_cols,
+                                   uint64_t rows_per_piece = kStrip) {
     std::vector<PieceTask> out;
     for (uint64_t i0 = 0, b = 0; i0 < rows; i0 += h, ++b) {
         const Region g{i0, std::min(rows, i0 + h), row_cols(i0).j0, n};
-        for (const Piece& p : plan(L, g)) out.push_back({g, p, b});
+        for (const Piece& p : plan(L, g, rows_per_piece)) out.push_back({g, p, b});
     }
     return out;
 }

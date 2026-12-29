@@ -373,9 +373,9 @@ public:
         return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
-    // Where blocks(): whether its storage stays in memory for the call (core::Plan::of; the read
-    // gate's storage is streamed: read_gate::covers), so a routine may walk it in any order.
-    bool resident() const { return resident_; }
+    // Whether its mirror pieces are taken as wide as the result: bits that stay in memory for the call (core::Plan::of;
+    // the read gate's storage is streamed: read_gate::covers), whose pieces need a word of scratch a stored row.
+    bool wide_pieces() const { return resident_ && layout_.elem == 0; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
         const access::Region g{i0, i1, j0, j1};
         const uint64_t w = j1 - j0;

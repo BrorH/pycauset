@@ -233,3 +233,85 @@ def test_a_tall_matrix_with_a_broadcast_line_costs_about_a_wide_one():
     for shape, wide in (((1, 4), (1, 2000)), ((250_000, 1), (500, 1))):
         b, w = pc.matrix(values(rng, "bool", shape)), pc.matrix(values(rng, "bool", wide))
         assert best(lambda b=b: pc.materialize(A + b)) < 20 * best(lambda w=w: pc.materialize(B + w)) + 0.02
+
+
+# ---- one operand (the map family)
+
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("shape", [(301, 1), (301, 3), (301, 64), (301, 65), (3, 40000), (90, 90), (700, 700)])
+def test_one_operand_by_every_cut(dtype, shape):
+    a = values(np.random.default_rng(shape[1]), dtype, shape)
+    A = pc.matrix(a)
+    k = np.float32(1) if dtype == "float16" else a.dtype.type(1)
+    for X, x in ((A, a), (A.T, a.T), (A[1:, :], a[1:, :]), (A * 2, a * (2 * np.int64(1) if dtype == "bool" else 2 * k))):
+        same(pc.isfinite(X), np.isfinite(x))
+        same(pc.logical_not(X), np.logical_not(x))
+        same(X + 1, x + np.int64(1) if x.dtype == bool else x + 1)
+        for to in ("int32", "float16", "float32", "float64", "complex128"):
+            if dtype.startswith("complex") and not to.startswith("complex"):
+                continue
+            same(X.astype(to), x.astype(to))
+
+
+def test_a_copy_keeps_every_bit_of_half_precision():
+    """A signalling nan's payload too: the stored bytes, not a trip through single precision."""
+    bits = np.arange(1 << 16, dtype=np.uint16)
+    for shape in ((256, 256), (4096, 16), (1, 65536), (65536, 1)):
+        a = bits.reshape(shape).view(np.float16)
+        for got in (pc.matrix(a).astype("float16"), pc._native._pack_as(pc.matrix(a), "dense", False)):
+            np.testing.assert_array_equal(np.asarray(got).view(np.uint16), a.view(np.uint16))
+
+
+@pytest.mark.parametrize("n", [5, 64, 300])
+@pytest.mark.parametrize("dtype", ["int32", "float16", "float64", "complex128"])
+def test_a_diagonal_into_a_dense_result(dtype, n):
+    """n values over what f gives off the diagonal, with one operand and with a 1 x 1 one beside it."""
+    d = values(np.random.default_rng(n), dtype, (n,)) + 1
+    d = d.astype(dtype)
+    D, x = pc._native._pack_as(pc.matrix(np.diag(d)), "diagonal", False), np.diag(d)
+    I, e = pc.IdentityMatrix(n, dtype=dtype) * 3, np.eye(n, dtype=dtype) * 3
+    one = np.full((1, 1), 2, dtype)
+    for X, y in ((D, x), (I, e)):
+        same(X + 1, y + 1)
+        same(X + pc.matrix(one), y + one)
+        same(pc._native._pack_as(X, "dense", False), y)
+        same(X * 2, y * 2)
+        if dtype == "float64":
+            same(pc.floor(X), y)  # (a diagonal stays one)
+            same(pc.cos(X), np.cos(y))
+    assert int(pc.max((D + pc.matrix(one)).real if dtype.startswith("complex") else D + pc.matrix(one))) == int(d.real.max()) + 2
+
+
+@pytest.mark.parametrize("kind", ["diagonal", "triangular", "symmetric", "identity"])
+def test_an_integer_and_a_scalar_past_int64_keep_the_class(kind):
+    n, k = 70, 2**63
+    if kind == "identity":
+        X, x = pc.IdentityMatrix(n, dtype="uint64"), np.eye(n, dtype=object)
+    else:
+        a = np.random.default_rng(3).integers(0, 2, (n, n))
+        X = pc._native._pack_as(pc.matrix(a.astype("uint64")), kind, kind == "triangular")
+        x = np.asarray(X).astype(object)
+    got = X * k
+    assert type(got).__name__ in (type(X).__name__, "DiagonalMatrix")
+    assert str(got.dtype) == "uint64"
+    assert (np.asarray(got).astype(object) == x * k).all()
+    with pytest.raises(OverflowError):
+        X * 2**63 * 2 if kind == "identity" else (X + 1) * 2**64
+
+
+def test_a_column_costs_about_a_row_with_one_operand():
+    a = np.random.default_rng(1).random((1_000_000, 1))
+    tall, wide = pc.matrix(a), pc.matrix(a.T.copy())
+
+    def best(x):
+        t = []
+        for _ in range(9):
+            t0 = time.perf_counter()
+            (x + 1.5).astype("float32")
+            t.append(time.perf_counter() - t0)
+        return min(t)
+
+    best(wide)
+    assert best(tall) < 6 * best(wide) + 0.002

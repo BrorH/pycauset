@@ -55,7 +55,6 @@
     "src/compute/ooc/TiledGemm.hpp": 4,
     "src/math/Elementwise.cpp": 1,
     "src/math/Gather.cpp": 5,
-    "src/math/MapFamily.hpp": 2,
     "src/math/MatVec.cpp": 2,
     "src/math/ReduceAccumulators.hpp": 5,
     "src/math/StructureChecks.cpp": 1,
@@ -174,7 +173,6 @@
   "order_routes": {
     "src/bindings/bind_order.cpp": 3,
     "src/bindings/bind_persistence.cpp": 1,
-    "src/math/MapFamily.hpp": 1,
     "src/order/RelationMatrix.cpp": 19,
     "src/order/families/Counts.cpp": 3,
     "src/order/families/Intervals.cpp": 1,

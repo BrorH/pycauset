@@ -327,7 +327,7 @@ classDiagram
   operator). `BitScaledMatrix<T>` has a third value, the diagonal shift (`C + cI`, `I - C`, `C - 2I`:
   `bit_shift`, `Elementwise.cpp:144-175`). Closures also come from two cast views (`2C - 2C.T`:
   `try_view_closure`, `Elementwise.cpp:113-125`), from widening (`ValueBounds.cpp:182-188`), from the map
-  family's two-valued rule (`MapFamily.hpp:611`, `:619`, used by `scalar_op`), from the eigensolvers'
+  family's two-valued rule (`MapFamily.hpp`, used by `scalar_op`), from the eigensolvers'
   real form (`Decompositions.cpp:923`) and from a file (`bind_matrix.cpp:892-896`).
 - **The families read bit views without writing them out.** The value reader reads a closure or cast
   view as a two-valued operand over its bits (`src/math/Values.hpp:447-492`, `:612-619`), so the map, zip
@@ -466,7 +466,7 @@ classDiagram
 
 ### Destinations
 
-- **Every taker**: `ZipEntry.hpp:178` (zip family), `MapFamily.hpp:203` (map family), `StreamFamily.hpp` (`stream::run`)
+- **Every taker**: `ZipEntry.hpp:178` (zip family), `MapFamily.hpp` (map family), `StreamFamily.hpp` (`stream::run`)
   (scans), `mm_dense_result` through `Destination::Aside::take` (`LinearAlgebra.cpp:73-82`, `:1293`),
   `BlockOps.cpp:119` (grid sums), `sum_of_product_blocks`, which uses a `Destination` to recycle its
   per-block scratch matrices (`Reductions.cpp:257-262`), the save sections (`bind_persistence.cpp:431`,
@@ -492,7 +492,7 @@ Columns as in the [[internals/Architecture|engine map]], section 4. "n/a" where 
 | element read `A[i, j]` (`element_as_*`, `pending_product_element`) | yes | n/a | own (one element; pending product: its operands' row and column, `LinearAlgebra.cpp:559-571`) | no | n/a | n/a | n/a | n/a | yes: reads the recipe for the first reads |
 | element write `A[i, j] = x` (`set` -> `ensure_unique(runs)`, `DenseMatrix.hpp:116`) | yes (NumPy's cast) | part: a structural zero refused or the grid leaf made dense (`BlockMatrix.cpp:263-265`) | n/a | part: the copy placed by `Plan::Outside` (`PersistentObject.cpp:176`) | n/a | part: raw element store, the copy by `ParallelCopy` (`:208`) | n/a | n/a | yes: bumps the version (`:160`) |
 | closures `C +- C.T`, `2C - 2C.T`, shifts `C +- cI` (`try_bit_closure`, `try_view_closure`, `bit_shift`, `Elementwise.cpp:47-175`) | yes (result dtype from the promotion table; shift values from a 3 x 3 probe `:144-175`) | yes | n/a | n/a | n/a | n/a | n/a | n/a | yes: views over bits, keyed with `cell_key` |
-| cast views `k * C` (`map::two_valued_as`, `MapFamily.hpp:598-625`) | yes + bounds | yes | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| cast views `k * C` (`map::two_valued_as`, `MapFamily.hpp`) | yes + bounds | yes | n/a | n/a | n/a | n/a | n/a | n/a | yes |
 | bit-view write or `materialize` (`materialize_in_place`, `packed`, `materialized_copy`; `BitClosureMatrix.hpp:215-316`, `:406-487`) | yes | yes | own: `Layout::stored_row` of C | no: no Cost; `Plan::place` only through `initialize_storage` | n/a | no: `writable_row` raw; a written view's copy by `set()` per element | n/a | no: `ParallelFor`, no LongRun tick | n/a |
 | lazy product `A @ B` (`lazy_product`, `LinearAlgebra.cpp:325-357`) | yes (`promotion::resolve`; path count dtype by n) | yes (`resolve_product_structure`) | recipe | no at creation; the eager product's plan at realization | n/a | pending | n/a | n/a | yes: depth 8, size floor, lazy switch; ignores an open destination |
 | lazy `A + B`, `A - B`, `A * B` (`lazy_zip`, `Elementwise.cpp:527-578`) | yes + bounds (`:551-563`) | yes (`zip::result_class`) | recipe | no at creation | n/a | pending | n/a | n/a | yes: declines under a destination |

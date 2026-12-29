@@ -52,7 +52,7 @@ bits), and so does a pending element-wise result's walk for its operands: each o
 read beside the made piece and `make_rows` takes its bytes from there (`io::held_at`; `sum(C * C)`
 13 s mapped, 6.3 s explicit; `sum((C + C) * C)` 14.5 s, 7.1 s). An element-wise result's flat span
 (`C + 1`, `C * D`: a dense operand stored as one span into a dense result) walks its stored
-operands together (`map::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
+operands together (`stream::flat_walk`, `StoredRows::together`), and the panel product (`C @ v`, a
 thin `C @ X`: `ooc::panel_gemm`) gives its walk the operand's route (`io::explicit_route`, the one
 route choice). A routine that reads a file's rows in place when they stay in memory, and by the
 source's pieces otherwise (`v @ H` of float16, `A @ v` of another dtype's dense file, a reduction

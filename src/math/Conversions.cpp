@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "LinearAlgebraShared.hpp"
-#include "MapFamily.hpp"
 #include "Pattern.hpp"
 #include "ScalarOpsDetail.hpp"
 #include "Values.hpp"

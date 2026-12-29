@@ -8,7 +8,7 @@
 //
 // The types: the compute types (int8 .. int64, uint8 .. uint64, float32, float64, complex64,
 // complex128; values::is_compute_v) and bool. Half precision is storage only: read as float32 / complex64, results rounded
-// once (Values.hpp, MapFamily.hpp).
+// once (Values.hpp, StreamFamily.hpp).
 //
 // The arithmetic is ScalarUtils.hpp's (wrapping integers, NumPy's complex product and quotient);
 // this header is where kernels reach it.
@@ -56,7 +56,7 @@ struct Rules {
     static constexpr bool is_complex = kind == Kind::Complex;
     static constexpr bool is_float = is_real || is_complex;  // has nan, inf and rounding
     // Half precision (float16): storage only, a result computed in single precision
-    // and narrowed in bulk (MapFamily.hpp).
+    // and narrowed in bulk (StreamFamily.hpp).
     static constexpr bool is_half = std::is_same_v<T, float16_t>;
     // The reader hands a real factor view's storage with its factor (Values.hpp, scaled_row): a
     // kernel applies it in its own loop. Real floats only.

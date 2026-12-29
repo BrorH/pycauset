@@ -504,8 +504,8 @@ A map of a transposed `DenseMatrix<bool>` (`B.T.astype(...)`, `square`, `round`,
 the planner's mirror pieces at every size (`values::Reader::piece_bits`, PR 677): one reader, no
 second route (PR 706 read B by `raw_rows` in memory, and lost 20-35% on narrow results). What its
 residency decides is only the shape of the walk. Where B stays in memory for the call
-(`Reader::resident`: `core::Plan::of`) and the result is dense and in memory (`io::Stored::direct`:
-its sink's bytes are the storage's own), `map::run` takes whole rows: about 32 bands of 64-row
+(`Reader::wide_pieces`: `core::Plan::of`) and the result is dense and in memory (`io::Stored::direct`:
+its sink's bytes are the storage's own), the once-through loop (`stream::mirror_pieces`) takes whole rows: about 32 bands of 64-row
 blocks, each band one piece as wide as the result, and a copy (`astype`) hands the piece the
 result's rows as its block, so `piece_bits` writes the values in place. Pieces `kWide` stored rows
 wide had the workers write parts of the same fresh rows, and a copy wrote each value twice.
