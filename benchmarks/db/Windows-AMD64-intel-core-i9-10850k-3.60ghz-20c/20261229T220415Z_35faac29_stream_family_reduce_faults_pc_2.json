@@ -1,0 +1,297 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "35faac29d1eaf26d8a5cc45c3a765cc37a1ee30c",
+  "time": "2026-12-29T22:42:31+01:00",
+  "author_time": "2026-12-29T22:42:31+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-jsudza",
+  "subject": "PC runs of 29 December, evening: PR 1084 and PR 1094 on Windows (#1103)"
+ },
+ "benchmarks": [
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "var tri cols 4000 threads 20[op=var tri cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::var tri cols 4000 threads 20[op=var tri cols 4000 threads 20]",
+   "params": {
+    "op": "var tri cols 4000 threads 20"
+   },
+   "param": "var tri cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 3172.1666666666665
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013169099995138822,
+    "max": 0.013516999995772494,
+    "mean": 0.013365083329214636,
+    "stddev": 0.0001780870742076215,
+    "rounds": 3,
+    "median": 0.013409149996732594,
+    "iqr": 0.00017395000031683594,
+    "q1": 0.013289124995935708,
+    "q3": 0.013463074996252544,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.013169099995138822,
+    "hd15iqr": 0.013516999995772494,
+    "ops": 74.8218305391413,
+    "total": 0.04009524998764391,
+    "iterations": 1,
+    "data": [
+     0.013409149996732594,
+     0.013169099995138822,
+     0.013516999995772494
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "prod tri cols 4000 threads 20[op=prod tri cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::prod tri cols 4000 threads 20[op=prod tri cols 4000 threads 20]",
+   "params": {
+    "op": "prod tri cols 4000 threads 20"
+   },
+   "param": "prod tri cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 1141.7
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01075489999857382,
+    "max": 0.011217999999644235,
+    "mean": 0.010983916666494528,
+    "stddev": 0.00023159157167362935,
+    "rounds": 3,
+    "median": 0.010978850001265528,
+    "iqr": 0.0002315500005352078,
+    "q1": 0.010866874999919673,
+    "q3": 0.011098425000454881,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01075489999857382,
+    "hd15iqr": 0.011217999999644235,
+    "ops": 91.04220565059566,
+    "total": 0.03295174999948358,
+    "iterations": 1,
+    "data": [
+     0.010978850001265528,
+     0.01075489999857382,
+     0.011217999999644235
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "prod dense cols 4000 threads 20[op=prod dense cols 4000 threads 20]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::prod dense cols 4000 threads 20[op=prod dense cols 4000 threads 20]",
+   "params": {
+    "op": "prod dense cols 4000 threads 20"
+   },
+   "param": "prod dense cols 4000 threads 20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 0.13333333333333333
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038922000021557324,
+    "max": 0.004101800001080846,
+    "mean": 0.004016516668343684,
+    "stddev": 0.00011011694114695655,
+    "rounds": 3,
+    "median": 0.004055550001794472,
+    "iqr": 0.00010479999946255703,
+    "q1": 0.003973875001975102,
+    "q3": 0.004078675001437659,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0038922000021557324,
+    "hd15iqr": 0.004101800001080846,
+    "ops": 248.97195320550637,
+    "total": 0.012049550005031051,
+    "iterations": 1,
+    "data": [
+     0.0038922000021557324,
+     0.004101800001080846,
+     0.004055550001794472
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "var tri cols 4000 threads 1[op=var tri cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::var tri cols 4000 threads 1[op=var tri cols 4000 threads 1]",
+   "params": {
+    "op": "var tri cols 4000 threads 1"
+   },
+   "param": "var tri cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 2994.714285714286
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030781400004343595,
+    "max": 0.03180169999541249,
+    "mean": 0.03139433333368894,
+    "stddev": 0.0005403205151312006,
+    "rounds": 3,
+    "median": 0.03159990000131074,
+    "iqr": 0.000510149995534448,
+    "q1": 0.03119065000282717,
+    "q3": 0.03170079999836162,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.030781400004343595,
+    "hd15iqr": 0.03180169999541249,
+    "ops": 31.85288215459285,
+    "total": 0.09418300000106683,
+    "iterations": 1,
+    "data": [
+     0.030781400004343595,
+     0.03159990000131074,
+     0.03180169999541249
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "prod tri cols 4000 threads 1[op=prod tri cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::prod tri cols 4000 threads 1[op=prod tri cols 4000 threads 1]",
+   "params": {
+    "op": "prod tri cols 4000 threads 1"
+   },
+   "param": "prod tri cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 878.4285714285714
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.018539299999247305,
+    "max": 0.01905550000083167,
+    "mean": 0.018740233332209755,
+    "stddev": 0.0002764411223772434,
+    "rounds": 3,
+    "median": 0.018625899996550288,
+    "iqr": 0.000258100000792183,
+    "q1": 0.018582599997898797,
+    "q3": 0.01884069999869098,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.018539299999247305,
+    "hd15iqr": 0.01905550000083167,
+    "ops": 53.36112855549408,
+    "total": 0.056220699996629264,
+    "iterations": 1,
+    "data": [
+     0.018625899996550288,
+     0.01905550000083167,
+     0.018539299999247305
+    ]
+   }
+  },
+  {
+   "group": "stream_family_reduce_faults_pc_2",
+   "name": "prod dense cols 4000 threads 1[op=prod dense cols 4000 threads 1]",
+   "fullname": "stream_family_reduce_faults_pc_2::stream_family_reduce_faults_pc_2::prod dense cols 4000 threads 1[op=prod dense cols 4000 threads 1]",
+   "params": {
+    "op": "prod dense cols 4000 threads 1"
+   },
+   "param": "prod dense cols 4000 threads 1",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "page_faults": 0.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015787800002726726,
+    "max": 0.016334300002199598,
+    "mean": 0.016032766667194664,
+    "stddev": 0.00027760656245429935,
+    "rounds": 3,
+    "median": 0.01597619999665767,
+    "iqr": 0.0002732499997364357,
+    "q1": 0.015881999999692198,
+    "q3": 0.016155249999428634,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.015787800002726726,
+    "hd15iqr": 0.016334300002199598,
+    "ops": 62.37226679323807,
+    "total": 0.04809830000158399,
+    "iterations": 1,
+    "data": [
+     0.01597619999665767,
+     0.015787800002726726,
+     0.016334300002199598
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T22:04:15.861776+00:00",
+ "version": "5.1.0",
+ "suite": "stream_family_reduce_faults_pc_2",
+ "argv": [
+  "fix2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "r2-7aff8f46",
+  "pycauset": "C:\\scratch\\r2_7aff8f46",
+  "script": "trifault.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.15
+}
