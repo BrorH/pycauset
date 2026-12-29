@@ -65,8 +65,9 @@ dense. A transposed operand is walked as stored along the other axis and the res
 ## Memory and disk
 
 The loop claims its scratch from the plan ("stream: tiles", "stream: bands", "stream: pieces"). A band is as many rows as
-the plan grants, so it shrinks when memory is tight; the values do not depend on it. A band of bulk
-rows never shrinks: each shorter one would read the same stored pages again. A file past the memory is read by the
+the plan grants, so it shrinks when memory is tight; the values do not depend on it. A shorter band of
+bulk rows reads its stored pages again, so its claim asks for all of it as the least, and it shrinks only past 64 MB
+(`access::kHeld`, the rule of `access::bands`). A file past the memory is read by the
 stored-rows source (`values::walk_bands`), and results go through the one sink (`io::Stored`). Ctrl-C is
 checked between bands.
 
