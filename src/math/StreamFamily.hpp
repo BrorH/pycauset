@@ -108,13 +108,13 @@ void each_band(const zip::Side<C>& S, Rows by, uint64_t rows, uint64_t n, uint64
     uint64_t band = band_rows<C>(by, rows, n, 256, kPiece);
     const uint64_t task = std::max<uint64_t>(32, kBlock / n), row = n * sizeof(C);
     // Rows already side by side in C are read where they lie. Others go through a buffer of the rows the
-    // plan grants: never under a task's, and all of a bulk band (a shorter one reads its stored pages again).
+    // plan grants: never under a task's; a bulk band whatever the grant (a shorter one reads its stored pages again).
     const bool in_place = S.r.contiguous() != nullptr;
     core::Plan scratch;
     if (const uint64_t want = (in_place ? 0 : band * row) + beside; want >= core::budget::kSmallBytes) {
         const uint64_t least = in_place || by == Rows::Bulk ? want : std::min(want, task * row + beside);
         scratch = core::Plan::step("stream: bands", least, 0, want);
-        if (!in_place) band = std::clamp<uint64_t>((std::max(scratch.claimed(), beside) - beside) / row, std::min(band, task), band);
+        if (!in_place && by != Rows::Bulk) band = std::clamp<uint64_t>((std::max(scratch.claimed(), beside) - beside) / row, std::min(band, task), band);
     }
     const core::PoolScratch<C> buf(in_place ? 0 : band * n);
     values::walk_bands(rows, band, [&](uint64_t b0, uint64_t b1) {
