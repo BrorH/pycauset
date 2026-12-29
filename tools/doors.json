@@ -269,7 +269,7 @@
   "src/compute/cpu/CpuMatvecPacked.cpp | packed_t | stored_row | held: was in the text count layout_bytes": 2,
   "src/compute/cpu/CpuSolver.cpp | cpu::compute_k_matrix | layout_of | held: was in the text count layout_bytes": 2,
   "src/compute/cpu/CpuSolver.cpp | cpu::compute_k_matrix | stored_row | held: was in the text count layout_bytes": 2,
-  "src/compute/cpu/CpuSolverMatvec.cpp | cpu::matrix_vector_multiply | base | held: was in the text count layout_bytes": 2,
+  "src/compute/cpu/CpuSolverMatvec.cpp | cpu::matrix_vector_multiply | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | factor_route | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | factor_rows | base | held: was in the text count layout_bytes": 1,
   "src/compute/ooc/SlabLu.cpp | slab_cholesky | base | held: was in the text count layout_bytes": 1,

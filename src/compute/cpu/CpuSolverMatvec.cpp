@@ -296,7 +296,6 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             rows, cols, m.get_structure() == Structure::DENSE, 4 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 4, 1, 16));
         const values::Reader<T> reader(m);
         const std::optional<access::Layout> file = cols > 0 && reader.reads_stored() ? io::dense_file_rows(m) : std::nullopt;
-        const char* base = file ? file->base : nullptr;
         const uint64_t row_bytes = file ? file->stride : 0;
         // Blocks [b0, b1) of rows; row starts[b0]'s stored bytes at `at` (a walk's piece), or none
         // (read through the reader).
