@@ -1099,7 +1099,8 @@ void elements(const Step& step, const std::array<const MatrixBase*, N>& in, Matr
                 S[q].r.block(x.i0, x.i1, x.j0, x.j1, box[q]);
             }
             for (uint64_t i = x.i0; i < x.i1; ++i) {
-                const auto c = row_cols(i), pc = access::piece_cols(L, p, i);
+                const auto c = row_cols(i);
+                const auto pc = access::piece_cols(L, p, i);  // (another type than c's)
                 const uint64_t j0 = std::max(c.j0, pc.j0), j1 = std::min(c.j1, pc.j1);
                 if (j0 >= j1) continue;
                 std::array<const C*, N> at{};
