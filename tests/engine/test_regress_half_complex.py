@@ -1,6 +1,7 @@
 """Regression tests of half precision and complex operands."""
 from __future__ import annotations
 
+import ctypes
 import warnings
 
 import pycauset as pc
@@ -652,13 +653,47 @@ def test_issue100_ufunc_power_is_pow_for_every_exponent():
         np.testing.assert_array_equal(to_np(np.power(v, 0.5)), np.power(a[0], 0.5))
 
 
+def _numpys_routine(a, b):
+    """a @ b by the BLAS routine NumPy's matmul takes for the shape, called in the engine's own
+    OpenBLAS. NumPy's values come from an OpenBLAS of its own, which may be another build (from 2.6
+    its Windows wheel's is compiled with LLVM, the engine's with GCC): one routine called in both
+    differs in the last bits, and in nan or a finite value where a sum overflows."""
+    (m, k), n, dt = a.shape, b.shape[1], a.dtype
+    if k == 1:
+        return a @ b  # NumPy's own loop, no BLAS
+    blas = ctypes.CDLL(pc._native._blas_info()["path"])
+    out, one, zero = np.zeros((m, n), dt), np.ones(1, dt), np.zeros(1, dt)
+    is_complex, real = dt.kind == "c", ctypes.c_float if dt == np.float32 else ctypes.c_double
+    row_major, no_trans, trans = 101, 111, 112
+
+    def call(name, *args, restype=None):
+        f = getattr(blas, f"scipy_cblas_{dict(f='s', d='d', F='c', D='z')[dt.char]}{name}64_")
+        f.restype = restype
+        return f(*(ctypes.c_void_p(x.ctypes.data) if isinstance(x, np.ndarray) else x for x in args))
+
+    size = ctypes.c_int64
+    alpha, beta = (one, zero) if is_complex else (real(1), real(0))
+    if m == n == 1 and is_complex:
+        call("dotu_sub", size(k), a, size(1), b, size(1), out)
+    elif m == n == 1:
+        out[0, 0] = call("dot", size(k), a, size(1), b, size(1), restype=real)
+    elif n == 1:
+        call("gemv", row_major, no_trans, size(m), size(k), alpha, a, size(k), b, size(1), beta, out, size(1))
+    elif m == 1:
+        call("gemv", row_major, trans, size(k), size(n), alpha, b, size(n), a, size(1), beta, out, size(1))
+    else:
+        call("gemm", row_major, no_trans, no_trans, size(m), size(n), size(k), alpha, a, size(k), b, size(n), beta,
+             out, size(n))
+    return out
+
+
 @pytest.mark.parametrize("dtype", ["complex64", "complex128", "float32", "float64"])
 @pytest.mark.parametrize("shape", [(1, 1, 1), (3, 1, 4), (1, 2, 1), (1, 7, 3), (4, 7, 1), (3, 5, 4)])
 def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
     """catalog 290 / 323: an overflowing sum's nan / inf parts depend on the routine, so a product
     takes NumPy's for its shape (an inner dimension of 1: its own loop; a 1 x 1 result: ?dot; a row
     or a column: ?gemv; else ?gemm). [4.1] @ [3.4e38 + 1.08j] in complex64 is inf + 4.43j as NumPy,
-    not ?gemm's inf + nan j."""
+    not ?gemm's inf + nan j. Bit for bit, in the engine's own OpenBLAS (_numpys_routine)."""
     m, k, n = shape
     rng = np.random.default_rng(sum(shape))
     big = 3e38 if dtype in ("float32", "complex64") else 1e308
@@ -671,7 +706,7 @@ def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
         a, b = a.astype(dtype), b.astype(dtype)
         with np.errstate(all="ignore"), warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            want = a @ b
+            want = _numpys_routine(a, b)
             got = to_np(pc.matrix(a) @ pc.matrix(b))
         real = np.float32 if dtype in ("float32", "complex64") else np.float64
         assert got.dtype == want.dtype
