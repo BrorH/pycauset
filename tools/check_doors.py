@@ -32,8 +32,11 @@ not hold it, so its number is always shown apart. This check only asks that the 
 Every run also compiles tools/doors_planted.cpp: one planted bypass for each kind, which must be reported,
 and a control, which must not.
 
+On Windows (cl.exe) the same command asks one thing only: that no file uses a door in more places than the
+list has for it. That finds what is compiled there alone; the batch benchmark's run of CI does it.
+
 What it cannot see: whether a use is slow; arithmetic copied by hand; a template no source instantiates (it
-is no code); code compiled on Windows only."""
+is no code); before the batch, code compiled on Windows only."""
 from __future__ import annotations
 
 import collections
@@ -160,6 +163,7 @@ def follow_moves(old: dict[Key, tuple[int, str]], new: dict[Key, tuple[int, str]
 
 # (one line of g++ for each use; its quotes are plain under LC_ALL=C)
 _USE = re.compile(r"^(.+?):(\d+):(\d+): warning: '(.*)' is deprecated: DOOR (\w+)")
+_USE_MSVC = re.compile(r"^\s*(.+?)\((\d+),(\d+)\): warning C4996: '(.*)': DOOR (\w+)")
 Use = tuple[str, int, int, str, str]  # (file, line, column, kind, door)
 
 
@@ -171,9 +175,20 @@ def door_name(declared: str) -> str:
     return re.findall(r"\w+", declared.split("(")[0])[-1]
 
 
+def is_msvc(entry: dict) -> bool:
+    return bool(re.search(r"\bcl(?:\.exe)?\"?\s", entry["command"], re.I)) and os.name == "nt"
+
+
 def flags(entry: dict) -> list[str]:
     """The unit's own compile command, for its messages only."""
-    args = shlex.split(entry["command"]) if "command" in entry else list(entry["arguments"])
+    if is_msvc(entry):
+        args = [a.replace('\\"', "\0").replace('"', "").replace("\0", '"')
+                for a in re.findall(r'(?:"[^"]*"|\\"|[^\s"])+', entry["command"])]
+        args = args[next(i for i, a in enumerate(args) if re.search(r"\bcl(\.exe)?$", a, re.I)):]
+        drop = re.compile(r"[/-](?:F[odpR]|O\w|c$|w|W|MP|Zi|showIncludes|FS)")
+        keep = [a for a in args if not drop.match(a) and Path(a) != Path(entry["file"])]
+        return [*keep, "/DPYCAUSET_LIST_DOORS", "/Zs", "/W3", "/diagnostics:column"]
+    args = shlex.split(entry["command"])
     at = args.index("-o")
     del args[at:at + 2]
     keep = [a for a in args if a != "-c" and not a.startswith("-O") and a != entry["file"]]
@@ -185,16 +200,19 @@ def flags(entry: dict) -> list[str]:
 
 def uses_of(entry: dict, source: str | None = None) -> tuple[set[Use], list[str]]:
     """(the uses of doors in one unit and the headers it reads, the errors if it does not compile)"""
-    p = subprocess.Popen([*flags(entry), source or entry["file"]], cwd=entry["directory"], stderr=subprocess.PIPE,
-                         text=True, env={**os.environ, "LC_ALL": "C"})
+    msvc = is_msvc(entry)  # (it writes its messages to stdout)
+    p = subprocess.Popen([*flags(entry), source or entry["file"]], cwd=entry["directory"], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors="replace", env={**os.environ, "LC_ALL": "C"})
     uses, errors = set(), []
-    assert p.stderr is not None
-    for line in p.stderr:  # (tens of megabytes a unit: read as it comes, kept once a place)
-        if m := _USE.match(line):
+    assert p.stdout is not None
+    for line in p.stdout:  # (tens of megabytes a unit: read as it comes, kept once a place)
+        if m := (_USE_MSVC if msvc else _USE).match(line):
             path = Path(os.path.normpath(os.path.join(entry["directory"], m[1])))
+            if msvc:
+                path = path.resolve()  # (cl.exe may write a path in lower case)
             if path.is_relative_to(ROOT):
                 uses.add((path.relative_to(ROOT).as_posix(), int(m[2]), int(m[3]), m[5], door_name(m[4])))
-        elif " error: " in line:
+        elif re.search(r" (?:fatal )?error(?::| C\d+:) ", line):
             errors.append(line.strip())
     if p.wait() and not errors:
         errors.append(f"{entry['file']}: the compiler failed ({p.returncode})")
@@ -282,6 +300,17 @@ def differences(now: dict[Key, int], rows: dict[Key, tuple[int, str]]) -> list[s
     return out
 
 
+def more_than_listed(now: dict[Key, int], rows: dict[Key, tuple[int, str]]) -> list[str]:
+    """Windows: the files that use a door in more places than the list has (code that is compiled there only)."""
+    out = []
+    listed = {k: (n, "") for k, n in now.items()}
+    for kind in KINDS:
+        was = per_file(rows, kind)
+        out += [f"{at} ({kind}): {n} place(s) on Windows, the list has {was.get(at, 0)}: {KINDS[kind][1]}"
+                for at, n in sorted(per_file(listed, kind).items()) if n > was.get(at, 0)]
+    return out
+
+
 def grant_errors(now: dict[Key, int]) -> list[str]:
     """A key's legacy list names the files that use it, and no other: a file with no use left leaves it."""
     out = []
@@ -320,6 +349,10 @@ def main() -> int:
         return 0
     now = rows_of(uses)
     rows = parse(LIST.read_text(encoding="utf-8")) if LIST.is_file() else {}
+    if os.name == "nt":
+        found = more_than_listed(now, rows)
+        print("\n".join(found) if found else f"doors on Windows: {sum(now.values())} places, none beyond the list")
+        return 1 if found else 0
     if "--update" in args:
         moved = follow_moves(rows, {k: (n, "") for k, n in now.items()})
         LIST.write_text(write({k: (n, moved.get(k, (0, ""))[1]) for k, n in now.items()}), encoding="utf-8")

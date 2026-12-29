@@ -410,16 +410,27 @@ jobs:
   doors:
     # The compiler's list of every place that goes around a shared layer, held to tools/doors.tsv
     # (LAYER_ENFORCEMENT.md §2.6): every engine source compiled for its messages only, beside the tests.
-    name: doors (the compiler's list)
+    # Windows, for the code that is compiled there only: the batch tier (and `full-ci` PRs).
+    name: doors (the compiler's list) · ${{ matrix.os }}
     needs: scope
     if: needs.scope.outputs.engine == 'true' && needs.scope.outputs.warm != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
       - run: python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3" ninja
       - name: Configure (nothing is built)
         run: >-

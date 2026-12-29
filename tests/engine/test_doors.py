@@ -54,6 +54,13 @@ def test_what_waits_is_counted_by_place():
     assert check_doors.waiting({(A, "f", "element", "get"): (5, "waits 2: a step")}) == 2
 
 
+def test_windows_only_asks_for_more_than_the_list_has():
+    fewer = {k: n for k, n in counted(ROWS).items() if k[1] != "norm"}
+    assert not check_doors.more_than_listed(fewer, ROWS)
+    more = {**counted(ROWS), (A, "windows_only", "element", "get"): 1}
+    assert len(check_doors.more_than_listed(more, ROWS)) == 1
+
+
 def rises(old, new):
     was = check_doors.per_file(check_doors.follow_moves(old, new), "element")
     now = check_doors.per_file(new, "element")
