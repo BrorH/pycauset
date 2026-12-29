@@ -139,7 +139,7 @@ public:
 
     // A zero outside the triangle is what is there already: accepted, as the bit triangle and
     // DiagonalMatrix do (`T[:, :] = 0` raised).
-    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value, key::Element = PYCAUSET_CALLER_ELEMENT) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write (a nonzero outside the triangle throws set's error), and the storage is made
@@ -169,7 +169,7 @@ public:
         set(i, j, static_cast<T>(value));
     }
 
-    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j, key::Element = PYCAUSET_CALLER_ELEMENT) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         if (is_transposed()) {
             // Transposed: Lower Triangular.

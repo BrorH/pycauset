@@ -59,6 +59,11 @@ LIST_GCC = "13"  # the g++ whose reports the list holds (CI's job runs on the sy
 BY_HAND = ROOT / "tools" / "doors_by_hand.tsv"
 PLANTED = ROOT / "tools" / "doors_planted.cpp"
 STATUS = re.compile(r"(waits|stays|held)(?: (\d+))?: \S")
+# Doors of the kind `element` that take no key: a bit of words the caller holds, a relation's pair test, and the
+# bindings' own element functions (granted through the accessors they call).
+KEYLESS = {"bit_at", "set_bit", "put_bit", "pair", "any_precedes", "element", "element_get", "element_set",
+           "element_set_checked", "viewed_element", "vector_element_get", "vector_element_set", "set_complex",
+           "set_value", "logical", "set_many"}
 Key = tuple[str, str, str, str]  # (file, function, kind, door)
 
 FAMILIES = ("math/MapFamily.hpp", "math/ZipFamily.hpp", "math/ZipEntry.hpp", "math/ReduceFamily.hpp",
@@ -384,11 +389,12 @@ def more_than_listed(now: dict[Key, int], rows: dict[Key, tuple[int, str]]) -> l
 def grant_errors(now: dict[Key, int]) -> list[str]:
     """A key's legacy list names the files that use it, and no other: a file with no use left leaves it."""
     out = []
-    for kind, inc in (("raw_write", "LegacyRawGrants.inc"), ("raw_read", "LegacyReadGrants.inc")):
+    for kind, inc in (("raw_write", "LegacyRawGrants.inc"), ("raw_read", "LegacyReadGrants.inc"),
+                      ("element", "LegacyElementGrants.inc")):
         path = ROOT / "include" / "pycauset" / "core" / inc
         granted = set(re.findall(r'"([^"\n]+)"', re.sub(r"//[^\n]*", "", path.read_text())))
         out += [f"core/{inc} names {f}, which has no {kind} use left: remove its line (the list only shrinks)"
-                for f in sorted(granted - {file for file, _, k, _ in now if k == kind})]
+                for f in sorted(granted - {file for file, _, k, door in now if k == kind and door not in KEYLESS})]
     return out
 
 
