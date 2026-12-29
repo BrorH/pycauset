@@ -98,9 +98,9 @@ def test_a_mark_taken_off_a_door_that_is_still_used_is_an_exception():
 
 def test_the_layers_count_the_list():
     text = check_doors.LIST.read_text(encoding="utf-8")
-    assert check_layers.total(text, "tools/doors.tsv", "element") == sum(
+    assert check_layers.total(text, "tools/doors.json", "element") == sum(
         n for (_, _, kind, _), (n, _) in check_doors.parse(text).items() if kind == "element")
-    assert check_layers.total(text, "tools/doors.tsv", "no_such_kind") is None
+    assert check_layers.total(text, "tools/doors.json", "no_such_kind") is None
 
 
 @pytest.mark.parametrize("declared, name", [

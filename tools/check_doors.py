@@ -12,7 +12,7 @@ compiles every engine source for its messages only (g++ -fsyntax-only) with the 
 reports each use of a marked name however it is written: through a template, a macro, an alias, a
 dependent type. A text search sees only the spellings it was given.
 
-tools/doors.tsv is the committed list: one row for each file, function and marked name outside the layer's
+tools/doors.json is the committed list: one row for each file, function and marked name outside the layer's
 own files (KINDS), with the number of places and what is to become of them:
 
     waits: <step>    it goes, by that step of the cleanup (the progress page counts these); `waits 2: ` when only
@@ -54,10 +54,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIST = ROOT / "tools" / "doors.tsv"
+LIST = ROOT / "tools" / "doors.json"
 BY_HAND = ROOT / "tools" / "doors_by_hand.tsv"
 PLANTED = ROOT / "tools" / "doors_planted.cpp"
-HEADER = ("file", "function", "kind", "door", "count", "status")
 STATUS = re.compile(r"(waits|stays|held)(?: (\d+))?: \S")
 Key = tuple[str, str, str, str]  # (file, function, kind, door)
 
@@ -112,14 +111,18 @@ def owned(kind: str, rel: str) -> bool:
 
 def parse(text: str) -> dict[Key, tuple[int, str]]:
     out = {}
-    for r in csv.reader(text.splitlines()[1:], delimiter="\t", quoting=csv.QUOTE_NONE):
-        out[r[0], r[1], r[2], r[3]] = (int(r[4]), r[5] if len(r) > 5 else "")
+    for kind, places in json.loads(text).items():
+        for row, n in places.items():
+            file, fn, door, status = row.split(" | ", 3)
+            out[file, fn, kind, door] = (int(n), status)
     return out
 
 
 def write(rows: dict[Key, tuple[int, str]]) -> str:
-    lines = ["\t".join(HEADER)] + ["\t".join((*k, str(n), status)) for k, (n, status) in sorted(rows.items())]
-    return "\n".join(lines) + "\n"
+    kinds: dict[str, dict[str, int]] = {kind: {} for kind in KINDS}
+    for (file, fn, kind, door), (n, status) in sorted(rows.items()):
+        kinds[kind][f"{file} | {fn} | {door} | {status}"] = n
+    return json.dumps(kinds, indent=1, ensure_ascii=False) + "\n"
 
 
 def waiting(rows: dict[Key, tuple[int, str]]) -> int:

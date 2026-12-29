@@ -79,6 +79,7 @@ BLAS_DOOR = ("include/pycauset/compute/cpu/Blas.hpp", "include/pycauset/compute/
              "src/compute/cpu/WorkEstimate.cpp",  # (the progress line's rate calibration: no operation's work)
              "src/compute/cpu/CpuLinalg.cpp")  # (LAPACKE_set_nancheck: a switch, no work)
 ENGINE = ("src", "include")
+DOORS = "tools/doors.json"  # the compiler's list (check_doors.py)
 
 
 def table() -> dict[str, list[dict]]:
@@ -108,8 +109,6 @@ def total(text: str, file: str, name: str) -> int | None:
             return None
         v = data[name]
         return sum(v.values()) if isinstance(v, dict) else int(v)
-    if file.endswith(".tsv"):  # the compiler's list: the places of one kind of door
-        return sum(check_doors.per_file(check_doors.parse(text), name).values()) if name in check_doors.KINDS else None
     if file.endswith(".inc"):  # the operator table: its rows that say more than the default
         listed = entries(text, file, name)
         return None if listed is None else len(listed)
@@ -142,9 +141,9 @@ def entries(text: str, file: str, name: str) -> dict[str, int] | None:
     unchanged; this shows the new entry."""
     if file.endswith(".json"):
         v = json.loads(text).get(name)
+        if isinstance(v, dict) and file == DOORS:  # (a place may move within its file, and its status change)
+            return check_doors.per_file(check_doors.parse(text), name)
         return {str(k): int(n) for k, n in v.items()} if isinstance(v, dict) else None
-    if file.endswith(".tsv"):
-        return check_doors.per_file(check_doors.parse(text), name)
     if file.endswith(".inc"):
         rows = operator_rows(text)
         if name == "reads":

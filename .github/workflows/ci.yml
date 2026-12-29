@@ -408,7 +408,7 @@ jobs:
         run: exit 1
 
   doors:
-    # The compiler's list of every place that goes around a shared layer, held to tools/doors.tsv
+    # The compiler's list of every place that goes around a shared layer, held to tools/doors.json
     # (LAYER_ENFORCEMENT.md §2.6): every engine source compiled for its messages only, beside the tests.
     # Windows, for the code that is compiled there only: the batch tier (and `full-ci` PRs).
     name: doors (the compiler's list) · ${{ matrix.os }}

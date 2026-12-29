@@ -5,7 +5,7 @@
 // The mark is nothing in every normal build. tools/check_doors.py compiles the engine's sources with
 // PYCAUSET_LIST_DOORS defined (syntax only), and the compiler then reports every use of every marked name,
 // however it is written: through a template, a macro, an alias or a dependent type. Each use outside the
-// layer's own files is on the committed list (tools/doors.tsv) with its reason, or the check fails
+// layer's own files is on the committed list (tools/doors.json) with its reason, or the check fails
 // (documentation/dev/design/LAYER_ENFORCEMENT.md §2.6). A new door is marked in the PR that adds it.
 //
 // An `extern template` of a marked name stands inside #ifndef PYCAUSET_LIST_DOORS: MSVC takes the mark of the

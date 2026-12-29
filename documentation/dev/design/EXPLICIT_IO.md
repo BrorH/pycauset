@@ -171,7 +171,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 
 ## The guard
 
-The compiler's list (`tools/check_doors.py`, `tools/doors.tsv`; LAYER_ENFORCEMENT.md §2.6) names every place outside core
+The compiler's list (`tools/check_doors.py`, `tools/doors.json`; LAYER_ENFORCEMENT.md §2.6) names every place outside core
 with a `budget::` question, `is_file_backed()`, a read hint, a write-behind report or a storage pointer.
 `tools/check_memory.py` (CI: `ci.yml`, `pr-rules.yml`) keeps a count per file, in `tools/memory_ratchet.json`, of raw file
 system calls and of the Python side asking the budget. (The access planner, `math/Access.hpp`, is a layer file: its own read hints and

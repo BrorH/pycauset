@@ -148,7 +148,7 @@ def _count_at(shas: tuple[str, str], path: str) -> tuple[str | None, str | None]
     """The count file `path` at both commits. In the compiler's list a function that moved to another file with
     all its uses is followed first (check_doors.follow_moves), so a move is no rise."""
     was, now = (_at(sha, path) for sha in shas)
-    if path.endswith(".tsv") and was is not None and now is not None:
+    if path == check_layers.DOORS and was is not None and now is not None:
         old, new = check_doors.parse(was), check_doors.parse(now)
         was = check_doors.write(check_doors.follow_moves(old, new))
     return was, now

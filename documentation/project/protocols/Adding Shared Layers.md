@@ -38,7 +38,7 @@ Write the answers in the layer's design note. They decide how the layer is locke
 
 4. **It must stay callable in many files?** Mark it: `PYCAUSET_DOOR(kind)` before its declaration, with the kind,
    the layer's own files and what to do instead in `KINDS` of `tools/check_doors.py`, a planted bypass in
-   `tools/doors_planted.cpp`, and `["tools/doors.tsv", kind]` among the layer's counts in `tools/layers.json`. The
+   `tools/doors_planted.cpp`, and `["tools/doors.json", kind]` among the layer's counts in `tools/layers.json`. The
    compiler then lists every use outside the layer, and the list only shrinks (`LAYER_ENFORCEMENT.md` §2.6).
 5. **The ingredient has no name to mark?** A plain language feature (`new`, a `DataType` written
    out, a `std::thread`) has no accessor to put a key on. Then lock the place that consumes it
@@ -61,7 +61,7 @@ Every line is held by a tool, named in the last column. A PR that leaves one out
 | For a key: its class and macro, and the list of files that still hold the ingredient themselves | `core/Keys.hpp`, a `Legacy...Grants.inc` beside it | the compiler; `check_layers.py` |
 | Planted violations: for each lock, a small file that goes past the layer and **must not compile**, and a control with the same statement that must | `cmake/enforcement/`, registered in `Enforcement.cmake` | the configure step of every build fails when a violation compiles or a control does not |
 | For an ingredient with no accessor: a test that runs the code (§1, point 5) | `tests/engine/` | the test fails on its planted bypass |
-| A count of the uses left on the legacy list | `tools/doors.tsv`, the compiler's list (the accessor that takes the key is marked `PYCAUSET_DOOR`) | `check_doors.py`: a count only goes down, and a file with no use left loses its grant |
+| A count of the uses left on the legacy list | `tools/doors.json`, the compiler's list (the accessor that takes the key is marked `PYCAUSET_DOOR`) | `check_doors.py`: a count only goes down, and a file with no use left loses its grant |
 | Its column in the operator registry, with the default every operation gets | the operator registry | the completeness test: every operation answers the column |
 | Its probe at run time, for "uses it in part" | `core/IoLedger.hpp` | the meter in CI runs every registered operation |
 | **Every routine that fits is moved onto it in the same PR.** One that is not is on the legacy list, with the reason in the PR | the routines | the legacy list only shrinks |

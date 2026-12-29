@@ -25,7 +25,7 @@
 // which only Bror gives (an entry added to a legacy list also waits for his sign-off: SIGNOFF.md).
 // kLegacyRaw only ever shrinks: a file leaves it the day its writes go through the sink
 // (tools/check_doors.py fails on a granted file that no longer uses the key, and lists the uses
-// of every file: tools/doors.tsv, which only shrinks). Never add a file to it to make new code
+// of every file: tools/doors.json, which only shrinks). Never add a file to it to make new code
 // compile: move the new code onto the layer instead.
 #pragma once
 

@@ -167,7 +167,7 @@ reader, a layout's bytes. For those the compiler makes the list.
   member that hands out stored values or does a shared layer's work. It is nothing in a normal build.
 - **The list.** `tools/check_doors.py` compiles every engine source for its messages only, with the marks on. The
   compiler reports each use of a marked name however it is written: through a template, a macro, an alias or a
-  dependent type. `tools/doors.tsv` holds the uses outside each layer's own files: one row for a file, a function and a
+  dependent type. `tools/doors.json` holds the uses outside each layer's own files: one row for a file, a function and a
   name, with the number of places and what becomes of them (`waits:` a step of the cleanup, `stays:` with its reason,
   `held:` counted and not judged). No line numbers, so an edit elsewhere changes nothing.
 - **What fails.** A use that is not on the list, and a row whose uses are gone, until the list follows

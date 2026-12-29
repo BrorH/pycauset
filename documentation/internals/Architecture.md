@@ -143,7 +143,7 @@ this page how it is locked; `tools/check_layers.py` holds that table to the code
 scorecard that `tools/check_layers.py` prints shows which layers are locked by a key, which by a count that
 only goes down, and which still have an open lock. Every function that hands out stored values or does a
 layer's work carries a mark (`PYCAUSET_DOOR`, `core/Doors.hpp`), and `tools/check_doors.py` lets the compiler list
-its uses outside the layer (`tools/doors.tsv`). What has no name to mark (a dtype written out, a thread, a cache of a
+its uses outside the layer (`tools/doors.json`). What has no name to mark (a dtype written out, a thread, a cache of a
 routine's own) is counted by `tools/check_bypasses.py`: every layer has a count, a key, or a reason why it needs none.
 
 ```mermaid
@@ -817,7 +817,7 @@ chapter); the chapters name each file again where it plugs in.
 | `demos/` | short runnable examples |
 | `documentation/` | this site (mkdocs); `documentation/dev/` (not on the site): the plans, the bug catalog, design records, the atlas tables |
 | `experimental/` | parked code (CUDA, physics): not built, tested or documented with the package |
-| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_doors.py` with its lists `doors.tsv` and `doors_by_hand.tsv`, `check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_layers.py` with its table `layers.json`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
+| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_doors.py` with its lists `doors.json` and `doors_by_hand.tsv`, `check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_layers.py` with its table `layers.json`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
 | `cmake/enforcement/` | the layers' keys in the build: the definitions that anchor a key's grant, and the planted violations every configure compiles (each must fail; each control must compile) |
 
 ### include/pycauset/core and src/core: the shared layers
@@ -1811,7 +1811,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`SlabLu.cpp:233`, `:562`, `:690`, `:733`) report to the write-behind themselves.
 - **Raw result writes are counted and frozen.** Every writable storage pointer is taken with
   `PYCAUSET_RAW`: 65 uses in the 19 files of `core/LegacyRawGrants.inc` (`raw_write` in
-  `tools/doors.tsv`). No other file compiles with one, and a listed file's count only
+  `tools/doors.json`). No other file compiles with one, and a listed file's count only
   goes down. The entries below are that list's work.
 - **Raw result writes in the kernels.** The popcount products (`CpuMatmul.cpp`: `bit_rows_product`,
   `bit_triangular_kernel`, `bit_x_bit`), the dense product into its result, the solves and inverses
@@ -1819,7 +1819,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`CpuMatrixFunctions.cpp`), the Krylov basis (`CpuBlockKrylov.cpp`), `pinv`'s factors
   (`Decompositions.cpp`), `compute_k`'s fallback (`CpuSolver.cpp`). They rewrite, add into or read
   back what they wrote, which the sink does not offer yet.
-  `tools/doors.tsv` names each of them (`raw_write`).
+  `tools/doors.json` names each of them (`raw_write`).
 - **Raw writes in the operator layer.** A mirrored bool zip result's lower half
   (`ZipFamily.hpp:862-866`), Gather's bit results (`Gather.cpp:319`, `:435`, `:1016`, `:1126`,
   `:1342`), the band zeroing of `triu` / `tril` after the sink wrote (`Gather.cpp:2033-2052`), the
