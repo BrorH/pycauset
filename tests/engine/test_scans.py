@@ -313,3 +313,22 @@ def test_a_band_shrinks_to_what_the_plan_grants():
     np.testing.assert_array_equal(np.asarray(t), np.cumsum(a, axis=0))
     np.testing.assert_array_equal(np.asarray(r), np.asarray(t))
     assert tight < roomy, (tight, roomy)
+
+
+def test_a_bulk_band_keeps_its_rows_up_to_64_mb():
+    """A shorter band of a transposed operand reads its stored pages again: with no room it keeps every row it
+    wants up to 64 MB (access::kHeld), and is cut there."""
+    a = np.random.default_rng(15).integers(-9, 9, (20_000, 520)).astype(np.int8)
+    limit = pc.get_memory_limit()
+    peaks = []
+    for cols in (2_000, 20_000):  # (bands of 8 MB and 82 MB)
+        A = pc.matrix(a[:cols], storage="disk")
+        try:
+            pc.set_memory_limit(1)
+            peak, r = scratch_of(lambda A=A: pc.cumsum(A.T))
+        finally:
+            pc.set_memory_limit(limit)
+        np.testing.assert_array_equal(np.asarray(r).ravel(), np.cumsum(a[:cols].T, dtype=np.int64))
+        peaks.append(peak)
+    assert 512 * 2_000 * 8 <= peaks[0] < 10 << 20, peaks
+    assert 60 << 20 < peaks[1] <= 65 << 20, peaks
