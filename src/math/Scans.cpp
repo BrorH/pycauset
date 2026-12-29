@@ -135,7 +135,7 @@ std::unique_ptr<MatrixBase> prefixes(const MatrixBase& a, stream::Lines lines, c
     // its size: with PR 632 that estimate also decides a disk refusal).
     const stream::ResultClass c = stream::result_class(step, a, lines);
     const MatrixBase* const in[] = {&a};
-    const core::Plan plan = entry_plan(step.name, in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), false,
+    const core::Plan plan = entry_plan(step.name, in, result_bytes_of(a.rows(), a.cols(), step.dt, c.structure), true,
                                        stream::walk_bytes(a), Work::wanted);
     auto out = stream::run(step, a, lines, step.dt, c);
     pattern::count_loop(*out, work::Route::scan);
