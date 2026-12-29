@@ -1,0 +1,350 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c8a8988363c694016b9db9091cec91fae7ec9b43",
+  "time": "2026-12-29T14:37:12Z",
+  "author_time": "2026-12-29T14:37:12Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap42x3",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 4000 half sorted[op=tri 4000 half sorted]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 4000 half sorted[op=tri 4000 half sorted]",
+   "params": {
+    "op": "tri 4000 half sorted"
+   },
+   "param": "tri 4000 half sorted",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002966099998957361,
+    "max": 0.003043499998966581,
+    "mean": 0.0030018076921316185,
+    "stddev": 2.356906365833917e-05,
+    "rounds": 13,
+    "median": 0.0030014000003575347,
+    "iqr": 2.1800000467919745e-05,
+    "q1": 0.0029875999989599222,
+    "q3": 0.003009399999427842,
+    "iqr_outliers": 2,
+    "stddev_outliers": 5,
+    "outliers": "5;2",
+    "ld15iqr": 0.002966099998957361,
+    "hd15iqr": 0.0030156999982864363,
+    "ops": 333.1325996069683,
+    "total": 0.03902349999771104,
+    "iterations": 1,
+    "data": [
+     0.0029757000011159107,
+     0.0030014000003575347,
+     0.003009399999427842,
+     0.003043499998966581,
+     0.0030041000009077834,
+     0.0029875999989599222,
+     0.0030156999982864363,
+     0.002966099998957361,
+     0.0029744000003120163,
+     0.003008899999258574,
+     0.003042500000447035,
+     0.0029947000002721325,
+     0.0029995000004419126
+    ]
+   }
+  },
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 4000 second[op=tri 4000 second]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 4000 second[op=tri 4000 second]",
+   "params": {
+    "op": "tri 4000 second"
+   },
+   "param": "tri 4000 second",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002642299999934039,
+    "max": 0.0029620999994222075,
+    "mean": 0.0027835692305346197,
+    "stddev": 0.00011397456863130277,
+    "rounds": 13,
+    "median": 0.0027474999988044146,
+    "iqr": 0.00020680000125139486,
+    "q1": 0.00268329999926209,
+    "q3": 0.0028901000005134847,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.002642299999934039,
+    "hd15iqr": 0.0029620999994222075,
+    "ops": 359.2509893522344,
+    "total": 0.03618639999695006,
+    "iterations": 1,
+    "data": [
+     0.0027474999988044146,
+     0.0027241000007052207,
+     0.0029620999994222075,
+     0.002858899999409914,
+     0.0028901000005134847,
+     0.002921799999967334,
+     0.002937499999461579,
+     0.002670199999556644,
+     0.002679600000192295,
+     0.002642299999934039,
+     0.0027551999992283527,
+     0.0027138000004924834,
+     0.00268329999926209
+    ]
+   }
+  },
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 4000 half random[op=tri 4000 half random]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 4000 half random[op=tri 4000 half random]",
+   "params": {
+    "op": "tri 4000 half random"
+   },
+   "param": "tri 4000 half random",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0028103000004193746,
+    "max": 0.0029828999995515915,
+    "mean": 0.002895707692145012,
+    "stddev": 6.040124806003619e-05,
+    "rounds": 13,
+    "median": 0.0028860000002168817,
+    "iqr": 0.00011690000246744603,
+    "q1": 0.0028525999987323303,
+    "q3": 0.0029695000011997763,
+    "iqr_outliers": 0,
+    "stddev_outliers": 6,
+    "outliers": "6;0",
+    "ld15iqr": 0.0028103000004193746,
+    "hd15iqr": 0.0029828999995515915,
+    "ops": 345.33872417876694,
+    "total": 0.03764419999788515,
+    "iterations": 1,
+    "data": [
+     0.0029744999992544763,
+     0.0028354000005492708,
+     0.0029695000011997763,
+     0.0029020999991189456,
+     0.002885099998820806,
+     0.0028860000002168817,
+     0.0028103000004193746,
+     0.0029709999998885905,
+     0.002832500000295113,
+     0.0029828999995515915,
+     0.0028525999987323303,
+     0.002853599999070866,
+     0.0028887000007671304
+    ]
+   }
+  },
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 8000 half sorted[op=tri 8000 half sorted]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 8000 half sorted[op=tri 8000 half sorted]",
+   "params": {
+    "op": "tri 8000 half sorted"
+   },
+   "param": "tri 8000 half sorted",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013533699999243254,
+    "max": 0.015045399999507936,
+    "mean": 0.014503723076883874,
+    "stddev": 0.00037375819545675876,
+    "rounds": 13,
+    "median": 0.014539499999955297,
+    "iqr": 0.0002647000001161359,
+    "q1": 0.01438400000006368,
+    "q3": 0.014648700000179815,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.014172900000630761,
+    "hd15iqr": 0.015045399999507936,
+    "ops": 68.94781393019055,
+    "total": 0.18854839999949036,
+    "iterations": 1,
+    "data": [
+     0.014359900000272319,
+     0.013533699999243254,
+     0.014605000000301516,
+     0.014648700000179815,
+     0.01451679999991029,
+     0.014887400000588968,
+     0.014172900000630761,
+     0.014453199999479693,
+     0.01438400000006368,
+     0.014539499999955297,
+     0.014564499999323743,
+     0.014837400000033085,
+     0.015045399999507936
+    ]
+   }
+  },
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 8000 second[op=tri 8000 second]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 8000 second[op=tri 8000 second]",
+   "params": {
+    "op": "tri 8000 second"
+   },
+   "param": "tri 8000 second",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012891599999420578,
+    "max": 0.013791999999739346,
+    "mean": 0.013431276923046635,
+    "stddev": 0.00031135760598723826,
+    "rounds": 13,
+    "median": 0.0135296999997081,
+    "iqr": 0.00045709999903920107,
+    "q1": 0.013200100000176462,
+    "q3": 0.013657199999215663,
+    "iqr_outliers": 0,
+    "stddev_outliers": 5,
+    "outliers": "5;0",
+    "ld15iqr": 0.012891599999420578,
+    "hd15iqr": 0.013791999999739346,
+    "ops": 74.45308482055842,
+    "total": 0.17460659999960626,
+    "iterations": 1,
+    "data": [
+     0.013463700001011603,
+     0.013539199999286211,
+     0.0135296999997081,
+     0.013200100000176462,
+     0.013720000000830623,
+     0.012891599999420578,
+     0.013032699998802855,
+     0.013451400000121794,
+     0.013610900001367554,
+     0.013791999999739346,
+     0.013765100000455277,
+     0.012952999999470194,
+     0.013657199999215663
+    ]
+   }
+  },
+  {
+   "group": "row_source_triangle_pc",
+   "name": "A[rows] tri 8000 half random[op=tri 8000 half random]",
+   "fullname": "row_source_triangle_pc::row_source_triangle_pc::A[rows] tri 8000 half random[op=tri 8000 half random]",
+   "params": {
+    "op": "tri 8000 half random"
+   },
+   "param": "tri 8000 half random",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013393000001087785,
+    "max": 0.014113300001554308,
+    "mean": 0.013829830769352087,
+    "stddev": 0.0002013525651646365,
+    "rounds": 13,
+    "median": 0.013838900000337162,
+    "iqr": 0.0002978999982587993,
+    "q1": 0.013729700000112643,
+    "q3": 0.014027599998371443,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.013393000001087785,
+    "hd15iqr": 0.014113300001554308,
+    "ops": 72.30746468829344,
+    "total": 0.17978780000157712,
+    "iterations": 1,
+    "data": [
+     0.013648699999976088,
+     0.0136625000013737,
+     0.013755399999354267,
+     0.013838900000337162,
+     0.01392160000068543,
+     0.013393000001087785,
+     0.014027599998371443,
+     0.014033699999345117,
+     0.013847700000042096,
+     0.013729700000112643,
+     0.013771300000371411,
+     0.014044399998965673,
+     0.014113300001554308
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T15:23:07.227045+00:00",
+ "version": "5.1.0",
+ "suite": "row_source_triangle_pc",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1061-f7d9ae8c+newbuf.patch",
+  "pycauset": "C:\\scratch\\pr1061_f7d9ae8c",
+  "script": "rows.py",
+  "sitting": "rows2",
+  "sample": "best call of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.127
+}

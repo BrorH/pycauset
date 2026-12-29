@@ -1,0 +1,157 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "c8a8988363c694016b9db9091cec91fae7ec9b43",
+  "time": "2026-12-29T14:37:12Z",
+  "author_time": "2026-12-29T14:37:12Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ap42x3",
+  "subject": "Bug catalog: rebuild BUG_CATALOG.md from documentation/dev/catalog/ [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "row_source_pc_2",
+   "name": "reshape:200M:cold[op=reshape:200M:cold]",
+   "fullname": "row_source_pc_2::row_source_pc_2::reshape:200M:cold[op=reshape:200M:cold]",
+   "params": {
+    "op": "reshape:200M:cold"
+   },
+   "param": "reshape:200M:cold",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 720158720,
+    "kernel_peak_after": 2320285696,
+    "private_before": 716357632,
+    "peak_wset": 3254755328,
+    "device_read": 1601032192,
+    "device_written": 131072,
+    "ledger_read": 0,
+    "ledger_written": 0,
+    "ledger_mapped_read": 1600000000,
+    "outside_peak_private": 2320281600,
+    "lowest_available": 23054618624,
+    "numpy": true,
+    "digest": "a5f9851aa78b59ba",
+    "numpy_seconds": 0.21494499999971595
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.9012632000012673,
+    "max": 0.9118022999973618,
+    "mean": 0.9050078333323958,
+    "stddev": 0.005894427003964057,
+    "rounds": 3,
+    "median": 0.9019579999985581,
+    "iqr": 0.005269549998047296,
+    "q1": 0.9016105999999127,
+    "q3": 0.90688014999796,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.9012632000012673,
+    "hd15iqr": 0.9118022999973618,
+    "ops": 1.1049628115569194,
+    "total": 2.715023499997187,
+    "iterations": 1,
+    "data": [
+     0.9118022999973618,
+     0.9019579999985581,
+     0.9012632000012673
+    ]
+   }
+  },
+  {
+   "group": "row_source_pc_2",
+   "name": "flatten:200M:cold[op=flatten:200M:cold]",
+   "fullname": "row_source_pc_2::row_source_pc_2::flatten:200M:cold[op=flatten:200M:cold]",
+   "params": {
+    "op": "flatten:200M:cold"
+   },
+   "param": "flatten:200M:cold",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "kernel_peak_before": 717090816,
+    "kernel_peak_after": 2319802368,
+    "private_before": 715837440,
+    "peak_wset": 3254231040,
+    "device_read": 1600352256,
+    "device_written": 1515520,
+    "ledger_read": 0,
+    "ledger_written": 0,
+    "ledger_mapped_read": 1600000000,
+    "outside_peak_private": 2319794176,
+    "lowest_available": 23079305216,
+    "numpy": true,
+    "digest": "d6314ffc3f0dc158",
+    "numpy_seconds": 0.2177719999999681
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8913699999975506,
+    "max": 0.9025094000026002,
+    "mean": 0.8975170666672057,
+    "stddev": 0.005658764434314591,
+    "rounds": 3,
+    "median": 0.8986718000014662,
+    "iqr": 0.005569700002524769,
+    "q1": 0.8950208999995084,
+    "q3": 0.9005906000020332,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.8913699999975506,
+    "hd15iqr": 0.9025094000026002,
+    "ops": 1.114184941032207,
+    "total": 2.692551200001617,
+    "iterations": 1,
+    "data": [
+     0.8986718000014662,
+     0.8913699999975506,
+     0.9025094000026002
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-29T15:23:06.435564+00:00",
+ "version": "5.1.0",
+ "suite": "row_source_pc_2",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "pr1061-f7d9ae8c",
+  "pycauset": "C:\\scratch\\pr1061_f7d9ae8c",
+  "script": "p1_op.py",
+  "sample": "median of one process",
+  "env": {
+   "PYCAUSET_GUARD": "off"
+  }
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.127
+}
