@@ -77,7 +77,7 @@ Layer files: `core/`, `matrix/`, `vector/`, `math/Access.hpp`. Legacy list
 the day its writes go through `io::Stored` / `io::write_rows`.
 
 Per-file grants alone would let a legacy file grow a new raw writer. So the uses are counted
-(`raw_keys` in `tools/check_memory.py`): a file's count only goes down, and a file on the list
+(`raw_write` on the compiler's list, §2.6): a file's count only goes down, and a file on the list
 with no use left fails until its line is removed.
 
 What the compiler does not see is closed by `tools/check_layers.py`: no `const_cast` outside the
@@ -96,7 +96,7 @@ const overload.
 The read layer's files (`kReadFiles`) are the storage layer's, the value reader
 (`src/math/Values.hpp`, which every family reads through) and the C++ tests. The legacy list
 (`core/LegacyReadGrants.inc`) is the reader rewrite's work list: 24 files with 126 uses
-(`read_keys` in `tools/check_memory.py`, which only go down), measured by the compiler and not
+(`raw_read` on the compiler's list, §2.6, which only goes down), measured by the compiler and not
 estimated. A file leaves the list when its reads go through the value reader or the stored-rows
 source. Planted: `read_outside_grant`, `mapper_read_without_key`, the pair
 `root/src/{core,math}/…_read`, and `write_through_read_pointer`, which now fails because a
@@ -156,6 +156,41 @@ Every key arrives with its legacy list holding every existing user, so the build
 one and nothing has changed. Each move onto the layer deletes a line. The list and the counts
 only shrink (§6). This is the compile-time form of the old ratchets, with two differences: a new
 file can never join, and nobody can raise it with `--update`.
+
+### 2.6 The compiler's list: every use of a marked door
+
+*Built (2026-12-29).* A key stops a file that is not on its list. It does not see a second use in a file
+that is, and most ways around a layer have no key at all: a single element read in a loop, a parallel loop, a value
+reader, a layout's bytes. For those the compiler makes the list.
+
+- **The mark.** `PYCAUSET_DOOR(kind)` (`core/Doors.hpp`) stands before the declaration of each function, class or
+  member that hands out stored values or does a shared layer's work. It is nothing in a normal build.
+- **The list.** `tools/check_doors.py` compiles every engine source for its messages only, with the marks on. The
+  compiler reports each use of a marked name however it is written: through a template, a macro, an alias or a
+  dependent type. `tools/doors.json` holds the uses outside each layer's own files: one row for a file, a function and a
+  name, with the number of places and what becomes of them (`waits:` a step of the cleanup, `stays:` with its reason,
+  `held:` counted and not judged). No line numbers, so an edit elsewhere changes nothing.
+  The list is g++ 13's: compilers differ in what they report (g++ 15 is silent on a plain local of a marked class), so
+  the script refuses another version and CI's job runs on the system that ships 13. When that system goes, whoever moves
+  the job sets `LIST_GCC`, runs `--update` with the new compiler and explains each row that changed. That changes a guard
+  file, so it needs the label, and a count that rises needs Bror's sign-off.
+- **What fails.** A use that is not on the list, and a row whose uses are gone, until the list follows
+  (`--update`). A count that rises is a declared exception (§6). A use may move within its file. A function that moves
+  to another file with all its uses is followed and is no rise. A mark taken off a door that is still used is an
+  exception too.
+  So is a place that stops waiting by its status alone: `waits:` or not sorted turned into `stays:` or `held:`, or a new
+  place that arrives as one, in either file. Otherwise the list could empty without the work. A row that goes with its
+  uses, and a hand-kept row sorted into `waits:`, are free. (What is not seen: a hand-kept row that is deleted.)
+- **Its own proof.** Every run compiles `tools/doors_planted.cpp` first: one planted way around for each kind, which must
+  be reported, and a control, which must not.
+- **It took the place of 16 text counts**: `raw_keys`, `read_keys`, `fit_questions`, `placement_questions`, `read_loops`
+  and `write_loops` of `check_memory.py`; `own_plans`, `own_steps`, `own_loops`, `own_readers`, `own_grids`,
+  `layout_bytes`, `own_destinations`, `lazy_questions`, `own_checks` and `order_routes` of `check_bypasses.py`.
+- **What it does not see:** whether a use is slow; arithmetic copied by hand; a template no source instantiates, which
+  is no code; code that is compiled on Windows only. `tools/doors_by_hand.tsv` names what waits for the same work and
+  has no name to mark. Nothing but a person holds that file, so its number is always given apart.
+
+A new door (an accessor added to a storage class, a function that passes an address on) is marked in the PR that adds it.
 
 ## 3. The operator table: what each public operation may cost
 
@@ -332,7 +367,7 @@ this note asks of the plan's owner:
   and written bytes. The ledger compares against it, the log prints it, the preview returns it.
 
 Routines then have nothing left to choose: `Residency` and a group size come only from the plan
-(one-maker values, §2.4; `placement_questions` and `fit_questions` of `check_memory.py` go to
+(one-maker values, §2.4; the `placement` and `budget` doors of the compiler's list, §2.6, go to
 zero), bytes only from the reader (§2.2), scratch only from the claim (§2.3).
 
 ### 4.4 Scale: the preview, and every regime measured
@@ -665,9 +700,9 @@ Then the other core rows. The mapping past RAM goes when the legacy lists are em
 ## 5. What has no accessor: counts now, a syntax-tree checker later (phase 5)
 
 **Built (2026-12-26, Bror: a block on every open layer before any is cleaned up).**
-`tools/check_bypasses.py` holds one table of rules, one per way around a layer that no key can lock:
-a plan or a cost of a routine's own, a result it makes itself, a dtype written out, bit words by
-hand, a parallel loop or a value reader outside the families, a thread, a heap block that grows with
+`tools/check_bypasses.py` holds one table of rules, one per way around a layer that has no name the compiler
+could list (§2.6 took over those that do): a cost of a routine's own, a result it makes itself, a dtype written out,
+bit words by hand, a thread, a heap block that grows with
 the matrix, a cache outside the derived-value cache, a BLAS call Ctrl-C cannot stop, NumPy behind a
 call, and the rest. Each is counted per file in `tools/bypass_ratchet.json`. A new place fails, and
 raising a count waits for Bror's sign-off. Each rule carries a planted bypass that it must count and a
@@ -715,7 +750,7 @@ It takes over the regex counts of `check_dispatch.py` and `check_memory.py` as e
   table, the checks, their workflows. A PR that changes one carries `layer-guards`.
 - **Only down, unless Bror signs off:** a file joining a legacy list, a bypass count rising in
   total (a ratchet's count, or the entries of a hand-kept list of allowed breaches: the meter's
-  `KNOWN` and `DECLARED`), a layer added with an open lock, a lock opened or removed: each is a
+  `KNOWN` and `DECLARED`), a door that lost its mark (§2.6), a layer added with an open lock, a lock opened or removed: each is a
   declared exception (`tools/check_pr_rules.py --only signoff`). Its PR is neither red nor green.
   The required status "Bror's sign-off" stays yellow until Bror signs it off in a review at its head commit
   (SIGNOFF.md).

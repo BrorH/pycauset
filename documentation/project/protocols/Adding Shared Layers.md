@@ -36,13 +36,17 @@ Write the answers in the layer's design note. They decide how the layer is locke
 | **Uses it in part** | the routine calls the layer, then ignores its answer or does half of the work beside it | a **column of the operator registry** with a default every operation gets, held at run time by the ledger and the meter | the operator registry, `core/IoLedger.hpp` |
 | **Decides again** | the routine computes for itself what the layer decides | a **one-maker type**: the decision's result is a type only the layer can make, and what consumes the decision accepts only that type | the layer's header |
 
-4. **The ingredient cannot be locked?** A plain language feature (`new`, a `DataType` written
+4. **It must stay callable in many files?** Mark it: `PYCAUSET_DOOR(kind)` before its declaration, with the kind,
+   the layer's own files and what to do instead in `KINDS` of `tools/check_doors.py`, a planted bypass in
+   `tools/doors_planted.cpp`, and `["tools/doors.json", kind]` among the layer's counts in `tools/layers.json`. The
+   compiler then lists every use outside the layer, and the list only shrinks (`LAYER_ENFORCEMENT.md` §2.6).
+5. **The ingredient has no name to mark?** A plain language feature (`new`, a `DataType` written
    out, a `std::thread`) has no accessor to put a key on. Then lock the place that consumes it
    (the factories accept only the one-maker type), and add a test that runs the code and fails on a
    planted bypass. No new text-search rule: those in `tools/check_bypasses.py` stay until a
    compiler lock or a run-time test replaces each. `tools/layers.json` has no kind of lock for a
-   run-time test yet, so the first layer that needs one adds it by point 5.
-5. **None of this fits?** Then the scheme grows first: a new mechanism in
+   run-time test yet, so the first layer that needs one adds it by point 6.
+6. **None of this fits?** Then the scheme grows first: a new mechanism in
    `LAYER_ENFORCEMENT.md`, with its own planted violation and its own check, in a PR of its own
    that carries the `layer-guards` label. A layer never merges with "by convention" as its lock.
 
@@ -56,8 +60,8 @@ Every line is held by a tool, named in the last column. A PR that leaves one out
 | Its locks: for each way past it, what stops that. Not `open` | `tools/layers.json` | `check_layers.py` (every layer has an entry, every lock is real), `check_pr_rules.py` (a new layer does not arrive open) |
 | For a key: its class and macro, and the list of files that still hold the ingredient themselves | `core/Keys.hpp`, a `Legacy...Grants.inc` beside it | the compiler; `check_layers.py` |
 | Planted violations: for each lock, a small file that goes past the layer and **must not compile**, and a control with the same statement that must | `cmake/enforcement/`, registered in `Enforcement.cmake` | the configure step of every build fails when a violation compiles or a control does not |
-| For an ingredient with no accessor: a test that runs the code (§1, point 4) | `tests/engine/` | the test fails on its planted bypass |
-| A count of the uses left on the legacy list | `tools/memory_ratchet.json` (`tools/check_memory.py`) | `check_memory.py`: a count only goes down, and a file with no use left loses its grant |
+| For an ingredient with no accessor: a test that runs the code (§1, point 5) | `tests/engine/` | the test fails on its planted bypass |
+| A count of the uses left on the legacy list | `tools/doors.json`, the compiler's list (the accessor that takes the key is marked `PYCAUSET_DOOR`) | `check_doors.py`: a count only goes down, and a file with no use left loses its grant |
 | Its column in the operator registry, with the default every operation gets | the operator registry | the completeness test: every operation answers the column |
 | Its probe at run time, for "uses it in part" | `core/IoLedger.hpp` | the meter in CI runs every registered operation |
 | **Every routine that fits is moved onto it in the same PR.** One that is not is on the legacy list, with the reason in the PR | the routines | the legacy list only shrinks |
@@ -138,8 +142,8 @@ A lock nobody has tried to break is a comment. Before the PR is opened:
 ## 7. What the compiler's lists prove
 
 Two one-off checks listed the places that go around the layers from the compiler's own output, not
-from a text search. They are not in the repository and do not run on a change; `CLAUDE.md` says
-where the lists and scripts are.
+from a text search. `CLAUDE.md` says where those lists and scripts are. The first of them, for every marked
+door, runs on each engine change since 29 December 2026 (`tools/check_doors.py`, `LAYER_ENFORCEMENT.md` §2.6).
 
 | Check | Proves | Does not prove |
 |---|---|---|

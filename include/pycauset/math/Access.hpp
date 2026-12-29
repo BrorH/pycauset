@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 #include "pycauset/core/BitWords.hpp"
 // The access planner (documentation/dev/design/ACCESS_PLANNER.md §3): the one place that knows where
@@ -54,7 +55,7 @@ inline constexpr uint64_t kStrip = 32;
 inline constexpr uint64_t kWide = 128;
 
 struct Layout {
-    const char* base = nullptr;
+    PYCAUSET_DOOR(layout) const char* base = nullptr;
     uint64_t elem = 0;                  // bytes per stored value (0: bits, `bits` per value)
     uint64_t rows = 0, cols = 0;        // logical
     uint64_t stride = 0;                // dense: bytes from one stored row to the next
@@ -90,7 +91,7 @@ struct Layout {
     }
     // Stored element (r, c) (c >= first(r) when packed): the only stored-offset arithmetic of the
     // planner (byte elements; bits: stored_row()).
-    const char* at(uint64_t r, uint64_t c) const {
+    PYCAUSET_DOOR(layout) const char* at(uint64_t r, uint64_t c) const {
         return packed() ? base + (offsets[r] - origin) + (c - first(r)) * elem : base + (r * stride - origin) + c * elem;
     }
     // Stored row r: where its stored columns [first, last) begin.
@@ -98,11 +99,11 @@ struct Layout {
         const char* ptr;
         uint64_t first, last;
     };
-    Row stored_row(uint64_t r) const {
+    PYCAUSET_DOOR(layout) Row stored_row(uint64_t r) const {
         return {base + (offset(r) - origin), first(r), packed() || !transposed ? cols : rows};
     }
     // Stored row r of a storage the caller writes (a result it made, a scratch copy).
-    char* writable_row(uint64_t r, key::Raw) const { return const_cast<char*>(base) + (offset(r) - origin); }
+    PYCAUSET_DOOR(raw_write) char* writable_row(uint64_t r, key::Raw) const { return const_cast<char*>(base) + (offset(r) - origin); }
     // Whether logical (i, j) is stored at (j, i).
     bool mirrored(uint64_t i, uint64_t j) const { return folded() ? (transposed || j < i) : transposed; }
     // This layout with its stored rows from stored row r0 on at p (a panel of them made into
@@ -144,14 +145,14 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 
 // A bit triangle (a causal matrix's storage): rows of 64-bit words from column first(r), its
 // view's transposition in `transposed`.
-inline Layout layout_of(const TriangularMatrix<bool>& m) {
+PYCAUSET_DOOR(layout) inline Layout layout_of(const TriangularMatrix<bool>& m) {
     const MemoryMapper* mp = m.require_mapper();
     return packed_layout(m, 0, mp->get_data(PYCAUSET_READ), mp->get_data_size(), m.is_transposed());
 }
 
 // A dense storage (a window too: its rows and columns are the window's).
 template <typename T>
-Layout layout_of(const DenseMatrix<T>& m) {
+PYCAUSET_DOOR(layout) Layout layout_of(const DenseMatrix<T>& m) {
     return strided_layout(m, sizeof(T), m.cols(), m.base_cols() * sizeof(T),
                           m.data(PYCAUSET_READ) + m.row_offset() * m.base_cols() + m.col_offset(), m.is_transposed());
 }
@@ -159,7 +160,7 @@ Layout layout_of(const DenseMatrix<T>& m) {
 // The symmetric family's packed upper rows (the view's transposition is in its factor and
 // conjugation: ViewValue.hpp).
 template <typename T>
-Layout layout_of(const SymmetricMatrix<T>& m) {
+PYCAUSET_DOOR(layout) Layout layout_of(const SymmetricMatrix<T>& m) {
     const MemoryMapper* mp = m.require_mapper();
     return packed_layout(m, sizeof(T), mp->get_data(PYCAUSET_READ), mp->get_data_size(), false);
 }
@@ -167,21 +168,21 @@ Layout layout_of(const SymmetricMatrix<T>& m) {
 // A packed triangle of byte elements, its view's transposition in `transposed` (logical (i, j)
 // of the transpose at stored (j, i)).
 template <typename T>
-Layout layout_of(const TriangularMatrix<T>& m) {
+PYCAUSET_DOOR(layout) Layout layout_of(const TriangularMatrix<T>& m) {
     static_assert(!std::is_same_v<T, bool>, "a bit triangle's rows are words: packed_layout with elem 0");
     const MemoryMapper* mp = m.require_mapper();
     return packed_layout(m, sizeof(T), mp->get_data(PYCAUSET_READ), mp->get_data_size(), m.is_transposed());
 }
 
 // A dense bit storage: rows of 64-bit words, stride_bytes() apart (no window: a result's storage).
-inline Layout layout_of(const DenseMatrix<bool>& m) {
+PYCAUSET_DOOR(layout) inline Layout layout_of(const DenseMatrix<bool>& m) {
     if (m.is_subview()) throw std::logic_error("access::layout_of: a window of a dense bit matrix");
     return strided_layout(m, 0, m.cols(), m.stride_bytes(), m.require_mapper()->get_data(PYCAUSET_READ), m.is_transposed());
 }
 
 // A diagonal's n values as n stored rows of one value each (column 0 of stored row i is (i, i)).
 template <typename T>
-Layout layout_of(const DiagonalMatrix<T>& m) {
+PYCAUSET_DOOR(layout) Layout layout_of(const DiagonalMatrix<T>& m) {
     return strided_layout(m, sizeof(T), 1, sizeof(T), m.data(PYCAUSET_READ), false);
 }
 
@@ -435,6 +436,6 @@ namespace pycauset::io {
 struct BandAsk {
     std::unique_ptr<core::AskedScope> scope;
 };
-BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
+PYCAUSET_DOOR(hint) BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
 
 }  // namespace pycauset::io

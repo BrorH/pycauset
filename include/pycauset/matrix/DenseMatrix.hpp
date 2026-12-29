@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -109,7 +110,7 @@ public:
         set_conjugated(is_conjugated);
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, T value) {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
@@ -119,11 +120,11 @@ public:
         data(PYCAUSET_RAW)[idx] = value;
     }
 
-    void set_element_double(uint64_t i, uint64_t j, double value) override {
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override {
         set(i, j, static_cast<T>(value));
     }
 
-    T get(uint64_t i, uint64_t j) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i, uint64_t j) const {
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
@@ -165,7 +166,7 @@ public:
         }
     }
 
-    double element_as_double(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override {
         if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         }
@@ -174,12 +175,12 @@ public:
         return pycauset::view_value(get(i, j), scalar_, false).real();
     }
 
-    std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         return pycauset::view_value(get(i, j), scalar_, is_conjugated());
     }
 
-    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
     std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);

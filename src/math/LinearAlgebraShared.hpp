@@ -2,6 +2,7 @@
 // Helpers shared by the units of LinearAlgebra.hpp's operations (Elementwise.cpp, VectorProducts.cpp,
 // MatVec.cpp, LinearAlgebra.cpp): internal linkage in each unit (CLAUDE.md).
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -243,7 +244,7 @@ bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vec
 
 // Entry (i, j) of m set to z through its class's own element write, rounded to its dtype as
 // NumPy casts a complex128 (rules::Rules<E>::from_complex: a real dtype takes the real part).
-inline void set_value(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
+PYCAUSET_DOOR(element) inline void set_value(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
         if constexpr (requires { typed.set(i, j, E{}); }) typed.set(i, j, rules::Rules<E>::from_complex(z));

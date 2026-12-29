@@ -141,9 +141,10 @@ only a layer may hold takes a key (`core/Keys.hpp`): a writable pointer into sto
 list that only shrinks (`core/LegacyRawGrants.inc`). `tools/layers.json` says for every layer of
 this page how it is locked; `tools/check_layers.py` holds that table to the code, and the
 scorecard that `tools/check_layers.py` prints shows which layers are locked by a key, which by a count that
-only goes down, and which still have an open lock. The counts for what no key can lock (a plan, a
-dtype, a loop, a thread or a cache of a routine's own) are `tools/check_bypasses.py`'s: every layer
-has one, a key, or a reason why it needs none.
+only goes down, and which still have an open lock. Every function that hands out stored values or does a
+layer's work carries a mark (`PYCAUSET_DOOR`, `core/Doors.hpp`), and `tools/check_doors.py` lets the compiler list
+its uses outside the layer (`tools/doors.json`). What has no name to mark (a dtype written out, a thread, a cache of a
+routine's own) is counted by `tools/check_bypasses.py`: every layer has a count, a key, or a reason why it needs none.
 
 ```mermaid
 flowchart LR
@@ -229,9 +230,9 @@ flowchart LR
 
 The gates that hold the layers: `tools/check_dispatch.py` (no new dtype switch, class question or
 type branch outside the dtype and operator layers; per-file ratchet; it sees `get_structure()`
-compared or switched on directly, not a switch on a local copy), `tools/check_memory.py` (no memory
-figure, private read or write loop or raw I/O outside core; per-file ratchet; it cannot see writes
-through `data()` or `writable_row()`), `tools/check_engine_map.py` (the map), the atlas and its
+compared or switched on directly, not a switch on a local copy), `tools/check_doors.py` (the compiler's list of every
+place that reads or writes stored values, loops, plans or asks the budget outside the layer that owns it),
+`tools/check_memory.py` (no memory figure or raw I/O outside core), `tools/check_engine_map.py` (the map), the atlas and its
 read gate (`tests/atlas`, `core/ReadGate.hpp`: how often each cell reads its operands; coverage in
 section 6, "Verification"), and `tools/check_layers.py` with `tools/check_bypasses.py` (every layer
 blocked: no new place that goes around one).
@@ -816,7 +817,7 @@ chapter); the chapters name each file again where it plugs in.
 | `demos/` | short runnable examples |
 | `documentation/` | this site (mkdocs); `documentation/dev/` (not on the site): the plans, the bug catalog, design records, the atlas tables |
 | `experimental/` | parked code (CUDA, physics): not built, tested or documented with the package |
-| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_layers.py` with its table `layers.json`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
+| `tools/` | build and release scripts, the stub and API-page generators, the gates (`check_doors.py` with its lists `doors.json` and `doors_by_hand.tsv`, `check_dispatch.py`, `check_memory.py`, `check_engine_map.py`, `check_layers.py` with its table `layers.json`, `check_pr_rules.py`, `check_dead_code.py`, `check_docs_style.py`, `check_isa.py`), the Windows sampler |
 | `cmake/enforcement/` | the layers' keys in the build: the definitions that anchor a key's grant, and the planted violations every configure compiles (each must fail; each control must compile) |
 
 ### include/pycauset/core and src/core: the shared layers
@@ -825,6 +826,7 @@ chapter); the chapters name each file again where it plugs in.
 |---|---|
 | `Types.hpp` | `DataType`, `Structure`, the enums every layer shares |
 | `Keys.hpp`, `LegacyRawGrants.inc` | the layers' keys: `key::Raw` and `PYCAUSET_RAW` (writable storage only in the layer's files and the legacy list), the path forms a compiler gives a file in |
+| `Doors.hpp` | `PYCAUSET_DOOR`, the mark on every function that leads around a shared layer: nothing in a normal build, a compiler message for `tools/check_doors.py` |
 | `Operators.hpp` / `Operators.cpp`, `Operators.inc` | the table of public operations: one row per name the call boundary reports (`OperationName`), with the read classes its cost may contain beyond once, the shared routes that work its values (held by `tests/engine/test_operation_routes.py`) and its exemption from the meter; `ops::find`, exported as `_native._operators()` |
 | `ReadBound.hpp` / `ReadBound.cpp` | the bound of each read class (`ops::bound(reads, sizes, room)`: device bytes read and written as a formula of the storages' sizes and the room; LAYER_ENFORCEMENT.md §4.2), the third link of measured <= predicted <= bound; exported as `_native._bound` |
 | `WorkCount.hpp` / `WorkCount.cpp` | the work counter (LAYER_ENFORCEMENT.md §4.9), one count per shared route (`work::Route`): `library`, every BLAS / LAPACK call's multiply-adds (`blas::cost`, Blas.hpp's typed routines, the only door to the library; the progress line's estimate of a blocking call is the same formula); the engine's own loops under `map`, `zip`, `reduce`, `scan` (`pattern::count_loop`), `gather`, `product` (the bit and integer products, the packed and half matvecs) and `order` (the order layer's families), together `kernels`; exported as `_native._work_counted(route)` |
@@ -1490,7 +1492,6 @@ date.
 - `src/bindings/bind_matrix.cpp`
 - `src/bindings/numpy_import.hpp`
 - `src/compute/cpu/CpuBlockKrylov.cpp`
-- `src/compute/cpu/CpuKernelsCommon.hpp`
 - `src/compute/cpu/CpuLinalg.cpp`
 - `src/compute/cpu/CpuMatmul.cpp`
 - `src/compute/cpu/CpuMatrixFunctions.cpp`
@@ -1823,8 +1824,8 @@ its line (and the matching cell of its chapter's adoption table).
   (`TiledGemm.cpp:96`, `TiledGemm.hpp:61-164`), the slab LU and solves
   (`SlabLu.cpp:233`, `:562`, `:690`, `:733`) report to the write-behind themselves.
 - **Raw result writes are counted and frozen.** Every writable storage pointer is taken with
-  `PYCAUSET_RAW`: 125 uses in the 29 files of `core/LegacyRawGrants.inc` (`raw_keys` in
-  `tools/memory_ratchet.json`). No other file compiles with one, and a listed file's count only
+  `PYCAUSET_RAW`: 65 uses in the 19 files of `core/LegacyRawGrants.inc` (`raw_write` in
+  `tools/doors.json`). No other file compiles with one, and a listed file's count only
   goes down. The entries below are that list's work.
 - **Raw result writes in the kernels.** The popcount products (`CpuMatmul.cpp`: `bit_rows_product`,
   `bit_triangular_kernel`, `bit_x_bit`), the dense product into its result, the solves and inverses
@@ -1832,7 +1833,7 @@ its line (and the matching cell of its chapter's adoption table).
   (`CpuMatrixFunctions.cpp`), the Krylov basis (`CpuBlockKrylov.cpp`), `pinv`'s factors
   (`Decompositions.cpp`), `compute_k`'s fallback (`CpuSolver.cpp`). They rewrite, add into or read
   back what they wrote, which the sink does not offer yet.
-  `check_memory.py`'s `write_loops` ratchet cannot see writes through `data()` or `writable_row()`.
+  `tools/doors.json` names each of them (`raw_write`).
 - **Raw writes in the operator layer.** A mirrored bool zip result's lower half
   (`ZipFamily.hpp:862-866`), Gather's bit results (`Gather.cpp:319`, `:435`, `:1016`, `:1126`,
   `:1342`), the band zeroing of `triu` / `tril` after the sink wrote (`Gather.cpp:2033-2052`), the

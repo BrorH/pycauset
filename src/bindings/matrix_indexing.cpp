@@ -4,6 +4,7 @@
 // bind_matrix.cpp and bind_vector.cpp call it.
 #include "matrix_indexing.hpp"
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/BitWords.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -645,7 +646,7 @@ py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
 // One element's value through the view (the one view rule, ViewValue.hpp), in the element
 // type: exact wrapping for integer factors.
 template <typename M>
-auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double> s, bool conj) {
+PYCAUSET_DOOR(element) auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double> s, bool conj) {
     using E = element_of_t<M>;
     using R = pycauset::rules::Rules<E>;
     if constexpr (R::is_int) {

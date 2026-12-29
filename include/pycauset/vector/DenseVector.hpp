@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 #include "pycauset/core/BitWords.hpp"
 
@@ -59,7 +60,7 @@ public:
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
         : DenseVectorBase(n, std::move(mapper), pycauset::Structure::VECTOR, MatrixTraits<T>::data_type) {}
 
-    void set(uint64_t i, T value) {
+    PYCAUSET_DOOR(element) void set(uint64_t i, T value) {
         ensure_unique();
         if (i >= n_) throw std::out_of_range("Index out of bounds");
         data(PYCAUSET_RAW)[i] = value;
@@ -74,24 +75,24 @@ public:
         for (uint64_t i = 0; i < n_; ++i) p[i] = static_cast<T>(f(i));
     }
 
-    T get(uint64_t i) const {
+    PYCAUSET_DOOR(element) T get(uint64_t i) const {
         if (i >= n_) throw std::out_of_range("Index out of bounds");
         return data(PYCAUSET_READ)[i];
     }
 
-    double element_as_double(uint64_t i) const override {
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i) const override {
         if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex vector does not support get_element_as_double; use get_element_as_complex");
         }
         return view_value(get(i), scalar_, is_conjugated()).real();  // the one view rule (ViewValue.hpp)
     }
 
-    std::complex<double> element_as_complex(uint64_t i) const override {
+    PYCAUSET_DOOR(element) std::complex<double> element_as_complex(uint64_t i) const override {
         return view_value(get(i), scalar_, is_conjugated());  // the one view rule (ViewValue.hpp)
     }
 
-    T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
-    const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) T* data(key::Raw) { return static_cast<T*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const T* data(key::Read) const { return static_cast<const T*>(require_mapper()->get_data(PYCAUSET_READ)); }
 
 
 
@@ -111,7 +112,7 @@ public:
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
-    void set(uint64_t i, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, bool value);
     template <typename F>
     void fill(const F& f) {
         ensure_unique();
@@ -123,11 +124,11 @@ public:
             w[q] = pack_bytes(x, m);
         }
     }
-    bool get(uint64_t i) const;
-    double element_as_double(uint64_t i) const override;
+    PYCAUSET_DOOR(element) bool get(uint64_t i) const;
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i) const override;
 
-    const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
-    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     
 };

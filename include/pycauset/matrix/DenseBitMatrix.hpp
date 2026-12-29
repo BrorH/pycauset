@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Doors.hpp"
 #include "pycauset/core/Keys.hpp"
 
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -44,16 +45,16 @@ public:
     DenseMatrix(uint64_t rows, uint64_t cols, std::shared_ptr<MemoryMapper> mapper);
 
     // Set bit at (i, j).
-    void set(uint64_t i, uint64_t j, bool value);
+    PYCAUSET_DOOR(element) void set(uint64_t i, uint64_t j, bool value);
 
     // Get bit at (i, j).
-    bool get(uint64_t i, uint64_t j) const;
+    PYCAUSET_DOOR(element) bool get(uint64_t i, uint64_t j) const;
     
     // Generic accessor
-    double element_as_double(uint64_t i, uint64_t j) const override;
+    PYCAUSET_DOOR(element) double element_as_double(uint64_t i, uint64_t j) const override;
 
     // Generic setter
-    void set_element_double(uint64_t i, uint64_t j, double value) override {
+    PYCAUSET_DOOR(element) void set_element_double(uint64_t i, uint64_t j, double value) override {
         set(i, j, value != 0.0);
     }
 
@@ -72,8 +73,8 @@ public:
     uint64_t stride_bytes() const { return stride_bytes_; }
 
     // Get the raw data pointer (useful for bulk operations)
-    const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
-    uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
+    PYCAUSET_DOOR(raw_read) const uint64_t* data(key::Read) const { return static_cast<const uint64_t*>(require_mapper()->get_data(PYCAUSET_READ)); }
+    PYCAUSET_DOOR(raw_write) uint64_t* data(key::Raw) { return static_cast<uint64_t*>(require_mapper()->get_data(PYCAUSET_RAW)); }
 
     // Fill all logical entries with a value.
     void fill(bool value);
