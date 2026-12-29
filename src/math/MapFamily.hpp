@@ -490,19 +490,10 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     return out;
 }
 
-// The storage types a result computed as R may be stored in: R itself (bool: a predicate's), half precision for a
-// floating R (NumPy computes float16 in single precision; a scalar op in double, whose product
-// with an unrounded factor is the view's value), and the unsigned dtypes that
-// promotion::compute_dtype_for computes in a wider signed R (the storage tier: uint8 in int16 or
-// int32, uint16 in int32, uint32 in int64). Only these pairs: each is a whole kernel, and every
-// integer dtype for every integer R (64 kernels for each integer operation, 52 never called) was
-// half of the compile time of the element-wise units (Build System.md).
-template <typename R> struct stored_as { using types = std::tuple<R>; };
-template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
-template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
-template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
-template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
+// The types a result computed as R (bool: a predicate's) is stored as: any kind of computation.
+using promotion::Compute;
+template <typename R>
+using map_stored = stored_as<R, Compute::Arithmetic, Compute::Mixed, Compute::Math, Compute::Convert>;
 
 template <typename C, typename F, typename... Outs>
 std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f,
@@ -521,7 +512,7 @@ std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, bool has_d
         throw std::logic_error("map: the operation has no loop for this compute type");
     } else {
         using R = decltype(f(C{}));
-        return run_stored<C>(a, st, has_diagonal, result, f, static_cast<typename stored_as<R>::types*>(nullptr));
+        return run_stored<C>(a, st, has_diagonal, result, f, static_cast<map_stored<R>*>(nullptr));
     }
 }
 

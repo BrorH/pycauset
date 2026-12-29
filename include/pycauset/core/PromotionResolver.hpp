@@ -2,8 +2,12 @@
 
 #include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/core/Types.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <span>
 
 namespace pycauset::promotion {
 
@@ -26,6 +30,31 @@ struct Decision {
     // If float_underpromotion is true, these describe the chosen target dtype.
     DataType chosen_float_dtype{DataType::UNKNOWN};
 };
+
+// One operand of common(): a dtype (a matrix, a vector, a NumPy scalar), or a plain Python number,
+// which has none of its own.
+struct Operand {
+    DataType dtype = DataType::UNKNOWN;
+    const ScalarArg* number = nullptr;
+    Operand(DataType d) : dtype(d) {}
+    Operand(const ScalarArg& s) : dtype(s.strong ? s.strong_dtype : DataType::UNKNOWN), number(s.strong ? nullptr : &s) {}
+};
+
+// Whether every value of operand k of the list (uint64) fits int64; asked only where it decides.
+using FitsInt64 = std::function<bool(size_t k)>;
+
+// The dtype any number of operands have together, whatever their order (where, clip, the blocks
+// of a grid, a chain of products): the floats' common dtype first, then widened to hold each integer on its
+// own (float32 with int16 and uint16 is float32; float32, float32 and int32 float64). Never a
+// left fold: float32 with float64 stays float32, so a fold forgets which float an integer needed.
+// Integers alone: the smallest dtype holding them all, bools alone bool. Signed with uint64: int64 where
+// `fits` says that every uint64 value fits (std::overflow_error where one does not), and
+// std::invalid_argument without `fits`. A plain number takes the others' dtype within its kind.
+// Matrices with their values asked: ValueBounds.hpp's overload.
+DataType common(std::span<const Operand> list, const FitsInt64& fits = {});
+
+// Whether operands of common dtype d may be joined as `into`: what they promote into, or a wider float.
+bool joins_as(DataType d, DataType into);
 
 // The one promotion table: the result dtype of `a op b` for two operands (NumPy's, with
 // PyCauset's within-float underpromotion). Every operation's result dtype comes from the
@@ -110,23 +139,21 @@ enum class FnRule : uint8_t { Division, Shift, Power, FloatPower, Extremum, Inte
 // (the caller raises its TypeError).
 DataType resolve_binary_fn(FnRule rule, DataType a, DataType b);
 
+// The dtype such a function reads the scalar s in against an operand of dtype a: s is converted once,
+// from its full value, to it. Logical: its truth value (1e-9 is true, whatever a). FloatPower: the
+// loop's float64 / complex128. Float: NumPy's loop is chosen by a alone, so a Python int never widens
+// it (copysign(uint16, -1) is float32). The others: scalar_dtype.
+DataType resolve_number(FnRule rule, DataType a, const ScalarArg& s);
+
 // A running sum's or product's dtype (cumsum, cumprod, and the sums along an axis): bool and signed
 // integers accumulate in int64, unsigned ones in uint64; floats and complex keep their dtype (NumPy's
 // add.accumulate / multiply.accumulate).
 DataType resolve_accumulate(DataType d);
 
-// The dtype a loop producing `result` from an operand of dtype `operand` runs in (TIERS.md: the
-// compute types; the reader converts every operand into it):
-//   - a storage-tier integer result in its compute dtype (uint8 in int16, uint16 in int32,
-//     uint32 in int64; uint64 in itself), and from a float or complex operand uint8 / uint16
-//     through int32, as NumPy on x86;
-//   - half precision: + - * / of half values (Arithmetic) in single precision, whose one
-//     rounding to half is then the correctly rounded result (single holds 2 x 11 + 2 bits);
-//     with an operand of more precision (Mixed: an unrounded factor, a float32 scalar) in double,
-//     rounded once to half; math functions in single precision, as NumPy computes float16; a
-//     conversion in single precision from a half or single operand, else in double.
-enum class Compute { Arithmetic, Mixed, Math, Convert };
-DataType compute_dtype_for(DataType result, DataType operand, Compute kind);
+// The dtype a loop producing a result dtype from an operand's runs in, by its kind (the rulebook's:
+// DtypeRules.hpp).
+using rules::Compute;
+using rules::compute_dtype_for;
 
 // The dtype a comparison of a and b computes in: the narrowest compute dtype holding every value
 // of both exactly (NumPy's comparison in the common dtype; an integer with a float in float64
