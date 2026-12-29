@@ -1045,11 +1045,12 @@ bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h
 // every pointer and count through the closure again after each store where the compiler keeps a lambda out of line
 // (12-23% of max(axis=0) of a 1 x 1M bool), which is the compiler's choice, not ours.
 //
-// `rows` rows of up to 64 columns, `stride` apart, as columns: column c's values at c * gap.
-template <typename C>
-void transpose_tile(const C* x, uint64_t stride, uint64_t rows, uint64_t cols, C* __restrict to, uint64_t gap) {
+// `rows` rows of up to 64 columns, `stride` apart, as columns: column c's values at c * kGap. Inlined, with the gap
+// a constant: every value is stored at a multiple of it.
+template <uint64_t kGap, typename C>
+PYCAUSET_SCALAR_INLINE void transpose_tile(const C* x, uint64_t stride, uint64_t rows, uint64_t cols, C* __restrict to) {
     for (uint64_t r = 0; r < rows; ++r, x += stride)
-        for (uint64_t c = 0; c < cols; ++c) to[c * gap + r] = x[c];
+        for (uint64_t c = 0; c < cols; ++c) to[c * kGap + r] = x[c];
 }
 // The ones and zeros of w columns of h bits each (bit_block's), added to their counts.
 inline void count_columns(const uint64_t* cols, uint64_t h, uint64_t w, uint64_t* __restrict ones, uint64_t* __restrict zeros) {
@@ -1203,7 +1204,7 @@ void column_totals(const Step& step, const MatrixBase& a, zip::Side<C>& S, uint6
             } else {
                 for (uint64_t c0 = ca; c0 < cb; c0 += kW) {
                     const uint64_t wc = std::min(kW, cb - c0);
-                    transpose_tile(x + (c0 - ca), stride, rb - ra, wc, T, kS);
+                    transpose_tile<kS>(x + (c0 - ca), stride, rb - ra, wc, T);
                     take_tile(st + c0, wc, T, kS, rb - ra, ra);
                 }
             }
