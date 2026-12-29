@@ -395,7 +395,7 @@ Piece<C> piece_of(const Side<C>& s, uint64_t i, uint64_t j, uint64_t j1, Lazy<C>
     return {Mode::Values, end};
 }
 
-// Per-task scratch: each operand's row buffer (its full width where a read returns the whole row),
+// Per-task scratch: each operand's row buffer,
 // a span of values made from another mode.
 template <typename C>
 struct Scratch {
@@ -876,13 +876,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     bounds.record(out);
 }
 
-// The storage types a result computed in C may have: C itself, half precision for single, and
-// the unsigned dtypes a float operand's result is narrowed to (promotion::compute_dtype_for).
-template <typename C> struct stored_as { using types = std::tuple<C>; };
-template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
-template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
-template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
-
 // go<C, Out>() for the stored type Out of a result of dtype d among Outs.
 template <typename C, typename Go, typename... Outs>
 void run_stored(DataType d, const Go& go, std::tuple<Outs...>*) {
@@ -903,7 +896,7 @@ void dispatch(DataType compute, const MatrixBase& out, const Go& go, const char*
         } else if constexpr (requires { F::kPredicate; }) {
             run_stored<C>(out.get_data_type(), go, static_cast<std::tuple<bool>*>(nullptr));
         } else {
-            run_stored<C>(out.get_data_type(), go, static_cast<typename stored_as<C>::types*>(nullptr));
+            run_stored<C>(out.get_data_type(), go, static_cast<stored_as<C, promotion::Compute::Arithmetic>*>(nullptr));
         }
     });
     debug_trace::set_last(trace);

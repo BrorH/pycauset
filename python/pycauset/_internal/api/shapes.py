@@ -1053,4 +1053,6 @@ def block(arrays: Any) -> Any:
             if any(x.rows() != heights[r] for x in row):
                 _check_joinable(row, 1)
         return _grid(rows, None)
-    return vstack([_grid([row], None) for row in rows])
+    # (Each row in the dtype of all the blocks together: a value is converted once.)
+    dtype = _native._common_dtype([x.dtype for row in rows for x in row])
+    return vstack([_grid([row], dtype) for row in rows])

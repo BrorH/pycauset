@@ -2,8 +2,8 @@
 // zip::nary): np.where(c, x, y) and np.clip(a, lo, hi) with matrix bounds (ElementwiseMath.hpp;
 // protocol: Adding Operations).
 //
-//   result:     where: NumPy's promotion of x and y (maximum's rule: bool with bool a bool);
-//               clip: the three's (values_dtype: NumPy's promotion of the three; a scalar
+//   result:     where: x and y's (promotion::common: bool with bool a bool);
+//               clip: the three's (promotion::common; a scalar
 //               bound is weak against the matrices' dtype, bind_math's _ternary)
 //   class:      the N-operand structure rule (StructureResolver.hpp): x and y's (a, lo and hi's)
 //               zero patterns where f is 0 on them, their mirror (c's must be symmetric)
@@ -13,7 +13,6 @@
 //               matrix stays bits, and where(C, a, b) picks between two values per bit)
 #include <array>
 #include <complex>
-#include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -71,23 +70,6 @@ bool all_dense(std::span<const MatrixBase* const> values, std::span<const Matrix
 }
 bool is_zero(const MatrixBase& m) { return m.get_element_as_complex(0, 0) == std::complex<double>(0.0, 0.0); }
 
-// The dtype of the values of `ops` together (values_dtype, maximum's rule); signed with uint64 is int64 only
-// where every uint64 value fits it.
-DataType common_dtype(const char* name, std::initializer_list<const MatrixBase*> ops) {
-    std::vector<DataType> dtypes;
-    for (const MatrixBase* m : ops) dtypes.push_back(m->get_data_type());
-    const DataType r = values_dtype(BinaryFn::Maximum, dtypes);
-    if (r == DataType::INT64)
-        for (const MatrixBase* m : ops)
-            if (m->get_data_type() == DataType::UINT64 && m->rows() * m->cols() > 0) {
-                const auto range = int_range(*m);
-                if (!range) throw std::logic_error(std::string(name) + ": integer range");
-                if (range->hi > static_cast<int128>(std::numeric_limits<int64_t>::max()))
-                    throw std::overflow_error(std::string(name) + ": a uint64 value past int64 with a signed operand (convert one operand first)");
-            }
-    return r;
-}
-
 }  // namespace
 
 std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, const MatrixBase& y) {
@@ -100,7 +82,7 @@ std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, cons
     if (c.get_data_type() != DataType::BIT)
         truth = nonzero(c);
     const MatrixBase& cond = truth ? *truth : c;
-    const DataType r = common_dtype("where", {&x, &y});
+    const DataType r = promotion::common(std::array{&x, &y});
 
     // The class: where(c, X, Y) is 0 where X and Y both are (and a scalar one is 0), whatever c;
     // where(C, a, b) of two scalars is a map of C, 0 where C is when b is.
@@ -134,7 +116,7 @@ std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const MatrixBase* lo, cons
     if (zip::runs_transposed(std::array<const MatrixBase*, 3>{&a, lo, hi}, false))
         return clip(*a.transpose(), lo->transpose().get(), hi->transpose().get())->transpose();
     (void)zip::broadcast_shape(std::array<const MatrixBase*, 3>{&a, lo, hi}, "clip");
-    const DataType r = common_dtype("clip", {&a, lo, hi});
+    const DataType r = promotion::common(std::array{&a, lo, hi});
     if (r == DataType::BIT)  // bools: (a | lo) & hi
         return binary_function(*binary_function(a, *lo, BinaryFn::Maximum), *hi, BinaryFn::Minimum);
     // clip is 0 where a and its matrix bounds are, when its scalar bounds hold 0 (lo <= 0 <= hi).

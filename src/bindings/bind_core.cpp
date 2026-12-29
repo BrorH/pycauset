@@ -312,6 +312,12 @@ void bind_core(py::module_& m) {
         py::arg("a_dtype"),
         py::arg("b_dtype"));
 
+    m.def("_common_dtype", [](const std::vector<std::string>& dtypes) {
+        std::vector<pycauset::promotion::Operand> list;
+        for (const auto& d : dtypes) list.emplace_back(dtype_arg(py::str(d)));
+        return pycauset::dtype_name(pycauset::promotion::common(list));
+    }, py::arg("dtypes"), "Internal: the dtype operands of these dtypes have together (promotion::common).");
+
     // Lazy results on/off (LAZY.md section 10: the lazy == eager test oracle).
     m.def("_set_lazy", [](bool on) { pycauset::lazy_enabled().store(on); }, py::arg("on"));
     m.def("_get_lazy", []() { return pycauset::lazy_enabled().load(); });

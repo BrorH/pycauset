@@ -475,6 +475,17 @@ and not against the planner's 8-row gather). What still reads whole rows and not
 triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
 after the week).
 
+### As built: blocks of rows and parts of rows (cleanup Part B, step 1, 2026-12-28)
+`raw_rows`, `read_rows_into` and `read_rows` take a range of columns, for every class: a routine asks
+for whole rows side by side (short rows many at a time; stored rows that lie side by side are one copy)
+or for a part of each row, and only that part is read and held. `Reader::segment` reads its part alone
+too, where it read the whole row of a class with no stored row to point at (catalog 872's cause).
+Moved onto it: Gather's row walks (`rows_into`, `rows_into_bits`, `points_rows`, `nonzero_words`), which
+held 16 whole rows a thread (catalog 875), and the panels' `read_block`, whose window and whole-row
+routes are deleted with the whole rows of scratch beside the panel product.
+Which part is read depends on the selection alone: a run of columns, the span holding the picks, or,
+where that span is long or the picks are few in it, the short parts holding them (`row_parts`).
+
 ### As built: a transpose in stored order (2026-12-23)
 - **Positions** (ReduceFamily.hpp `Transposed`): `run` gives a positional accumulator of a
   transposed dense matrix or triangle (plain, scaled, conjugated) its storage, read in stored order;

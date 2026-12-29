@@ -78,21 +78,11 @@ std::vector<uint64_t> panel_starts(uint64_t rows, uint64_t unit, Offset&& offset
     return starts;
 }
 
-// Logical rows [i0, i1) and columns [k0, k1) of x into out (row-major, k1 - k0 wide) in F through
-// the value reader (every class, dtype and view): a window where cls::typed_window(x), or whole
-// rows into `rows` (scratch of (i1 - i0) x x.cols(), needed only then) whose columns are copied out.
+// Logical rows [i0, i1) and columns [k0, k1) of x into out (row-major, k1 - k0 wide) in F: the value
+// reader's part of those rows (every class, dtype and view).
 template <typename F>
-void read_block(const MatrixBase& x, uint64_t i0, uint64_t i1, uint64_t k0, uint64_t k1, F* out, F* rows) {
-    const uint64_t w = k1 - k0;
-    if (k0 == 0 && k1 == x.cols()) {
-        read_rows(x, i0, i1, out);
-    } else if (cls::typed_window(x)) {
-        read_rows(*x.windowed_clone(i0, i1 - i0, k0, w), 0, i1 - i0, out);
-    } else {
-        const uint64_t c = x.cols();
-        read_rows(x, i0, i1, rows);
-        ParallelFor(0, i1 - i0, [&](size_t i) { std::copy(rows + i * c + k0, rows + i * c + k1, out + i * w); });
-    }
+void read_block(const MatrixBase& x, uint64_t i0, uint64_t i1, uint64_t k0, uint64_t k1, F* out) {
+    read_rows(x, i0, i1, k0, k1, out);
 }
 
 }  // namespace pycauset::ooc

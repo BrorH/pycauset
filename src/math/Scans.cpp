@@ -66,8 +66,7 @@ std::unique_ptr<MatrixBase> accumulate(const MatrixBase& m, ScanOp op, int axis,
     if (axis < -1 || axis > 1) throw std::invalid_argument(std::string(name) + ": axis must be 0, 1 or None");
     const DataType result = dtype == DataType::UNKNOWN ? promotion::resolve_accumulate(m.get_data_type()) : dtype;
     if (result == DataType::BIT) throw std::invalid_argument(std::string(name) + ": a bool result is not supported");
-    const DataType compute =
-        is_integer_or_bit(result) ? result : promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Math);
+    const DataType compute = promotion::compute_dtype_for(result, m.get_data_type(), promotion::Compute::Running);
     const scan::Lines lines = axis == -1 ? scan::Lines::Flat : axis == 1 ? scan::Lines::Rows : scan::Lines::Columns;
     switch (op) {
         case ScanOp::Sum: return scan::run(m, lines, compute, result, Plus<false>{}, name);

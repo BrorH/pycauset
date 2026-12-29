@@ -45,51 +45,53 @@ using values::patch_structural;
 using values::read_rows_into;
 using values::typed_readable;
 
-// Rows [i0, i1) into dst (row-major, cols wide): stored values in bulk (math/RawRows.hpp)
-// where the class has a bulk reader, then the view rule per element.
+// Rows [i0, i1) x columns [c0, c1) into dst (row-major, c1 - c0 wide): stored values in bulk
+// (math/RawRows.hpp) where the class has a bulk reader, then the view rule per element.
 template <typename W, typename Src>
-void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64_t i1, W* dst) {
+void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64_t i1, uint64_t c0, uint64_t c1, W* dst) {
     const std::complex<double> s = a.get_scalar();
     const bool conj = a.is_conjugated();
-    const uint64_t cols = a.cols();
+    const uint64_t w = c1 - c0;
     using In = std::decay_t<decltype(m.get(0, 0))>;
     if constexpr (has_raw_rows_v<In, Src>) {
         // A few long rows (a vector is one row, Adding Operations §7): the stored values in one
         // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
         // vector on one thread (a scaled float64 vector read 1.8 ms).
-        if (i1 - i0 < 32 && (i1 - i0) * cols >= (uint64_t{1} << 19)) {
+        if (i1 - i0 < 32 && (i1 - i0) * w >= (uint64_t{1} << 19)) {
             if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
                 // Dense storage (windows, transposes): straight from it, no copy of the rows (an
                 // operand-sized buffer costs its page faults: 8 MB, ~3 ms).
                 const uint64_t bc = m.base_cols();
-                const In* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset();
                 const bool tr = m.is_transposed();
-                const uint64_t spans = std::clamp<uint64_t>(cols >> 14, 1, 64), span = (cols + spans - 1) / spans;
+                const In* base = m.data(PYCAUSET_READ) + m.row_offset() * bc + m.col_offset() + (tr ? c0 * bc : c0);
+                const uint64_t spans = std::clamp<uint64_t>(w >> 14, 1, 64), span = (w + spans - 1) / spans;
                 ParallelFor(0, (i1 - i0) * spans, [&](size_t t) {
-                    const uint64_t i = i0 + t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
-                    W* out = dst + (i - i0) * cols;
+                    const uint64_t i = i0 + t / spans, j0 = (t % spans) * span, j1 = std::min(w, j0 + span);
+                    W* out = dst + (i - i0) * w;
                     if (!tr) logical_span<W>(base + i * bc + j0, 1, out + j0, j1 - j0, s, conj);
                     else logical_span<W>(base + j0 * bc + i, static_cast<int64_t>(bc), out + j0, j1 - j0, s, conj);
                 });
                 return;
             }
-            const uint64_t len = (i1 - i0) * cols;
+            const uint64_t len = (i1 - i0) * w;
             const core::PoolScratch<In> raw(len);
-            if (raw_rows<In>(m, i0, i1, raw.get())) {
+            if (raw_rows<In>(m, i0, i1, c0, c1, raw.get())) {
                 const In* __restrict rr = raw.get();
                 ParallelForRange(0, len, [&](size_t q0, size_t q1) { logical_span<W>(rr + q0, 1, dst + q0, q1 - q0, s, conj); });
                 if (anti)
-                    for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = W(0);
+                    for (uint64_t i = std::max(i0, c0); i < std::min(i1, c1); ++i) dst[(i - i0) * w + (i - c0)] = W(0);
                 return;
             }
         }
     }
-    // Tiles of rows in parallel, each read on its thread (the reader's read_rows_into): at least
-    // 32 tiles when there are rows for it (ParallelFor runs fewer items inline).
-    const uint64_t TILE = std::clamp<uint64_t>((i1 - i0) / 32, 1, 32);
-    ParallelFor(0, (i1 - i0 + TILE - 1) / TILE, [&](size_t t) {
-        const uint64_t r0 = i0 + t * TILE, r1 = std::min(i1, r0 + TILE);
-        read_rows_into<W>(m, a, s, conj, r0, r1, dst + (r0 - i0) * cols);
+    // On the pool by the values read, not by the rows' count (32 rows of 32 values do not pay a hand-off);
+    // each thread's rows in tiles of 32, or of 1,024 values.
+    const uint64_t tile = std::max<uint64_t>(32, 1024 / std::max<uint64_t>(w, 1));
+    ParallelBlocks(i1 - i0, w, [&](size_t t0, size_t t1) {
+        for (uint64_t r0 = i0 + t0, r1; r0 < i0 + t1; r0 = r1) {
+            r1 = std::min<uint64_t>(i0 + t1, r0 + tile);
+            read_rows_into<W>(m, a, s, conj, r0, r1, c0, c1, dst + (r0 - i0) * w);
+        }
     });
 }
 
@@ -103,40 +105,40 @@ void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows
         }
 }
 
-// Rows [i0, i1) just read: given back where the governing plan streams their file
+// Rows [i0, i1) x columns [c0, c1) just read: given back where the governing plan streams their file
 // (io::let_go_streamed_rows; packed rows, and dense rows of any window: rows_as reads a window
 // without a layout, of bits or packed rows, through the virtual accessor before this).
 template <typename Src>
-void let_go_streamed_rows(const Src& m, uint64_t i0, uint64_t i1) {
+void let_go_streamed_rows(const Src& m, uint64_t i0, uint64_t i1, uint64_t c0, uint64_t c1) {
     if constexpr (requires { access::layout_of(m); }) {
         if (const auto mp = m.shared_mapper(); mp && !m.is_transposed())
-            if (const access::Layout L = access::layout_of(m); L.file) io::let_go_streamed_rows(L, *mp, i0, i1);
+            if (const access::Layout L = access::layout_of(m); L.file) io::let_go_streamed_rows(L, *mp, i0, i1, c0, c1);
     }
 }
 
 template <typename W>
-void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t c0, uint64_t c1, W* dst) {
+    const uint64_t w = c1 - c0;
     if (a.get_structure() == Structure::BLOCK) {  // a grid: the value reader's row segments
         const values::Reader<W> r(a);
-        const uint64_t cols = a.cols();
         for (uint64_t i = i0; i < i1; ++i) {
-            W* row = dst + (i - i0) * cols;
-            const W* p = r.segment(i, 0, cols, row);
-            if (p != row) std::copy(p, p + cols, row);
+            W* row = dst + (i - i0) * w;
+            const W* p = r.segment(i, c0, c1, row);
+            if (p != row) std::copy(p, p + w, row);
         }
         return;
     }
-    if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
+    if (!typed_readable(a)) return virtual_values<W>(a, i0, c0, i1 - i0, w, false, dst);
     // (The I/O ledger: rows of a file read through its mapping, as the stored bytes of the view's
     // rows: a window's, not its storage's share (a band of a 54k operand's window counted all of
     // its 23.3 GB: 33 TB for one inv); RAM storage is in no file mapping, and counts nothing.)
     if (core::io_ledger::g_on.load(std::memory_order_relaxed))
         core::io_ledger::mapped_read_of(a.shared_mapper().get(),
-                                        result_bytes_of(i1 - i0, a.cols(), a.get_data_type(), a.get_structure()));
+                                        result_bytes_of(i1 - i0, w, a.get_data_type(), a.get_structure()));
     visit_matrix(a, [&](const auto& typed) {
-        fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
-        patch_structural<W>(typed, a, i0, i1, dst);
-        let_go_streamed_rows(typed, i0, i1);
+        fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, c0, c1, dst);
+        patch_structural<W>(typed, a, i0, i1, c0, c1, dst);
+        let_go_streamed_rows(typed, i0, i1, c0, c1);
     });
 }
 
@@ -407,7 +409,7 @@ void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
 }  // namespace
 
 template <typename C>
-void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { rows_as<C>(a, i0, i1, out); }
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) { rows_as<C>(a, i0, i1, j0, j1, out); }
 template <typename C>
 bool reads_by_tiles(const MatrixBase& a) {
     return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();

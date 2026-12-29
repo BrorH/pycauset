@@ -133,14 +133,13 @@ struct Walk {
 std::optional<Walk> walk_of(const MatrixBase& m, const void* first, uint64_t at, uint64_t bytes);
 
 // Stored rows [r0, r1) of L (rows of `storage`), just read through the mapping by a routine that
-// reads a band at a time (the value reader's rows: the out-of-core panels' read_block, a fresh
-// reader per band): where the governing plan streams the storage (Plan::of: Streamed), their
+// reads a band at a time (the value reader's rows, a fresh reader per band): where the governing plan streams the storage (Plan::of: Streamed), their
 // pages are given back (read_done; rows end to end in one range, else each row's run). A streamed
 // operand's pages then never stay in the working set beside the plan's claim (MEMORY_PLAN.md
 // §10.3.4: the 54k inv held 13 GB of its operand's pages beside 15 GB private on Windows, where
 // only the write-behind's passes let them go). Rows of a transposed dense view are stored
-// columns, many to a page: not let go here.
-void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1);
+// columns, many to a page: not let go here. Of a part of each row, columns [c0, c1), that part.
+void let_go_streamed_rows(const access::Layout& L, const MemoryMapper& storage, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1);
 
 // Pieces of whole stored rows [r0, r1) for a walk whose values do not depend on them: at least
 // min_rows rows each (the last may be shorter), then as many as `bytes` holds (end_of: a run's

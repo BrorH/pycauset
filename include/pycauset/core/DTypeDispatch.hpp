@@ -18,11 +18,13 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Float16.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -110,6 +112,34 @@ template <typename... Ts, typename F>
 bool visit_dtype_in(DataType dt, F&& f) {
     return ((dt == MatrixTraits<Ts>::data_type ? (f(type_tag<Ts>{}), true) : false) || ...);
 }
+
+// Every element type (visit_dtype's).
+using element_types = std::tuple<bool, int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, float16_t,
+                                 float, double, std::complex<float>, std::complex<double>>;
+
+namespace detail {
+template <promotion::Compute... Kinds>
+constexpr bool computed_in(DataType compute, DataType out, DataType operand) {
+    return ((promotion::compute_dtype_for(out, operand, Kinds) == compute) || ...);
+}
+template <typename C, typename Out, promotion::Compute... Kinds, typename... Operands>
+constexpr bool stores(std::tuple<Operands...>*) {
+    return std::is_same_v<C, Out> ||
+           (computed_in<Kinds...>(MatrixTraits<C>::data_type, MatrixTraits<Out>::data_type, MatrixTraits<Operands>::data_type) || ...);
+}
+template <typename C, promotion::Compute... Kinds, typename... Outs>
+auto stored_types(std::tuple<Outs...>*)
+    -> decltype(std::tuple_cat(std::declval<std::conditional_t<
+                    stores<C, Outs, Kinds...>(static_cast<element_types*>(nullptr)), std::tuple<Outs>, std::tuple<>>>()...));
+}  // namespace detail
+
+// The element types a loop computing in C may store its results as: C itself, and every one that
+// promotion::compute_dtype_for computes in C for some operand, for the kinds of computation a
+// family does (half precision in single, uint16 in int32, ...). A family compiles a kernel for
+// these pairs only: each is a whole kernel, and every integer dtype for every integer C was half of
+// the compile time of the element-wise units (Build System.md).
+template <typename C, promotion::Compute... Kinds>
+using stored_as = decltype(detail::stored_types<C, Kinds...>(static_cast<element_types*>(nullptr)));
 
 template <typename T>
 inline constexpr bool is_complex_element_v =
